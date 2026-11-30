@@ -28,3 +28,27 @@ Namespaces: brain:* (lifecycle, factory, permissions, skills, versions, workflow
 - tsc checkJs: 218 (172 TS2304 cross-file globals, 29 TS2630 rebind anti-pattern, 17 TS2339 incl. REAL bug candidates: forge-bus.js ForgeError.retryAfter/.text, forge-helper-client.js Error.status).
 - eslint: 222 (142 no-redeclare rebind pattern, 80 no-undef incl. probable function-body implicit globals hist/snaps/ctl/runPy and vendor globals JSZip/pyodide — triage with reviewer pending).
 - Gates block NEW findings; acceptance waiver for legacy debt is a user-owned decision, separated at P0 exit.
+
+## Module-by-module purposes (evidence: file header comments, this run)
+- core/forge-bus.js: central namespace, EventBus, error normalization, module registry
+- core/forge-storage.js: storage helpers, sanitization, memory-only API key vault, safe DOM
+- core/forge-state.js: central app state + UI panel/hook registries
+- core/forge-engine.js: plain program logic (mode detection, reply-to-files parsing), no AI
+- core/forge-hardening.js: pure helpers for additive safety layer (app15)
+- core/forge-tools.js: tool kill switches via localStorage
+- core/forge-agent.js: agent runs model output as DATA with safety policy
+- core/forge-helper-client.js: desktop helper client, device-local token
+- core/forge-roles.js: roles = prompt + allowed tools (honest: not separate minds)
+- tools/web-tools.js: web tools, CORS-checked URLs, jsDelivr+SRI (NOTE: CDN dependence — V6 ADR-008 forbids for core functions; migration item)
+- tools/pc-tools.js: PC tools via helper with approvals
+- tools/game-templates.js / game-tools.js: game templates
+- app.js..app16.js: UI + feature modes (chat, review, memory, runs/queue, build mode, gate/temp-copy checks, spec-plan-tasks mode, model ordering, hardening layer, tools UI)
+- editor/*: IDE state, diagnostics aggregator, Monaco adapter (OFFLINE local vendor bundle), IDE shell
+- brain/*: contract, permission-guard (default-deny), memory scopes, MODEL GATEWAY with Local-First adapters (Ollama/LM Studio/local OpenAI-compatible — V6 P7 foundation already present), registry, capability system, manager (lifecycle/concurrency), reference brains, workflow runner, factory + UIs, skill registry + UIs
+- visuals.js: pure SVG/CSS, no network
+
+## V6-relevant findings from inventory
+- CLOUD CONFIG PRESENT: app6.js KINDS includes Gemini/Cerebras cloud providers with key fields (app6 header: "Gemini free text models verified 2026-11-29"). Per V6 phase plan, cloud adapter/key removal is P7 scope; P0 preserves V5 as-is (ADR-005) while NO new cloud use happens. Listed for P7 removal: cloud KINDS, cloud key fields in Settings.
+- LOCAL MODEL FOUNDATION EXISTS: brain/model-gateway.js already implements local-first adapters — P7 builds on it.
+- CDN USE: tools/web-tools.js loads libraries from jsDelivr with SRI — ADR-008 offline rule: must become optional/vendored (migration item, likely P1/P9).
+- 27 existing test files across architecture/brain/browser/editor/engine/helper/e2e dirs — characterization gap analysis next (app*.js chain appears untested).
