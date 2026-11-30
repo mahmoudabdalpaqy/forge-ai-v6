@@ -1,0 +1,40 @@
+name: windows-preview
+
+# Manual-only Windows validation. Runs ONLY when someone with write access
+# clicks "Run workflow" in the Actions tab. Never runs on push/PR.
+on:
+  workflow_dispatch:
+
+jobs:
+  windows-checks:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Syntax check (same gate as Linux CI)
+        run: node scripts/check-syntax.mjs
+
+      - name: Node test suite on Windows
+        run: npm test
+
+      - name: PowerShell parse check of companion scripts
+        shell: pwsh
+        run: |
+          $files = @('companion/aider-windows/setup-aider.ps1', 'companion/aider-windows/start-aider.ps1')
+          foreach ($f in $files) {
+            $errs = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($f, [ref]$null, [ref]$errs)
+            if ($errs.Count -gt 0) { $errs | ForEach-Object { Write-Error $_.Message }; exit 1 }
+            Write-Host "OK: $f parses clean"
+          }
+
+      - name: Headless-Chrome tool e2e on Windows Chrome
+        shell: pwsh
+        run: |
+          npm i --no-save playwright-core
+          $env:CHROME = 'C:\Program Files\Google\Chrome\Application\chrome.exe'
+          node tests/browser-optional/tools-e2e.cjs

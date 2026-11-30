@@ -1,0 +1,6 @@
+{
+  "name": "Forge AI",
+  "description": "Browser-based multi-provider AI software engineer (Phase 1A security hardened).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,11 @@
+# PHASE_5_TECHNICAL_DEBT.md
+
+## 1. Environment-Dependent Verification Items (Honest Status)
+1. **Live Local Model Daemons (`Ollama` / `LM Studio`)**: Not installed or running inside the current build container (`npm run validate:models` reports `PENDING_NO_LOCAL_DAEMON`). Model-assisted Brain Factory drafting and fallback behavior were verified end-to-end against real HTTP/TCP `node:http` loopback servers (`127.0.0.1`), while live Ollama/LM Studio daemon smoke verification stays `PENDING` for a developer workstation.
+2. **Live Chromium Visual E2E (`Playwright`)**: `tests/browser/brains-ui.playwright.mjs` includes full Phase 4 & Phase 5 Brain Factory flows (`#t-factory` creation, edit, approve, versioning, export/import UI), but `playwright` & Chromium binaries are absent in this container (`npm run test:browser` reports `PENDING`). Full DOM and UI logic were verified in Node using `MockDOM` (`phase5-factory-ui.test.js`).
+
+## 2. Architectural Limitations Reserved for Future Phases
+1. **No Live OS/Process Sandbox for External Runtimes**: Brains targeting non-browser runtimes (e.g., `node-subprocess`, `python-venv`, `docker`) are accepted cleanly in contracts and flagged honestly via `EXTERNAL_RUNTIME_REQUIRED` until Phase 6+ runtime hosts exist.
+2. **Simulated Test-Runner Tool Availability**: In the browser-only runtime, `test-runner` tool remains unavailable by default unless supplied by an external runner, keeping test-executing capabilities (`code.test`) in `Verified` state rather than claiming `Available`.
+3. **Rule-Based Heuristic NLP Fallback Limitations**: Without a live local LLM, deterministic prompt extraction (`extractHintsFromPrompt`) relies on English/Arabic pattern rules plus explicit `specialized in <X>` / `متخصص في <X>` and `using <Lang>` capture. Ambiguous one-word prompts rely on the user editing fields in the Stage 6 preview form (which is why Stage 6 always opens editable fields before registration).
+4. **In-Browser Storage Quota (`localStorage` fallback)**: Custom templates, registered contracts, version histories, and open metadata are compact JSON structures well within quota, though large multi-year audit histories should be pruned or offloaded cleanly in future backend persistence phases.
