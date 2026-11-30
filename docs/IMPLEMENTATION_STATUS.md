@@ -13,8 +13,8 @@
   - docs/MIGRATION_MAP.md: V5->V6 module mapping with phase ownership
   - Characterization tests: 22 added (bus/storage contracts, context/routing, state/gate); suite 153/153
 - Failed/Skipped Tests: none (153/153 pass; lint legacy findings cataloged, not skipped)
-- Open Defects: none P0-severity confirmed by reviewer. Debt (phase-owned, MIGRATION_MAP): cloud KINDS removal P7, CDN/offline ADR-008 P1/P9, rebind chain P1, forward-refs P1, tsc typing gaps ride P1 migrations
+- Open Defects: no runtime defects confirmed in the reviewer-inspected subset; full-source review in progress (not proof none exist). Debt (phase-owned, MIGRATION_MAP): cloud KINDS removal P7, CDN/offline ADR-008 P1/P9, rebind chain P1, forward-refs P1, tsc typing gaps ride P1 migrations
 - Decisions: D1 esbuild range; D2 lint gates (architecture-aware per reviewer); D3 clean.mjs
-- Risks: Windows validation gate OPEN (no Windows env; scripts node-based now, actual Windows run unproven); reviewer round-3 confirmation of round-2 corrections pending; no local model on this box (P7 gate item, not P0)
+- Risks: Windows validation gate OPEN (scripts are node-based by design — that is cross-platform DESIGN, not Windows-verified compatibility; actual Windows run unproven; validation bundle prepared for the user); reviewer round-3 confirmation of round-2 corrections pending; no local model on this box (P7 gate item, not P0)
 - Next Atomic Task: P0 exit review — reviewer confirmation of round-2 lint corrections, then user-visible baseline report, then V5.1 tag if gate passes
 - Exit Gate: PENDING (all P0 line-items done with evidence; awaiting reviewer round-3 confirmation + Windows gate decision which needs user's machine or stays open with exception)
