@@ -6,7 +6,7 @@
 - Completed Tasks (evidence in docs/BASELINE.md, docs/TEST_EVIDENCE/P0/):
   - Baseline pin: pristine V5 extract + SHA-256 (10ed4f66...)
   - D1 package fix (esbuild range) + package-lock.json; npm ci reproducible
-  - D2 real lint: tsc checkJs + eslint espree/load-order gates, reviewer-triaged twice, zero runtime defects confirmed, all remaining findings categorized (tsc 93 typing/rebind, eslint 6 forward-ref/rebind) — documented, gates block new
+  - D2 real lint: tsc checkJs + eslint espree/load-order gates, reviewer-triaged twice, zero runtime defects confirmed in inspected subset (full-source review pending), all remaining findings categorized (tsc 93 typing/rebind, eslint 6 forward-ref/rebind) — documented, gates block new
   - D3 cross-platform clean script (verified)
   - Local CI: clean-install/syntax/lint/tests/build all PASS (ci-run.txt)
   - docs/V5_FEATURE_INVENTORY.md: 48-script load order, namespaces, storage keys, events, app*.js functional surface, 6-deep ask rebind chain, cloud/CDN findings
