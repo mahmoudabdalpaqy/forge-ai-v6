@@ -1,218 +1,93 @@
-app.js(10,3): error TS2304: Cannot find name 'Forge'.
-app.js(104,17): error TS2304: Cannot find name 'Forge'.
-app.js(105,17): error TS2304: Cannot find name 'Forge'.
 app.js(109,27): error TS2339: Property 'FORGE_FIRST_MS' does not exist on type 'Window & typeof globalThis'.
 app.js(109,69): error TS2339: Property 'FORGE_STALL_MS' does not exist on type 'Window & typeof globalThis'.
-app.js(11,31): error TS2304: Cannot find name 'Forge'.
-app.js(117,59): error TS2304: Cannot find name 'Forge'.
-app.js(125,139): error TS2304: Cannot find name 'Forge'.
-app.js(126,88): error TS2304: Cannot find name 'Forge'.
-app.js(131,25): error TS2304: Cannot find name 'Forge'.
-app.js(132,16): error TS2304: Cannot find name 'Forge'.
-app.js(141,290): error TS2304: Cannot find name 'Forge'.
 app.js(141,50): error TS2339: Property '_last' does not exist on type '() => void'.
-app.js(143,262): error TS2304: Cannot find name 'Forge'.
 app.js(146,17): error TS2339: Property 'JSZip' does not exist on type 'Window & typeof globalThis'.
-app.js(147,15): error TS2304: Cannot find name 'JSZip'.
-app.js(147,191): error TS2304: Cannot find name 'Forge'.
-app.js(150,130): error TS2304: Cannot find name 'Forge'.
-app.js(150,148): error TS2304: Cannot find name 'Forge'.
-app.js(150,185): error TS2304: Cannot find name 'Forge'.
-app.js(151,37): error TS2304: Cannot find name 'Forge'.
-app.js(152,23): error TS2304: Cannot find name 'Forge'.
-app.js(152,5): error TS2304: Cannot find name 'Forge'.
-app.js(152,60): error TS2304: Cannot find name 'Forge'.
-app.js(159,2): error TS2304: Cannot find name 'Forge'.
-app.js(19,1): error TS2304: Cannot find name 'Forge'.
-app.js(19,21): error TS2304: Cannot find name 'Forge'.
-app.js(19,45): error TS2304: Cannot find name 'Forge'.
-app.js(19,67): error TS2304: Cannot find name 'Forge'.
-app.js(2,9): error TS2304: Cannot find name 'Forge'.
-app.js(20,1): error TS2304: Cannot find name 'Forge'.
 app.js(200,36): error TS2339: Property 'checked' does not exist on type 'EventTarget'.
 app.js(205,40): error TS2339: Property 'value' does not exist on type 'EventTarget'.
-app.js(21,1): error TS2304: Cannot find name 'Forge'.
-app.js(21,87): error TS2304: Cannot find name 'Forge'.
-app.js(213,22): error TS2304: Cannot find name 'Forge'.
-app.js(222,122): error TS2304: Cannot find name 'Forge'.
-app.js(223,149): error TS2304: Cannot find name 'Forge'.
-app.js(227,1): error TS2304: Cannot find name 'Forge'.
-app.js(227,22): error TS2304: Cannot find name 'Forge'.
-app.js(227,53): error TS2304: Cannot find name 'Forge'.
-app.js(227,72): error TS2304: Cannot find name 'Forge'.
-app.js(228,1): error TS2304: Cannot find name 'Forge'.
-app.js(228,33): error TS2304: Cannot find name 'Forge'.
-app.js(229,1): error TS2304: Cannot find name 'Forge'.
-app.js(28,2): error TS2304: Cannot find name 'Forge'.
-app.js(28,22): error TS2304: Cannot find name 'Forge'.
-app.js(28,46): error TS2304: Cannot find name 'Forge'.
-app.js(28,68): error TS2304: Cannot find name 'Forge'.
-app.js(30,2): error TS2304: Cannot find name 'Forge'.
 app.js(33,339): error TS2339: Property '_last' does not exist on type '() => void'.
-app.js(33,388): error TS2304: Cannot find name 'Forge'.
-app.js(33,406): error TS2304: Cannot find name 'Forge'.
-app.js(33,440): error TS2304: Cannot find name 'Forge'.
-app.js(33,487): error TS2304: Cannot find name 'Forge'.
-app.js(33,63): error TS2304: Cannot find name 'Forge'.
 app.js(34,68): error TS2339: Property 'click' does not exist on type 'Element'.
-app.js(4,16): error TS2304: Cannot find name 'Forge'.
-app.js(48,532): error TS2304: Cannot find name 'Forge'.
-app.js(5,16): error TS2304: Cannot find name 'Forge'.
-app.js(98,18): error TS2304: Cannot find name 'Forge'.
-app.js(99,18): error TS2304: Cannot find name 'Forge'.
 app10.js(25,1): error TS2630: Cannot assign to 'ctx' because it is a function.
-app10.js(30,1): error TS2304: Cannot find name 'Forge'.
-app10.js(30,30): error TS2304: Cannot find name 'Forge'.
-app10.js(31,1): error TS2304: Cannot find name 'Forge'.
 app11.js(14,1): error TS2630: Cannot assign to 'ask' because it is a function.
 app11.js(24,24): error TS2630: Cannot assign to 'postChecks' because it is a function.
-app11.js(26,1): error TS2304: Cannot find name 'Forge'.
-app11.js(33,1): error TS2304: Cannot find name 'Forge'.
-app11.js(33,36): error TS2304: Cannot find name 'Forge'.
-app11.js(34,1): error TS2304: Cannot find name 'Forge'.
 app12.js(20,1): error TS2630: Cannot assign to 'chainList' because it is a function.
 app12.js(26,1): error TS2630: Cannot assign to 'failIt' because it is a function.
 app12.js(29,1): error TS2630: Cannot assign to 'stream' because it is a function.
 app12.js(35,1): error TS2630: Cannot assign to 'ask' because it is a function.
-app12.js(39,1): error TS2304: Cannot find name 'Forge'.
-app12.js(39,28): error TS2304: Cannot find name 'Forge'.
-app12.js(40,1): error TS2304: Cannot find name 'Forge'.
-app12.js(5,23): error TS2304: Cannot find name 'Forge'.
-app12.js(6,1): error TS2304: Cannot find name 'Forge'.
-app12.js(7,20): error TS2304: Cannot find name 'Forge'.
-app12.js(7,53): error TS2304: Cannot find name 'Forge'.
-app12.js(7,80): error TS2304: Cannot find name 'Forge'.
 app13.js(10,1): error TS2630: Cannot assign to 'chainList' because it is a function.
 app13.js(13,1): error TS2630: Cannot assign to 'ask' because it is a function.
 app13.js(132,1): error TS2630: Cannot assign to 'runCheck' because it is a function.
-app13.js(136,89): error TS2304: Cannot find name 'Forge'.
-app13.js(139,1): error TS2304: Cannot find name 'Forge'.
-app13.js(140,1): error TS2304: Cannot find name 'Forge'.
-app13.js(141,1): error TS2304: Cannot find name 'Forge'.
-app13.js(142,1): error TS2304: Cannot find name 'Forge'.
-app13.js(143,1): error TS2304: Cannot find name 'Forge'.
 app13.js(7,1): error TS2630: Cannot assign to 'specStage' because it is a function.
 app14.js(32,3): error TS2630: Cannot assign to 'send' because it is a function.
-app14.js(45,45): error TS2304: Cannot find name 'Forge'.
-app14.js(5,11): error TS2304: Cannot find name 'Forge'.
 app14.js(51,3): error TS2630: Cannot assign to 'ask' because it is a function.
 app14.js(91,3): error TS2630: Cannot assign to 'showCode' because it is a function.
-app14.js(97,3): error TS2304: Cannot find name 'Forge'.
 app15.js(107,3): error TS2630: Cannot assign to 'send' because it is a function.
 app15.js(11,3): error TS2630: Cannot assign to 'ask' because it is a function.
-app15.js(124,19): error TS2304: Cannot find name 'Forge'.
-app15.js(144,3): error TS2304: Cannot find name 'Forge'.
-app15.js(15,53): error TS2304: Cannot find name 'Forge'.
 app15.js(44,3): error TS2630: Cannot assign to 'runPy' because it is a function.
-app15.js(55,3): error TS2304: Cannot find name 'Forge'.
-app15.js(58,25): error TS2304: Cannot find name 'Forge'.
-app15.js(58,48): error TS2304: Cannot find name 'Forge'.
-app15.js(59,17): error TS2304: Cannot find name 'Forge'.
-app15.js(6,11): error TS2304: Cannot find name 'Forge'.
-app15.js(60,5): error TS2304: Cannot find name 'Forge'.
 app15.js(66,31): error TS2339: Property 'JSZip' does not exist on type 'Window & typeof globalThis'.
 app15.js(77,71): error TS2339: Property 'url' does not exist on type 'Request | URL'.
 app15.js(92,5): error TS2630: Cannot assign to 'assemble' because it is a function.
 app15.js(97,3): error TS2630: Cannot assign to 'ask' because it is a function.
 app16.js(17,3): error TS2630: Cannot assign to 'ask' because it is a function.
-app16.js(208,3): error TS2304: Cannot find name 'Forge'.
-app16.js(246,3): error TS2304: Cannot find name 'Forge'.
-app16.js(248,83): error TS2304: Cannot find name 'Forge'.
-app16.js(253,3): error TS2304: Cannot find name 'Forge'.
-app16.js(6,47): error TS2304: Cannot find name 'Forge'.
-app16.js(6,63): error TS2304: Cannot find name 'Forge'.
-app16.js(7,11): error TS2304: Cannot find name 'Forge'.
-app16.js(7,28): error TS2304: Cannot find name 'Forge'.
-app16.js(7,45): error TS2304: Cannot find name 'Forge'.
-app16.js(7,63): error TS2304: Cannot find name 'Forge'.
-app2.js(107,33): error TS2304: Cannot find name 'Forge'.
-app2.js(115,21): error TS2304: Cannot find name 'Forge'.
-app2.js(14,17): error TS2304: Cannot find name 'Forge'.
-app2.js(141,1): error TS2304: Cannot find name 'Forge'.
-app2.js(141,37): error TS2304: Cannot find name 'Forge'.
-app2.js(141,63): error TS2304: Cannot find name 'Forge'.
-app2.js(141,95): error TS2304: Cannot find name 'Forge'.
-app2.js(142,1): error TS2304: Cannot find name 'Forge'.
-app2.js(25,24): error TS2304: Cannot find name 'Forge'.
-app2.js(30,120): error TS2304: Cannot find name 'loadPyodide'.
-app2.js(4,648): error TS2304: Cannot find name 'Forge'.
-app2.js(79,14): error TS2304: Cannot find name 'Forge'.
-app3.js(105,13): error TS2304: Cannot find name 'Forge'.
-app3.js(105,244): error TS2304: Cannot find name 'Forge'.
-app3.js(108,1): error TS2304: Cannot find name 'Forge'.
-app3.js(108,30): error TS2304: Cannot find name 'Forge'.
-app3.js(108,47): error TS2304: Cannot find name 'Forge'.
-app3.js(108,70): error TS2304: Cannot find name 'Forge'.
-app3.js(109,1): error TS2304: Cannot find name 'Forge'.
-app3.js(12,145): error TS2304: Cannot find name 'Forge'.
-app3.js(38,43): error TS2304: Cannot find name 'Forge'.
-app3.js(84,1): error TS2304: Cannot find name 'Forge'.
-app4.js(2,9): error TS2304: Cannot find name 'Forge'.
-app4.js(25,1): error TS2304: Cannot find name 'Forge'.
-app4.js(3,1): error TS2304: Cannot find name 'Forge'.
-app4.js(30,51): error TS2304: Cannot find name 'Forge'.
-app4.js(30,86): error TS2304: Cannot find name 'Forge'.
-app4.js(34,319): error TS2304: Cannot find name 'Forge'.
-app4.js(34,343): error TS2304: Cannot find name 'Forge'.
-app4.js(34,440): error TS2304: Cannot find name 'Forge'.
-app4.js(36,1): error TS2304: Cannot find name 'Forge'.
 app4.js(4,16): error TS2630: Cannot assign to 'ctx' because it is a function.
 app5.js(14,1): error TS2630: Cannot assign to 'send' because it is a function.
-app5.js(18,49): error TS2304: Cannot find name 'Forge'.
-app5.js(29,1): error TS2304: Cannot find name 'Forge'.
-app5.js(3,27): error TS2304: Cannot find name 'Forge'.
-app5.js(4,320): error TS2304: Cannot find name 'Forge'.
-app5.js(4,340): error TS2304: Cannot find name 'Forge'.
-app5.js(4,374): error TS2304: Cannot find name 'Forge'.
 app5.js(8,1): error TS2630: Cannot assign to 'ask' because it is a function.
 app6.js(11,1): error TS2630: Cannot assign to 'pick' because it is a function.
-app6.js(17,204): error TS2304: Cannot find name 'Forge'.
-app6.js(18,206): error TS2304: Cannot find name 'Forge'.
 app6.js(20,1): error TS2630: Cannot assign to 'save' because it is a function.
 app6.js(22,1): error TS2630: Cannot assign to 'runSave' because it is a function.
-app6.js(24,247): error TS2304: Cannot find name 'Forge'.
-app6.js(28,1): error TS2304: Cannot find name 'Forge'.
-app6.js(28,29): error TS2304: Cannot find name 'Forge'.
-app6.js(29,1): error TS2304: Cannot find name 'Forge'.
 app6.js(7,1): error TS2630: Cannot assign to 'listModels' because it is a function.
-app7.js(23,1): error TS2304: Cannot find name 'Forge'.
-app7.js(3,21): error TS2304: Cannot find name 'Forge'.
-app7.js(36,1): error TS2304: Cannot find name 'Forge'.
-app7.js(36,26): error TS2304: Cannot find name 'Forge'.
-app7.js(37,1): error TS2304: Cannot find name 'Forge'.
-app7.js(4,1): error TS2304: Cannot find name 'Forge'.
-app7.js(6,18): error TS2304: Cannot find name 'Forge'.
-app7.js(6,96): error TS2304: Cannot find name 'Forge'.
 app8.js(31,1): error TS2630: Cannot assign to 'ask' because it is a function.
-app8.js(35,56): error TS2304: Cannot find name 'Forge'.
-app8.js(60,1): error TS2304: Cannot find name 'Forge'.
-app8.js(60,38): error TS2304: Cannot find name 'Forge'.
-app8.js(61,1): error TS2304: Cannot find name 'Forge'.
-app9.js(11,2): error TS2304: Cannot find name 'Forge'.
-app9.js(14,109): error TS2304: Cannot find name 'Forge'.
-app9.js(20,1): error TS2304: Cannot find name 'Forge'.
-app9.js(40,11): error TS2304: Cannot find name 'Forge'.
 app9.js(44,1): error TS2630: Cannot assign to 'ask' because it is a function.
-app9.js(5,23): error TS2304: Cannot find name 'Forge'.
-app9.js(50,113): error TS2304: Cannot find name 'Forge'.
-app9.js(55,231): error TS2304: Cannot find name 'Forge'.
-app9.js(56,57): error TS2304: Cannot find name 'Forge'.
-app9.js(58,2): error TS2304: Cannot find name 'Forge'.
-app9.js(6,1): error TS2304: Cannot find name 'Forge'.
-app9.js(60,270): error TS2304: Cannot find name 'Forge'.
-app9.js(60,326): error TS2304: Cannot find name 'Forge'.
-app9.js(60,412): error TS2304: Cannot find name 'Forge'.
-app9.js(65,1): error TS2304: Cannot find name 'Forge'.
-app9.js(65,36): error TS2304: Cannot find name 'Forge'.
-app9.js(65,65): error TS2304: Cannot find name 'Forge'.
-app9.js(66,1): error TS2304: Cannot find name 'Forge'.
-app9.js(8,6): error TS2304: Cannot find name 'Forge'.
-app9.js(8,69): error TS2304: Cannot find name 'Forge'.
-app9.js(9,2): error TS2304: Cannot find name 'Forge'.
+core/forge-agent.js(49,105): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
+core/forge-agent.js(49,12): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
+core/forge-agent.js(49,26): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
+core/forge-agent.js(49,54): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
+core/forge-agent.js(49,76): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
 core/forge-bus.js(30,23): error TS2339: Property 'redactSecrets' does not exist on type 'typeof globalThis'.
 core/forge-bus.js(31,21): error TS2339: Property 'redactSecrets' does not exist on type 'typeof globalThis'.
 core/forge-bus.js(49,31): error TS2339: Property 'status' does not exist on type 'ForgeError'.
 core/forge-bus.js(50,35): error TS2339: Property 'retryAfter' does not exist on type 'ForgeError'.
 core/forge-bus.js(51,29): error TS2339: Property 'text' does not exist on type 'ForgeError'.
+core/forge-bus.js(6,22): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
+core/forge-bus.js(6,37): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
+core/forge-engine.js(166,12): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
+core/forge-engine.js(167,10): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
+core/forge-engine.js(168,14): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
+core/forge-engine.js(168,36): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
+core/forge-engine.js(169,12): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
+core/forge-hardening.js(92,12): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
+core/forge-hardening.js(93,10): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
+core/forge-hardening.js(94,14): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
+core/forge-hardening.js(94,36): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
+core/forge-hardening.js(94,65): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
 core/forge-helper-client.js(16,87): error TS2339: Property 'status' does not exist on type 'Error'.
+core/forge-helper-client.js(51,106): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
+core/forge-helper-client.js(51,12): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
+core/forge-helper-client.js(51,26): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
+core/forge-helper-client.js(51,55): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
+core/forge-helper-client.js(51,77): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
 core/forge-roles.js(36,86): error TS2339: Property 'test' does not exist on type 'string | RegExp'.
+core/forge-roles.js(92,105): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
+core/forge-roles.js(92,12): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
+core/forge-roles.js(92,26): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
+core/forge-roles.js(92,54): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
+core/forge-roles.js(92,76): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
+core/forge-state.js(6,22): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
+core/forge-storage.js(6,22): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
+core/forge-tools.js(6,46): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
+core/forge-tools.js(6,60): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
+core/forge-tools.js(91,105): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
+core/forge-tools.js(91,12): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
+core/forge-tools.js(91,26): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
+core/forge-tools.js(91,54): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
+core/forge-tools.js(91,76): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
+tools/game-templates.js(26,12): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
+tools/game-templates.js(26,24): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
+tools/game-tools.js(4,16): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
+tools/game-tools.js(4,30): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
+tools/game-tools.js(5,18): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
+tools/game-tools.js(6,30): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
+tools/pc-tools.js(5,16): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
+tools/pc-tools.js(5,30): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
+tools/pc-tools.js(6,30): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
+tools/web-tools.js(5,16): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
+tools/web-tools.js(5,30): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.

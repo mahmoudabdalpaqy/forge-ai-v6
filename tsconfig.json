@@ -10,6 +10,18 @@
     "strict": false,
     "types": []
   },
-  "include": ["app*.js", "core/**/*.js", "tools/**/*.js", "src/**/*.js"],
-  "exclude": ["node_modules", "dist", "vendor", "tests", "**/*.test.js"]
+  "include": [
+    "globals.d.ts",
+    "app*.js",
+    "core/**/*.js",
+    "tools/**/*.js",
+    "src/**/*.js"
+  ],
+  "exclude": [
+    "node_modules",
+    "dist",
+    "vendor",
+    "tests",
+    "**/*.test.js"
+  ]
 }
