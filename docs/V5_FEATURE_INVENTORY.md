@@ -52,3 +52,26 @@ Namespaces: brain:* (lifecycle, factory, permissions, skills, versions, workflow
 - LOCAL MODEL FOUNDATION EXISTS: brain/model-gateway.js already implements local-first adapters — P7 builds on it.
 - CDN USE: tools/web-tools.js loads libraries from jsDelivr with SRI — ADR-008 offline rule: must become optional/vendored (migration item, likely P1/P9).
 - 27 existing test files across architecture/brain/browser/editor/engine/helper/e2e dirs — characterization gap analysis next (app*.js chain appears untested).
+
+## app*.js functional surface + rebind chain (evidence: col-0 assignments + function defs)
+The `ask` function (the chat-send pipeline) is rebound SIX times across the chain: app5 (queue integration), app8 (edit mode), app9 (gate), app11 (spec mode), app12 (model ordering), app13 (review routing). chainList rebound by app12/app13. This is the highest-risk migration area: every rebind wraps the previous (_askNN pattern). Rebinds are undeclared implicit globals (sloppy mode).
+
+- app.js: core UI/pipeline — stream, assemble, parseFiles, save, settings, listModels, pick, render/redraw, statusLine (base ask/send defined here)
+- app2.js: sandbox/preview runtime — runPy (Pyodide), newSandboxSessionId, isSandboxMessage, sandboxRun, sandboxTargetOrigin, postChecks, runEp, checkDeps, loadScript (CDN loader w/ SRI)
+- app3.js: model chain/collab — chainList, collab, whyShort, failIt, light, runCheck
+- app4.js: project export + provider test — buildProjectExport, testProv
+- app5.js: runs — runLight/runLoad/runSave, resumeBanner; rebinds ask, send
+- app6.js: IndexedDB layer — idb, idbGet, idbPut (+ cloud KINDS config: Gemini/Cerebras — P7 removal list)
+- app7.js: queue — qadd/qdraw/qgo/qkey/qnext/qsave
+- app8.js: build/edit mode — parseEdits (SEARCH/REPLACE), applyEdits, applyOne; rebinds ask
+- app9.js: GATE — buildGateSnapshot, cpMake/cpRevert/cpSave (isolated temp copy), gateCheck, staticErrs; rebinds ask
+- app10.js: context engine — repoMap, symbolsOf, words, relevance (>30k chars sends file map, P2 foundation); rebinds ctx
+- app11.js: spec/plan/tasks mode — specStage, parseTasks; rebinds ask
+- app12.js: model ordering — cheapFirst, strength, recentlyBad, noteOk, mstSave; rebinds chainList, ask, stream, failIt
+- app13.js: review routing + browser click-tests — clickScript/clickTest/clickErrors, isSafeClickTarget; rebinds specStage, chainList, ask, runCheck
+- app14.js: post-reply UI — afterReply, noticeButton, paint
+- app15.js: hardening layer (kill switches forge.hard.*)
+- app16.js: tools UI (kill switches forge.tools*)
+
+## Characterization coverage plan (P0)
+DONE: core/forge-bus + core/forge-storage (8 tests). NEXT: forge-state store, app9 staticErrs/gate snapshot, app10 repoMap/symbolsOf, app11 parseTasks, app12 cheapFirst — pure/vm-loadable functions first; DOM-bound functions (cpDraw, paint*) via DOM stubs only if needed.
