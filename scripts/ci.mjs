@@ -1,6 +1,7 @@
 // P0 local CI: syntax, lint, unit tests, build — sequential, exit-code honest. No network beyond npm ci.
 import { execFileSync } from 'node:child_process';
 const steps = [
+  ['clean-install', ['npm', ['ci', '--no-audit', '--no-fund']]],
   ['check:syntax', ['npm', ['run', 'check:syntax']]],
   ['lint',         ['npm', ['run', 'lint']]],
   ['unit-tests',   ['npm', ['test']]],

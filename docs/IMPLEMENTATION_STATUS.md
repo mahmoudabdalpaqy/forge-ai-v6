@@ -1,14 +1,20 @@
 # Implementation Status (V6 section 25 record)
 
 - Current Phase: P0
-- Phase Status: IN_PROGRESS
-- Current Commit: 99a5ba6 (local git, branch master — LOCAL ONLY, no remote, no push per no-upload rule)
-- Completed Tasks:
-  - Baseline pin: pristine V5 extract + SHA-256 (docs/BASELINE.md), as-is results recorded
-  - Package correction D1 (esbuild range) + package-lock.json; installed tree: test 131/131, syntax PASS, build PASS
-- Failed/Skipped Tests: none in npm test (131/131). lint fails as-is (no tsconfig) — being fixed, not skipped
-- Open Defects: legacy diagnostics re-triaged post-review: tsc 93 (typing gaps + rebind anti-pattern), eslint 6 (forward-refs + rebind redeclares) — all categorized in docs/TEST_EVIDENCE/P0/LINT-CORRECTION-ROUND2.md; zero confirmed runtime defects; gates block new findings
-- Decisions: D1 (esbuild range bump, docs/BASELINE.md)
-- Risks: Windows validation unavailable on this box; no local model on this box (report at P7 gate, not a P0 blocker)
-- Next Atomic Task: module-by-module functional inventory completion + characterization tests for critical features, then P0 exit report with user-owned legacy-debt waiver question separated
-- Exit Gate: FAIL (P0 incomplete — inventory functional review, characterization tests outstanding; legacy-debt waiver is user-owned)
+- Phase Status: IN_PROGRESS (exit-gate review pending)
+- Current Commit: f49080f + CI step (local git, master — LOCAL ONLY, no remote/push per no-upload rule)
+- Completed Tasks (evidence in docs/BASELINE.md, docs/TEST_EVIDENCE/P0/):
+  - Baseline pin: pristine V5 extract + SHA-256 (10ed4f66...)
+  - D1 package fix (esbuild range) + package-lock.json; npm ci reproducible
+  - D2 real lint: tsc checkJs + eslint espree/load-order gates, reviewer-triaged twice, zero runtime defects confirmed, all remaining findings categorized (tsc 93 typing/rebind, eslint 6 forward-ref/rebind) — documented, gates block new
+  - D3 cross-platform clean script (verified)
+  - Local CI: clean-install/syntax/lint/tests/build all PASS (ci-run.txt)
+  - docs/V5_FEATURE_INVENTORY.md: 48-script load order, namespaces, storage keys, events, app*.js functional surface, 6-deep ask rebind chain, cloud/CDN findings
+  - docs/MIGRATION_MAP.md: V5->V6 module mapping with phase ownership
+  - Characterization tests: 22 added (bus/storage contracts, context/routing, state/gate); suite 153/153
+- Failed/Skipped Tests: none (153/153 pass; lint legacy findings cataloged, not skipped)
+- Open Defects: none P0-severity confirmed by reviewer. Debt (phase-owned, MIGRATION_MAP): cloud KINDS removal P7, CDN/offline ADR-008 P1/P9, rebind chain P1, forward-refs P1, tsc typing gaps ride P1 migrations
+- Decisions: D1 esbuild range; D2 lint gates (architecture-aware per reviewer); D3 clean.mjs
+- Risks: Windows validation gate OPEN (no Windows env; scripts node-based now, actual Windows run unproven); reviewer round-3 confirmation of round-2 corrections pending; no local model on this box (P7 gate item, not P0)
+- Next Atomic Task: P0 exit review — reviewer confirmation of round-2 lint corrections, then user-visible baseline report, then V5.1 tag if gate passes
+- Exit Gate: PENDING (all P0 line-items done with evidence; awaiting reviewer round-3 confirmation + Windows gate decision which needs user's machine or stays open with exception)
