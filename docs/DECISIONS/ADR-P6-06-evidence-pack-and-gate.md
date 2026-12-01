@@ -19,3 +19,13 @@ The pack carries: request and spec version, plan version, model profile, changed
 - The gate's no-inconclusive/not-run/error clause is waived per kind by a valid waiver.
 - "Apply anyway" is the V5 instance of the waiver (reason required, recorded, tree-bound; a waiver only via the helper endpoint, else an unverified write with the reason). `forge.gate==='off'` records gate not-run.
 - User-initiated export of manifest, artifacts and hashes. One real end-to-end re-run proves repeatability.
+
+## Slice 6 as built (builder's calls, not the user's words)
+- Modules (additive, `packages/quality/`): `tree.js` (tree hash), `waiver.js`, `gate.js` (`qualityGate`, `extendPlan`, `v5GateToResult`, `applyAnywayRecord`, `runWithRepeats`), `pack.js` (`buildPack`, `createPackStore`, `exportPack`); `scripts/p6-evidence.mjs` writes repo-level packs to `docs/TEST_EVIDENCE/P6/`.
+- The three slice-5 kinds are required by rule through `extendPlan` (secret scan always; dependency when a package.json or requirements.txt exists outside vendored paths; static patterns when a covered source file exists), each with a required check id, so a V5 gate pass cannot stand in for the static scan. Slice 3's `buildTestPlan` is unchanged.
+- The gate never trusts the pack's own tree hash: the caller passes the current one, and an unavailable one fails. Any waiver in the pack that does not validate fails the gate. A valid waiver lifts only the blocking of its own check id; the result keeps its state and the label reads `verified (waived: ...)`.
+- With no injected helper approval channel no waiver is accepted. The helper endpoint itself is verified on the user's device, not here.
+- Pack storage is proven against an injected key-value adapter; an IndexedDB adapter is NOT written or proven (no browser path in this phase). Refusals, not truncation, at the per-pack cap; oldest completed pack dropped first; open runs never dropped.
+- Redaction: output, argv and findings are redacted before hashing and storage; the log hash covers the redacted text. A final per-value check with the shipped P2 redactor refuses a pack that still holds a secret-shaped value (bare 64-hex digests are skipped, a stated gap). The redactor has no version number, so the pack records a label that says so.
+- Artifacts without a stored path are refused (the writer from slice 4 is required).
+- Not done in slice 6: app9's gate button and the `forge.gate` read are not rewired (V5 unchanged); no UI for the Quality and Delivery screen; no in-app caller of the pack builder.

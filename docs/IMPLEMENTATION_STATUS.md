@@ -161,3 +161,6 @@ Browser scenario runner, real Chrome adapter in the Node harness (playwright-cor
 
 ## P6 slice 5
 Secret scan (reusing P2 redact unchanged), fixture policy with recorded allowlist entries, offline dependency hygiene, static risk patterns, Node read path. Not claimed: no secret means none exists; no vulnerability claim without a local advisory list; plan and gate wiring is slice 6; Windows deferred (EXCEPTION-001).
+
+## P6 slice 6
+Evidence pack, waiver, quality gate (ADR-P6-06): tree hash, waiver validation with an injected helper approval channel (none = no waiver), `qualityGate` over an extended plan that requires secret scan, dependency and static checks by rule, V5 gate and "Apply anyway" as pure rules, repeat-runs knob (default off), pack builder with redaction before hashing and a final secret check, pack store with caps and retention against an injected adapter, user-initiated export, repo evidence writer. Q3, Q7, Q8, Q10, Q13 move from planned to defended-when-invoked, each with its limit in docs/QUALITY_MODEL.md. Not done: app9 is not rewired, no IndexedDB adapter, no UI, no helper endpoint proof (user's device). The gate and pack are computed in-page and forgeable by hostile project code (Q9). Windows deferred (EXCEPTION-001).
