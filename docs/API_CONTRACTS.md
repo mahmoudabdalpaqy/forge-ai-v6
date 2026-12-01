@@ -185,6 +185,9 @@ The V5 store (`core/forge-state.js`, plus `state.ide` from
 `STATE_KEYS` lists exactly these, and a test asserts the list equals the live
 runtime's keys.
 
+Ownership is an **owner per key plus a writers allowlist**: one primary owner per
+key, and optionally extra modules explicitly allowed to write that key.
+
 - `createOwnershipRegistry({ owners, writers })`
   - `owners`: owner -> keys it owns (one owner per key; two owners for one key
     throws `E_CONFLICT` at construction).
@@ -220,9 +223,12 @@ when the facade is installed and the plain V5 setter when it is not:
 | `app9.js` (checkpoint revert, held patch apply) | files | patches |
 | `brain/brains-ui.js`, `brain/brain-manager.js` (brain write/delete/seed) | files | brain |
 
-`tests/architecture/state-write-path.test.js` fails the build if a new direct
-`Forge.state.set*`/`replaceFiles` call appears outside the setter definition in
-`app.js` and the documented fallback in `editor/editor-state.js`.
+`tests/architecture/state-write-path.test.js` (with `scripts/state-write-scan.mjs`)
+fails the build if a new direct state write appears: setter calls outside the
+`app.js` definition and the documented `editor-state` fallback, property writes
+not in `tests/architecture/state-write-path.baseline.txt`, or whole-namespace
+aliasing (`const S = Forge.state`). It is a convention check, not a proof: it
+cannot see a dynamic access built from strings at runtime.
 
 Not covered yet, stated so it is not mistaken for done: 14 direct property
 assignments to state fields remain ungated (`Forge.state.cfg = ...`,
