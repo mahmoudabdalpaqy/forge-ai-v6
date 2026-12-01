@@ -22,9 +22,15 @@ const M = [
   ['an unknown mode reads as online', EG, "? value : 'local-only';", "? value : 'online-only';"],
   ['a throwing store reads as online', EG, "  } catch {\n    return 'local-only';", "  } catch {\n    return 'online-only';"],
   ['an unrecorded tool is run', GR, 'if (!record) {', 'if (false) {'],
-  ['the wrapped fetch is not installed on the registry', GR, "if (typeof tools.configure === 'function') tools.configure({ fetch: toolFetch });", ''],
+  ['the wrapped fetch is not installed on the registry', GR, "tools.configure({ fetch: toolFetch });", "/* not installed */"],
   ['a swallowed refusal loses the egress code', GR, "const code = deniedHere() ? 'E_TOOL_EGRESS_DENIED' : (result.code || 'E_TOOL_FAILED');", "const code = result.code || 'E_TOOL_FAILED';"],
-  ['a thrown failure is not classed as a tool failure', GR, "'E_TOOL_FAILED',\n          error", "'E_MODEL_FAILED',\n          error"],
+  ['a thrown failure is not classed as a tool failure', GR, "|| deniedHere() ? 'E_TOOL_EGRESS_DENIED' : 'E_TOOL_FAILED',", "|| deniedHere() ? 'E_TOOL_EGRESS_DENIED' : 'E_MODEL_FAILED',"],
+  ['an unrecognised mode opens the network at the fetch', EG, "const mode = requested === 'fallback-online' || requested === 'online-only' ? requested : 'local-only';", "const mode = requested || 'local-only';"],
+  ['an unrecognised mode opens the network at the guarded run', GR, "const mode = NETWORK_MODES.includes(i.mode) ? i.mode : 'local-only';", "const mode = i.mode || 'local-only';"],
+  ['the previous registry fetch is not restored', GR, "      if (configured) tools.configure({ fetch: previous });", "      /* left installed */"],
+  ['a swallowed refusal counts as success', GR, "if (deniedHere() && !(result && result.ok === false)) {", 'if (false) {'],
+  ['guarded runs are no longer serialised', GR, "return serial(() => runOnce(id, args, ctx));", "return runOnce(id, args, ctx);"],
+  ['a redirect off the record is handed to the tool', EG, "if (landed && landed !== host && !hosts.includes(landed)) {", 'if (false) {'],
 ];
 
 const out = [];

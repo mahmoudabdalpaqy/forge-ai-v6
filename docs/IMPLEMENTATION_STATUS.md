@@ -414,9 +414,17 @@ sentence that is not in the tree. Slices 10(a)-(d), each with its own gate and r
   runs in fallback-online and is refused in local-only with zero fetches; evil.test refused at the fetch; a tool failure does
   not move the port's onlineFailures/onlineCount and emits no model:online-failed, with the contrast case that a real online
   failure does. Mutation table `scripts/mutations/p7-slice10b.mjs`: 12/12 killed.
-- NOT proved: this is a library plus tests; nothing in the page calls `createGuardedTools` yet (wiring is 10(d)). `fetch` follows
-  redirects, so a listed host that redirects elsewhere is not caught at this layer. A tool doing socket work outside the
-  fetch it is given is not covered. The record's host list is only as complete as its derivation.
+- 10(b) r1 (reviewer's three findings): the mode is normalised INSIDE `createToolFetch` and `createGuardedTools` (anything that
+  is not exactly fallback-online or online-only is local-only, so a typo or a different case cannot open the network); the
+  registry's previous fetch is read with `configure({})` and restored in a `finally`, so a direct `registry.run` after a guarded
+  run is never judged by the last tool's record; a tool that swallows the refusal and returns ok:true comes back as
+  E_TOOL_EGRESS_DENIED with its id. Two consequences worth naming: guarded runs are SERIALISED (V5's registry holds one
+  configured context, so overlapping runs would judge each other's fetch - the cost is one tool at a time through this path),
+  and a response whose `url` lands on a host outside the record is refused rather than handed to the tool (`redirect-off-record`),
+  which closes the redirect limit for the ANSWER but cannot recall the request that already left.
+- NOT proved: this is a library plus tests; nothing in the page calls `createGuardedTools` yet (wiring is 10(d), and 10(d) must
+  use the `configure` seam - a per-call `ctx.fetch` is ignored by V5). A record pins a host, not a port. A tool doing socket
+  work outside the fetch it is given is not covered. The record's host list is only as complete as its derivation.
 
 ### Slice 9c review close (verbatim from the reviewer, relayed by main; supersedes the r3-1 paragraph)
 

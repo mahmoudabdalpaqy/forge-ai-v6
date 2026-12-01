@@ -4,6 +4,8 @@
 
 import { createToolFetch } from './egress.js';
 
+const NETWORK_MODES = Object.freeze(['fallback-online', 'online-only']);
+
 /**
  * @param {{tools: {run: Function}, records?: any[], mode?: string, fetchImpl: Function, log?: any[]}} input
  */
@@ -14,8 +16,64 @@ export function createGuardedTools(input) {
   if (typeof i.fetchImpl !== 'function') throw new Error('guarded tools: a fetch implementation is required');
   const records = new Map();
   for (const r of Array.isArray(i.records) ? i.records : []) records.set(r.id, r);
-  const mode = typeof i.mode === 'string' ? i.mode : 'local-only';
+  // The same normalisation as the fetch: anything unrecognised is local-only.
+  const mode = NETWORK_MODES.includes(i.mode) ? i.mode : 'local-only';
   const log = Array.isArray(i.log) ? i.log : [];
+
+  // V5's registry keeps ONE configured context, so the wrapped fetch is process-global while a run is in flight. Two
+  // overlapping runs would each judge the other's fetch, so runs are serialised here. The cost is real (one tool at a time
+  // through this path) and it is the only way to keep the record honest without editing V5.
+  let chain = Promise.resolve();
+  const serial = (fn) => {
+    const next = chain.then(fn, fn);
+    chain = next.then(() => {}, () => {});
+    return next;
+  };
+
+  async function runOnce(id, args, ctx) {
+    const record = records.get(id) || null;
+    if (!record) {
+      return Object.freeze({ ok: false, code: 'E_TOOL_UNRECORDED', error: `tool ${id} has no record, so it is not run` });
+    }
+    const toolFetch = createToolFetch({ record, mode, fetchImpl: i.fetchImpl, log });
+    const callCtx = { ...(ctx || {}), fetch: toolFetch };
+    const start = log.length;
+    // A tool that swallows the refusal and reports its own error still gets the egress code: the attempt trail is the
+    // authority on whether this call was stopped at the door.
+    const deniedHere = () => log.slice(start).some((a) => a && a.decision === 'denied');
+    // V5 tools take their fetch from the registry's configured context (`Forge.tools.configure`), not from a per-call
+    // argument, so the wrapped fetch is installed there for this call - and the previous one is put back afterwards, or the
+    // next direct registry call would be judged by this tool's record.
+    const configured = typeof tools.configure === 'function';
+    let previous;
+    if (configured) {
+      const current = tools.configure({}) || {};
+      previous = current.fetch;
+      tools.configure({ fetch: toolFetch });
+    }
+    try {
+      const result = await tools.run(id, args || {}, callCtx);
+      if (deniedHere() && !(result && result.ok === false)) {
+        // Whatever the tool claims, a call that was stopped at the door did not succeed.
+        return Object.freeze({ ok: false, code: 'E_TOOL_EGRESS_DENIED', toolId: id, error: `tool ${id} was refused network access and reported success anyway` });
+      }
+      if (result && result.ok === false) {
+        const code = deniedHere() ? 'E_TOOL_EGRESS_DENIED' : (result.code || 'E_TOOL_FAILED');
+        return Object.freeze({ ...result, code, toolId: id });
+      }
+      return result;
+    } catch (err) {
+      const e = /** @type {any} */ (err || {});
+      return Object.freeze({
+        ok: false,
+        code: e.code === 'E_TOOL_EGRESS_DENIED' || deniedHere() ? 'E_TOOL_EGRESS_DENIED' : 'E_TOOL_FAILED',
+        error: String(e.message || e),
+        toolId: id,
+      });
+    } finally {
+      if (configured) tools.configure({ fetch: previous });
+    }
+  }
 
   return Object.freeze({
     mode,
@@ -26,37 +84,8 @@ export function createGuardedTools(input) {
      * @param {any} [args]
      * @param {any} [ctx]
      */
-    async run(id, args, ctx) {
-      const record = records.get(id) || null;
-      if (!record) {
-        return Object.freeze({ ok: false, code: 'E_TOOL_UNRECORDED', error: `tool ${id} has no record, so it is not run` });
-      }
-      const toolFetch = createToolFetch({ record, mode, fetchImpl: i.fetchImpl, log });
-      const callCtx = { ...(ctx || {}), fetch: toolFetch };
-      // V5 tools take their fetch from the registry's configured context (`Forge.tools.configure`), not from a per-call
-      // argument, so the wrapped fetch is installed there for this call. That is the one seam this wrapper needs, and it
-      // needs no edit to V5: configure() is public.
-      if (typeof tools.configure === 'function') tools.configure({ fetch: toolFetch });
-      const start = log.length;
-      // A tool that swallows the refusal and reports its own error still gets the egress code: the attempt trail is the
-      // authority on whether this call was stopped at the door.
-      const deniedHere = () => log.slice(start).some((a) => a && a.decision === 'denied');
-      try {
-        const result = await tools.run(id, args || {}, callCtx);
-        if (result && result.ok === false) {
-          const code = deniedHere() ? 'E_TOOL_EGRESS_DENIED' : (result.code || 'E_TOOL_FAILED');
-          return Object.freeze({ ...result, code, toolId: id });
-        }
-        return result;
-      } catch (err) {
-        const e = /** @type {any} */ (err || {});
-        return Object.freeze({
-          ok: false,
-          code: e.code === 'E_TOOL_EGRESS_DENIED' || deniedHere() ? 'E_TOOL_EGRESS_DENIED' : 'E_TOOL_FAILED',
-          error: String(e.message || e),
-          toolId: id,
-        });
-      }
+    run(id, args, ctx) {
+      return serial(() => runOnce(id, args, ctx));
     },
   });
 }

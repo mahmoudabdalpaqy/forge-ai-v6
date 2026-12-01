@@ -32,7 +32,10 @@ export function createToolFetch(input) {
   if (typeof i.fetchImpl !== 'function') throw new Error('tool egress: a fetch implementation is required');
   const record = i.record || null;
   const toolId = record && typeof record.id === 'string' ? record.id : '(unknown)';
-  const mode = typeof i.mode === 'string' ? i.mode : 'local-only';
+  // Normalised HERE, not by the caller: anything that is not exactly one of the two network modes is local-only, so a typo,
+  // a different case or a value from an older build cannot open the network. toolMode stays the reader of the stored setting.
+  const requested = typeof i.mode === 'string' ? i.mode : '';
+  const mode = requested === 'fallback-online' || requested === 'online-only' ? requested : 'local-only';
   const log = Array.isArray(i.log) ? i.log : [];
   const hosts = record && record.egress && Array.isArray(record.egress.hosts) ? record.egress.hosts : [];
   const needs = !!(record && record.egress && record.egress.needs === true);
@@ -53,7 +56,15 @@ export function createToolFetch(input) {
       throw denial('E_TOOL_EGRESS_DENIED', `tool ${toolId} may reach ${hosts.join(', ') || 'nothing'}, not ${host || '(no host)'}`);
     }
     log.push({ ...attempt, decision: 'allowed' });
-    return i.fetchImpl(url, init);
+    const response = await i.fetchImpl(url, init);
+    // A record pins a host, not a port, and it does not stop a redirect: the request left, and the bytes may come from a host
+    // the record never named. The answer is refused rather than handed to the tool.
+    const landed = response && typeof response.url === 'string' && response.url ? hostOf(response.url) : '';
+    if (landed && landed !== host && !hosts.includes(landed)) {
+      log.push({ ...attempt, decision: 'denied', reason: 'redirect-off-record', landedAt: landed });
+      throw denial('E_TOOL_EGRESS_DENIED', `tool ${toolId} asked ${host}, which redirected to ${landed}; that host is not in the record, so the answer is refused`);
+    }
+    return response;
   };
 }
 

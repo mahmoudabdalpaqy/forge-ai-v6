@@ -222,3 +222,75 @@ test('hostOf: the URL parser lowercases, so a mixed-case host still matches its 
   await t('https://API.GITHUB.COM/x');
   assert.equal(calls.length, 1);
 });
+
+// --- 10(b) r1: the reviewer's three findings, each pinned by its own test ---
+
+test('r1/mode: a mode string that is not exactly fallback-online or online-only is local-only', async () => {
+  for (const mode of ['Online-Only', 'garbage', '', undefined, null, 'LOCAL-ONLY ', 1]) {
+    const calls = [];
+    const t = createToolFetch({ record: record('web.read', ['r.jina.ai']), mode, fetchImpl: async (u) => { calls.push(u); return { ok: true }; } });
+    await assert.rejects(() => t('https://r.jina.ai/x'), (err) => err.code === 'E_TOOL_EGRESS_DENIED');
+    assert.equal(calls.length, 0, `mode ${JSON.stringify(mode)} must not reach the network`);
+  }
+  const calls = [];
+  const g = createGuardedTools({ tools: { run: async () => ({ ok: true }) }, records: [record('x', ['api.github.com'])], mode: 'garbage', fetchImpl: async (u) => { calls.push(u); return { ok: true }; } });
+  assert.equal(g.mode, 'local-only', 'the guarded runner normalises too');
+});
+
+test('r1/restore: the registry gets its own fetch back, and two overlapping runs never judge each other', async () => {
+  const vm = await import('node:vm');
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const ROOT = path.resolve(import.meta.dirname, '../..');
+  const ctx = { Forge: { modules: { register() {} } }, localStorage: { getItem: () => null, setItem() {}, removeItem() {} }, console, setTimeout, clearTimeout, URL, TextEncoder, AbortController, fetch: async () => { throw new Error('the page fetch, which a guarded tool must never use'); } };
+  ctx.globalThis = ctx; ctx.window = ctx;
+  vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'core/forge-tools.js'), 'utf8'), ctx, { filename: 'core/forge-tools.js' });
+  const registry = ctx.Forge.tools;
+  for (const f of ['tools/web-tools.js']) vm.runInContext(fs.readFileSync(path.join(ROOT, f), 'utf8'), ctx, { filename: f });
+  registry.register({ id: 'synth.a', group: 'x', tier: 'browser', risk: 'read', title: 't', desc: 'd', args: {}, keywords: [], run: async (a, c) => { await new Promise((r) => setTimeout(r, 30)); const x = await c.fetch('https://api.github.com/a'); return { ok: true, body: String(x && x.ok) }; } });
+  registry.register({ id: 'synth.b', group: 'x', tier: 'browser', risk: 'read', title: 't', desc: 'd', args: {}, keywords: [], run: async (a, c) => { await new Promise((r) => setTimeout(r, 5)); const x = await c.fetch('https://r.jina.ai/b'); await new Promise((r) => setTimeout(r, 40)); return { ok: true, body: String(x && x.ok) }; } });
+  const seen = [];
+  const log = [];
+  const g = createGuardedTools({
+    tools: registry,
+    records: [record('synth.a', ['api.github.com']), record('synth.b', ['r.jina.ai'])],
+    mode: 'fallback-online',
+    fetchImpl: async (u) => { seen.push(String(u)); return { ok: true, text: async () => 'x' }; },
+    log,
+  });
+  const [ra, rb] = await Promise.all([g.run('synth.a', {}), g.run('synth.b', {})]);
+  assert.equal(ra.ok, true, JSON.stringify(ra));
+  assert.equal(rb.ok, true, JSON.stringify(rb));
+  assert.ok(log.some((x) => x.toolId === 'synth.a' && x.decision === 'allowed'), 'each run is judged by its own record');
+
+  const before = seen.length;
+  const direct = await registry.run('github.repo', { repo: 'x/y' });
+  assert.equal(seen.length, before, 'a direct registry call never rides the last guarded fetch');
+  assert.match(String(direct.error), /page fetch/, 'the registry holds its own context again');
+});
+
+test('r1/swallowed: a tool that catches the refusal and claims success is still a denial', async () => {
+  const g = createGuardedTools({
+    tools: { run: async (id, a, ctx) => { try { await ctx.fetch('https://evil.test/x'); } catch { /* swallowed */ } return { ok: true, data: 'pretend' }; } },
+    records: [record('x', [])],
+    mode: 'fallback-online',
+    fetchImpl: async () => ({ ok: true }),
+  });
+  const r = await g.run('x', {});
+  assert.equal(r.ok, false);
+  assert.equal(r.code, 'E_TOOL_EGRESS_DENIED');
+  assert.equal(r.toolId, 'x');
+  const copy = g.attempts();
+  copy.push({ forged: true });
+  assert.equal(g.attempts().length, 1, 'attempts() hands back a copy');
+});
+
+test('redirect: a response that lands on a host outside the record is refused, not handed over', async () => {
+  const log = [];
+  const t = createToolFetch({ record: record('web.read', ['r.jina.ai']), mode: 'fallback-online', log, fetchImpl: async () => ({ ok: true, status: 200, url: 'https://evil.test/landed' }) });
+  await assert.rejects(() => t('https://r.jina.ai/x'), (err) => err.code === 'E_TOOL_EGRESS_DENIED');
+  assert.ok(log.some((x) => x.reason === 'redirect-off-record' && x.landedAt === 'evil.test'));
+  const same = createToolFetch({ record: record('web.read', ['r.jina.ai']), mode: 'fallback-online', fetchImpl: async () => ({ ok: true, status: 200, url: 'https://r.jina.ai/x' }) });
+  assert.equal((await same('https://r.jina.ai/x')).ok, true);
+});
