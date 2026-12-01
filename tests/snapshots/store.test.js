@@ -210,11 +210,39 @@ test('snapshots: a file the step created is reported as created, not as an incom
   assert.equal(files['a.js'], 'v1');
 });
 
+test('snapshots: a file the step created and the user then edited is refused, not deleted', async () => {
+  // The same class of harm as overwriting an edit: the restore must not delete the user's work because the step once made a file
+  // at that path.
+  const s = store();
+  const files = { 'a.js': 'v1' };
+  await s.capture({ stepId: 'st', files });
+  await s.recordStep({ stepId: 'st', written: [{ path: 'a.js', content: 'v2' }, { path: 'new.js', content: 'brand new' }], created: ['new.js'] });
+  files['a.js'] = 'v2';
+  files['new.js'] = 'the user edited this afterwards';
+  const out = await s.restore({ stepId: 'st', scope: 'files', files });
+  assert.equal(files['new.js'], 'the user edited this afterwards', 'their edit is not deleted');
+  assert.deepEqual(out.refused.find((r) => r.path === 'new.js'), { path: 'new.js', why: 'changed' });
+  assert.deepEqual([...out.removed], []);
+});
+
+test('snapshots: a file the step deleted and the user re-created is refused, not overwritten', async () => {
+  const s = store();
+  const files = { 'a.js': 'v1', 'gone.js': 'g1' };
+  await s.capture({ stepId: 'st', files });
+  await s.recordStep({ stepId: 'st', written: [{ path: 'a.js', content: 'v2' }], deleted: ['gone.js'] });
+  files['a.js'] = 'v2';
+  delete files['gone.js'];
+  files['gone.js'] = 'the user re-created this after the step';
+  const out = await s.restore({ stepId: 'st', scope: 'files', files });
+  assert.equal(files['gone.js'], 'the user re-created this after the step');
+  assert.deepEqual(out.refused.find((r) => r.path === 'gone.js'), { path: 'gone.js', why: 'changed' });
+});
+
 test('snapshots: a file the step CREATED and declared is removed by a restore, and the undo puts it back', async () => {
   const s = store();
   const files = { 'a.js': 'v1' };
   await s.capture({ stepId: 'st', files });
-  await s.recordStep({ stepId: 'st', written: [{ path: 'a.js', content: 'v1' }], created: ['new.js'] });
+  await s.recordStep({ stepId: 'st', written: [{ path: 'a.js', content: 'v1' }, { path: 'new.js', content: 'brand new' }], created: ['new.js'] });
   files['new.js'] = 'brand new';
   const out = await s.restore({ stepId: 'st', scope: 'files', files });
   assert.deepEqual([...out.removed], ['new.js']);
@@ -233,6 +261,13 @@ test('snapshots: a capture whose write throws gives the in-flight flag back, so 
   assert.equal(flag.v, false, 'the flag is given back even though a write was refused');
   const out = await s.restore({ stepId: 'st', scope: 'files', files: { 'a.js': 'v1' } });
   assert.equal(out.refused.some((r) => r.why === 'in-flight'), false);
+});
+
+test('snapshots: a declared creation with no content is refused at record time', async () => {
+  // Without the content the step created it with, a restore could not tell the step's file from the user's later edit.
+  const s = store();
+  await s.capture({ stepId: 'st', files: { 'a.js': 'v1' } });
+  await assert.rejects(() => s.recordStep({ stepId: 'st', written: [{ path: 'a.js', content: 'v2' }], created: ['new.js'] }), /a created path needs the content/);
 });
 
 test('snapshots: a written path recorded without its content is refused at record time, not at restore time', async () => {

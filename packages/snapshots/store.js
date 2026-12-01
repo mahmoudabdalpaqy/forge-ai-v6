@@ -184,6 +184,12 @@ export function createSnapshotStore(input) {
       const written = Array.isArray(r.written) ? r.written : [];
       const deleted = Array.isArray(r.deleted) ? r.deleted : [];
       const created = Array.isArray(r.created) ? r.created : [];
+      // A declared creation needs its written hash as well: without it a restore could not tell the step's file from the user's
+      // later edit, and would have to guess whether deleting it is undoing the step or destroying their work.
+      const writtenPaths = new Set(written.map((w) => String(w && w.path ? w.path : w)));
+      for (const c of created) {
+        if (!writtenPaths.has(String(c))) throw err('E_NO_HASH', `snapshots: a created path needs the content it was created with (${String(c)})`);
+      }
       const writtenEntries = written.map((w) => {
         const path = String(w && w.path ? w.path : w);
         const sha = typeof w === 'object' && w ? (typeof w.content === 'string' ? hash(w.content) : w.sha256) : null;
@@ -255,9 +261,14 @@ export function createSnapshotStore(input) {
         const writtenMap = new Map(((snapshot.written) || []).map((w) => [w.path, w.sha256]));
         const deletedSet = new Set(snapshot.deleted || []);
         const createdSet = new Set(snapshot.created || []);
-        // A file the step CREATED is removed by a restore: undoing a creation is deleting the file.
+        // A file the step CREATED is removed by a restore: undoing a creation is deleting the file - but only while it is still
+        // exactly what the step created. A file the user edited after the step is their work, and it is refused, not deleted.
         for (const path of createdSet) {
-          if (Object.prototype.hasOwnProperty.call(files, path)) actions.push({ path, content: null });
+          if (!Object.prototype.hasOwnProperty.call(files, path)) continue;
+          const currentSha = hash(typeof files[path] === 'string' ? files[path] : String(files[path] ?? ''));
+          const stepWrote = writtenMap.get(path);
+          if (stepWrote && currentSha === stepWrote) actions.push({ path, content: null });
+          else refused.push({ path, why: 'changed' });
         }
         const targets = [...new Set([...writtenMap.keys(), ...deletedSet])].sort();
         for (const path of targets) {
@@ -279,8 +290,9 @@ export function createSnapshotStore(input) {
           }
           if (currentSha === entry.sha256) continue; // already where the copy is
           const stepWrote = writtenMap.get(path);
-          if (stepWrote && currentSha !== stepWrote) { refused.push({ path, why: 'changed' }); continue; }
-          if (!stepWrote && !deletedSet.has(path)) { refused.push({ path, why: 'changed' }); continue; }
+          // Restore only what the step itself left behind. Anything else on disk now - the user's edit of a file the step wrote,
+          // or a file the step deleted that the user then re-created with their own content - is a later change: refused.
+          if (!stepWrote || currentSha !== stepWrote) { refused.push({ path, why: 'changed' }); continue; }
           const blob = await db.get('blobs', entry.sha256);
           if (!blob) { refused.push({ path, why: 'not-captured' }); continue; }
           actions.push({ path, content: blob.text });
@@ -309,8 +321,10 @@ export function createSnapshotStore(input) {
           writtenForBefore.push({ path: a.path, content: beforeFiles[a.path] });
           deletedForBefore.push(a.path);
         } else if (!had) {
-          // The restore recreates a file: undoing that removes it again.
+          // The restore recreates a file: undoing that removes it again. Its content is recorded too, so the undo can prove the
+          // file is still what the restore created before it deletes it.
           createdForBefore.push(a.path);
+          writtenForBefore.push({ path: a.path, content: a.content });
         } else {
           // The restore writes a value: undoing that puts the value the restore left behind back.
           writtenForBefore.push({ path: a.path, content: a.content });

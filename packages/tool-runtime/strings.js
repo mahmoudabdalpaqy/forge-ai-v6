@@ -69,6 +69,7 @@ export const MESSAGES = Object.freeze({
     'snap.refused.changed': 'الملف ده اتغيّر بعد النسخة، فسِبناه',
     'snap.refused.deleted': 'الملف ده اتمسح بعد النسخة، فمش هنجيبه تاني',
     'snap.refused.created': 'الملف ده اتعمل جوه الخطوة نفسها، فسِبناه',
+    'snap.removed': 'اتشال {count} ملف كانت الخطوة عملتهم',
     'snap.incomplete': 'النسخة دي مش كاملة: {paths}',
     'snap.dropped': 'اتشال من المحادثة {count} رسالة',
 
@@ -123,6 +124,7 @@ export const MESSAGES = Object.freeze({
     'snap.refused.changed': 'this file changed after the copy, so it was left alone',
     'snap.refused.deleted': 'this file was deleted after the copy, so it is not being brought back',
     'snap.refused.created': 'this file was created by the step itself, so it was left alone',
+    'snap.removed': '{count} files the step created were removed',
     'snap.incomplete': 'this copy is incomplete: {paths}',
     'snap.dropped': '{count} messages were removed from the conversation',
 

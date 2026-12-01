@@ -47,9 +47,21 @@ restore({ stepId, scope, files, conversation }) -> { restored: [...], refused: [
   the step being restored - recreating a file the user deleted on purpose is the same class of harm as overwriting an edit. A
   path the copy holds that is gone now and that the step never touched is reported the same way: the restore does not bring it
   back, and it says so rather than leaving a person to wonder why their deleted file stayed deleted.
-- The step's own writes are recorded (`recordStep({stepId, written, deleted})`) with the hash of what the step wrote, so a
-  restore can tell three cases apart: the file is still exactly what the step left (safe to restore), it is already back at the
-  snapshot (nothing to do), or it changed AGAIN after the step (the user's edit - refused).
+- The step's own writes are recorded (`recordStep({stepId, written, deleted, created})`) with the hash of what the step wrote,
+  so a restore can tell three cases apart: the file is still exactly what the step left (safe to restore), it is already back at
+  the snapshot (nothing to do), or it changed AGAIN after the step (the user's edit - refused). A written path with no content is
+  refused at record time (`E_NO_HASH`): without the hash the third case cannot be told from the first, and every restore would
+  refuse the file as `changed` forever.
+- **A file the step created, and did not declare, is reported as `created` and left alone** - not as an incomplete copy: the copy
+  is complete, and saying "incomplete" would point at the wrong problem.
+- **A declared creation is removed by a restore, but only while it is still what the step created.**
+  `recordStep({..., created: [path]})` says "this step made this file", and undoing a creation is deleting the file. Before
+  deleting, the restore compares the file's hash with the hash the step wrote: equal -> removed and reported in `removed`;
+  different -> the user edited it afterwards, so it is refused as `changed` and kept. A declared creation must carry its content
+  in `written` too (`E_NO_HASH` otherwise), because without it the comparison is a guess.
+- **A file the step deleted and the user re-created is refused as `changed`, not overwritten.** One rule covers both cases: a
+  present path whose current content is neither the copy's nor what the step wrote is a later change, and the restore leaves it
+  and says so.
 - `conversation`: the transcript is cut back to the boundary recorded at the step, keeping the user's own messages and
   dropping the step's model output. The boundary is the message id the step started at, so the cut is exact, not heuristic.
   The cut must leave V5 consistent: `forge.hist` (the chat history V5 reads and saves) and `forge.snaps` (V5's own undo
@@ -82,6 +94,7 @@ New string keys in the existing table (plain words, both languages):
 - `snap.refused.changed`: `الملف ده اتغيّر بعد النسخة، فسِبناه` / `this file changed after the copy, so it was left alone`
 - `snap.incomplete`: `النسخة دي مش كاملة: {paths}` / `this copy is incomplete: {paths}`
 - `snap.dropped`: `اتشال من المحادثة {count} رسالة` / `{count} messages were removed from the conversation`
+- `snap.removed`: `اتشال {count} ملف كانت الخطوة عملتهم` / `{count} files the step created were removed`
 - `snap.refused.deleted`: `الملف ده اتمسح بعد النسخة، فمش هنجيبه تاني` / `this file was deleted after the copy, so it is not being brought back`
 
 ## 4. Decisions taken (reviewer's recommendations, adopted)
@@ -105,12 +118,25 @@ New string keys in the existing table (plain words, both languages):
 - `snapshots: the oldest snapshot is dropped with a reason when the store is full`
 - `snapshots: a conversation restore that cannot update both arrays restores neither`
 - `snapshots: a boundary that is no longer in the transcript is refused, not approximated`
+- `snapshots: a file the step created is reported as created, not as an incomplete copy, and left alone`
+- `snapshots: a file the step CREATED and declared is removed by a restore, and the undo puts it back`
+- `snapshots: a file the step created and the user then edited is refused, not deleted`
+- `snapshots: a file the step deleted and the user re-created is refused, not overwritten`
+- `snapshots: a capture whose write throws gives the in-flight flag back, so the next restore is not refused forever`
+- `snapshots: a written path recorded without its content is refused at record time, not at restore time`
+- `snapshots: a declared creation with no content is refused at record time`
+- `snapshots: restore both ...` asserts the CONTENT the undo puts back, not only that the restore ran
 
 ## 6. Mutations
 Content stored per entry instead of per hash; the changed-file check dropped; the deleted-path rule turned into "recreate";
 the cap turned into a silent truncation; a quota failure turned into a throw; the conversation boundary replaced by "drop the
 last message"; `forge.hist`/`forge.snaps` left untouched by a conversation restore; the dropped-ids record removed; the
-pre-restore capture removed.
+pre-restore capture removed; a refused write thrown instead of recorded; the in-flight guard removed; a conversation restore
+running with no undo stack to update; an unknown boundary approximated instead of refused; a path deleted after the copy that the
+step never touched left unreported; the pre-restore copy taken from the state after the change; the restore not recorded on its
+own copy; a created file reported as an incomplete copy; a declared creation not removed; a failed capture keeping the in-flight
+flag; a written path recorded with no hash; a created path removed without checking it is still the step's file; a re-created
+path overwritten instead of refused; a declared creation accepted with no content.
 
 ## 7. Effort
 Two slices: (a) the store, capture and the three scopes with an in-memory IndexedDB double that can be made to fail a quota;
