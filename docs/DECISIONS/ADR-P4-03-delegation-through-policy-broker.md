@@ -41,5 +41,11 @@ target, and the deliverable is NOT met until each one exists:
 2. every exported path that can write a file (the manager's workspace bridge included) is enumerated and asserted the same;
 3. a deliberate bypass probe: a call that goes straight to a registered tool implementation fails, proving the
    enumeration actually bites.
-A tool that is registered but unreachable through the broker is a defect to report, not a tool to leave alone. Until 1-3
-exist and the wiring is live, `docs/IMPLEMENTATION_STATUS.md` says "not met" and no close wording may say otherwise.
+A tool that is registered but unreachable through the broker is a defect to report, not a tool to leave alone.
+
+Status 2026-12-01 (slice 5, tag p4-slice5): steps 1 and 3 now exist as tests that bite - every registered tool id resolves
+a decision at runtime, and a live bypass probe proves a refused call never reaches the implementation; step 2 exists for
+the tool modules by discovery from index.html, and for the manager's workspace bridge only as a source tripwire. The
+wiring (core/forge-broker.js) is behind the forge.broker.enforce flag and OFF by default, so the deliverable is still NOT
+met in the shipped configuration. Until the flag is on by default with per-tool permissions granted, the status doc says
+"not met" and no close wording may say otherwise.

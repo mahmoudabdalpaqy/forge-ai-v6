@@ -1,3 +1,9 @@
+// P4 slice 5: is every tool call actually decided by the Policy Broker, or is that only claimed?
+// Three things are measured here, and none of them is a hand-written list of what to look at:
+//   1. the tool entry points are DISCOVERED from index.html, so a new tool module cannot slip in unnoticed;
+//   2. every tool id the registry actually holds at runtime resolves a broker decision (per-id, not a count);
+//   3. a live bypass probe: with the broker switched on and nothing granted, a registered tool's own implementation
+//      must not run. A text scan is kept for the manager's workspace bridge, and its limit is stated where it is used.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -5,43 +11,108 @@ import path from 'node:path';
 import { createForgeRuntime } from '../helpers/fixtures.js';
 
 const ROOT = path.resolve(import.meta.dirname, '../..');
-const MODULES = ['core/forge-tools.js', 'tools/game-tools.js', 'tools/pc-tools.js', 'tools/web-tools.js'];
 const BASELINE = path.join(ROOT, 'tests/architecture/tool-broker-baseline.txt');
+const INDEX_HTML = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 
-/**
- * The detector: does this source ask the Policy Broker before it can run a tool? It looks for the guard the app exposes
- * (Forge.brain.permissions) - the one decision source P4 is meant to route every tool through.
- * @param {string} source
- */
-const asksBroker = (source) => /Forge\.brain\.permissions|brain\.permissions\.(authorize|grant|check)/.test(source);
+/** Every script the app loads that can register or run a tool, discovered from index.html itself. */
+const discoveredModules = () => [...INDEX_HTML.matchAll(/<script[^>]+src="([^"]+)"/g)]
+  .map((m) => m[1])
+  .filter((f) => f === 'core/forge-tools.js' || f === 'core/forge-broker.js' || /^tools\/[^/]+\.js$/.test(f));
 
-/**
- * @param {string[]} modules
- * @returns {{ module: string, asksBroker: boolean }[]}
- */
-const scan = (modules) => modules.map((m) => ({ module: m, asksBroker: asksBroker(fs.readFileSync(path.join(ROOT, m), 'utf8')) }));
-
-test('P4 adapter: the detector bites - it flags a tool path that asks the broker and one that bypasses it', () => {
-  assert.equal(asksBroker('const ok = Forge.brain.permissions.authorize({ brainId, permission });'), true);
-  assert.equal(asksBroker('if (!Forge.brain.permissions.check(brainId, "files.write")) return;'), true);
-  assert.equal(asksBroker('function run(a){ return fetch(a.url); } // no guard here'), false);
-  const bypass = "register({ id: 'x.write', tier: 'browser', risk: 'write', group: 'g', run: (a) => writeFile(a) });";
-  assert.equal(asksBroker(bypass), false, 'a direct tool implementation with no guard is reported as a bypass');
+test('P4 slice 5: the tool entry points are discovered from index.html, so a new module fails until it is accounted for', () => {
+  const found = discoveredModules();
+  assert.ok(found.includes('core/forge-tools.js'), 'the registry itself is discovered');
+  assert.ok(found.includes('core/forge-broker.js'), 'the broker wrapper is discovered');
+  const baseline = fs.readFileSync(BASELINE, 'utf8').split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
+  assert.deepEqual(found, baseline, 'a tool entry point was added or removed: route it through the broker, then update tests/architecture/tool-broker-baseline.txt');
 });
 
-test('P4 adapter: every registered tool id is enumerable, and the broker coverage matches the recorded baseline', () => {
+test('P4 slice 5: every registered tool id resolves a broker decision at runtime, one by one', () => {
   const rt = createForgeRuntime();
   try {
-    const ids = JSON.parse(JSON.stringify(rt.run('Forge.tools.all().map(function (t) { return t.id; })')));
-    assert.ok(Array.isArray(ids) && ids.length > 0, 'the app registers tools');
-    const rows = scan(MODULES);
-    assert.equal(rows.length, MODULES.length);
-    const covered = rows.filter((r) => r.asksBroker).length;
-    console.log(`tool-broker coverage: ${covered} of ${rows.length} tool modules ask the Policy Broker; ${ids.length} tools registered`);
-    const current = rows.map((r) => `${r.module} ${r.asksBroker ? 'yes' : 'no'}`).join('\n');
-    const baseline = fs.readFileSync(BASELINE, 'utf8').split('\n').filter((l) => l && !l.startsWith('#')).join('\n');
-    assert.equal(current, baseline, 'tool entry points and their broker coverage must match tests/architecture/tool-broker-baseline.txt');
-  } finally {
-    rt.destroy();
-  }
+    const F = rt.ctx.Forge;
+    const ids = F.tools.all().map((t) => t.id);
+    assert.ok(ids.length > 0, 'the app registers tools');
+    assert.equal(new Set(ids).size, ids.length, 'tool ids are unique');
+    const CODES = new Set(['E_BROKER_UNKNOWN_TOOL', 'E_BROKER_NO_GUARD', 'E_BROKER_NO_PERMISSION', 'E_BROKER_GUARD_THREW', 'E_BROKER_DENIED']);
+    const undecided = [];
+    const noPermission = [];
+    for (const id of ids) {
+      const d = F.broker.decide(id);
+      if (!d || typeof d.allowed !== 'boolean') { undecided.push(id); continue; }
+      if (!d.allowed && !CODES.has(d.code)) undecided.push(id);
+      if (d.allowed && typeof d.permission !== 'string') undecided.push(id);
+      if (!F.broker.permissionFor(id)) noPermission.push(id);
+    }
+    assert.deepEqual(undecided, [], 'every tool id must resolve a broker decision');
+    assert.deepEqual(noPermission, [], 'every tool id must map to a permission');
+    const allowed = ids.filter((id) => F.broker.decide(id).allowed).length;
+    console.log(`broker coverage: ${ids.length} tool ids, each resolves a decision; ${allowed} allowed under the default-deny policy`);
+  } finally { rt.destroy(); }
+});
+
+test('P4 slice 5: a live bypass probe - with the broker on and nothing granted, a tool implementation must not run', async () => {
+  const rt = createForgeRuntime();
+  try {
+    const F = rt.ctx.Forge;
+    let ran = 0;
+    F.tools.register({ id: 'probe.write', group: 'test', tier: 'browser', risk: 'write', run: () => { ran += 1; return 'wrote'; } });
+    // Off by default: the wrapper passes straight through, so V5 behaviour is unchanged.
+    assert.equal(F.broker.enforcing(), false);
+    const passthrough = await F.tools.run('probe.write', {});
+    assert.equal(passthrough.ok, true);
+    assert.equal(ran, 1);
+    // On, with nothing granted: the call is refused and the implementation is never reached.
+    rt.ctx.localStorage.setItem(F.broker.flag, 'on');
+    assert.equal(F.broker.enforcing(), true);
+    const blocked = await F.tools.run('probe.write', {});
+    assert.equal(blocked.ok, false);
+    assert.equal(blocked.code, 'E_BROKER_DENIED');
+    assert.match(blocked.error, /blocked by the policy broker/);
+    assert.equal(ran, 1, 'a refused call must not reach the tool implementation');
+    // An unknown tool is refused too, with its own code.
+    const unknown = await F.tools.run('probe.nope', {});
+    assert.equal(unknown.code, 'E_BROKER_UNKNOWN_TOOL');
+    // Granted for the broker's own identity, the same call goes through again.
+    const granted = F.brain.permissions.grantPermission(F.broker.deciderBrainId, 'file.write', { actor: 'system' });
+    assert.equal(granted.ok, true);
+    const allowed = await F.tools.run('probe.write', {});
+    assert.equal(allowed.ok, true);
+    assert.equal(ran, 2);
+  } finally { rt.destroy(); }
+});
+
+test('P4 slice 5: no guard in the runtime means no tool call, and a throwing guard is a refusal', () => {
+  const rt = createForgeRuntime();
+  try {
+    const F = rt.ctx.Forge;
+    rt.ctx.localStorage.setItem(F.broker.flag, 'on');
+    assert.equal(F.broker.decide('probe.x').code, 'E_BROKER_UNKNOWN_TOOL');
+    const saved = F.brain.permissions;
+    F.brain.permissions = undefined;
+    const noGuard = F.broker.decide('github.repo');
+    assert.equal(noGuard.allowed, false);
+    assert.equal(noGuard.code, 'E_BROKER_NO_GUARD');
+    F.brain.permissions = { authorize: () => { throw new Error('guard exploded'); } };
+    const threw = F.broker.decide('github.repo');
+    assert.equal(threw.allowed, false);
+    assert.equal(threw.code, 'E_BROKER_GUARD_THREW');
+    // A guard answer that is truthy but not ok:true is a refusal, never an allow.
+    F.brain.permissions = { authorize: () => ({ ok: 'yes' }) };
+    assert.equal(F.broker.decide('github.repo').allowed, false);
+    F.brain.permissions = saved;
+  } finally { rt.destroy(); }
+});
+
+test('P4 slice 5: the manager workspace bridge is a second file path, and its guard is a text check (limit stated)', () => {
+  // The manager bridge is not loaded in this runtime (brain/brain-manager.js is not among the scripts index.html loads
+  // here), so this is a source check, not a behavioural one: writeFile and deleteFile must each call the guard.
+  const src = fs.readFileSync(path.join(ROOT, 'brain/brain-manager.js'), 'utf8');
+  const writeStart = src.indexOf('writeFile(brainId, filePath');
+  const write = src.slice(writeStart, src.indexOf('deleteFile(brainId', writeStart));
+  const delStart = src.indexOf('deleteFile(brainId, filePath');
+  const del = src.slice(delStart, delStart + 1200);
+  assert.match(write, /Forge\.brain\.permissions\.authorize\(/, 'the bridge writeFile must ask the guard');
+  assert.match(del, /Forge\.brain\.permissions\.authorize\(/, 'the bridge deleteFile must ask the guard');
+  // A text match is not proof the guard sits on the only path through; it is a tripwire that fires if the call is removed.
 });
