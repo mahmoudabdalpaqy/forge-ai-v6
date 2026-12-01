@@ -11,8 +11,16 @@ const mkCounts = (kind, total, passed, failed, skipped, todo = 0) => ({ total, p
 // A test line is a LEAF unless it is directly preceded by deeper lines (node prints children before their parent).
 // A leaf at depth 0 named like a source file is the FILE's own entry: ok = the file registered no test (counted as
 // nothing), not ok = the file failed to load (counted as one failed unit).
-const FILE_ENTRY = /^\S+\.(?:[cm]?[jt]s|[jt]sx)$/;
-export function parseNodeTap(output) {
+// Review r1 B1: a path may contain spaces ("test files/a.test.js"). node prints a "# Subtest: <name>" header for EVERY test
+// and every file entry alike (real output, fixtures node-space-dir-empty), so headers cannot tell them apart. What can:
+//  - when the caller knows the test files (`opts.testFiles`, relative paths from the materialised tree), an entry is a file
+//    entry iff its name is one of them, and a test titled "app.js" stays a test;
+//  - otherwise a path-like name (spaces allowed) ending in a source extension is TREATED as a file entry. That direction is
+//    the safe one: a real test with such a title is under-counted (inconclusive), never an empty file over-counted (false pass).
+const FILE_ENTRY = /^[^\s/\\][^/\\]*(?:[/\\][^/\\]+)*\.(?:[cm]?[jt]s|[jt]sx)$/;
+export function parseNodeTap(output, opts = {}) {
+  const known = Array.isArray(opts.testFiles) ? new Set(opts.testFiles.map((f) => String(f).replace(/\\/g, '/'))) : null;
+  const isFileEntry = (name) => (known ? known.has(name.replace(/\\/g, '/')) : FILE_ENTRY.test(name));
   const problems = [];
   const findings = [];
   const entries = [];
@@ -40,7 +48,7 @@ export function parseNodeTap(output) {
     const isParent = i > 0 && entries[i - 1].depth > e.depth;
     if (isParent) return;
     leaves += 1;
-    if (e.depth === 0 && FILE_ENTRY.test(e.name) && !e.directive) {
+    if (e.depth === 0 && isFileEntry(e.name) && !e.directive) {
       if (e.ok) { emptyFiles.push(e.name); return; }
       loadErrors.push(e.name); failed += 1; return;
     }
@@ -101,13 +109,16 @@ export function parsePyUnittest(output) {
   const detail = (ok && ok[1]) || (bad && bad[1]) || '';
   const failed = grab(detail, 'failures') + grab(detail, 'errors');
   const skipped = grab(detail, 'skipped');
+  // setUpClass / setUpModule errors are reported OUTSIDE "Ran N" (real output: "Ran 0 tests" + "FAILED (errors=1)"): never fewer units than the failures and skips reported
+  const units = Math.max(total, failed + skipped + grab(detail, 'unexpected successes'));
   const expectedFail = grab(detail, 'expected failures');
   const unexpected = grab(detail, 'unexpected successes');
   if (expectedFail || unexpected) findings.push({ kind: 'unittest-expected-failures', message: `expected failures=${expectedFail}, unexpected successes=${unexpected} (counted as passed / failed respectively)` });
   const failedAll = failed + unexpected;
-  const passed = total - failedAll - skipped;
+  const passed = units - failedAll - skipped;
+  if (units > total) findings.push({ kind: 'unittest-setup-errors', message: `${units - total} error(s) reported outside "Ran ${total}" (setUpClass or setUpModule), counted as failed units` });
   if (passed < 0) problems.push('counts do not add up');
-  return { counts: mkCounts('test', total, Math.max(passed, 0), failedAll, skipped), problems, findings };
+  return { counts: mkCounts('test', units, Math.max(passed, 0), failedAll, skipped), problems, findings };
 }
 
 // ---- tsc (proven against TypeScript 5.x real output; version recorded in the fixtures) -----------------------------
@@ -115,8 +126,16 @@ export function parsePyUnittest(output) {
 // disagreement the judge or this parser calls inconclusive.
 export function parseTsc(output, exitCode) {
   const problems = []; const findings = [];
-  const errors = [...String(output).matchAll(/error TS\d+:/g)].length;
-  if (errors > 0) findings.push({ kind: 'tsc-errors', message: `${errors} TypeScript error(s)` });
+  const codes = [...String(output).matchAll(/error (TS\d+):/g)].map((m) => m[1]);
+  const errors = codes.length;
+  // Review r1 B3: configuration / command-line errors (TS5xxx options, TS6xxx CLI, TS18003 no inputs and its neighbours)
+  // mean tsc checked NO code. They are not a code failure and not a pass: inconclusive, named. TS1xxx are real syntax errors
+  // in the source (fixture tsc-syntax-error: TS1109) and stay failures.
+  const config = codes.filter((c) => /^TS(?:5\d{3}|6\d{3}|180\d{2})$/.test(c));
+  if (errors > 0 && config.length === errors) {
+    return { counts: null, problems: [`tsc could not check any code: configuration error ${[...new Set(config)].join(', ')}`], findings: [{ kind: 'tsc-config-error', message: `configuration error ${[...new Set(config)].join(', ')}: nothing was type-checked` }] };
+  }
+  if (errors > 0) findings.push({ kind: 'tsc-errors', message: `${errors} TypeScript error(s)${config.length ? `, ${config.length} of them configuration errors` : ''}` });
   if (errors > 0 && exitCode === 0) problems.push('error TS lines present but exit code 0 (Q14)');
   if (errors === 0 && exitCode !== 0 && Number.isInteger(exitCode)) problems.push('nonzero exit but no "error TS" line: cannot attribute the failure (Q14)');
   return { counts: mkCounts('typecheck', 1, errors === 0 ? 1 : 0, errors === 0 ? 0 : 1, 0), problems, findings };

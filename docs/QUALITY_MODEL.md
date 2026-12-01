@@ -61,3 +61,6 @@ The Q4 cwd-inside-root check compares normalised paths (separators, `.`, `..`, W
 ## What slice 1 proves, and does not
 Proves: the vocabulary is closed; a hand-written `pass` that the counts do not support is rejected; zero, all-skipped, truncated and disagreeing results never judge as pass; the document gate fails on a phantom test name, a self-declared cannot-defend row, a planned row that cites a test, and ids missing in either direction.
 Does not prove: anything about a real project, a real command's output, parsing, the gate, waivers, the pack on disk, or any V5 behaviour. No P6 row is DEFENDED end to end yet; Q1 and Q5 are defended at the judge only.
+
+## Known ceiling: large TAP suites
+The V5 helper keeps only the first 200 KB of merged output and P6 does not modify it. At about 161 bytes per minimal TAP test (measured by the scale test in `tests/quality/run-check.test.js`; heavier output means fewer), a suite beyond roughly 850 to 1,270 tests loses its summary and is always inconclusive. The reason says the cap was hit. There is no tail window.

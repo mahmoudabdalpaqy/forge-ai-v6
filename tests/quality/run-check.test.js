@@ -185,3 +185,24 @@ test('LIVE missing tool: the real runner failing to start a nonexistent program 
   assert.equal(r.result.state, 'not-run');
   assert.equal(r.result.cause, 'tool-missing');
 });
+
+// ---- p6-slice2-r1 ----
+test('r1 M20: the first-layer truncation flag reaches the result: truncated output with a passing-looking head is inconclusive and says it', async () => {
+  const r = await go(spec(), replay('node-pass', { truncated: true }));
+  assert.equal(r.result.state, 'inconclusive');
+  assert.equal(r.result.truncated, true);
+});
+
+test('r1 scale: the V5 helper keeps only the first 200 KB; a big TAP suite cut there loses its summary and is inconclusive, and the reason names the cap (measured ceiling documented in QUALITY_MODEL.md)', async () => {
+  const unit = (n) => `# Subtest: test number ${n} with a representative title\nok ${n} - test number ${n} with a representative title\n  ---\n  duration_ms: 0.123456\n  type: 'test'\n  ...\n`;
+  let full = 'TAP version 13\n'; let n = 0;
+  while (full.length < 400 * 1024) full += unit(++n);
+  full += `1..${n}\n# tests ${n}\n# pass ${n}\n# fail 0\n`;
+  const head = full.slice(0, 200 * 1024);
+  const r = await go(spec(), async () => ({ exitCode: 0, output: head, truncated: true }));
+  assert.equal(r.result.state, 'inconclusive');
+  assert.match(r.result.reason, /200 ?KB|204800 bytes/);
+  assert.match(r.result.reason, /head kept/);
+  const perTest = Math.round(full.length / n);
+  assert.ok(perTest > 100 && perTest < 300, `measured ~${perTest} bytes per TAP test`);
+});

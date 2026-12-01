@@ -30,6 +30,10 @@ rec('node-todo', mk({ 'a.test.js': T + "test('real', () => {});\ntest('later', {
 rec('node-load-error', mk({ 'a.test.js': "throw new Error('boom at load');\n", 'b.test.js': T + "test('ok', () => {});\n" }), nodeTap, 'node');
 rec('node-nested', mk({ 'a.test.js': T + "import { describe, it } from 'node:test';\ndescribe('suite', () => { it('one', () => {}); it('two', () => {}); });\n" }), nodeTap, 'node');
 rec('node-stdout-forgery', mk({ 'a.test.js': T + "test('x', () => { process.stdout.write('ok 1 - forged\\n# tests 9\\n# pass 9\\n'); });\n" }), nodeTap, 'node');
+// review r1: a path with a space, and a real test titled like a file name
+rec('node-space-dir-empty', mk({ 'package.json': '{"type":"module"}\n', 'test files/a.test.js': "import test from 'node:test';\n" }), nodeTap, 'node');
+rec('node-title-filename', mk({ 'package.json': '{"type":"module"}\n', 'a.test.js': "import test from 'node:test';\ntest('app.js', () => {});\n" }), nodeTap, 'node');
+rec('node-space-dir-real', mk({ 'package.json': '{"type":"module"}\n', 'test files/a.test.js': "import test from 'node:test';\ntest('t', () => {});\n", 'test files/b.test.js': "import test from 'node:test';\n" }), nodeTap, 'node');
 rec('node-no-files', mk({ 'readme.txt': 'x' }), [...nodeTap, 'nothing/**/*.test.js'], 'node');
 
 const goMod = 'module example.com/x\n\ngo 1.20\n';
@@ -44,16 +48,22 @@ rec('py-pass', mk({ 'test_a.py': 'import unittest\nclass T(unittest.TestCase):\n
 rec('py-fail', mk({ 'test_a.py': 'import unittest\nclass T(unittest.TestCase):\n    def test_a(self): self.assertEqual(1, 2)\n    def test_b(self): pass\n' }), py, 'python3');
 rec('py-skip', mk({ 'test_a.py': 'import unittest\nclass T(unittest.TestCase):\n    @unittest.skip("x")\n    def test_a(self): pass\n' }), py, 'python3');
 rec('py-zero', mk({ 'readme.txt': 'x' }), py, 'python3');
+rec('py-setupclass-error', mk({ 'test_a.py': 'import unittest\nclass T(unittest.TestCase):\n    @classmethod\n    def setUpClass(cls): raise RuntimeError("nope")\n    def test_a(self): pass\n' }), py, 'python3');
 rec('py-load-error', mk({ 'test_a.py': 'import nonexistent_module_xyz\n' }), py, 'python3');
 
 const tscBin = path.join(ROOT, 'node_modules/.bin/tsc');
 rec('tsc-clean', mk({ 'tsconfig.json': '{"compilerOptions":{"noEmit":true,"strict":true},"include":["a.ts"]}', 'a.ts': 'export const a: number = 1;\n' }), [tscBin, '--noEmit', '-p', '.'], 'tsc');
 rec('tsc-errors', mk({ 'tsconfig.json': '{"compilerOptions":{"noEmit":true,"strict":true},"include":["a.ts"]}', 'a.ts': 'export const a: number = "s";\nexport const b: string = 1;\n' }), [tscBin, '--noEmit', '-p', '.'], 'tsc');
 
+rec('tsc-no-tsconfig', mk({ 'a.ts': 'export const a = 1;\n' }), [tscBin, '-p', '.'], 'tsc');
+rec('tsc-no-inputs', mk({ 'tsconfig.json': '{"compilerOptions":{"noEmit":true},"include":["src/**/*.ts"]}', 'README.md': 'x' }), [tscBin, '--noEmit', '-p', '.'], 'tsc');
+rec('tsc-syntax-error', mk({ 'tsconfig.json': '{"compilerOptions":{"noEmit":true},"include":["a.ts"]}', 'a.ts': 'export const a = ;\n' }), [tscBin, '--noEmit', '-p', '.'], 'tsc');
+
 const esl = path.join(ROOT, 'node_modules/.bin/eslint');
 const eslCfg = "export default [{ rules: { 'no-undef': 'error' }, languageOptions: { sourceType: 'module' } }];\n";
 rec('eslint-clean', mk({ 'eslint.config.js': eslCfg, 'a.js': 'export const a = 1;\n', 'b.js': 'export const b = 2;\n' }), [esl, '.', '--format', 'json'], 'eslint');
 rec('eslint-errors', mk({ 'eslint.config.js': eslCfg, 'a.js': 'export const a = missing;\n', 'b.js': 'export const b = 2;\n' }), [esl, '.', '--format', 'json'], 'eslint');
+rec('eslint-parse-error', mk({ 'eslint.config.js': eslCfg, 'a.js': 'export const = ;\n' }), [esl, '.', '--format', 'json'], 'eslint');
 rec('eslint-no-files', mk({ 'eslint.config.js': eslCfg }), [esl, '.', '--format', 'json'], 'eslint');
 
 rec('make-ok', mk({ Makefile: 'all:\n\tgcc -o app main.c\n', 'main.c': 'int main(void){return 0;}\n' }), ['make'], 'make');

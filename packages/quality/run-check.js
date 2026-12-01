@@ -5,7 +5,7 @@ import { validateCheckSpec, validateCheckResult, judgeCounts } from './index.js'
 import { parseNodeTap, parseGoJson, parsePyUnittest, parseTsc, parseEslintJson, parseExitOnly, parsePytest, parseCargoTest, parseDotnetTest } from './parsers.js';
 
 const PARSERS = {
-  'node-tap': { evidence: 'real-output', parse: (o) => parseNodeTap(o.text) },
+  'node-tap': { evidence: 'real-output', parse: (o, _s, d) => parseNodeTap(o.text, { testFiles: d.testFiles }) },
   'go-json': { evidence: 'real-output', parse: (o) => parseGoJson(o.text) },
   'py-unittest': { evidence: 'real-output', parse: (o) => parsePyUnittest(o.text) },
   tsc: { evidence: 'real-output', parse: (o) => parseTsc(o.text, o.exitCode) },
@@ -15,6 +15,8 @@ const PARSERS = {
   'unverified-cargo': { evidence: 'unverified-against-real-tool', parse: (o) => parseCargoTest(o.text) },
   'unverified-dotnet': { evidence: 'unverified-against-real-tool', parse: (o) => parseDotnetTest(o.text) },
 };
+/** The V5 helper keeps only the first 200 KB of merged output (LIMITS.maxOut). Measured: see docs/QUALITY_MODEL.md. */
+export const HELPER_OUTPUT_CAP = 200 * 1024;
 export const DEFAULT_ENV_ALLOWLIST = Object.freeze(['PATH', 'HOME', 'CI']);
 
 /** Map what an injected runner may throw to a not-run cause or an error cause. */
@@ -29,7 +31,7 @@ function classifyThrown(e) {
 
 /**
  * @param {any} spec a CheckSpec (validated here: an invalid or out-of-tree spec is refused, nothing starts)
- * @param {{run: (argv: string[], opts: {cwd: string, envAllowlist: string[], timeoutSec: number}) => Promise<{exitCode: number|null, stdout?: string, stderr?: string, output?: string, timedOut?: boolean, killed?: boolean, truncated?: boolean, verdictSurvivedTruncation?: boolean}>, hashFile?: (path: string) => Promise<string|null>, timeoutSec?: number, envAllowlist?: string[]}} deps
+ * @param {{testFiles?: string[], outputCapBytes?: number, run: (argv: string[], opts: {cwd: string, envAllowlist: string[], timeoutSec: number}) => Promise<{exitCode: number|null, stdout?: string, stderr?: string, output?: string, timedOut?: boolean, killed?: boolean, truncated?: boolean, verdictSurvivedTruncation?: boolean}>, hashFile?: (path: string) => Promise<string|null>, timeoutSec?: number, envAllowlist?: string[]}} deps
  */
 export async function runCheck(spec, deps) {
   const base = { id: spec && spec.id, kind: spec && spec.kind, source: spec && spec.source, adapter: spec && spec.adapter };
@@ -59,7 +61,10 @@ export async function runCheck(spec, deps) {
   if (!parser) {
     return done({ state: 'inconclusive', reason: `no parser for this runner (${spec.adapter}): exit ${out.exitCode} cannot be turned into a verdict`, exitCode: out.exitCode, parserEvidence: 'none' });
   }
-  const parsed = parser.parse({ text, exitCode: out.exitCode }, spec);
+  const parsed = parser.parse({ text, exitCode: out.exitCode }, spec, deps);
+  if (out.truncated && parsed.problems.length) {
+    parsed.problems = [`output truncated at the runner's cap (${deps.outputCapBytes || HELPER_OUTPUT_CAP} bytes = 200 KB, head kept; P6 does not modify the V5 helper): the verdict lines were lost, so no verdict can be read (Q5). ${parsed.problems[0]}`];
+  }
   const common = { exitCode: out.exitCode, parserEvidence: parser.evidence, findings: parsed.findings, truncated: !!out.truncated };
   if (parsed.problems.length) {
     return done({ state: 'inconclusive', reason: parsed.problems[0], ...common, counts: parsed.counts || undefined, problems: parsed.problems });

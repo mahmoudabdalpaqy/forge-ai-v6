@@ -150,3 +150,54 @@ test('UNVERIFIED-AGAINST-REAL-TOOL parsers (pytest, cargo, dotnet) read document
   assert.deepEqual([dn.counts.total, dn.counts.passed], [3, 3]);
   assert.ok(parseDotnetTest('x').problems.length);
 });
+
+// ---- p6-slice2-r1 (review findings B1, B2, B3, N1, N2) ----
+test('r1 B1: a test file whose path contains a space is still a file entry - an empty one under "test files/" is zero tests, never a pass (real node output)', () => {
+  const { p, j } = judged('node-space-dir-empty', tap);
+  assert.equal(p.counts.total, 0);
+  assert.equal(j.state, 'inconclusive');
+  assert.match(j.reason, /zero tests executed/);
+  assert.ok(p.findings.some((x) => x.kind === 'empty-test-file' && /test files\/a\.test\.js/.test(x.message)));
+  const mixed = judged('node-space-dir-real', tap);
+  assert.equal(mixed.p.counts.total, 1, 'one real test; the empty spaced file is not a test');
+});
+
+test('r1 N1: with the known test files the parser tells a test titled "app.js" from a file entry; without them it errs toward zero tests (safe direction), never a false pass', () => {
+  const f = fx('node-title-filename');
+  assert.equal(parseNodeTap(f.text, { testFiles: ['a.test.js'] }).counts.total, 1);
+  assert.equal(judgeCounts({ exitCode: 0, counts: parseNodeTap(f.text, { testFiles: ['a.test.js'] }).counts }).state, 'pass');
+  assert.equal(parseNodeTap(f.text).counts.total, 0, 'unknown file list: a file-looking title is under-counted');
+  const e = fx('node-space-dir-empty');
+  assert.equal(parseNodeTap(e.text, { testFiles: ['test files/a.test.js'] }).counts.total, 0);
+});
+
+test('r1 B2: python unittest setUpClass error ("Ran 0" + "FAILED (errors=1)", real output) is a FAIL, not an arithmetic problem', () => {
+  const { p, j } = judged('py-setupclass-error', (f) => parsePyUnittest(f.text));
+  assert.equal(p.counts.failed, 1);
+  assert.equal(j.state, 'fail');
+  assert.ok(p.findings.some((x) => x.kind === 'unittest-setup-errors'));
+});
+
+test('r1 B3: tsc configuration errors (TS5081 no tsconfig, TS18003 no inputs, real output) are inconclusive and named, not a code failure; a real TS1109 syntax error stays a failure', () => {
+  for (const k of ['tsc-no-tsconfig', 'tsc-no-inputs']) {
+    const { p, j } = judged(k, (f) => parseTsc(f.text));
+    assert.equal(j.state, 'inconclusive', k);
+    assert.match(j.reason, /could not check any code: configuration error TS(5081|18003)/);
+    assert.ok(p.findings.some((x) => x.kind === 'tsc-config-error'));
+  }
+  const syn = judged('tsc-syntax-error', (f) => parseTsc(f.text));
+  assert.equal(syn.j.state, 'fail');
+});
+
+test('r1 M12: exit 0 together with parsed failures is inconclusive (contradiction), never pass and never fail', () => {
+  assert.equal(judgeCounts({ exitCode: 0, counts: { total: 2, passed: 1, failed: 1, skipped: 0, todo: 0, unit: 'executed test' } }).state, 'inconclusive');
+});
+
+test('r1 M19: eslint fatalErrorCount (a parse error, real output) fails even when it is the only signal', () => {
+  const f = fx('eslint-parse-error');
+  const out = JSON.parse(f.stdout);
+  assert.ok(out[0].fatalErrorCount >= 1);
+  assert.equal(judgeCounts({ exitCode: f.exitCode, counts: parseEslintJson(f.stdout).counts }).state, 'fail');
+  const forged = JSON.stringify([{ filePath: 'a.js', errorCount: 0, fatalErrorCount: 1, warningCount: 0 }]);
+  assert.equal(judgeCounts({ exitCode: 1, counts: parseEslintJson(forged).counts }).state, 'fail', 'fatalErrorCount alone');
+});

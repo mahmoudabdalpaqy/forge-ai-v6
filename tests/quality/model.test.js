@@ -109,6 +109,7 @@ test('B2: the cwd guard compares normalised paths (dot-dot, Windows separators a
   assert.equal(normalizePath('/../x'), null, 'climbing above the root is refused');
   assert.equal(isInsideRoot('/a', '/a'), true);
   assert.equal(isInsideRoot('/A', '/a/b'), false, 'posix paths stay case-sensitive');
+  assert.equal(isInsideRoot('/', '/etc'), false, 'r1 M10: the filesystem root is never a usable root');
 });
 
 const H = 'a'.repeat(64);
