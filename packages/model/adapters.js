@@ -48,7 +48,9 @@ function transportFailure(res, what) {
 function httpFailure(res, what) {
   if (res && res.status >= 200 && res.status < 300) return null;
   // A 404 on a per-model endpoint means the model is not installed, which is a different thing from an unhealthy daemon.
-  if (res && res.status === 404) return refused('E_MODEL_MISMATCH', `${what}: the daemon does not know that model (HTTP 404)`, { endpoint: res.url });
+  // Only a per-model call can mean "that model is not installed". A 404 on discovery or health means this daemon does not
+  // serve that endpoint at all - a different service holding the port, or an older build - which is unavailable, not a refusal.
+  if (res && res.status === 404 && /^capabilities\(/.test(String(what))) return refused('E_MODEL_MISMATCH', `${what}: the daemon does not know that model (HTTP 404)`, { endpoint: res.url });
   return unavailable('E_HEALTH_FAILED', `${what}: the daemon answered HTTP ${res && res.status}`, { endpoint: res && res.url });
 }
 
@@ -168,6 +170,8 @@ export function createLmStudioAdapter(deps) {
       return {
         ok: true, endpoint: res.url, model,
         capabilities: capabilitiesRecord({
+          // LM Studio's own capability vocabulary is Ollama's ('completion'/'chat'): an array in some future LM Studio vocabulary reads
+          // as a declared absence, which fails closed rather than assuming streaming. Revisit only if LM Studio documents its own list.
           streaming: entry.capabilities && Array.isArray(entry.capabilities) ? { value: entry.capabilities.includes('completion') || entry.capabilities.includes('chat'), source: 'declared' } : undefined,
           tools: entry.capabilities && Array.isArray(entry.capabilities) ? { value: entry.capabilities.includes('tools'), source: 'declared' } : undefined,
           contextWindow: contextWindow ? { value: contextWindow, source: 'declared' } : undefined,

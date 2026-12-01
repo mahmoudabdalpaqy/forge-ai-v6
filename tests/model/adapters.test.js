@@ -175,3 +175,83 @@ test('adapters: an adapter refuses construction without a transport, and its res
     assert.equal(isResult(r), false);
   } finally { await s.close(); }
 });
+
+test('adapters: a 404 on discovery or health is a missing endpoint, not a missing model', async () => {
+  const s = await stub({});
+  try {
+    for (const make of [createOllamaAdapter, createLmStudioAdapter]) {
+      const d = await make({ transport: harness(), baseUrl: s.base }).discover();
+      assert.equal(d.state, 'unavailable', `${make.name}: a daemon that does not serve discovery is unavailable`);
+      assert.equal(d.code, 'E_HEALTH_FAILED');
+      const h = await make({ transport: harness(), baseUrl: s.base }).health();
+      assert.equal(h.state, 'unavailable', `${make.name}: a daemon that does not serve health is unavailable`);
+      assert.equal(h.code, 'E_HEALTH_FAILED');
+      const c = await make({ transport: harness(), baseUrl: s.base }).capabilities('missing');
+      assert.equal(c.state, 'refused', `${make.name}: a per-model 404 still means the model is not installed`);
+      assert.equal(c.code, 'E_MODEL_MISMATCH');
+    }
+  } finally { await s.close(); }
+});
+
+test('adapters: a capability check that passes carries no state of its own', () => {
+  const pass = requireCapabilities({ streaming: { value: true, source: 'declared' } }, ['streaming']);
+  assert.equal(pass.ok, true);
+  assert.equal('state' in pass, false, 'a pass is not a served answer: only the gateway produces those');
+  assert.equal(isResult(pass), false);
+});
+
+test('adapters: LM Studio reads a declared capability array in the vocabulary it speaks', async () => {
+  const s = await stub({ 'GET /v1/models': { data: [
+    { id: 'declares-stream', capabilities: ['completion', 'tools'] },
+    { id: 'declares-tools-only', capabilities: ['tools'] },
+  ] } });
+  try {
+    const a = createLmStudioAdapter({ transport: harness(), baseUrl: s.base });
+    const yes = await a.capabilities('declares-stream');
+    assert.equal(yes.capabilities.streaming.value, true);
+    assert.equal(yes.capabilities.streaming.source, 'declared');
+    assert.equal(yes.capabilities.tools.value, true);
+    const no = await a.capabilities('declares-tools-only');
+    assert.equal(no.capabilities.streaming.value, false, 'a declared absence is a declared false, never a guess');
+    assert.equal(no.capabilities.streaming.source, 'declared');
+    assert.equal(requireCapabilities(no.capabilities, ['streaming']).code, 'E_CAPABILITY_REQUIRED');
+  } finally { await s.close(); }
+});
+
+test('adapters: a base URL with a trailing slash reaches the same path, not a doubled one', async () => {
+  const s = await stub({ 'GET /api/tags': { models: [{ name: 'llama3:8b' }] } });
+  try {
+    const r = await createOllamaAdapter({ transport: harness(), baseUrl: `${s.base}/` }).discover();
+    assert.equal(r.ok, true);
+    assert.deepEqual(r.models.map((m) => m.id), ['llama3:8b']);
+    assert.deepEqual(s.seen, ['GET /api/tags'], 'no //api/tags reached the daemon');
+  } finally { await s.close(); }
+});
+
+test('adapters: a daemon that never answers is cancelled by the timeout, as E_CANCELLED', async () => {
+  const srv = http.createServer(() => {});
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${srv.address().port}`;
+  try {
+    const r = await createOllamaAdapter({ transport: harness(), baseUrl: base, timeoutMs: 80 }).discover();
+    assert.equal(r.code, 'E_CANCELLED', 'the timeout path exists and reaches the transport');
+    assert.equal(r.state, 'refused', 'N4: the adapter cannot tell its own timeout from a caller abort; slice 5 owns the copy');
+  } finally {
+    srv.closeAllConnections();
+    await new Promise((r) => srv.close(r));
+  }
+});
+
+test('adapters: a daemon that answers without a model list is unavailable, not an empty library', async () => {
+  const o = await stub({ 'GET /api/tags': {} });
+  const l = await stub({ 'GET /v1/models': { object: 'list' } });
+  try {
+    const ro = await createOllamaAdapter({ transport: harness(), baseUrl: o.base }).discover();
+    assert.equal(ro.state, 'unavailable');
+    assert.equal(ro.code, 'E_HEALTH_FAILED');
+    assert.match(ro.reason, /without a model list/);
+    const rl = await createLmStudioAdapter({ transport: harness(), baseUrl: l.base }).discover();
+    assert.equal(rl.state, 'unavailable');
+    assert.equal(rl.code, 'E_HEALTH_FAILED');
+  } finally { await o.close(); await l.close(); }
+});
