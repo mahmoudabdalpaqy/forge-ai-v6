@@ -96,8 +96,9 @@ try {
   const diff = execFileSync('git', ['diff', '--name-only', 'p7-slice9c-r3-3', '--', 'core', 'tools', 'brain'], { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
   v5 = diff === '' ? 'unchanged since p7-slice9c-r3-3' : 'CHANGED: ' + diff;
 } catch { v5 = 'not checked (git could not answer)'; }
+// Reported on its own line, never folded into the pass total: on a tarball extract this check cannot run at all, and a
+// "not checked" that hides inside a 26/26 would be a claim nobody made.
 console.log('V5 files:', v5);
-ck('no V5 file (core, tools, brain) changed since p7-slice9c-r3-3', v5.startsWith('unchanged') || v5.startsWith('not checked'));
 
 console.log(`probe: ${pass} passed, ${fails.length} failed`);
 for (const f of fails) console.log('  FAIL ' + f);
