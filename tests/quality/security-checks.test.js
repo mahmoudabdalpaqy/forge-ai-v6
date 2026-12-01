@@ -181,3 +181,105 @@ test('scan: vendored and generated directories (node_modules, dist, .git) are no
   assert.equal(scan.hits.length, 0);
   assert.equal(scan.scanned, 1);
 });
+
+// ---- p6-slice5-r1 (review B1-B4, N1-N9) ----
+test('r1 B1: when nothing was examined the result is inconclusive AND validates (counts total 0, not a full-count pass shape) - secret scan, over-cap, static gate with no covered source', () => {
+  for (const r of [secretScanResult('s', scanSecrets({ files: {} })), secretScanResult('s', scanSecrets({ files: { 'big.js': 'x'.repeat(100) }, maxBytes: 10 })), staticGateResult('g', scanStaticRisks({ files: { 'README.md': 'x' } })), staticGateResult('g', scanStaticRisks({ files: { 'big.js': null }, skipped: [{ path: 'big.js', reason: 'larger than the cap' }] }))]) {
+    assert.equal(r.state, 'inconclusive');
+    assert.equal(r.counts.total, 0);
+    assert.deepEqual(validateCheckResult(r), [], r.reason);
+  }
+});
+
+test('r1 B2: one unreadable file does not abort the read path - it is listed as unreadable and the rest is read', { skip: typeof process.getuid === 'function' && process.getuid() === 0 && 'running as root: chmod 000 does not block reads' }, () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'qro-'));
+  fs.writeFileSync(path.join(root, 'ok.js'), 'export const a = 1;\n');
+  fs.writeFileSync(path.join(root, 'locked.js'), 'x');
+  fs.chmodSync(path.join(root, 'locked.js'), 0);
+  const { files, skipped } = readTreeForScan(root);
+  assert.equal(files['ok.js'], 'export const a = 1;\n');
+  assert.equal(files['locked.js'], null);
+  assert.ok(skipped.some((s) => s.path === 'locked.js' && s.reason === 'unreadable'));
+});
+
+test('r1 B3: dependency findings never print a spec: a token inside a git source or a differing spec reaches no finding', () => {
+  const tok = 'ghp_' + 'A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8';
+  const spec = `git+https://user:${tok}@github.com/x/y.git`;
+  const r = checkDependencies({ files: { 'package.json': pkg({ a: spec, b: '^1.0.0' }), 'package-lock.json': lock({ a: spec, b: `^1.0.0-${tok}` }) } });
+  const res = dependencyResult('d', r);
+  assert.equal(res.state, 'fail');
+  assert.ok(r.findings.some((f) => f.kind === 'unpinned-source') && r.findings.some((f) => f.kind === 'lockfile-inconsistent'));
+  assert.ok(!dump(r).includes(tok) && !dump(res).includes(tok) && !dump(r).includes('github.com/x/y'), 'no spec text anywhere');
+});
+
+test('r1 B4: files that could not be examined reach the result as not-scanned findings with their REAL reason, for all three kinds', () => {
+  const skipped = [{ path: 'link.txt', reason: 'symlink: not followed' }, { path: 'bin.dat', reason: 'binary' }, { path: 'big.js', reason: 'larger than the 10 byte cap' }];
+  const scan = scanSecrets({ files: { 'src/a.js': 'export const a = 1;\n', 'big.js': null }, skipped });
+  const r = secretScanResult('s', scan);
+  assert.equal(r.state, 'pass');
+  for (const [p, why] of [['link.txt', /symlink/], ['bin.dat', /binary/], ['big.js', /cap/]]) assert.ok(r.findings.some((f) => f.kind === 'not-scanned' && f.message.startsWith(p) && why.test(f.message)), p);
+  assert.match(r.reason, /NOT scanned/);
+  const st = staticGateResult('g', scanStaticRisks({ files: { 'src/a.js': 'export const a = 1;\n', 'bigcode.js': null }, skipped: [{ path: 'bigcode.js', reason: 'larger than the 10 byte cap' }] }));
+  assert.equal(st.state, 'pass');
+  assert.ok(st.findings.some((f) => f.kind === 'not-scanned' && /bigcode\.js: larger than/.test(f.message)));
+  assert.match(st.reason, /NOT examined/);
+  const dep = dependencyResult('d', checkDependencies({ files: { 'package.json': pkg({}) }, skipped: [{ path: 'sub/package.json', reason: 'unreadable' }] }));
+  assert.equal(dep.state, 'fail');
+  assert.ok(dep.findings.some((f) => f.kind === 'not-examined'));
+  assert.deepEqual(validateCheckResult(dep), []);
+});
+
+test('r1 N1/N2/N3: ignored entries are reported once, blank actor or reason is refused, a path with .. is never matched by its prefix', () => {
+  const files = { 'src/p.js': `a = "${KEY}"\nb = "${KEY}x"\nc = "${KEY}y"\n` };
+  const s = scanSecrets({ files, allowlist: [entry({ path: 'src/p.js' }), entry({ path: 'src/p.js', actor: 'a', reason: 'r' })] });
+  assert.equal(s.ignoredEntries.length, 1, 'one entry, reported once however many hits');
+  assert.equal(entryApplies(entry({ actor: '   ' }), { path: 'tests/f.js', rule: 'token-or-high-entropy' }).ok, false);
+  assert.equal(entryApplies(entry({ reason: ' \t' }), { path: 'tests/f.js', rule: 'token-or-high-entropy' }).ok, false);
+  assert.equal(isFixturePath('tests/../src/prod.js'), false);
+  assert.equal(entryApplies(entry({ path: 'tests/../src/prod.js' }), { path: 'tests/../src/prod.js', rule: 'token-or-high-entropy' }).ok, false);
+  assert.equal(scanSecrets({ files: { 'tests/../src/prod.js': `a = "${KEY}"\n` }, allowlist: [entry({ path: 'tests/' })] }).hits[0].severity, 'fail');
+});
+
+test('r1 N4/N5: a lockfile whose consistency could not be checked (no packages root) cannot support a pass, and advisories are not claimed matched when nothing could be compared', () => {
+  const v1 = JSON.stringify({ lockfileVersion: 1, dependencies: { a: { version: '9.9.9' } } });
+  const r = checkDependencies({ files: { 'package.json': pkg({ a: '^1.0.0' }), 'package-lock.json': v1 }, advisories: [{ name: 'a', version: '1.0.0', id: 'L' }] });
+  assert.equal(dependencyResult('d', r).state, 'fail');
+  assert.ok(r.findings.some((f) => f.kind === 'lockfile-not-checkable'));
+  assert.ok(r.findings.some((f) => f.kind === 'advisory-list' && /NO lockfile could be compared/.test(f.message)));
+  assert.ok(!r.findings.some((f) => /matched exact installed versions/.test(f.message)));
+});
+
+test('r1 N6: open ranges and indirect sources are flagged: 1.x, 1.*, x.y, workspace:*, npm: aliases, || *; ordinary ^ and ~ ranges are not', () => {
+  const kinds = (spec) => checkDependencies({ files: { 'package.json': pkg({ a: spec }), 'package-lock.json': lock({ a: spec }) } }).findings.map((f) => f.kind);
+  for (const spec of ['1.x', '1.*', '1.2.x', 'x.1', '^1.0.0 || *']) assert.ok(kinds(spec).includes('wildcard-version'), spec);
+  for (const spec of ['workspace:*', 'npm:other@^1.0.0', 'patch:a@1.0.0']) assert.ok(kinds(spec).includes('unpinned-source'), spec);
+  for (const spec of ['^1.2.3', '~1.2', '1.2.3', '>=1.0.0 <2.0.0']) assert.ok(!kinds(spec).some((k) => ['wildcard-version', 'unpinned-source'].includes(k)) || spec.startsWith('>='), spec);
+});
+
+test('r1 N7/N8: more spellings are found (globalThis.eval, vm.runInNewContext, setTimeout("code"), Python exec, PHP eval, Function("...")), and only rules that applied to an examined file count as evaluated', () => {
+  const one = (file, line) => scanStaticRisks({ files: { [file]: line } }).hits.map((h) => h.rule);
+  assert.deepEqual(one('a.js', 'globalThis.eval(x)'), ['eval']);
+  assert.deepEqual(one('a.js', 'vm.runInNewContext(code, ctx)'), ['vm-run']);
+  assert.deepEqual(one('a.js', 'setTimeout("doIt()", 10)'), ['string-timer']);
+  assert.deepEqual(one('a.py', 'exec(code)'), ['py-exec']);
+  assert.deepEqual(one('a.php', 'eval($x);'), ['eval']);
+  assert.deepEqual(one('a.js', 'const f = Function("a", body)'), ['new-function']);
+  assert.deepEqual(one('a.js', 'obj.eval(1); setTimeout(fn, 10); const evaluate = 1; myexec(1)'), []);
+  const js = scanStaticRisks({ files: { 'a.js': 'export const a = 1;\n' } });
+  assert.ok(!js.rules.includes('py-exec') && js.rules.includes('eval'), 'go/php/python-only rules are not evaluated on a JS-only tree');
+  assert.equal(staticGateResult('g', js).counts.total, js.rules.length);
+});
+
+test('r1 N9: the real-path containment check and the maxFiles cap are each pinned', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'qct-'));
+  for (const f of ['a.js', 'b.js', 'c.js', 'd.js']) fs.writeFileSync(path.join(root, f), 'x\n');
+  const out = readTreeForScan(root, { realpath: (p) => (p.endsWith('b.js') ? '/somewhere/else/b.js' : fs.realpathSync(p)) });
+  assert.ok(!('b.js' in out.files), 'a file whose real path leaves the root is not read');
+  assert.ok(out.skipped.some((s) => s.path === 'b.js' && /outside the root/.test(s.reason)));
+  assert.ok('a.js' in out.files);
+  const capped = readTreeForScan(root, { maxFiles: 2 });
+  assert.equal(Object.keys(capped.files).length, 2);
+  assert.ok(capped.skipped.some((s) => /stopped at 2 files/.test(s.reason)));
+  const r = secretScanResult('s', scanSecrets({ files: capped.files, skipped: capped.skipped }));
+  assert.ok(r.findings.some((f) => f.kind === 'not-scanned' && /stopped at 2 files/.test(f.message)), 'the cap reaches the result');
+});

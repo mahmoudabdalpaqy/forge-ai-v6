@@ -16,6 +16,7 @@ const SKIP_DIRS = /(?:^|\/)(?:node_modules|\.git|dist|build|\.forge)(?:\/|$)/;
 /** A fixture/test/example path: the only place a project-declared entry may downgrade a hit. */
 export function isFixturePath(p) {
   const posix = String(p).replace(/\\/g, '/');
+  if (posix.split('/').includes('..')) return false; // review N3: a path that climbs is never judged by its prefix
   return FIXTURE_DIR.test(posix) || FIXTURE_FILE.test(posix.split('/').pop() || '');
 }
 
@@ -57,7 +58,8 @@ export function secretFileReason(p) {
  * endpoint, a later slice) may downgrade anywhere. An entry with no actor or no reason is ignored and reported.
  */
 export function entryApplies(entry, hit) {
-  if (!entry || !entry.actor || !entry.reason || !['project', 'user'].includes(entry.declaredBy)) return { ok: false, why: 'entry has no actor, reason or declaredBy' };
+  if (!entry || !String(entry.actor || '').trim() || !String(entry.reason || '').trim() || !['project', 'user'].includes(entry.declaredBy)) return { ok: false, why: 'entry has no actor, reason or declaredBy' };
+  if (String(entry.path).split('/').includes('..') || hit.path.split('/').includes('..')) return { ok: false, why: 'a path with a .. segment is never matched' };
   const pathOk = entry.path === hit.path || (String(entry.path).endsWith('/') && hit.path.startsWith(entry.path));
   if (!pathOk) return { ok: false, why: 'another path' };
   if (entry.rule !== hit.rule && entry.rule !== '*') return { ok: false, why: 'another rule' };
@@ -66,20 +68,23 @@ export function entryApplies(entry, hit) {
 }
 
 /**
- * @param {{files: Record<string, string|null>, allowlist?: any[], maxBytes?: number}} input files: path -> text (null when not readable)
+ * @param {{files: Record<string, string|null>, skipped?: {path: string, reason: string}[], allowlist?: any[], maxBytes?: number}} input files: path -> text (null when not readable)
  * @returns {{hits: object[], downgrades: object[], notScanned: {path: string, reason: string}[], ignoredEntries: object[], scanned: number, rules: string[]}}
  */
 export function scanSecrets(input) {
   const files = input.files || {};
   const maxBytes = input.maxBytes || SCAN_MAX_BYTES;
   const hits = []; const downgrades = []; const notScanned = []; const ignoredEntries = [];
+  const ignoredSeen = new Set();
+  const why = new Map((input.skipped || []).map((s) => [String(s.path).replace(/\\/g, '/'), s.reason]));
   let scanned = 0;
   const judge = (h) => {
     for (const e of input.allowlist || []) {
       const r = entryApplies(e, h);
       if (r.ok) { downgrades.push({ path: h.path, line: h.line, rule: h.rule, kind: h.kind, actor: e.actor, reason: e.reason, declaredBy: e.declaredBy }); return { ...h, severity: 'warn' }; }
-      if (e && e.path === h.path && r.why.startsWith('a project-declared')) ignoredEntries.push({ path: e.path, rule: e.rule, why: r.why });
-      else if (!e || !e.actor || !e.reason) ignoredEntries.push({ path: e && e.path, rule: e && e.rule, why: r.why });
+      const note = (x) => { const k = `${x.path}|${x.rule}|${x.why}`; if (!ignoredSeen.has(k)) { ignoredSeen.add(k); ignoredEntries.push(x); } };
+      if (e && e.path === h.path && r.why.startsWith('a project-declared')) note({ path: e.path, rule: e.rule, why: r.why });
+      else if (!e || !String(e.actor || '').trim() || !String(e.reason || '').trim()) note({ path: e && e.path, rule: e && e.rule, why: r.why });
     }
     return { ...h, severity: 'fail' };
   };
@@ -89,12 +94,13 @@ export function scanSecrets(input) {
     const reason = secretFileReason(posix);
     if (reason) hits.push(judge({ path: posix, line: 0, rule: 'secret-file', kind: 'SECRET-FILE', detail: reason.split(':')[0] }));
     const text = files[p];
-    if (text === null || text === undefined) { notScanned.push({ path: posix, reason: reason ? 'secret file: detected by name, content not read' : 'not readable' }); continue; }
+    if (text === null || text === undefined) { notScanned.push({ path: posix, reason: why.get(posix) || (reason ? 'secret file: detected by name, content not read' : 'not readable') }); why.delete(posix); continue; }
     if (new TextEncoder().encode(text).length > maxBytes) { notScanned.push({ path: posix, reason: `larger than the ${maxBytes} byte cap: not scanned` }); continue; }
     scanned += 1;
     const ext = posix.includes('.') ? '.' + posix.split('.').pop().toLowerCase() : '';
     for (const h of scanText(text, ext)) hits.push(judge({ path: posix, line: h.line, rule: h.rule, kind: 'CONTENT' }));
   }
+  for (const [p, r] of why) notScanned.push({ path: p, reason: r }); // skipped files that never became an entry (symlinks, binary, stopped)
   return { hits, downgrades, notScanned, ignoredEntries, scanned, rules: [...SCAN_RULES] };
 }
 
@@ -109,9 +115,11 @@ export function secretScanResult(id, scan) {
     ...scan.ignoredEntries.map((e) => ({ kind: 'allowlist-ignored', message: `entry for ${e.path} ignored: ${e.why}` })),
     { kind: 'scan-limit', message: 'pattern-based: no hits does not mean no secrets; values are never recorded' },
   ];
-  const counts = { total: scan.rules.length, passed: scan.rules.length - failedRules.size, failed: failedRules.size, skipped: 0, todo: 0, unit: 'rule evaluated (a rule with hits counts as failed)' };
+  // review B1: when nothing was examined, no rule was evaluated: total 0 (a full-count 'pass' shape would fail the validator and mislead)
+  const examined = scan.scanned > 0 || failing.length > 0;
+  const counts = examined ? { total: scan.rules.length, passed: scan.rules.length - failedRules.size, failed: failedRules.size, skipped: 0, todo: 0, unit: 'rule evaluated (a rule with hits counts as failed)' } : { total: 0, passed: 0, failed: 0, skipped: 0, todo: 0, unit: 'rule evaluated (a rule with hits counts as failed)' };
   const base = { id, kind: 'secret-scan', adapter: 'exit-only', source: 'declared', findings, counts, downgrades: scan.downgrades };
   if (scan.scanned === 0 && failing.length === 0) return { ...base, state: 'inconclusive', exitCode: 0, reason: 'no file was scanned (Q1): nothing was examined' };
   if (failing.length) return { ...base, state: 'fail', exitCode: 1, reason: `${failing.length} secret hit(s) in ${new Set(failing.map((h) => h.path)).size} file(s), values not recorded` };
-  return { ...base, state: 'pass', exitCode: 0, reason: `${scan.scanned} file(s) scanned, no hit (${scan.downgrades.length} downgraded by recorded entries); pattern-based, not proof of no secrets` };
+  return { ...base, state: 'pass', exitCode: 0, reason: `${scan.scanned} file(s) scanned, no hit (${scan.downgrades.length} downgraded by recorded entries${scan.notScanned.length ? `, ${scan.notScanned.length} file(s) NOT scanned, listed in the findings` : ''}); pattern-based, not proof of no secrets` };
 }

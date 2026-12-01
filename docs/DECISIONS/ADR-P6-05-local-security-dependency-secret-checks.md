@@ -23,3 +23,12 @@ A new scan module exports detect-mode matching over the P2 patterns (redact beha
 - `dependency.js`: offline hygiene over package.json with package-lock.json (lockfile present and consistent with the manifest root, no git/http/file/shorthand source, no wildcard or open-ended range) and requirements.txt (pinned with ==). A supplied local advisory list is matched against exact installed versions; without one the result says "no advisory database available: no vulnerability claim is made". Other ecosystems are not covered (inconclusive when nothing supported is found).
 - `static-risk.js`: line-based eval, new Function, TLS verification disabled, shell string built from a variable. Fixture paths downgrade to warn. Not a security review.
 - Not claimed: the P2 patterns miss a secret in no known shape and under no secret-looking name; nothing here says "secure"; no network lookups; the plan does not yet require these kinds (slice 6 wires the gate and the pack).
+
+## Slice 5 r1 (review)
+- Nothing examined now reports counts total 0, so the Q1 inconclusive result validates (secret scan, static gate). Static-gate counts only rules that applied to an examined file.
+- The read path survives an unreadable file (listed as unreadable). `skipped` from the read path flows into all three kinds and appears as a not-scanned (or not-examined) finding with its real reason; a pass states how many files were not scanned. A manifest that could not be read fails the dependency check.
+- Dependency findings carry the dependency name and a source kind only, never a spec.
+- A lockfile whose consistency cannot be checked (no packages root) fails; advisories are not claimed matched when nothing could be compared. Open ranges (1.x, 1.*, x.y, `|| *`) and alias, workspace and patch protocol specs are flagged. `^` and `~` ranges are normal and not flagged.
+- Allowlist: actor and reason are trimmed before the check; a path with a `..` segment is never matched or judged by its prefix; ignored-entry findings are reported once per entry.
+- Static rules gained globalThis.eval, vm.run*, string timers, Python exec, PHP eval, Function("...") without new. Known misses are listed in the file header (aliasing, computed access, strings built elsewhere).
+- Tests pin the real-path containment (an injectable realpath) and the maxFiles cap.
