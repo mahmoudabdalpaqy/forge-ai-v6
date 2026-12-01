@@ -398,7 +398,9 @@ sentence that is not in the tree. Slices 10(a)-(d), each with its own gate and r
 - `tests/tool-runtime/derivation.test.js` compares all 82 records against the live definitions and a hand-written table of
   the 16 network tools and hosts WITHOUT going through `recordFromDefinition`, and fails if a tool carries an http literal
   outside a network call. The reviewer's probe and mutation scripts are committed under `scripts/mutations/p7-slice10a-*`
-  (probe 26/26; table 19/19 killed, including 5 added for the new guards).
+  (probe 26/26; table 19/19 killed, including 5 added for the new guards). Both scripts derive the repo root from their own
+  location, so they run on a fresh extract. Test counts quoted for this tree are from a clean checkout of the tag: npm test =
+  735 tests in 98 files (my first figure, 741/99, came from a working tree that also held the uncommitted 10(b) test file).
 
 ## P7 slice 10(b) - tool egress at the fetch (tag p7-slice10b, not yet reviewed)
 - `packages/tool-runtime/egress.js`: `createToolFetch` gives a tool a fetch that knows its record. local-only refuses every

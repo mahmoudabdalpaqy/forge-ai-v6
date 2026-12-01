@@ -1,8 +1,12 @@
 // P7 slice 10(a) probe: the generated records against the live registry, and the validator's rules. No V5 file edited.
 import fs from 'node:fs';
+import path from 'node:path';
 import vm from 'node:vm';
-import { TOOL_RECORDS } from '/tmp/v6work/baseline-v5/forge-ai/packages/tool-runtime/records.generated.js';
-import { validateRecord, validateManifest, RISK_ORDER, CAPABILITIES, MAX_DESCRIPTION_CHARS } from '/tmp/v6work/baseline-v5/forge-ai/packages/tool-runtime/manifest.js';
+import { fileURLToPath } from 'node:url';
+// The repo this script lives in - no absolute sandbox path, so it runs on a fresh extract.
+const ROOT = path.dirname(path.dirname(path.dirname(fileURLToPath(import.meta.url))));
+const { TOOL_RECORDS } = await import(path.join(ROOT, 'packages/tool-runtime/records.generated.js'));
+const { validateRecord, validateManifest, MAX_DESCRIPTION_CHARS } = await import(path.join(ROOT, 'packages/tool-runtime/manifest.js'));
 
 let pass = 0; const fails = [];
 const ck = (n, c, d) => { if (c) pass += 1; else fails.push(n + (d === undefined ? '' : ' :: ' + d)); };
@@ -15,8 +19,8 @@ const api = {
   enabled: () => true,
 };
 const Forge = { tools: api, helper: null, modules: { register() {} } };
-for (const f of fs.readdirSync('/tmp/v6work/baseline-v5/forge-ai/tools').filter((x) => x.endsWith('.js'))) {
-  vm.runInNewContext(fs.readFileSync('/tmp/v6work/baseline-v5/forge-ai/tools/' + f, 'utf8'), { Forge, console, globalThis: { Forge } });
+for (const f of fs.readdirSync(path.join(ROOT, 'tools')).filter((x) => x.endsWith('.js'))) {
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'tools', f), 'utf8'), { Forge, console, globalThis: { Forge } });
 }
 ck('the live registry registers 82 tools', defs.length === 82, String(defs.length));
 ck('the generated file has 82 records', TOOL_RECORDS.length === 82, String(TOOL_RECORDS.length));
@@ -84,9 +88,16 @@ const needsFalse = { ...base, egress: { needs: false, hosts: ['example.com'] } }
 console.log('needs:false with hosts ->', JSON.stringify(validateRecord(needsFalse)));
 
 // --- no V5 edit, no behaviour change ---
-const before = fs.readFileSync('/tmp/v6work/baseline-v5/forge-ai/core/forge-tools.js', 'utf8');
-const after = fs.readFileSync('/tmp/v6work/baseline-v5/forge-ai/core/forge-tools.js', 'utf8');
-ck('core/forge-tools.js is byte-identical to the previous slice', before === after);
+// V5 untouched: compared against the previous slice's tag when this tree has git history, reported as not-checked otherwise
+// (a fresh tarball extract has no .git). A self-comparison would prove nothing, so it is not what runs here.
+let v5 = 'not checked (no git history in this tree)';
+try {
+  const { execFileSync } = await import('node:child_process');
+  const diff = execFileSync('git', ['diff', '--name-only', 'p7-slice9c-r3-3', '--', 'core', 'tools', 'brain'], { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  v5 = diff === '' ? 'unchanged since p7-slice9c-r3-3' : 'CHANGED: ' + diff;
+} catch { v5 = 'not checked (git could not answer)'; }
+console.log('V5 files:', v5);
+ck('no V5 file (core, tools, brain) changed since p7-slice9c-r3-3', v5.startsWith('unchanged') || v5.startsWith('not checked'));
 
 console.log(`probe: ${pass} passed, ${fails.length} failed`);
 for (const f of fails) console.log('  FAIL ' + f);

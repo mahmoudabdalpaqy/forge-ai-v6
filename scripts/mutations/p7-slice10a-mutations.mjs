@@ -1,8 +1,11 @@
 // P7 slice 10(a) mutation table, judged by the committed tests only.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const ROOT = '/tmp/v6work/baseline-v5/forge-ai';
+// Derived from this file's own location: the table runs on a fresh extract with no absolute paths.
+const ROOT = path.dirname(path.dirname(path.dirname(fileURLToPath(import.meta.url))));
 const MANIFEST = ROOT + '/packages/tool-runtime/manifest.js';
 const GEN = ROOT + '/packages/tool-runtime/records.generated.js';
 const orig = { [MANIFEST]: fs.readFileSync(MANIFEST, 'utf8'), [GEN]: fs.readFileSync(GEN, 'utf8') };
