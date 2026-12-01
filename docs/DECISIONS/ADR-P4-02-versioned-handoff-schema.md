@@ -23,3 +23,19 @@ Claims and evidence are separate arrays.
 - Free-form JSON with a convention: rejected - no validation, no refusal, no proof.
 - Reuse the P3 journal records as handoffs: rejected - the journal is an event log, not a message contract.
 
+## Refinement: validation matrix
+Validation is a matrix, not a shape check. Refused on both ends (send and receive), each with its own typed error:
+- unknown field at any level (refused, never ignored);
+- missing required field; wrong type; empty string where text is required;
+- `schemaVersion` not in the accepted set (one major, additive minors only);
+- `from.brainId` + `from.version` that do not resolve in the registry, or a `from.checksum` that does not match the
+  registry entry (after P4-05);
+- `to.role` that the receiving brain does not declare;
+- `inputs.hashes` missing for an input ref, or a hash that does not match the bytes the receiver reads;
+- `constraints.scopes` wider than the parent envelope's scopes (delegation rule, ADR-P4-03);
+- `constraints.budget` larger than the remaining parent budget;
+- `evidence[]` entry without a `kind` and a `ref`;
+- `requestedAction` outside the receiver's declared capabilities.
+Kept deliberately separate: `claims[]` (what the sender asserts) and `evidence[]` (what supports it), so a reviewer can
+reject a claim while keeping the work, and so an unsupported claim is visible as an empty evidence list rather than
+implied support.

@@ -28,3 +28,9 @@ endpoint axis is recorded as unavailable rather than asserted.
 - Require a second endpoint: rejected for now - it conflicts with strict local-only on a single machine.
 - Ignore independence: rejected - it makes "reviewed" meaningless.
 
+## Refinement: what the result records
+`independence: {instance: 'different'|'same', endpoint: 'different'|'same'|'unavailable', context: 'fresh'|'shared'}`,
+plus `verdict: 'independent'|'self-review'` derived from it. A gate that requires independence accepts only
+`verdict: 'independent'`; with one local endpoint the endpoint axis is recorded as `unavailable`, which is stated in the
+result and in the docs, and is never reported as "independent endpoint". The reviewer receives the envelope only; the
+writer's memory and reasoning are not part of the payload, which is why the schema keeps claims and evidence separate.

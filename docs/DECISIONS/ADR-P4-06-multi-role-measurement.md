@@ -27,3 +27,13 @@ local-model runs belong to the final qualification on the user's device, not to 
 - Anecdotal comparison on one or two tasks: rejected - not measurable.
 - Cloud benchmarking: rejected - strict local-only.
 
+## Refinement: the honesty label and what the stub harness can actually show
+The stub harness proves the harness, not the product: it runs the same task set through the single-agent path and the
+multi-role path against deterministic stub brains and checks that the pipeline produces the expected envelopes, that
+budgets and scopes are respected, that a reviewer's rejection is recorded, and that the report contains the fields below.
+Every result it prints carries the label "harness only, quality NOT measured" in the header and in each row group. It
+cannot show that multi-role output is better; only the final qualification on the user's device with his local model can
+attempt that, and that run reports the same fields plus the model identifiers.
+
+Report fields (both modes): task id, mode, outcome (pass/fail/blocked), defect escapes, findings raised, findings
+accepted, findings rejected, wall time, prompt+completion tokens, harness version, model ids (or "stub").

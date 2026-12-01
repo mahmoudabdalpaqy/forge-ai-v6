@@ -27,3 +27,26 @@ lifecycle state, version, audit hooks - and a test asserts every item for every 
 - Keep the V5 path and never adapt: rejected - the P4 deliverable (measurable collaboration, single policy point)
   cannot be met.
 
+## Refinement: the checklist, grounded in the real contract
+The checklist is not invented; every row is a field the V5 code already enforces, so a dropped property is visible.
+`brain/brain-contract.js` validates `brainType`, `modelRequirements.requiredCapabilities`, `toolRequirements.required` /
+`.optional`, `runtimeRequirements.target` and the capability-to-tool cross-check; `brain/brain-registry.js` keeps, per
+brain id, `{latestVersion, pinnedVersion, disabled, disabledReason, versions}` under the storage key
+`forge.brains.registry`; `brain/brain-manager.js` owns the lifecycle state and the isolated execution context;
+`brain/model-gateway.js` owns the model binding and its no-fallback rule; `brain/permission-guard.js` owns the profile and
+the audit trail.
+
+Per-adapter checklist, one test row each:
+1. `brainType` and capability declarations survive (contract-valid after the round trip).
+2. `toolRequirements.required`/`.optional` survive unchanged (no widening, no dropping).
+3. `runtimeRequirements.target` survives.
+4. Permission profile is identical after the round trip, and the port cannot register a profile itself.
+5. Model binding is identical, and the port cannot introduce a cloud endpoint (gateway's no-fallback rule holds).
+6. Lifecycle state transitions go through the manager, not around it.
+7. Memory isolation: two instances of the same brain do not share a memory object.
+8. Version and (after P4-05) checksum are carried on the port and reported on every invocation.
+9. Audit hooks still fire: an invocation produces the same audit record shape as the direct path.
+10. Parity: the normalized request the gateway receives through the port equals the one the direct path produced for the
+    same envelope and inputs.
+
+Reference brains to cover first, from `brain/reference-brains.js`: architect, frontend, security, QA, reviewer.

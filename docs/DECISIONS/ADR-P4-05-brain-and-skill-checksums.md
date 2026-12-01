@@ -22,3 +22,11 @@ A rollback restores bytes and verifies the hash; a mismatch refuses the rollback
 - Trust the version string: rejected - it is a label, not a proof.
 - Hash at import time only: rejected - it does not pin what actually ran.
 
+## Refinement: where the hash lives
+The hash is computed over the canonical form of the definition (the same canonical contract P3 uses: no ambient
+globals, exotic values refused) and stored per version in the registry record under `forge.brains.registry`, alongside the
+existing `{latestVersion, pinnedVersion, disabled, versions}` shape, so a version label and its bytes are recorded
+together. Skills get the same treatment through `brain/skill-registry.js`. Every envelope that names a brain carries the
+checksum, so a review result is pinned to the exact bytes that produced it. A load whose recomputed hash differs from the
+recorded one is refused with a typed error; a rollback to a version whose bytes do not hash to its recorded value is
+refused rather than silently "restored". Soft-disable stays as it is: `disabled` is a flag, never a delete.
