@@ -224,7 +224,12 @@ nothing else:
 - a non-empty array of strings -> `fail`, one failure per line.
 - an array whose strings are all empty or whitespace -> `inconclusive` (the Python path can return `['']`; an empty output is not
   a failure to fix and not a pass).
-- anything else (not an array, a non-string entry) -> `inconclusive`. Nothing here can produce a pass by accident.
+- anything that is not an array -> `inconclusive`.
+- **A non-string entry inside the array is dropped, and the remaining lines are judged.** `['ERROR a', 42]` is one failure, not
+  an inconclusive result and not two: the app's own check builds these lines from `console.error` and window errors, so a number
+  or an object in the list is noise from a producer bug, not a verdict, and it must not stop the loop from fixing the real line.
+- `['']` and whitespace-only entries are dropped by the same rule, and an array left with nothing is inconclusive (above).
+Nothing here can produce a pass by accident.
 
 **7.2.3 `packages/fixloop/propose.js`** - `createProposer({modelInvoke, parseFiles, files, maxChars = 70_000})`:
 - What it sends: the files the failing lines name (an `ERROR` line that contains a path present in the map), and when no line

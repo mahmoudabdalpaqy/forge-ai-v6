@@ -34,6 +34,17 @@ test('fixloop: an all-empty Python output is inconclusive, not a pass and not a 
   assert.equal(mixed.failures.length, 1);
 });
 
+test('fixloop: a non-string entry is dropped and the rest of the lines are judged', () => {
+  // The app builds these lines from console.error and window errors; a number in the list is a producer bug, not a verdict.
+  const mixed = checkResultFromV5(['ERROR a', 42]);
+  assert.equal(mixed.state, 'fail', 'the real error line is still a failure to fix');
+  assert.equal(mixed.failures.length, 1);
+  assert.equal(mixed.failures[0].message, 'ERROR a');
+  const objects = checkResultFromV5(['ERROR a', { message: 'x' }, null, 'ERROR b']);
+  assert.equal(objects.state, 'fail');
+  assert.deepEqual(objects.failures.map((f) => f.message), ['ERROR a', 'ERROR b']);
+});
+
 test('fixloop: a check that returns something unexpected is inconclusive, not a pass', () => {
   for (const returned of ['ERROR x', 0, {}, [1, 2], [null], [{ message: 'x' }], true]) {
     const r = checkResultFromV5(returned);

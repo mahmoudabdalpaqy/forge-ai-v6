@@ -56,6 +56,7 @@ const M = [
   ['the panel does not draw the fix-loop lines it was handed', PANEL, '  if (offerText || lines.length) {', '  if (offerText) {'],
   ['the app\'s null check is treated as a pass', CHECK, "    return { ...base, state: 'not-run', cause: 'no-command-detected', reason: 'the app cannot check this project' };", "    return { ...base, state: 'pass', reason: 'nothing to check' };"],
   ['an unexpected check shape is treated as a pass', CHECK, '  if (!Array.isArray(returned)) {', '  if (false) {'],
+  ['a non-string entry becomes a failure line of its own', CHECK, "  const lines = returned.filter((x) => typeof x === 'string' && x.trim() !== '');", "  const lines = returned.filter((x) => (typeof x === 'string' ? x.trim() !== '' : true)).map((x) => (typeof x === 'string' ? x : 'unreadable'));"],
   ['an all-empty output is treated as a failure', CHECK, '    if (returned.length) {', '    if (false) {'],
   ['a file too large to send is sent anyway', PROPOSE, '      if (body.length > maxFileChars) {', '      if (false) {'],
   ['a project too large to send is sent anyway', PROPOSE, '      if (total + block.length > maxChars) {', '      if (false) {'],
