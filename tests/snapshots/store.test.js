@@ -1,0 +1,246 @@
+// P7 post-10, idea 3, slice 1: the per-step snapshot store, against an in-memory database that can be made to fail a write the
+// way a browser fails one when the quota is gone. The double is a stand-in for IndexedDB, not a model of it: it stores what it is
+// given, and its failure mode is the one that matters here - a write that throws.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createSnapshotStore, LIMITS, bytesOf } from '../../packages/snapshots/store.js';
+
+/** The database interface the store needs, with a switch for a refused write. */
+function memoryDb() {
+  const data = { blobs: new Map(), snapshots: new Map(), journal: new Map(), meta: new Map() };
+  const state = { failPuts: 0, puts: 0 };
+  return {
+    data,
+    state,
+    async get(store, key) { return data[store].has(key) ? JSON.parse(JSON.stringify(data[store].get(key))) : null; },
+    async put(store, value) {
+      state.puts += 1;
+      if (state.failPuts > 0) { state.failPuts -= 1; throw Object.assign(new Error('QuotaExceededError'), { name: 'QuotaExceededError' }); }
+      data[store].set(value.id, JSON.parse(JSON.stringify(value)));
+      return value.id;
+    },
+    async del(store, key) { data[store].delete(key); },
+    async all(store) { return [...data[store].values()].map((v) => JSON.parse(JSON.stringify(v))); },
+  };
+}
+
+const store = (over) => createSnapshotStore({ db: memoryDb(), now: (() => { let t = 1000; return () => (t += 1); })(), ...(over || {}) });
+
+test('snapshots: two steps that touch the same file store one copy of its content', async () => {
+  const db = memoryDb();
+  const s = createSnapshotStore({ db });
+  const files = { 'app.js': 'let a = 1;', 'index.html': '<html></html>' };
+  await s.capture({ stepId: 'step-1', files });
+  await s.capture({ stepId: 'step-2', files });
+  // One blob per distinct content, not one per entry: two snapshots of two files share them all.
+  assert.equal(db.data.blobs.size, 2, [...db.data.blobs.keys()].join(','));
+  // And two DIFFERENT paths with the same content cost one copy too: the key is the content, not the path.
+  const shared = createSnapshotStore({ db });
+  await shared.capture({ stepId: 'step-3', files: { 'a.js': 'same text', 'b.js': 'same text' } });
+  assert.equal(db.data.blobs.size, 3, 'one copy for the shared content, not one per path');
+  const list = await s.list();
+  assert.equal(list.length, 3);
+  assert.deepEqual(list.map((x) => x.stepId), ['step-1', 'step-2', 'step-3']);
+});
+
+test('snapshots: a file over the per-file cap is recorded as not-captured, never partially stored', async () => {
+  const s = store({ limits: { fileBytes: 10 } });
+  const out = await s.capture({ stepId: 's1', files: { 'big.js': 'x'.repeat(11), 'ok.js': 'y' } });
+  const big = out.entries.find((e) => e.path === 'big.js');
+  assert.equal(big.status, 'not-captured');
+  assert.equal(big.reason, 'file-too-large');
+  assert.equal(big.sha256, null, 'no hash means no copy to restore from');
+  assert.equal(out.status, 'incomplete');
+  assert.equal(out.entries.find((e) => e.path === 'ok.js').status, 'captured');
+});
+
+test('snapshots: filling the store produces a recorded incomplete capture, never a throw', async () => {
+  const db = memoryDb();
+  const s = createSnapshotStore({ db, limits: { snapshotBytes: 20 } });
+  const out = await s.capture({ stepId: 's1', files: { 'a.js': 'x'.repeat(12), 'b.js': 'y'.repeat(12) } });
+  assert.equal(out.status, 'incomplete');
+  assert.equal(out.entries.find((e) => e.path === 'a.js').status, 'captured');
+  assert.equal(out.entries.find((e) => e.path === 'b.js').reason, 'snapshot-cap');
+
+  // And a refused write (the browser's quota) is the same shape, not an exception.
+  const db2 = memoryDb();
+  db2.state.failPuts = 1;
+  const s2 = createSnapshotStore({ db: db2 });
+  const quota = await s2.capture({ stepId: 's2', files: { 'a.js': 'aaa', 'b.js': 'bbb' } });
+  assert.equal(quota.status, 'incomplete');
+  assert.equal(quota.entries.some((e) => e.reason === 'quota'), true);
+});
+
+test('snapshots: restore files returns the touched paths and leaves the untouched ones alone', async () => {
+  const s = store();
+  const files = { 'app.js': 'v1', 'other.js': 'keep me' };
+  await s.capture({ stepId: 'st', files });
+  await s.recordStep({ stepId: 'st', written: [{ path: 'app.js', content: 'v2' }] });
+  files['app.js'] = 'v2';
+  files['other.js'] = 'edited by someone else entirely';
+  const out = await s.restore({ stepId: 'st', scope: 'files', files });
+  assert.deepEqual([...out.restored], ['app.js']);
+  assert.equal(files['app.js'], 'v1');
+  assert.equal(files['other.js'], 'edited by someone else entirely', 'a path the step never wrote is not touched');
+});
+
+test('snapshots: restore refuses a file that changed after the snapshot and restores the rest', async () => {
+  const s = store();
+  const files = { 'a.js': 'v1', 'b.js': 'v1' };
+  await s.capture({ stepId: 'st', files });
+  await s.recordStep({ stepId: 'st', written: [{ path: 'a.js', content: 'v2' }, { path: 'b.js', content: 'v2' }] });
+  files['a.js'] = 'v2';
+  files['b.js'] = 'the user edited this after the step';
+  const out = await s.restore({ stepId: 'st', scope: 'files', files });
+  assert.deepEqual([...out.restored], ['a.js']);
+  assert.deepEqual(out.refused.map((r) => [r.path, r.why]), [['b.js', 'changed']]);
+  assert.equal(files['b.js'], 'the user edited this after the step', 'the user edit is never overwritten');
+});
+
+test('snapshots: a file deleted after the snapshot is refused and reported, not recreated', async () => {
+  const s = store();
+  const files = { 'a.js': 'v1', 'gone.js': 'v1' };
+  await s.capture({ stepId: 'st', files });
+  await s.recordStep({ stepId: 'st', written: [{ path: 'a.js', content: 'v2' }] });
+  files['a.js'] = 'v2';
+  delete files['gone.js'];
+  const out = await s.restore({ stepId: 'st', scope: 'files', files });
+  assert.equal(files['gone.js'], undefined, 'not brought back');
+  assert.deepEqual(out.refused.map((r) => [r.path, r.why]), [['gone.js', 'deleted']]);
+});
+
+test('snapshots: a file the step wrote and the user then deleted is not recreated either', async () => {
+  // The file IS a target of the step, so the deleted-path rule is the only thing standing between the user's deletion and a
+  // file reappearing: a restore must report it, not put it back.
+  const s = store();
+  const files = { 'a.js': 'v1' };
+  await s.capture({ stepId: 'st', files });
+  await s.recordStep({ stepId: 'st', written: [{ path: 'a.js', content: 'v2' }] });
+  delete files['a.js'];
+  const out = await s.restore({ stepId: 'st', scope: 'files', files });
+  assert.equal(files['a.js'], undefined, 'the user deleted it; the restore does not argue');
+  assert.deepEqual(out.refused.map((r) => [r.path, r.why]), [['a.js', 'deleted']]);
+});
+
+test('snapshots: a deletion that is part of the restored step IS recreated', async () => {
+  const s = store();
+  const files = { 'a.js': 'v1', 'gone.js': 'v1' };
+  await s.capture({ stepId: 'st', files });
+  await s.recordStep({ stepId: 'st', written: [], deleted: ['gone.js'] });
+  delete files['gone.js'];
+  const out = await s.restore({ stepId: 'st', scope: 'files', files });
+  assert.deepEqual([...out.restored], ['gone.js']);
+  assert.equal(files['gone.js'], 'v1');
+});
+
+test('snapshots: restore conversation cuts at the recorded boundary and keeps the user own messages', async () => {
+  const s = store();
+  const hist = [
+    { id: 'm1', role: 'user', content: 'build a page' },
+    { id: 'm2', role: 'assistant', content: 'done' },
+  ];
+  await s.capture({ stepId: 'st', files: { 'a.js': 'v1' }, boundary: { messageId: 'm2' } });
+  hist.push({ id: 'm3', role: 'assistant', content: 'step output one' });
+  hist.push({ id: 'm4', role: 'user', content: 'and make it blue' });
+  hist.push({ id: 'm5', role: 'assistant', content: 'step output two' });
+  const snaps = [];
+  const out = await s.restore({ stepId: 'st', scope: 'conversation', conversation: { hist, snaps } });
+  assert.equal(out.ok, true);
+  assert.deepEqual(hist.map((m) => m.id), ['m1', 'm2', 'm4'], 'the cut is exact and the user message survives');
+  assert.equal(out.dropped.count, 2);
+  assert.deepEqual([...out.dropped.ids], ['m3', 'm5']);
+});
+
+test('snapshots: a conversation restore leaves forge.hist and forge.snaps consistent, records what it dropped, and V5 undo still works after it', async () => {
+  const s = store();
+  const hist = [{ id: 'm1', role: 'user', content: 'x' }, { id: 'm2', role: 'assistant', content: 'y' }];
+  const snaps = [{ 'old.js': 'before the previous build' }];
+  await s.capture({ stepId: 'st', files: { 'a.js': 'v1' }, boundary: { messageId: 'm2' } });
+  hist.push({ id: 'm3', role: 'assistant', content: 'step output' });
+  const out = await s.restore({ stepId: 'st', scope: 'conversation', conversation: { hist, snaps } });
+  assert.equal(out.ok, true);
+  // V5's own undo stack got a copy of the state the restore left behind: popping it restores what the restore produced.
+  assert.equal(snaps.length, 2);
+  assert.deepEqual(snaps[snaps.length - 1].map((m) => m.id), ['m1', 'm2']);
+  const popped = snaps.pop();
+  assert.deepEqual(popped.map((m) => m.id), ['m1', 'm2'], 'the top of the undo stack is the restored transcript');
+  const journal = await s.journal();
+  assert.equal(journal.length, 1);
+  assert.equal(journal[0].scope, 'conversation');
+  assert.equal(journal[0].dropped.count, 1);
+});
+
+test('snapshots: restore both is one journaled action, and a restore is itself undoable', async () => {
+  const s = store();
+  const files = { 'a.js': 'v1' };
+  await s.capture({ stepId: 'st', files, boundary: { messageId: 'm1' } });
+  await s.recordStep({ stepId: 'st', written: [{ path: 'a.js', content: 'v2' }] });
+  files['a.js'] = 'v2';
+  const hist = [{ id: 'm1', role: 'user', content: 'x' }, { id: 'm2', role: 'assistant', content: 'y' }];
+  const snaps = [];
+  const out = await s.restore({ stepId: 'st', scope: 'both', files, conversation: { hist, snaps } });
+  assert.equal(out.ok, true);
+  assert.equal(files['a.js'], 'v1');
+  assert.deepEqual(hist.map((m) => m.id), ['m1']);
+  assert.equal(out.before, 'before-restore:st');
+  const before = await s.get('before-restore:st');
+  assert.ok(before, 'the state the restore replaced was captured');
+  // Restoring THAT snapshot brings the pre-restore state back: the restore is undoable the same way.
+  const files2 = { 'a.js': 'v1' };
+  await s.recordStep({ stepId: 'before-restore:st', written: [{ path: 'a.js', content: 'v1' }] });
+  files2['a.js'] = 'v1';
+  const back = await s.restore({ stepId: 'before-restore:st', scope: 'files', files: files2 });
+  assert.equal(back.ok, true);
+});
+
+test('snapshots: nothing is captured or restored while a step is in flight', async () => {
+  let flying = false;
+  const s = store({ inflight: { get: () => flying, set: (v) => { flying = v; } } });
+  const files = { 'a.js': 'v1' };
+  await s.capture({ stepId: 'st', files });
+  await s.recordStep({ stepId: 'st', written: [{ path: 'a.js', content: 'v2' }] });
+  files['a.js'] = 'v2';
+  flying = true;
+  const out = await s.restore({ stepId: 'st', scope: 'files', files });
+  assert.equal(out.ok, false);
+  assert.deepEqual(out.refused.map((r) => r.why), ['in-flight']);
+  assert.equal(files['a.js'], 'v2', 'nothing was touched');
+});
+
+test('snapshots: a conversation restore that cannot update both arrays restores neither', async () => {
+  const s = store();
+  await s.capture({ stepId: 'st', files: { 'a.js': 'v1' }, boundary: { messageId: 'm1' } });
+  await s.recordStep({ stepId: 'st', written: [{ path: 'a.js', content: 'v2' }] });
+  const files = { 'a.js': 'v2' };
+  const hist = [{ id: 'm1', role: 'user', content: 'x' }, { id: 'm2', role: 'assistant', content: 'y' }];
+  // No undo stack to update: a restore that changed the transcript but not V5's snaps would leave them disagreeing.
+  const out = await s.restore({ stepId: 'st', scope: 'both', files, conversation: { hist } });
+  assert.equal(out.ok, false);
+  assert.equal(files['a.js'], 'v2', 'the files were not restored either');
+  assert.equal(hist.length, 2, 'the transcript is untouched');
+});
+
+test('snapshots: a boundary that is no longer in the transcript is refused, not approximated', async () => {
+  const s = store();
+  await s.capture({ stepId: 'st', files: { 'a.js': 'v1' }, boundary: { messageId: 'gone' } });
+  const hist = [{ id: 'm1', role: 'user', content: 'x' }];
+  const out = await s.restore({ stepId: 'st', scope: 'conversation', conversation: { hist, snaps: [] } });
+  assert.equal(out.ok, false);
+  assert.deepEqual(out.refused.map((r) => r.why), ['boundary-missing']);
+  assert.equal(hist.length, 1);
+});
+
+test('snapshots: the oldest snapshot is dropped with a reason when the store is full', async () => {
+  const db = memoryDb();
+  // One 12-byte file per snapshot, and room for two of them.
+  const s = createSnapshotStore({ db, limits: { totalBytes: 24 } });
+  await s.capture({ stepId: 'a', files: { 'x.js': 'a'.repeat(12) } });
+  await s.capture({ stepId: 'b', files: { 'y.js': 'b'.repeat(12) } });
+  const third = await s.capture({ stepId: 'c', files: { 'z.js': 'c'.repeat(12) } });
+  assert.equal(third.dropped.length >= 1, true, 'something was dropped to make room');
+  assert.equal(third.dropped[0].reason, 'total-cap');
+  const list = await s.list();
+  assert.equal(list.some((x) => x.stepId === 'a'), false, 'the oldest went first');
+  assert.equal(list.some((x) => x.stepId === 'c'), true);
+  assert.equal(bytesOf('abc'), 3, 'the caps are counted in UTF-8 bytes');
+});

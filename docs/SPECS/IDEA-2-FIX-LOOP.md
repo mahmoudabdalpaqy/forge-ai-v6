@@ -168,7 +168,7 @@ The table refuses to run on a red baseline: a broken test file makes every mutat
 killed mutation from a broken test proves nothing. (Found the hard way: a syntax error in the new counter test turned a 22/23
 run into a false 23/23.)
 
-## 7. Slice 3 - the loop on the page (spec r3, for review before any code)
+## 7. Slice 3 - the loop on the page (spec r3, build r1 - closed)
 
 Status: BUILT and sent for review (packages/fixloop/check-result.js, propose.js, page.js; the `project.write` tool; the offer
 surface in packages/tool-runtime/panel.js and the mount in core/forge-tools-ui.js). Slices 1 (the loop) and 2 (the counter) are

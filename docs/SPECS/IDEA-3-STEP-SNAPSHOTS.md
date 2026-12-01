@@ -1,6 +1,9 @@
 # Idea 3 - per-step snapshots with split restore (spec, for review before any code)
 
-Status: DRAFT r1, spec only. Nothing here is built.
+Status: slice 1 BUILT (packages/snapshots/store.js: capture, recordStep, restore for files / conversation / both; tests in
+tests/snapshots; mutation table scripts/mutations/p7-post10-snapshots.mjs). Slice 2 - the panel row and the three restore
+buttons - is not built. The IndexedDB adapter for the page is slice 2: slice 1 is proven against an in-memory double whose one
+failure mode is a write that throws, which is the one that matters here.
 Requirement source: main's relay of a research task (2026-12-01 16:47, item 3): "per-step snapshots with split restore
 (files / conversation / both)". Binding user rules: his files stay his (nothing leaves the machine), free only, and V5's
 existing undo must keep working exactly as it does.
@@ -39,9 +42,14 @@ restore({ stepId, scope, files, conversation }) -> { restored: [...], refused: [
 - A snapshot is taken before the step's writes, so restoring step N returns the project to how it was when N began.
 
 ### 3.2 Split restore, three named scopes
-- `files`: every path the step touched goes back to its captured content. A path the snapshot does not hold is left alone.
-  A path that was DELETED after the snapshot is **refused and reported, not recreated**, unless that deletion is part of the
-  step being restored - recreating a file the user deleted on purpose is the same class of harm as overwriting an edit.
+- `files`: every path the step wrote or deleted goes back to its captured content. A path the snapshot does not hold is left
+  alone. A path that was DELETED after the snapshot is **refused and reported, not recreated**, unless that deletion is part of
+  the step being restored - recreating a file the user deleted on purpose is the same class of harm as overwriting an edit. A
+  path the copy holds that is gone now and that the step never touched is reported the same way: the restore does not bring it
+  back, and it says so rather than leaving a person to wonder why their deleted file stayed deleted.
+- The step's own writes are recorded (`recordStep({stepId, written, deleted})`) with the hash of what the step wrote, so a
+  restore can tell three cases apart: the file is still exactly what the step left (safe to restore), it is already back at the
+  snapshot (nothing to do), or it changed AGAIN after the step (the user's edit - refused).
 - `conversation`: the transcript is cut back to the boundary recorded at the step, keeping the user's own messages and
   dropping the step's model output. The boundary is the message id the step started at, so the cut is exact, not heuristic.
   The cut must leave V5 consistent: `forge.hist` (the chat history V5 reads and saves) and `forge.snaps` (V5's own undo
@@ -92,7 +100,11 @@ New string keys in the existing table (plain words, both languages):
 - `snapshots: a conversation restore leaves forge.hist and forge.snaps consistent, records what it dropped, and V5's undo still works after it`
 - `snapshots: restore conversation cuts at the recorded boundary and keeps the user's own messages`
 - `snapshots: restore both is one journaled action, and a restore is itself undoable`
-- `snapshots: nothing is captured while a step is in flight`
+- `snapshots: nothing is captured or restored while a step is in flight`
+- `snapshots: a file the step wrote and the user then deleted is not recreated either`
+- `snapshots: the oldest snapshot is dropped with a reason when the store is full`
+- `snapshots: a conversation restore that cannot update both arrays restores neither`
+- `snapshots: a boundary that is no longer in the transcript is refused, not approximated`
 
 ## 6. Mutations
 Content stored per entry instead of per hash; the changed-file check dropped; the deleted-path rule turned into "recreate";
