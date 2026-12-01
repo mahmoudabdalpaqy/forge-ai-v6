@@ -74,7 +74,8 @@ test('P4 slice 2: the target brain must declare the role it is addressed as', ()
   const wrongRole = base(); wrongRole.to = { ...wrongRole.to, role: 'architect' };
   assert.deepEqual(codes(wrongRole), ['undeclared-role']);
   const unknown = base(); unknown.to = { role: 'reviewer', brainId: 'nobody' };
-  assert.deepEqual(codes(unknown), ['unknown-brain']);
+  // Review defect 3: an unresolvable target also means no capability list, and that is refused, not ignored.
+  assert.deepEqual(codes(unknown), ['unknown-brain', 'capability-unknown']);
 });
 
 test('P4 slice 2: every input ref needs a hash, and a changed input is caught', () => {
@@ -82,8 +83,8 @@ test('P4 slice 2: every input ref needs a hash, and a changed input is caught', 
   assert.deepEqual(codes(missing), ['missing-input-hash']);
   const changed = base(); changed.inputs = { refs: ['src/plan.json'], hashes: { 'src/plan.json': 'stale' } };
   assert.deepEqual(codes(changed), ['input-hash-mismatch']);
-  // When the reader cannot hash an input (null), the mismatch is not invented.
-  assert.deepEqual(codes(base(), opts({ readInputHash: () => null })), []);
+  // Review defect 2: an input the receiver cannot read is a refusal, not a pass. An unreadable input proves nothing.
+  assert.deepEqual(codes(base(), opts({ readInputHash: () => null })), ['input-hash-unavailable']);
 });
 
 test('P4 slice 2: a handoff may not widen scopes or exceed the parent budget', () => {
@@ -112,11 +113,34 @@ test('P4 slice 2: evidence must be identifiable, and claims cannot smuggle it', 
 test('P4 slice 2: the requested action must be a capability the target declares', () => {
   const overreach = { ...base(), requestedAction: 'write-files' };
   assert.deepEqual(codes(overreach), ['action-outside-capabilities']);
-  // With no resolved target and no capabilitiesOf, the capability check is not invented (both brains are unknown here,
-  // so the only findings are the resolution failures).
+  // Review defect 3: with no target brain and no capability source, nobody can say what the target may do, so the
+  // action is refused. Absence of the check input is a refusal, not an allow.
   const unresolvable = codes(overreach, opts({ resolveBrain: () => null, capabilitiesOf: () => null }));
-  assert.deepEqual(unresolvable, ['unknown-brain', 'unknown-brain']);
+  assert.deepEqual(unresolvable, ['unknown-brain', 'unknown-brain', 'capability-unknown']);
   assert.equal(unresolvable.includes('action-outside-capabilities'), false);
+});
+
+test('P4 slice 2 (review defects 1, 3, 4, 8): malformed scopes, target shape, unknown budget and open questions refuse', () => {
+  // Defect 1: a glob or traversal scope is a refusal, never a throw out of the validator.
+  const globChild = base(); globChild.constraints = { scopes: ['**'], budget: { tokens: 1 } };
+  assert.ok(codes(globChild, opts({ parent: base() })).includes('scope-widening'));
+  const globParent = base(); globParent.constraints = { scopes: ['src/*'], budget: { tokens: 1000 } };
+  assert.doesNotThrow(() => validateEnvelope(base(), opts({ parent: globParent })));
+  assert.ok(codes(base(), opts({ parent: globParent })).includes('scope-widening'));
+  // Defect 3: to.version without to.brainId means nothing and is refused.
+  const versionOnly = base(); versionOnly.to = { role: 'reviewer', version: '1.2.0' };
+  assert.ok(codes(versionOnly).includes('bad-field'));
+  // Defect 4: a parent that never stated a budget cannot authorise a child budget.
+  const noBudgetParent = base(); noBudgetParent.constraints = { scopes: ['src/**'] };
+  const childWithBudget = base(); childWithBudget.constraints = { scopes: ['src/plan.json'], budget: { tokens: 10 } };
+  assert.ok(codes(childWithBudget, opts({ parent: noBudgetParent })).includes('budget-unknown'));
+  // Defect 8: open questions are shape-checked, and a hash for a ref nobody listed is refused.
+  const badQuestion = { ...base(), openQuestions: ['why?'] };
+  assert.ok(codes(badQuestion).includes('bad-type'));
+  const questionNoText = { ...base(), openQuestions: [{ id: 'q1' }] };
+  assert.ok(codes(questionNoText).includes('empty-string'));
+  const strayHash = base(); strayHash.inputs = { refs: ['src/plan.json'], hashes: { 'src/plan.json': 'h1', 'src/ghost.js': 'h2' } };
+  assert.ok(codes(strayHash).includes('unknown-input-hash'));
 });
 
 test('P4 slice 2: scopeWithin is literal-file or dir/** containment, nothing else', () => {
@@ -127,4 +151,8 @@ test('P4 slice 2: scopeWithin is literal-file or dir/** containment, nothing els
   assert.equal(scopeWithin('src/**', 'src'), true);
   assert.equal(scopeWithin('src/**', 'lib/a.js'), false);
   assert.equal(scopeWithin('src/**', 'srcX/a.js'), false, 'prefix is a path segment, not a string prefix');
+  // Review defect 1: a malformed scope answers false instead of throwing, so callers can refuse with a reason.
+  assert.equal(scopeWithin('src/*', 'src/a.js'), false);
+  assert.equal(scopeWithin('**', 'src/a.js'), false);
+  assert.equal(scopeWithin('../x', 'src/a.js'), false);
 });

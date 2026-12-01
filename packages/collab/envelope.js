@@ -16,6 +16,7 @@ const CONSTRAINT_FIELDS = ['scopes', 'budget'];
 const BUDGET_FIELDS = ['tokens', 'refs'];
 const CLAIM_FIELDS = ['id', 'text', 'confidence'];
 const EVIDENCE_FIELDS = ['kind', 'ref', 'note'];
+const OPEN_QUESTION_FIELDS = ['id', 'text', 'blocking'];
 
 /** @param {any} v */
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -43,8 +44,10 @@ function checkFields(errors, obj, allowed, path) {
  * @param {string} parent @param {string} child
  */
 export function scopeWithin(parent, child) {
-  const p = normalizeScope(parent);
-  const c = normalizeScope(child);
+  // A malformed scope (a glob, a traversal form, a non-string) is a refusal, never an exception: normalizeScope throws
+  // on those, and a validator that throws is a validator a caller cannot report with (review defect 1).
+  let p; let c;
+  try { p = normalizeScope(parent); c = normalizeScope(child); } catch { return false; }
   if (p.path === '') return true;
   if (!p.dir) return !c.dir && c.path === p.path;
   return c.path === p.path || c.path.startsWith(`${p.path}/`);
@@ -127,6 +130,7 @@ export function validateEnvelope(envelope, opts = {}) {
   else {
     checkFields(errors, envelope.to, TO_FIELDS, 'to');
     if (!isText(envelope.to.role)) err(errors, 'empty-string', 'to.role', 'to.role must be a non-empty string');
+    if (envelope.to.version !== undefined && envelope.to.brainId === undefined) err(errors, 'bad-field', 'to.version', 'to.version needs to.brainId to mean anything');
     if (envelope.to.brainId !== undefined) {
       if (!isText(envelope.to.brainId)) err(errors, 'empty-string', 'to.brainId', 'to.brainId must be a non-empty string when given');
       else {
@@ -144,12 +148,18 @@ export function validateEnvelope(envelope, opts = {}) {
     if (!Array.isArray(envelope.inputs.refs)) err(errors, 'bad-type', 'inputs.refs', 'inputs.refs must be an array');
     if (!isObj(envelope.inputs.hashes)) err(errors, 'bad-type', 'inputs.hashes', 'inputs.hashes must be an object');
     if (Array.isArray(envelope.inputs.refs) && isObj(envelope.inputs.hashes)) {
+      for (const key of Object.keys(envelope.inputs.hashes)) {
+        if (!envelope.inputs.refs.includes(key)) err(errors, 'unknown-input-hash', `inputs.hashes.${key}`, `a hash was given for ${key}, which is not in inputs.refs`);
+      }
       for (const ref of envelope.inputs.refs) {
         if (!isText(ref)) { err(errors, 'empty-string', 'inputs.refs', 'every input ref must be a non-empty string'); continue; }
         const declared = envelope.inputs.hashes[ref];
         if (!isText(declared)) { err(errors, 'missing-input-hash', `inputs.hashes.${ref}`, `input ${ref} has no hash`); continue; }
+        // Fail closed: if the receiver cannot read the input, the handoff is refused. An unreadable input is not a pass
+        // (review defect 2).
         const actual = readInputHash(ref);
-        if (actual !== null && actual !== undefined && actual !== declared) err(errors, 'input-hash-mismatch', `inputs.hashes.${ref}`, `input ${ref} changed since the handoff was written`);
+        if (actual === null || actual === undefined) err(errors, 'input-hash-unavailable', `inputs.hashes.${ref}`, `input ${ref} cannot be read here, so its hash cannot be checked`);
+        else if (actual !== declared) err(errors, 'input-hash-mismatch', `inputs.hashes.${ref}`, `input ${ref} changed since the handoff was written`);
       }
     }
   }
@@ -178,7 +188,9 @@ export function validateEnvelope(envelope, opts = {}) {
       if (isObj(envelope.constraints.budget)) {
         for (const key of Object.keys(envelope.constraints.budget)) {
           const limit = parentBudget[key];
-          if (Number.isFinite(limit) && envelope.constraints.budget[key] > limit) err(errors, 'budget-exceeded', `constraints.budget.${key}`, `budget ${key} ${envelope.constraints.budget[key]} exceeds the parent's remaining ${limit}`);
+          // Fail closed: a parent that never stated this budget cannot authorise any amount of it (review defect 4).
+          if (!Number.isFinite(limit)) err(errors, 'budget-unknown', `constraints.budget.${key}`, `the parent never stated a ${key} budget, so ${envelope.constraints.budget[key]} cannot be authorised`);
+          else if (envelope.constraints.budget[key] > limit) err(errors, 'budget-exceeded', `constraints.budget.${key}`, `budget ${key} ${envelope.constraints.budget[key]} exceeds the parent's remaining ${limit}`);
         }
       }
     }
@@ -202,14 +214,23 @@ export function validateEnvelope(envelope, opts = {}) {
       if (!isText(e.ref)) err(errors, 'evidence-without-ref', `evidence[${i}].ref`, 'evidence needs a ref');
     });
   }
-  if (envelope.openQuestions !== undefined && !Array.isArray(envelope.openQuestions)) err(errors, 'bad-type', 'openQuestions', 'openQuestions must be an array');
+  if (envelope.openQuestions !== undefined) {
+    if (!Array.isArray(envelope.openQuestions)) err(errors, 'bad-type', 'openQuestions', 'openQuestions must be an array');
+    else envelope.openQuestions.forEach((/** @type {any} */ q, /** @type {number} */ i) => {
+      if (!isObj(q)) { err(errors, 'bad-type', `openQuestions[${i}]`, 'every open question must be an object'); return; }
+      checkFields(errors, q, OPEN_QUESTION_FIELDS, `openQuestions[${i}]`);
+      if (!isText(q.text)) err(errors, 'empty-string', `openQuestions[${i}].text`, 'an open question needs text');
+    });
+  }
 
   // requestedAction must be something the target brain declares it can do
   if (isText(envelope.requestedAction)) {
     const caps = targetBrain && Array.isArray(targetBrain.capabilities)
       ? targetBrain.capabilities
       : (opts.capabilitiesOf ? opts.capabilitiesOf(String(envelope.to?.role)) : null);
-    if (Array.isArray(caps) && !caps.includes(envelope.requestedAction)) err(errors, 'action-outside-capabilities', 'requestedAction', `requestedAction ${envelope.requestedAction} is not a declared capability of the target`);
+    // Fail closed: if nobody can say what the target may do, the action is not authorised (review defect 3).
+    if (!Array.isArray(caps)) err(errors, 'capability-unknown', 'requestedAction', `no capability list for the target, so ${envelope.requestedAction} cannot be authorised`);
+    else if (!caps.includes(envelope.requestedAction)) err(errors, 'action-outside-capabilities', 'requestedAction', `requestedAction ${envelope.requestedAction} is not a declared capability of the target`);
   }
 
   return { valid: errors.length === 0, errors };

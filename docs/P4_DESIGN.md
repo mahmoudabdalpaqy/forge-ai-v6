@@ -106,7 +106,8 @@ only allowed with those numbers attached; otherwise the result is "not measured"
   deliberate failing probe.
 
 ## Decisions recorded (2026-12-01)
-These were product-scope calls made on the user's standing instruction to keep moving without asking him (payment,
+These are the builder's calls under the main agent's instruction to keep moving through the phases without asking again;
+they are not the user's own words and no repo document can make them so (payment,
 publishing and secrets are the exceptions). They are recorded here so the design and the ADRs match, and they are not
 attributed to the user as his own words.
 

@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import { canDelegate, MAX_DELEGATION_DEPTH } from '../../packages/collab/index.js';
 
 const parent = () => ({ constraints: { scopes: ['src/**'], budget: { tokens: 100, refs: 3 } } });
-const child = (over = {}) => ({ from: { role: 'architect' }, to: { role: 'frontend' }, constraints: { scopes: ['src/ui/a.js'], budget: { tokens: 20, refs: 1 } }, ...over });
+const child = (over = {}) => ({
+  from: { role: 'architect' }, to: { role: 'frontend' }, intent: 'build the panel', requestedAction: 'write-file',
+  constraints: { scopes: ['src/ui/a.js'], budget: { tokens: 20, refs: 1 } }, ...over,
+});
 const allow = () => ({ allowed: true });
 
 test('P4 slice 3: a delegation inside the parent scopes and budget, allowed by the broker, is allowed', () => {
@@ -87,4 +90,31 @@ test('P4 slice 3: a missing parent, child or action is refused with a reason, no
   // A parent with no scopes at all cannot delegate anything that asks for a scope.
   const noScopes = canDelegate({ parent: { constraints: {} }, child: child(), action: 'a', broker: allow });
   assert.equal(noScopes.allowed, false);
+});
+
+test('P4 slice 3 (review defects 1, 4, 5): malformed scopes, an unstated parent budget and a non-envelope child refuse', () => {
+  // Defect 1: a malformed scope is a refusal, not a throw.
+  const globChild = child({ constraints: { scopes: ['**'], budget: { tokens: 1 } } });
+  let r;
+  assert.doesNotThrow(() => { r = canDelegate({ parent: parent(), child: globChild, action: 'write-file', broker: allow }); });
+  assert.equal(r.allowed, false);
+  assert.equal(r.checks.scopes, 'refused');
+  const globParent = { constraints: { scopes: ['src/*'], budget: { tokens: 100 } } };
+  assert.doesNotThrow(() => { r = canDelegate({ parent: globParent, child: child(), action: 'write-file', broker: allow }); });
+  assert.equal(r.allowed, false);
+  // Defect 4: a parent with no budget cannot hand a budget on.
+  const noBudgetParent = { constraints: { scopes: ['src/**'] } };
+  r = canDelegate({ parent: noBudgetParent, child: child(), action: 'write-file', broker: allow });
+  assert.equal(r.allowed, false);
+  assert.match(r.reason, /never stated a tokens budget/);
+  // Defect 5: a child object that is only a scope is not a handoff, even when the scope sits inside the parent.
+  const notAnEnvelope = { constraints: { scopes: ['src/ui/a.js'] } };
+  r = canDelegate({ parent: parent(), child: notAnEnvelope, action: 'write-file', broker: allow });
+  assert.equal(r.allowed, false);
+  assert.match(r.reason, /not a handoff envelope/);
+  // A child that carries an intent of the wrong type is refused too: a half-formed envelope is not a delegation.
+  const badIntent = child({ intent: /** @type {any} */ (7) });
+  r = canDelegate({ parent: parent(), child: badIntent, action: 'write-file', broker: allow });
+  assert.equal(r.allowed, false);
+  assert.match(r.reason, /not a handoff envelope/);
 });

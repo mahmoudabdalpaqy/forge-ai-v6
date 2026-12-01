@@ -46,6 +46,7 @@ export function createBrainPort({ definition, deps, hash }) {
   needString(definition.id, 'id');
   needString(definition.version, 'version');
   need(Array.isArray(definition.roles) && definition.roles.length > 0, ERROR_CODES.CONTRACT_INVALID, 'brain definition: roles must be a non-empty array');
+  need(Array.isArray(definition.capabilities) && definition.capabilities.every((/** @type {any} */ c) => typeof c === 'string' && c.trim() !== ''), ERROR_CODES.CONTRACT_INVALID, 'brain definition: capabilities must be an array of non-empty strings');
   for (const p of PRESERVED_PROPERTIES) {
     need(definition[p] !== undefined, ERROR_CODES.CONTRACT_INVALID, `brain definition: ${p} is required (a port cannot invent a property the brain does not have)`);
   }
@@ -59,8 +60,12 @@ export function createBrainPort({ definition, deps, hash }) {
   const checksum = hash(canonicalText);
   needString(checksum, 'checksum');
 
-  const snapshot = /** @type {any} */ ({});
-  for (const p of PRESERVED_PROPERTIES) snapshot[p] = definition[p];
+  // Deep-copied, so a caller mutating the definition afterwards cannot change what the port says it preserved
+  // (review defect 7). canonical() above already proved the definition is plain JSON data, so a JSON copy is faithful.
+  const snapshot = /** @type {any} */ (JSON.parse(canonical(definition)));
+  for (const p of PRESERVED_PROPERTIES) {
+    if (snapshot[p] === undefined) throw new ForgeError(ERROR_CODES.CONTRACT_INVALID, `brain definition: ${p} did not survive the snapshot copy`, {});
+  }
 
   return Object.freeze({
     id: definition.id,

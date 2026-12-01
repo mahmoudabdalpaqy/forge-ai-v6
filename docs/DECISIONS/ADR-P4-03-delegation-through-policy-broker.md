@@ -23,14 +23,23 @@ hold; widening is refused with a typed error. Per-role context budgets bound wha
 - Convention plus review: rejected - the deliverable is a structural guarantee, not a habit.
 - Per-role hard-coded allowlists: rejected - they drift from the registry and cannot express a delegated subset.
 
-## Refinement: the entry points the test must enumerate
+## Refinement: what the coverage test actually is (corrected after review, 2026-12-01)
+
 V5 exposes tools through `core/forge-tools.js` (`Forge.tools`: registry with kill switches, health checks and rule-based
 selection), with tool modules in `tools/web-tools.js`, `tools/pc-tools.js` and `tools/game-tools.js`. `brain/brain-manager.js`
 also exposes a project/IDE workspace bridge, which is a second path that can touch files.
 
-So the P4-03 test enumerates, at test time and not from a hand-written list:
-1. every tool id registered in `Forge.tools`, and asserts each one resolves a broker decision before it executes;
-2. every exported path that can write a file (the manager's workspace bridge included), and asserts the same;
-3. a deliberate bypass probe: a call that goes straight to a registered tool implementation must fail the test, proving
-   the enumeration actually bites.
-A tool that is registered but unreachable through the broker is a defect to report, not a tool to leave alone.
+As it stands today, `tests/architecture/tool-broker-coverage.test.js` is a text scan: a regex for a broker reference
+(`Forge.brain.permissions` / `brain.permissions.authorize|grant|check`) over four hard-coded module paths, a detector
+self-check, and a recorded baseline in `tests/architecture/tool-broker-baseline.txt`. It bites on text, not on behaviour,
+and it does **not** detect a new tool module automatically: adding `tools/new-tools.js` and loading it from `index.html`
+leaves the test green. An earlier draft of this ADR claimed three enumeration steps; none of them existed. They are the
+target, and the deliverable is NOT met until each one exists:
+
+1. every tool id registered in `Forge.tools` is enumerated at runtime, and each one is asserted to resolve a broker
+   decision before it executes;
+2. every exported path that can write a file (the manager's workspace bridge included) is enumerated and asserted the same;
+3. a deliberate bypass probe: a call that goes straight to a registered tool implementation fails, proving the
+   enumeration actually bites.
+A tool that is registered but unreachable through the broker is a defect to report, not a tool to leave alone. Until 1-3
+exist and the wiring is live, `docs/IMPLEMENTATION_STATUS.md` says "not met" and no close wording may say otherwise.

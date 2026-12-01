@@ -78,3 +78,26 @@ test('P4 slice 1: invoke refuses an envelope without an intent or schema version
   assert.throws(() => port.invoke(null), (err) => err.code === 'E_CONTRACT_INVALID');
   assert.equal(calls, 0);
 });
+
+test('P4 slice 1 (review defects 6, 7): a non-array capability list is refused, and the snapshot is isolated', () => {
+  // Defect 6: a string used to spread into ['a','b','c']; the port invented a shape instead of refusing.
+  const stringy = definition();
+  stringy.capabilities = /** @type {any} */ ('abc');
+  assert.throws(() => createBrainPort({ definition: stringy, deps: deps(), hash }), (err) => err.code === 'E_CONTRACT_INVALID' && /capabilities/.test(err.message));
+  const mixed = definition();
+  mixed.capabilities = /** @type {any} */ (['review', 7]);
+  assert.throws(() => createBrainPort({ definition: mixed, deps: deps(), hash }), (err) => err.code === 'E_CONTRACT_INVALID');
+  // Defect 7: mutating the definition after create must not change what the port reports it preserved.
+  const def = definition();
+  const beforeCaps = [...def.capabilities];
+  const beforeRoles = [...def.roles];
+  const port = createBrainPort({ definition: def, deps: deps(), hash });
+  def.capabilities.push('escalate');
+  def.roles.push('admin');
+  assert.deepEqual(port.snapshot().capabilities, beforeCaps);
+  assert.deepEqual(port.snapshot().roles, beforeRoles);
+  assert.deepEqual(port.capabilities, beforeCaps);
+  // The snapshot is a copy on the way out too: mutating what snapshot() returned cannot change the next snapshot.
+  port.snapshot().capabilities.push('again');
+  assert.deepEqual(port.snapshot().capabilities, beforeCaps);
+});

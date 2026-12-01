@@ -15,6 +15,24 @@ export const MAX_DELEGATION_DEPTH = 3;
 const refuse = (reason, checks) => ({ allowed: false, reason, checks });
 
 /**
+ * The child must at least look like a handoff envelope before anything else is decided about it: a scope-shaped object
+ * with no from/to/intent/action is not a delegation, and treating it as one would let an unchecked payload through
+ * (review defect 5). Full validation stays validateEnvelope's job; this is the floor canDelegate refuses below.
+ * @param {any} child
+ * @returns {boolean}
+ */
+const looksLikeEnvelope = (child) => {
+  const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+  const text = (v) => typeof v === 'string' && v.trim() !== '';
+  const absentOrText = (v) => v === undefined || text(v);
+  return isObj(child)
+    && isObj(child.from) && text(child.from.role)
+    && isObj(child.to) && text(child.to.role)
+    && Array.isArray(child.constraints?.scopes)
+    && absentOrText(child.intent) && absentOrText(child.requestedAction);
+};
+
+/**
  * Decide whether one role may hand work to another.
  * @param {{
  *   parent: any,
@@ -32,6 +50,8 @@ export function canDelegate({ parent, child, action, broker, depth = 0, maxDepth
   if (!parent || typeof parent !== 'object') return refuse('no parent envelope: delegation has nothing to delegate from', checks);
   if (!child || typeof child !== 'object') return refuse('no child envelope: nothing to decide', checks);
   if (typeof action !== 'string' || action.trim() === '') return refuse('no action: delegation must name what is delegated', checks);
+  // Validate the child before deciding about it: an object carrying only scopes is not a handoff (review defect 5).
+  if (!looksLikeEnvelope(child)) return refuse('child is not a handoff envelope: a from role, a to role and a constraints.scopes array are required', checks);
 
   // Fail closed: without a Policy Broker there is no decision, and no decision means no delegation.
   if (typeof broker !== 'function') return refuse('no policy broker: delegation is refused when no decision source is given', checks);
@@ -57,7 +77,12 @@ export function canDelegate({ parent, child, action, broker, depth = 0, maxDepth
   const childBudget = child.constraints?.budget && typeof child.constraints.budget === 'object' ? child.constraints.budget : {};
   for (const key of Object.keys(childBudget)) {
     const limit = parentBudget[key];
-    if (Number.isFinite(limit) && Number(childBudget[key]) > limit) {
+    // Fail closed: a budget the parent never stated cannot be handed on (review defect 4).
+    if (!Number.isFinite(limit)) {
+      checks.budget = 'refused';
+      return refuse(`the parent never stated a ${key} budget, so ${childBudget[key]} cannot be delegated`, checks);
+    }
+    if (Number(childBudget[key]) > limit) {
       checks.budget = 'refused';
       return refuse(`budget ${key} ${childBudget[key]} exceeds the parent's remaining ${limit}`, checks);
     }

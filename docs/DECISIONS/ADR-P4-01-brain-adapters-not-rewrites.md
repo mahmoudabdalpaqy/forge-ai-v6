@@ -13,7 +13,9 @@ would risk exactly the loss the spec forbids, and ADR-005 already says V5 functi
 Introduce `packages/brains` with a `BrainPort` interface (`id, version, checksum, roles, capabilities, invoke`) and one
 adapter per existing brain implementation. Existing brain files are not edited. Each adapter declares a
 property-preservation checklist - permission profile, capability declarations, model binding, memory isolation,
-lifecycle state, version, audit hooks - and a test asserts every item for every adapter.
+lifecycle state, version, audit hooks. Corrected after review: the checklist is enforced by the port and the adapter
+(a definition missing a preserved property is refused), and the tests exercise one fixture per property today, not every
+item against each of the five reference brains.
 
 ## Consequences
 - Two call paths exist during the migration; a parity test keeps them equivalent and the old path is removed only after
