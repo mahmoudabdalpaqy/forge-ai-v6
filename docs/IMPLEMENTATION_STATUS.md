@@ -472,6 +472,15 @@ sentence that is not in the tree. Slices 10(a)-(d), each with its own gate and r
   top-level calls still take the chain and stay serialised. A second line of defence: one run may hold the chain at most
   `timeoutMs` (default 120s), after which the caller gets E_TOOL_TIMEOUT and the chain moves on, so a future hang is an error and
   not a frozen page. `refresh()` shares ONE attempt trail with the rebuilt guard, so the panel's history survives a refresh.
+- 10(d) part 2 r1b (reviewer's two findings, both from the timeout): a timed-out run now HOLDS the guard. While the abandoned run
+  is still out, no new call starts - not a top-level one and not one the abandoned tool makes on its way to its end - and the
+  caller gets E_TOOL_TIMEOUT with the reason. The hold clears when the abandoned run's finally brings the depth back to 0, so a
+  run that never settles holds the guard for good, which is the honest state: two tools never run interleaved under each other's
+  records. The restore is identity-checked: the finally puts the previous fetch back only if the registry still holds THIS run's
+  fetch, so a late-finishing abandoned run cannot leave a dead fetch behind for `health()` to run under the wrong record.
+- Every mutation table now restores its files on SIGINT, SIGTERM and SIGHUP as well as exit (JS) or via its own restore handler
+  (Python), because a table killed by a timeout otherwise leaves the tree mutated - mine did, and silently removed a line of the
+  guard until it was caught.
 - NOT proved: nothing in the shipped page calls `installToolRuntime` yet, so the flag is on for nobody; the UI half (tier, risk,
   egress, enabled count, "what was sent") is not written, because its strings wait on the user's Arabic/English decision. The
   guard covers what runs through the registry: a tool definition invoked directly (`Forge.tools.get(id).run(...)`) and anything

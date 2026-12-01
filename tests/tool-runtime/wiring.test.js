@@ -128,7 +128,7 @@ test('part 2 r1: a tool that calls another tool through the same registry does n
   assert.equal(independent.ok, true, 'the chain is free after a reentrant run');
 });
 
-test('part 2 r1: a run that never settles becomes E_TOOL_TIMEOUT, and later runs continue', async () => {
+test('part 2 r1: a run that never settles becomes E_TOOL_TIMEOUT and holds the guard', async () => {
   const ctx = page({ [FLAG]: 'on', 'forge.model.mode': 'fallback-online' });
   ctx.Forge.tools.register({ id: 'synth.hang', group: 'x', tier: 'browser', risk: 'read', title: 't', desc: 'd', args: {}, keywords: [], run: () => new Promise(() => {}) });
   ctx.Forge.tools.register({ id: 'synth.quick', group: 'x', tier: 'browser', risk: 'read', title: 't', desc: 'd', args: {}, keywords: [], run: async () => ({ ok: true }) });
@@ -138,7 +138,8 @@ test('part 2 r1: a run that never settles becomes E_TOOL_TIMEOUT, and later runs
   assert.equal(hung.ok, false);
   assert.equal(hung.code, 'E_TOOL_TIMEOUT');
   const after = await api.run('synth.quick', {});
-  assert.equal(after.ok, true, 'the chain moved on after the abandoned run');
+  assert.equal(after.ok, false, 'a run that never settles keeps the guard held, rather than letting calls interleave');
+  assert.equal(after.code, 'E_TOOL_TIMEOUT');
 });
 
 test('part 2 r1: refresh() keeps the attempt trail, so the panel does not lose the history it reads', async () => {
@@ -151,4 +152,40 @@ test('part 2 r1: refresh() keeps the attempt trail, so the panel does not lose t
   api.refresh();
   assert.equal(api.attempts().length, before, 'the earlier attempts are still there after a refresh');
   assert.equal(api.attempts()[0].decision, 'denied');
+});
+
+test('part 2 r1b: after a timeout the guard is held, and it releases only when the abandoned run finally settles', async () => {
+  const ctx = page({ [FLAG]: 'on', 'forge.model.mode': 'fallback-online' });
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  ctx.Forge.tools.register({ id: 'synth.slow', group: 'x', tier: 'browser', risk: 'read', title: 't', desc: 'd', args: {}, keywords: [], run: async () => { await gate; return { ok: true, slow: true }; } });
+  ctx.Forge.tools.register({ id: 'synth.quick', group: 'x', tier: 'browser', risk: 'read', title: 't', desc: 'd', args: {}, keywords: [], run: async () => { await new Promise((r) => setTimeout(r, 5)); return { ok: true }; } });
+  const rec = (id) => ({ id, egress: { needs: false, hosts: [] }, risk: 'read', capabilities: [] });
+  const api = installToolRuntime({ Forge: ctx.Forge, store: ctx.localStorage, records: [...TOOL_RECORDS, rec('synth.slow'), rec('synth.quick')], fetchImpl: async () => ({ ok: true }), timeoutMs: 30 });
+  const timedOut = await api.run('synth.slow', {});
+  assert.equal(timedOut.code, 'E_TOOL_TIMEOUT');
+  // The abandoned run still owns the guard: a new top-level call is refused, not run inline alongside it.
+  const refused = await api.run('synth.quick', {});
+  assert.equal(refused.code, 'E_TOOL_TIMEOUT');
+  assert.match(refused.error, /did not settle/);
+  release();
+  await new Promise((r) => setTimeout(r, 20));
+  const after = await api.run('synth.quick', {});
+  assert.equal(after.ok, true, 'once the abandoned run settles the guard is free again');
+});
+
+test('part 2 r1b: an abandoned run settling late does not put a dead fetch back on the registry', async () => {
+  const ctx = page({ [FLAG]: 'on', 'forge.model.mode': 'fallback-online' });
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  ctx.Forge.tools.register({ id: 'synth.slow', group: 'x', tier: 'browser', risk: 'read', title: 't', desc: 'd', args: {}, keywords: [], run: async () => { await gate; return { ok: true }; } });
+  const rec = (id) => ({ id, egress: { needs: false, hosts: [] }, risk: 'read', capabilities: [] });
+  const api = installToolRuntime({ Forge: ctx.Forge, store: ctx.localStorage, records: [...TOOL_RECORDS, rec('synth.slow')], fetchImpl: async () => ({ ok: true }), timeoutMs: 25 });
+  await api.run('synth.slow', {});
+  // Something else installs a fetch while the abandoned run is still out.
+  const pageFetch = async () => ({ ok: true, page: true });
+  ctx.Forge.tools.configure({ fetch: pageFetch });
+  release();
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(ctx.Forge.tools.configure({}).fetch, pageFetch, 'the abandoned run leaves the newer fetch alone');
 });

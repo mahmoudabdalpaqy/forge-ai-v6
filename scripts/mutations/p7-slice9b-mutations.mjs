@@ -9,6 +9,8 @@ const N = R + '/packages/model/notice.js';
 const orig = { [T]: fs.readFileSync(T, 'utf8'), [A]: fs.readFileSync(A, 'utf8'), [N]: fs.readFileSync(N, 'utf8') };
 const restore = () => { for (const k of Object.keys(orig)) { try { fs.writeFileSync(k, orig[k]); } catch {} } };
 process.on('exit', restore);
+// A killed table must not leave the tree mutated: the same restore runs on the signals a timeout or a closed terminal sends.
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { try { restore(); } catch {} process.exit(130); });
 const TESTS = ['tests/model/online-path.test.js', 'tests/model/fallback.test.js', 'tests/model/explain.test.js', 'tests/model/contract.test.js'];
 const M = [
   ['transport: the host set is widened', T, "export const ONLINE_PROVIDER_HOSTS = Object.freeze(['generativelanguage.googleapis.com']);", "export const ONLINE_PROVIDER_HOSTS = Object.freeze(['generativelanguage.googleapis.com', 'example.com']);"],

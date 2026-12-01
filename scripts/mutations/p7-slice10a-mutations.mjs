@@ -11,6 +11,8 @@ const GEN = ROOT + '/packages/tool-runtime/records.generated.js';
 const orig = { [MANIFEST]: fs.readFileSync(MANIFEST, 'utf8'), [GEN]: fs.readFileSync(GEN, 'utf8') };
 const restore = () => { for (const [p, t] of Object.entries(orig)) fs.writeFileSync(p, t); };
 process.on('exit', restore);
+// A killed table must not leave the tree mutated: the same restore runs on the signals a timeout or a closed terminal sends.
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { try { restore(); } catch {} process.exit(130); });
 const TESTS = ['tests/tool-runtime/manifest.test.js', 'tests/tool-runtime/derivation.test.js'];
 
 const M = [

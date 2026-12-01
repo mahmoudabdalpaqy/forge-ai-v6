@@ -18,6 +18,16 @@ M = [
   ('an unknown mode means fallback-online (real readMode)', FALLBACK, "  return MODES.includes(value) ? /** @type {any} */ (value) : 'local-only';", "  return MODES.includes(value) ? /** @type {any} */ (value) : 'fallback-online';"),
 ]
 orig = {}
+# A killed table must not leave the tree mutated: restore every file this run has touched on the signals a timeout sends.
+import signal
+def _restore_all(*_):
+    for path, text in orig.items():
+        try: open(path, 'w').write(text)
+        except Exception: pass
+    raise SystemExit(130)
+for _sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+    try: signal.signal(_sig, _restore_all)
+    except Exception: pass
 out = []
 for name, path, find, repl in M:
     if path not in orig:

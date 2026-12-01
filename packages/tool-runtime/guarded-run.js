@@ -29,6 +29,10 @@ export function createGuardedTools(input) {
   // How deep we are inside a tool that is already running through this guard. A tool whose own code calls Forge.tools.run
   // must not queue behind itself: at depth > 0 the call runs inline, and only top-level calls take the chain.
   let depth = 0;
+  // Set when a run timed out and its own finally has not yet brought the depth back to 0. While it is set, a top-level call is
+  // REFUSED rather than run inline: the abandoned run still owns the registry's configured fetch, and running alongside it would
+  // interleave two tools under each other's records.
+  let stuck = false;
 
   // V5's registry keeps ONE configured context, so the wrapped fetch is process-global while a run is in flight. Two
   // overlapping runs would each judge the other's fetch, so runs are serialised here. The cost is real (one tool at a time
@@ -95,7 +99,13 @@ export function createGuardedTools(input) {
       });
     } finally {
       depth -= 1;
-      if (configured) tools.configure({ fetch: previous });
+      if (depth === 0) stuck = false;
+      // Identity-checked restore: the abandoned run may settle AFTER a later run installed its own fetch, and putting `previous`
+      // back then would leave the registry holding a dead fetch (and the next health() under the wrong record).
+      if (configured) {
+        const current = (tools.configure({}) || {}).fetch;
+        if (current === toolFetch) tools.configure({ fetch: previous });
+      }
     }
   }
 
@@ -110,10 +120,16 @@ export function createGuardedTools(input) {
      */
     run(id, args, ctx) {
       // Reentrant (a tool calling another tool through the same guard): inline, never queued behind ourselves.
+      // Checked FIRST: while a timed-out run is still out, no new call starts - not a top-level one, and not one the abandoned
+      // tool makes on its way to its own end. Its work is abandoned; the guard is held until its finally brings depth to 0.
+      if (stuck) {
+        return Promise.resolve(Object.freeze({ ok: false, code: 'E_TOOL_TIMEOUT', toolId: id, error: `a previous tool run did not settle, so ${id} was not started; the guard is held until it does` }));
+      }
       if (depth > 0) return runOnce(id, args, ctx);
       return serial(() => runOnce(id, args, ctx)).then((outcome) => {
         const o = /** @type {any} */ (outcome);
         if (o && o.timedOut) {
+          stuck = true;
           return Object.freeze({ ok: false, code: 'E_TOOL_TIMEOUT', toolId: id, error: `tool ${id} did not settle within ${timeoutMs}ms; the run was abandoned so later runs could continue` });
         }
         return outcome;

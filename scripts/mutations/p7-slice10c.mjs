@@ -9,6 +9,8 @@ const RET = path.join(ROOT, 'packages/tool-runtime/retrieval.js');
 const orig = fs.readFileSync(RET, 'utf8');
 const restore = () => fs.writeFileSync(RET, orig);
 process.on('exit', restore);
+// A killed table must not leave the tree mutated: the same restore runs on the signals a timeout or a closed terminal sends.
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { try { restore(); } catch {} process.exit(130); });
 const TESTS = ['tests/tool-runtime/retrieval.test.js'];
 
 // Each row: a rule, the source it lives in, and the text that removes it.

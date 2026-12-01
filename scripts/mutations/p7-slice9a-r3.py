@@ -1,5 +1,16 @@
 import subprocess, sys, shutil, os
-import pathlib
+import pathlib, signal
+def _restore_bak(*_):
+    # /tmp/mut.bak holds the file as it was before the mutation in flight; a killed table puts it back.
+    for target in _targets:
+        try:
+            if os.path.exists('/tmp/mut.bak'): shutil.copyfile('/tmp/mut.bak', target)
+        except Exception: pass
+    raise SystemExit(130)
+_targets = []
+for _sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+    try: signal.signal(_sig, _restore_bak)
+    except Exception: pass
 root=str(pathlib.Path(__file__).resolve().parents[2])
 def run(cmd):
     p=subprocess.run(cmd, shell=True, cwd=root, capture_output=True, text=True)
@@ -58,10 +69,12 @@ for name, path, old, new, test in muts:
     src=open(os.path.join(root,path)).read()
     if old not in src:
         results.append((name,'NOT-APPLIED','')); continue
+    _targets[:] = [os.path.join(root,path)]
     shutil.copyfile(os.path.join(root,path), '/tmp/mut.bak')
     open(os.path.join(root,path),'w').write(src.replace(old,new,1))
     code,out=run(f'node --test {test}')
     shutil.copyfile('/tmp/mut.bak', os.path.join(root,path))
+    _targets[:] = []
     fails=[l for l in out.splitlines() if l.startswith('not ok')]
     results.append((name, 'KILLED' if code!=0 else 'SURVIVED', '; '.join(fails[:2])))
 for r in results: print(' | '.join(r))

@@ -21,6 +21,8 @@ const M = [
   ['refresh rebuilds the guard with a fresh trail', PW, "      guarded = createGuardedTools({ tools: base, records, mode, fetchImpl: i.fetchImpl, log: trail, timeoutMs: i.timeoutMs });", "      guarded = createGuardedTools({ tools: base, records, mode, fetchImpl: i.fetchImpl, log: [], timeoutMs: i.timeoutMs });"],
   ['the registry run is not rerouted', PW, '  tools.run = routedRun;', '  /* not rerouted */'],
   ['uninstall does not restore the original run', PW, '        if (tools.run === routedRun) tools.run = originalRun;\n', ''],
+  ['a stuck guard lets new runs start', GR, "      if (stuck) {", "      if (false) {"],
+  ['the restore is not identity-checked', GR, "        const current = (tools.configure({}) || {}).fetch;\n        if (current === toolFetch) tools.configure({ fetch: previous });", "        tools.configure({ fetch: previous });"],
 ];
 
 const out = [];

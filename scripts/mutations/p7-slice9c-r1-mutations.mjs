@@ -13,6 +13,8 @@ const origPort = fs.readFileSync(PORT, 'utf8');
 const origFallback = fs.readFileSync(FALLBACK, 'utf8');
 const restore = () => { fs.writeFileSync(PORT, origPort); fs.writeFileSync(FALLBACK, origFallback); };
 process.on('exit', restore);
+// A killed table must not leave the tree mutated: the same restore runs on the signals a timeout or a closed terminal sends.
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { try { restore(); } catch {} process.exit(130); });
 
 // [name, file, find, replace]
 const M = [
