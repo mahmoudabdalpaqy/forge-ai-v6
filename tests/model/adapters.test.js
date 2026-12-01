@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { createBrowserTransport, createNodeHarnessTransport } from '../../packages/model/transport.js';
 import { createOllamaAdapter, createLmStudioAdapter, requireCapabilities } from '../../packages/model/adapters.js';
+import { isResult } from '../../packages/model/contract.js';
 
 async function stub(routes) {
   const seen = [];
@@ -119,4 +120,58 @@ test('adapters: an adapter cannot bypass the transport - a public base URL is re
   const r = await a.discover();
   assert.equal(r.state, 'refused', 'a transport refusal stays a refusal, not an unavailable daemon');
   assert.equal(r.code, 'E_NON_LOOPBACK');
+});
+
+test('adapters: LM Studio does not claim streaming as declared when the daemon never declared it', async () => {
+  const s = await stub({ 'GET /v1/models': { data: [{ id: 'bare' }] } });
+  try {
+    const a = createLmStudioAdapter({ transport: harness(), baseUrl: s.base });
+    const c = await a.capabilities('bare');
+    assert.equal(c.capabilities.streaming.source, 'unverified', 'a bare entry declares nothing');
+    assert.equal(c.capabilities.streaming.value, null);
+    assert.equal(requireCapabilities(c.capabilities, ['streaming']).code, 'E_CAPABILITY_REQUIRED');
+  } finally { await s.close(); }
+});
+
+test('adapters: a malformed model list yields a state, never a throw and never a nameless model', async () => {
+  const o = await stub({ 'GET /api/tags': { models: [null, {}, { name: '   ' }, { name: 'good:1b' }] } });
+  try {
+    const r = await createOllamaAdapter({ transport: harness(), baseUrl: o.base }).discover();
+    assert.equal(r.ok, true);
+    assert.deepEqual(r.models.map((m) => m.id), ['good:1b'], 'null, empty and blank entries are dropped');
+  } finally { await o.close(); }
+  const l = await stub({ 'GET /v1/models': { data: [null, {}, { id: '' }, { id: 'real' }] } });
+  try {
+    const r = await createLmStudioAdapter({ transport: harness(), baseUrl: l.base }).discover();
+    assert.deepEqual(r.models.map((m) => m.id), ['real']);
+  } finally { await l.close(); }
+});
+
+test('adapters: a model the daemon does not know is E_MODEL_MISMATCH, not an unhealthy daemon', async () => {
+  const s = await stub({ 'POST /api/show': [404, { error: 'model not found' }] });
+  try {
+    const c = await createOllamaAdapter({ transport: harness(), baseUrl: s.base }).capabilities('missing');
+    assert.equal(c.state, 'refused');
+    assert.equal(c.code, 'E_MODEL_MISMATCH');
+  } finally { await s.close(); }
+});
+
+test('adapters: an empty capability requirement fails closed instead of passing', async () => {
+  const record = { streaming: { value: true, source: 'declared' } };
+  assert.equal(requireCapabilities(record).code, 'E_CAPABILITY_REQUIRED', 'no list is not a pass');
+  assert.equal(requireCapabilities(record, []).code, 'E_CAPABILITY_REQUIRED');
+  assert.equal(requireCapabilities(record, ['streaming']).ok, true);
+});
+
+test('adapters: an adapter refuses construction without a transport, and its results are not contract results', async () => {
+  assert.throws(() => createOllamaAdapter({ baseUrl: 'http://127.0.0.1:11434' }), /transport is required/);
+  assert.throws(() => createLmStudioAdapter({}), /transport is required/);
+  assert.throws(() => createOllamaAdapter({ transport: harness() }), /base URL is required/);
+  const s = await stub({ 'GET /v1/models': { data: [] } });
+  try {
+    const r = await createOllamaAdapter({ transport: harness(), baseUrl: s.base }).health();
+    assert.equal(r.ok, true);
+    assert.equal('state' in r, false, 'an adapter success is not a served answer: only the gateway produces those');
+    assert.equal(isResult(r), false);
+  } finally { await s.close(); }
 });

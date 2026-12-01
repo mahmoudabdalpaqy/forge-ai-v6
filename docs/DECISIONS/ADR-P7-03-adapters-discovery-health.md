@@ -34,3 +34,12 @@ Two adapters over the injected transport, no SDK and no new dependency:
 - Discovery is read-only: the test asserts the stub saw exactly one `GET /api/tags` and no `/api/pull`.
 - Proven against a real loopback stub: 7 tests. A daemon that is not running is unavailable in both profiles; an adapter cannot bypass the transport (a public base URL is `E_NON_LOOPBACK`).
 - Not in slice 3: no chat call (the gateway is slice 5), no budget (slice 4), no streaming.
+
+## Slice 3, review round 1
+- F1 (required): LM Studio claimed `streaming` as declared for any model. It now reports `unverified` unless the entry actually declares a capability list, and `requireCapabilities(record, ['streaming'])` refuses on a bare entry.
+- F2 (required): a malformed model list threw out of the adapter, and a nameless entry became a model with an empty id that a later slice could have selected. Discovery now drops a null entry, a non-object and an entry without a usable id, so anything can listen on a port without crashing the runtime or inventing a model.
+- N1: a per-model 404 is `E_MODEL_MISMATCH` ("that model is not installed") in both adapters, not `E_HEALTH_FAILED`.
+- N2: `requireCapabilities` with no list or an empty list fails closed with `E_CAPABILITY_REQUIRED`; an omitted requirement is never a pass.
+- N3: adapter successes carry no `state` field. `state` and the four contract states belong to results the gateway produces (slice 5); `isResult` is false for an adapter result, and a test pins that.
+- N5: an adapter refuses construction without a transport and without a base URL, instead of throwing a TypeError at call time.
+- N4, recorded for slice 5: a timeout surfaces as `E_CANCELLED` "the request was cancelled", and the adapter cannot tell its own timeout from a caller abort. Slice 5's user-facing copy must not tell someone with a wedged daemon that the request was refused.

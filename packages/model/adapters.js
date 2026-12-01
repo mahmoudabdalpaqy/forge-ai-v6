@@ -14,6 +14,14 @@ function asNumber(value) {
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 
+/** @param {any} deps */
+function requireTransport(deps) {
+  if (!deps || !deps.transport || typeof deps.transport.request !== 'function') {
+    throw new Error('model adapter: a transport is required (adapters never call fetch themselves)');
+  }
+  if (typeof deps.baseUrl !== 'string' || deps.baseUrl.trim() === '') throw new Error('model adapter: a base URL is required');
+}
+
 /** @param {{transport: {request: Function}, baseUrl: string, timeoutMs?: number}} deps */
 function call(deps, path, init = {}) {
   const url = String(deps.baseUrl).replace(/\/+$/, '') + path;
@@ -39,6 +47,8 @@ function transportFailure(res, what) {
 /** @param {any} res @param {string} what */
 function httpFailure(res, what) {
   if (res && res.status >= 200 && res.status < 300) return null;
+  // A 404 on a per-model endpoint means the model is not installed, which is a different thing from an unhealthy daemon.
+  if (res && res.status === 404) return refused('E_MODEL_MISMATCH', `${what}: the daemon does not know that model (HTTP 404)`, { endpoint: res.url });
   return unavailable('E_HEALTH_FAILED', `${what}: the daemon answered HTTP ${res && res.status}`, { endpoint: res && res.url });
 }
 
@@ -61,13 +71,17 @@ function capabilitiesRecord(fields) {
  * @param {string[]} needed
  */
 export function requireCapabilities(record, needed) {
-  const missing = (needed || []).filter((f) => !record[f] || record[f].source !== 'declared' || record[f].value === false || record[f].value === null);
+  if (!Array.isArray(needed) || needed.length === 0) {
+    return refused('E_CAPABILITY_REQUIRED', 'no required capabilities were given, so the check cannot pass', { missing: [] });
+  }
+  const missing = needed.filter((f) => !record[f] || record[f].source !== 'declared' || record[f].value === false || record[f].value === null);
   if (missing.length) return refused('E_CAPABILITY_REQUIRED', `the daemon did not declare: ${missing.join(', ')}`, { missing });
-  return { ok: true, state: 'served' };
+  return { ok: true };
 }
 
 /** @param {{transport: {request: Function}, baseUrl: string, timeoutMs?: number}} deps */
 export function createOllamaAdapter(deps) {
+  requireTransport(deps);
   return {
     id: 'ollama',
     async discover() {
@@ -78,10 +92,11 @@ export function createOllamaAdapter(deps) {
       const body = parseJson(res);
       const list = body && Array.isArray(body.models) ? body.models : null;
       if (!list) return unavailable('E_HEALTH_FAILED', 'discovery: the daemon answered without a model list', { endpoint: res.url });
-      return {
-        ok: true, state: 'served', endpoint: res.url,
-        models: list.map((m) => ({ id: String(m.name || m.model || ''), digest: m.digest || null, size: asNumber(m.size), details: m.details || null })),
-      };
+      // Anything can listen on a port: a null entry or one with no usable id is dropped, never surfaced as a model.
+      const models = list.filter((m) => m && typeof m === 'object')
+        .map((m) => ({ id: String(m.name || m.model || '').trim(), digest: m.digest || null, size: asNumber(m.size), details: m.details || null }))
+        .filter((m) => m.id !== '');
+      return { ok: true, endpoint: res.url, models };
     },
     /** @param {string} model */
     async capabilities(model) {
@@ -95,7 +110,7 @@ export function createOllamaAdapter(deps) {
       const contextKey = Object.keys(info).find((k) => /context_length$/i.test(k));
       const contextWindow = contextKey ? asNumber(info[contextKey]) : null;
       return {
-        ok: true, state: 'served', endpoint: res.url, model,
+        ok: true, endpoint: res.url, model,
         capabilities: capabilitiesRecord({
           streaming: declared ? { value: declared.includes('completion') || declared.includes('chat'), source: 'declared' } : undefined,
           tools: declared ? { value: declared.includes('tools'), source: 'declared' } : undefined,
@@ -112,13 +127,14 @@ export function createOllamaAdapter(deps) {
       if (httpBad) return httpBad;
       const versionRes = await call(deps, '/api/version');
       const versionBody = versionRes.ok ? parseJson(versionRes) : null;
-      return { ok: true, state: 'served', endpoint: res.url, latencyMs: Date.now() - started, version: versionBody && versionBody.version ? String(versionBody.version) : null };
+      return { ok: true, endpoint: res.url, latencyMs: Date.now() - started, version: versionBody && versionBody.version ? String(versionBody.version) : null };
     },
   };
 }
 
 /** @param {{transport: {request: Function}, baseUrl: string, timeoutMs?: number}} deps */
 export function createLmStudioAdapter(deps) {
+  requireTransport(deps);
   return {
     id: 'lmstudio',
     async discover() {
@@ -129,15 +145,15 @@ export function createLmStudioAdapter(deps) {
       const body = parseJson(res);
       const list = body && Array.isArray(body.data) ? body.data : null;
       if (!list) return unavailable('E_HEALTH_FAILED', 'discovery: the daemon answered without a model list', { endpoint: res.url });
-      return {
-        ok: true, state: 'served', endpoint: res.url,
-        models: list.map((m) => ({
-          id: String(m.id || ''),
+      const models = list.filter((m) => m && typeof m === 'object')
+        .map((m) => ({
+          id: String(m.id || '').trim(),
           digest: m.digest || null,
           size: asNumber(m.size),
           contextWindow: asNumber(m.max_context_length) || asNumber(m.loaded_context_length) || null,
-        })),
-      };
+        }))
+        .filter((m) => m.id !== '');
+      return { ok: true, endpoint: res.url, models };
     },
     /** @param {string} model */
     async capabilities(model) {
@@ -150,9 +166,9 @@ export function createLmStudioAdapter(deps) {
       if (!entry) return refused('E_MODEL_MISMATCH', `the daemon does not list ${model}`, { model });
       const contextWindow = asNumber(entry.max_context_length) || asNumber(entry.loaded_context_length) || null;
       return {
-        ok: true, state: 'served', endpoint: res.url, model,
+        ok: true, endpoint: res.url, model,
         capabilities: capabilitiesRecord({
-          streaming: { value: true, source: 'declared' },
+          streaming: entry.capabilities && Array.isArray(entry.capabilities) ? { value: entry.capabilities.includes('completion') || entry.capabilities.includes('chat'), source: 'declared' } : undefined,
           tools: entry.capabilities && Array.isArray(entry.capabilities) ? { value: entry.capabilities.includes('tools'), source: 'declared' } : undefined,
           contextWindow: contextWindow ? { value: contextWindow, source: 'declared' } : undefined,
           maxOutput: undefined,
@@ -165,7 +181,7 @@ export function createLmStudioAdapter(deps) {
       if (!res.ok) return transportFailure(res, 'health');
       const httpBad = httpFailure(res, 'health');
       if (httpBad) return httpBad;
-      return { ok: true, state: 'served', endpoint: res.url, latencyMs: Date.now() - started, version: null };
+      return { ok: true, endpoint: res.url, latencyMs: Date.now() - started, version: null };
     },
   };
 }
