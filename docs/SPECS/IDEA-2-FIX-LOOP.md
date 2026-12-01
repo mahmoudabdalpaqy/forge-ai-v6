@@ -33,8 +33,10 @@ So the judge, the runners and the record exist. The loop that would USE them doe
 `packages/fixloop/loop.js`:
 
 ```js
-runFixLoop({ check, propose, apply, maxAttempts = 3, now, log })
-  -> { attempts: [...], stopped: 'pass'|'max'|'same-failure'|'inconclusive'|'refused'|'error', final: CheckResult }
+runFixLoop({ check, propose, apply, maxAttempts = 3, attemptMs = 90000, totalMs = 300000, now, log })
+  -> { attempts: [...],
+       stopped: 'pass'|'repeated'|'refused'|'inconclusive'|'budget'|'max'|'error',
+       final: CheckResult }
 ```
 - `check()` returns a CheckResult (the shapes `packages/quality` already validates). The loop never parses output itself.
 - `propose(digest, attempt)` returns `{ patch } | { refuse, why }`. In tests it is a fake; in the app it is one model call
@@ -48,7 +50,9 @@ runFixLoop({ check, propose, apply, maxAttempts = 3, now, log })
 3. The digest of this attempt appears ANYWHERE earlier in this run -> stop `repeated`, and say which failure came back.
    Comparing only with the previous attempt misses A, B, A: the loop would spend attempt 3 undoing attempt 2 and call it
    progress. The set of digests seen so far is the check.
-4. `propose` refuses -> stop `refused`, with its reason.
+4. `propose` refuses -> stop `refused`, with its reason. "No proposer available" is a REFUSAL, not an error: on a machine
+   with no local model and no key, the answer is `refused` with the reason `no model available to propose a fix`, because
+   nothing broke - there is simply nothing that can propose. `error` is kept for a proposer that throws.
 5. The per-attempt or the total wall-clock cap is reached -> stop `budget`, naming which cap and how long it ran. A free
    tier's quota is the user's, and a loop that can outlive a reasonable wait is a way to spend it.
 6. `attempts === maxAttempts` (3) -> stop `max`, and report what is still failing, unchanged.
@@ -75,6 +79,7 @@ New string keys, in the same table the panel already uses (plain words, both lan
 - `fixloop.stopped.max`: `وصلنا 3 محاولات والمشكلة لسه موجودة` / `stopped after 3 attempts, still failing`
 - `fixloop.stopped.repeated`: `نفس المشكلة رجعت، فوقفنا` / `the same failure came back, so we stopped`
 - `fixloop.stopped.budget`: `خلص الوقت المخصص للمحاولات` / `the time set aside for attempts ran out`
+- `fixloop.refused.noModel`: `مفيش موديل متاح يقترح إصلاح` / `no model available to propose a fix`
 - `fixloop.stopped.inconclusive`: `مش عارفين نقيس النتيجة، فوقفنا` / `the result could not be measured, so we stopped`
 Drawn through `textContent`, from the table, like every other panel string.
 
@@ -101,6 +106,8 @@ Drawn through `textContent`, from the table, like every other panel string.
 - `fixloop: a digest that repeats any earlier attempt stops the loop (A, B, A)`
 - `fixloop: alternating digests A, B, A stop on the third attempt, not after it`
 - `fixloop: a refusing proposer stops with its reason`
+- `fixloop: an unavailable proposer stops as refused with "no model available to propose a fix", not as error`
+- `fixloop: a proposer that throws stops as error`
 - `fixloop: three attempts, then stop, with what is still failing`
 - `fixloop: maxAttempts is clamped to 1..3`
 - `fixloop: the per-attempt cap stops with reason budget`
@@ -110,8 +117,8 @@ Drawn through `textContent`, from the table, like every other panel string.
 ## 6. Mutations (each must be killed by the test above it)
 `judgeCounts` replaced by `exitCode === 0`; the digest compared on the diff instead of the failures; the digest compared only
 with the previous attempt (A, B, A survives); the inconclusive branch merged into fail; the clamp removed; the per-attempt and
-total caps removed; `apply` called directly instead of through the guarded path; the trail write for a patch removed; the
-counter drawn from a literal instead of the table.
+total caps removed; `apply` called directly instead of through the guarded path; the trail write for a patch removed; an
+unavailable proposer reported as error instead of refused; the counter drawn from a literal instead of the table.
 
 ## 7. Effort
 Two slices, roughly the size of 9(c): (a) the loop and its digest with a fake checker and a fake proposer; (b) the counter in

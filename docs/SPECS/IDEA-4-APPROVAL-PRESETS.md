@@ -46,14 +46,24 @@ decide({ record, call, preset, scope }) -> { decision: 'allow'|'ask'|'deny', why
 ### 3.2 The spending marker - what the money rule actually reads
 A rule that says "no preset authorises spending" is only worth what it can read, so the record gets a field:
 
-- `record.spends: true|false` on every record, derived mechanically for the app's own tools (`recordFromDefinition` sets it
-  from the tool's declared cost: a paid endpoint, a purchase, a booking) and defaulting to `false` only when the tool has no
-  way to spend.
+- **Where the cost is declared.** In the tool's own definition in `core/forge-tools.js` (`register(def)`), as
+  `def.spends: true`, next to `risk` - so the person writing the tool states it where the tool lives, not in the approval
+  layer. `recordFromDefinition` in `packages/tool-runtime/manifest.js` carries it into the record mechanically, and the
+  manifest schema gains the same field (`validateRecord`/`validateManifest`), narrow-only as below.
+- **The generated table gains it too.** `packages/tool-runtime/records.generated.js` is rebuilt by
+  `scripts/generate-tool-records.mjs`, and `tests/tool-runtime/manifest.test.js` already regenerates the table from the live
+  registry and fails on any drift. That test becomes the guard that `spends` cannot be dropped from the table or added to a
+  record by hand: the field arrives by regeneration, and a hand edit fails the existing test with its existing message.
+- `record.spends: true|false` on every record; `false` only when the tool has no way to spend.
 - The manifest validator treats it as narrow-only in the one direction that matters: a manifest may SET `spends: true` on its
   own record, and can never clear it on a built-in - an imported record that narrows `web.read` inherits `spends: true` if the
   built-in has it, and a manifest that omits the field on a spending built-in keeps it true.
-- A second, independent net: a fixed deny-list of paid hosts (the provider endpoints and payment hosts the app knows about).
-  A call to one of them is `deny` even if a record forgot to mark itself.
+- A second, independent net: a fixed deny-list of paid hosts. It is NOT written freehand - it is pinned to the model port's
+  own fixed provider host set, `ONLINE_PROVIDER_HOSTS` in `packages/model/online-transport.js` (today exactly
+  `generativelanguage.googleapis.com`), plus the payment hosts the app knows about. A test asserts every host in
+  `ONLINE_PROVIDER_HOSTS` is in the deny-list, so adding a provider host to the port without adding it here fails the test
+  instead of silently widening what a preset may reach. A call to a denied host is `deny` even if a record forgot to mark
+  itself.
 - `decide` reads both and returns `deny` with `why: 'spends'`. There is no preset, and no setting, that authorises spending:
   that needs the user's word each time, as it does now.
 
@@ -90,7 +100,7 @@ A rule that says "no preset authorises spending" is only worth what it can read,
 - `preset.title`: `إذن الأدوات` / `Tool permissions`
 - `preset.askAll`: `يسألني قبل أي حاجة` / `Ask me before anything`
 - `preset.safeAuto`: `يشتغل لوحده في المشروع بس` / `Work on its own inside the project only`
-- `preset.fullAuto`: `يشتغل لوحده في كل حاجة` / `Work on its own everywhere`
+- `preset.fullAuto`: `كل اللي التطبيق يقدر يعمله` / `Everything the app can do`
 - `preset.autoAllowed`: `اشتغل لوحده: {tool}` / `ran on its own: {tool}`
 - `preset.denied.money`: `ده بيصرف فلوس، فلازم موافقتك` / `this spends money, so it needs your approval`
 - `preset.denied.path`: `المسار ده برّه المشروع` / `that path is outside the project`
@@ -108,6 +118,8 @@ A rule that says "no preset authorises spending" is only worth what it can read,
 - `presets: full-auto still denies a host the record does not name`
 - `presets: every record marked spends is denied under all three presets, and the manifest validator cannot clear the marker`
 - `presets: a paid host is denied even when the record forgot to mark itself`
+- `presets: the deny-list contains every host in ONLINE_PROVIDER_HOSTS, so the two cannot drift`
+- `presets: spends travels from the tool definition through recordFromDefinition into the generated table, and the existing regeneration test fails on a hand edit`
 - `presets: a preset cannot be set by a manifest, a model reply or a tool call`
 - `presets: every auto-allow appears in the trail with its preset and rule`
 - `presets: switching to ask-all takes effect on the next call`
@@ -118,8 +130,8 @@ A rule that says "no preset authorises spending" is only worth what it can read,
 - `presets: a helper path outside the helper's root is denied even under full-auto`
 - `presets: the Settings row states that the helper still asks, in both languages`
 ## 6. Mutations
-`full-auto` bypassing the host list; the money rule removed; the `spends` marker clearable by a manifest; the paid-host net
-removed; the path resolver skipping `..` normalisation; the unresolvable branch turned into an allow; the trail write removed
+`full-auto` bypassing the host list; the money rule removed; the `spends` marker clearable by a manifest; `spends` dropped
+from `recordFromDefinition`; the paid-host net removed; the paid-host list unhooked from `ONLINE_PROVIDER_HOSTS`; the path resolver skipping `..` normalisation; the unresolvable branch turned into an allow; the trail write removed
 for auto-allows; the preset setter exposed on the tool runtime; `safe-auto` turning a deny into an allow; the helper-still-asks
 line removed from the Settings row.
 

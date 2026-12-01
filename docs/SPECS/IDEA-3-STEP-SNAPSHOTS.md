@@ -63,7 +63,7 @@ transcript both say what happened.
 - A restore of the conversation that cannot update `forge.hist` and `forge.snaps` in the same action restores neither: it
   refuses with a reason rather than leaving V5's history and its undo disagreeing.
 - No restore runs while a step is in flight. The store refuses with a reason rather than racing the writer.
-- Snapshots never leave the machine: they are in the browser's own storage, like the files themselves, and never in a request.
+- Snapshots never leave the machine: they are in the browser's own storage (IndexedDB), on this machine, never in a request.
 
 ### 3.5 The words
 New string keys in the existing table (plain words, both languages):
