@@ -164,3 +164,12 @@ Secret scan (reusing P2 redact unchanged), fixture policy with recorded allowlis
 
 ## P6 slice 6
 Evidence pack, waiver, quality gate (ADR-P6-06): tree hash, waiver validation with an injected helper approval channel (none = no waiver), `qualityGate` over an extended plan that requires secret scan, dependency and static checks by rule, V5 gate and "Apply anyway" as pure rules, repeat-runs knob (default off), pack builder with redaction before hashing and a final secret check, pack store with caps and retention against an injected adapter, user-initiated export, repo evidence writer. Q3, Q7, Q8, Q10, Q13 move from planned to defended-when-invoked, each with its limit in docs/QUALITY_MODEL.md. Not done: app9 is not rewired, no IndexedDB adapter, no UI, no helper endpoint proof (user's device). The gate and pack are computed in-page and forgeable by hostile project code (Q9). Windows deferred (EXCEPTION-001).
+
+### P6 slice 6, review round 1 (p6-slice6-r1)
+B1: `validateWaiver` and `qualityGate` refuse a non-finite clock, so the expiry and max-lifetime checks can no longer be skipped by omitting `now` (the gate fails even with no waiver in the pack). B2: `buildPack` refuses a plan without required check ids ("apply extendPlan first") and `qualityGate` fails the same plan independently, so a pack from an unextended plan cannot read verified. N2: `applyAnywayRecord` refuses without a clock instead of throwing. N3: a test covers two results sharing one id. Evidence: npm test 576/576 (81 files), check:syntax, lint (0 new: tsc 93 / eslint 6 baseline unchanged), build, check:dist pass. Six mutation probes each fail a named test (each guard dropped in turn).
+Carry list for slice 7 (V5 regression manifest and the app wiring), none of it done in slice 6:
+- Q11 stays PLANNED until slice 7.
+- The wiring slice must pass `now` and `agentActors` to `qualityGate`. `agentActors` is caller-supplied and its default fails open (review N1), so the wiring has to supply it explicitly.
+- The wiring slice must call `extendPlan` before `buildPack`, or the build is refused; the pack and the gate both now enforce that.
+- The helper-side browser requirement in ADR-P6-04 (a real browser E2E run through the helper) is still unbuilt.
+- app9 is not rewired: the gate button and the `forge.gate` read are untouched, and V5 runs unchanged.

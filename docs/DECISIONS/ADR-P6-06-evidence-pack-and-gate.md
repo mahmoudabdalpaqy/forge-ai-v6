@@ -29,3 +29,12 @@ The pack carries: request and spec version, plan version, model profile, changed
 - Redaction: output, argv and findings are redacted before hashing and storage; the log hash covers the redacted text. A final per-value check with the shipped P2 redactor refuses a pack that still holds a secret-shaped value (bare 64-hex digests are skipped, a stated gap). The redactor has no version number, so the pack records a label that says so.
 - Artifacts without a stored path are refused (the writer from slice 4 is required).
 - Not done in slice 6: app9's gate button and the `forge.gate` read are not rewired (V5 unchanged); no UI for the Quality and Delivery screen; no in-app caller of the pack builder.
+
+## Slice 6, review round 1 (p6-slice6-r1)
+Two findings were reproduced and fixed at the root, plus one minor. Each fix has a named test that fails on the old code (mutation-checked one guard at a time).
+- B1 (required): the expiry and max-lifetime checks were silently switched off when the clock was absent, so `validateWaiver` and `qualityGate` ran with no `now`. Both now refuse a non-finite clock: the waiver answers "no clock value: the expiry cannot be checked", and the gate fails with the same reason even for a pack holding no waiver. The clock is a required input, never an optional one.
+- B2 (required): `buildPack` accepted a plan straight out of `buildTestPlan` (`requiredIds: []`), so a pack holding a failing secret scan could still read verified. `buildPack` now records a problem for a plan with no required check ids ("apply extendPlan first"), and `qualityGate` fails the same plan on its own, so neither entry point depends on the other.
+- N2: `applyAnywayRecord` threw instead of answering when `now` was missing; it now refuses the record.
+- N3: a test now covers two results sharing one check id (the gate refuses the pack).
+- Not changed: N1 (`agentActors` is caller-supplied and its default fails open), N4 (the bare 64-hex redaction gap), and the two guards that needed no action. N1 and the rest are on the slice-7 carry list.
+- The reviewer agrees app9's wiring stays out of slice 6.

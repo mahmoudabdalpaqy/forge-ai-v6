@@ -15,6 +15,7 @@ const isStr = (s) => typeof s === 'string' && s.trim().length > 0;
 export function validateWaiver(w, ctx) {
   const no = (why) => ({ valid: false, why });
   if (!ctx || typeof ctx.verifyApproval !== 'function') return no('unavailable: no paired helper approval channel, so no waiver is accepted');
+  if (!Number.isFinite(ctx.now)) return no('no clock value: the expiry cannot be checked');
   if (!w || typeof w !== 'object') return no('not an object');
   if (w.channel !== WAIVER_CHANNEL || !isStr(w.approvalId)) return no('not recorded through the helper approval channel');
   if (w.declaredBy !== 'user') return no('not declared by the user');

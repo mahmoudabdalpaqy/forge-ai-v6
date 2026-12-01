@@ -50,6 +50,8 @@ export function qualityGate(plan, pack, tree, opts = /** @type {any} */ ({})) {
   verdict.waived = []; verdict.rejected = [];
   if (!pack || typeof pack !== 'object') { F('no pack'); return verdict(); }
   if (!plan || typeof plan !== 'object') { F('no plan'); return verdict(); }
+  if (!Number.isFinite(opts.now)) F('no clock value: waiver expiry cannot be checked');
+  if (!Array.isArray(plan.requiredIds) || !plan.requiredIds.length) F('the plan has no required check ids: extendPlan was not applied, so the in-process secret, dependency and static checks are not required');
   const shape = validateEvidencePack({ ...pack, decision: 'incomplete', unverified: true });
   if (shape.length) F(`the pack is malformed (${shape.length} problem(s)): ${shape[0]}`);
   // Q3: the pack must describe the tree as it is NOW
@@ -115,6 +117,7 @@ export function v5GateToResult(outcome) {
  */
 export function applyAnywayRecord(input, deps = {}) {
   const reason = String((input && input.reason) || '').trim();
+  if (!input || !Number.isFinite(input.now)) return { allowed: false, why: 'no clock value: the record cannot be timestamped' };
   if (!reason) return { allowed: false, why: 'a reason is required: "Apply anyway" cannot be dismissed into a silent apply' };
   if (!input || !HEX64.test(input.treeHash || '')) return { allowed: false, why: 'the tree hash is required to bind the record' };
   const record = { kind: 'unverified-write', reason, treeHash: input.treeHash, at: new Date(input.now).toISOString(), actor: String(input.actor || 'user') };

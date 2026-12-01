@@ -134,9 +134,10 @@ test('Q13 gate not invoked: a not-run gate and forge.gate off are unverified; th
 });
 
 test('gate: Q12 nothing required, a required kind or required check with no result, and a result the pack does not require are not a pass', async () => {
-  const empty = await build({ plan: { ...plan0, required: [], requiredIds: [] }, runs: [] });
-  assert.equal(empty.pack.decision, 'incomplete');
-  assert.ok(empty.gate.reasons.some((x) => /no required kind exists \(Q12\)/.test(x)));
+  const good = await build();
+  const vacuous = qualityGate({ required: [], requiredIds: [SECURITY_CHECK_IDS.secret] }, good.pack, { treeHash: TH }, { now: NOW });
+  assert.equal(vacuous.decision, 'incomplete');
+  assert.ok(vacuous.reasons.some((x) => /no required kind exists \(Q12\)/.test(x)));
   const missingSec = await build({ runs: goodRuns().slice(0, 2) });
   assert.equal(missingSec.pack.decision, 'incomplete');
   assert.ok(missingSec.gate.reasons.some((x) => /required (?:kind static-gate|check p6:static-risk) has no result/.test(x)));
@@ -334,4 +335,50 @@ test('repo evidence writer: writes a valid pack under docs/TEST_EVIDENCE/P6 only
   assert.equal(lr.ok, false);
   assert.ok(!fs.existsSync(path.join(repo, 'docs', 'TEST_EVIDENCE', 'P6', 'leak.json')));
   assert.ok(!JSON.stringify(lr).includes(KEY));
+});
+
+test('review B1: the gate and the waiver check refuse to run without a clock value, so an expired or 10-year waiver cannot pass', async () => {
+  const clean = await build();
+  assert.equal(qualityGate(plan(), clean.pack, { treeHash: TH }, {}).decision, 'fail', 'even a waiver-free pack: no clock, no pass');
+  assert.equal(qualityGate(plan(), clean.pack, { treeHash: TH }, { now: NOW }).decision, 'pass', 'control');
+  const failing = [{ result: testResult({ state: 'fail', reason: '1 failed', exitCode: 1, counts: { total: 1, passed: 0, failed: 1, skipped: 0, todo: 0, unit: 'executed test' } }), command: { ...testCmd(), exitCode: 1 }, output: 'x' }, ...security()];
+  const expired = approval({ expiresAt: new Date(NOW - 1000).toISOString() });
+  const tenYears = approval({ expiresAt: new Date(NOW + 3650 * 24 * 3600e3).toISOString() });
+  for (const w of [expired, tenYears]) {
+    const withClock = await build({ runs: failing, waivers: [w] }, { verifyApproval: confirm });
+    assert.equal(withClock.pack.decision, 'fail', 'control: with the clock it fails');
+    const g = qualityGate(plan(), { ...withClock.pack, waivers: [w] }, { treeHash: TH }, { verifyApproval: confirm });
+    assert.notEqual(g.decision, 'pass', 'without now it must not pass');
+    assert.ok(g.reasons.some((x) => /no clock value/.test(x)));
+    assert.match(validateWaiver(w, { treeHash: TH, now: undefined, resultIds: ['test'], verifyApproval: confirm }).why, /no clock value/);
+    for (const bad of [NaN, '2026-12-01', null]) assert.equal(validateWaiver(approval(), { treeHash: TH, now: bad, resultIds: ['test'], verifyApproval: confirm }).valid, false);
+  }
+});
+
+test('review B2: a plan without required check ids (buildTestPlan output) is refused by buildPack and fails the gate; the secret layer cannot be lost by forgetting extendPlan', async () => {
+  const leakyFiles = { ...FILES, 'src/k.js': `const k = "${KEY}";\n` };
+  const runs = [{ result: testResult(), command: testCmd(), output: '' }, ...security(leakyFiles)];
+  assert.equal(runs[1].result.state, 'fail', 'the scan result in the pack is a fail');
+  const unextended = await buildPack(mkInput({ plan: plan0, runs }), { sha256 });
+  assert.equal(unextended.ok, false);
+  assert.ok(unextended.problems.some((x) => /no required check ids: apply extendPlan first/.test(x)));
+  assert.equal((await buildPack(mkInput({ plan: { ...plan0, requiredIds: [] }, runs }), { sha256 })).ok, false);
+  const ext = await buildPack(mkInput({ runs }), { sha256 });
+  assert.equal(ext.ok, true);
+  assert.equal(ext.pack.decision, 'fail', 'with the extended plan the same runs fail');
+  const direct = qualityGate(plan0, ext.pack, { treeHash: TH }, { now: NOW });
+  assert.equal(direct.decision, 'fail');
+  assert.ok(direct.reasons.some((x) => /no required check ids/.test(x)));
+});
+
+test('gate: two results sharing one id fail; "Apply anyway" without a clock value is refused, not thrown', async () => {
+  const { pack } = await build();
+  const dup = { ...pack, results: [...pack.results, { ...pack.results[0] }] };
+  const g = qualityGate(plan(), dup, { treeHash: TH }, { now: NOW });
+  assert.equal(g.decision, 'fail');
+  assert.ok(g.reasons.some((x) => /two results share one id/.test(x)));
+  const r = applyAnywayRecord({ reason: 'checked by hand', treeHash: TH });
+  assert.equal(r.allowed, false);
+  assert.match(r.why, /no clock value/);
+  assert.equal(applyAnywayRecord({ reason: 'x', treeHash: TH, now: NaN }).allowed, false);
 });

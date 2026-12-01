@@ -27,6 +27,7 @@ export async function buildPack(input, deps) {
   if (!Number.isFinite(input.now)) problems.push('now (the injected clock value) is required');
   if (!input.currentTreeHash) problems.push('currentTreeHash is required: the gate compares the pack with the tree as it is now');
   if (!input.plan) problems.push('plan is required');
+  else if (!Array.isArray(input.plan.requiredIds) || !input.plan.requiredIds.length) problems.push('the plan has no required check ids: apply extendPlan first, or the in-process secret, dependency and static checks are not required');
   if (problems.length) return { ok: false, problems };
   const redactFn = deps.redactFn || redact;
   const red = (t) => redactFn(String(t)).text;
