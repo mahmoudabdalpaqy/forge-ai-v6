@@ -26,6 +26,8 @@ export function parseNodeTap(output, opts = {}) {
   const norm = (n) => { let x = String(n).replace(/\\/g, '/').replace(/^(?:\.\/)+/, ''); const c = opts.cwd ? String(opts.cwd).replace(/\\/g, '/').replace(/\/+$/, '') + '/' : null; if (c && x.startsWith(c)) x = x.slice(c.length); return x; };
   const knownSet = Array.isArray(opts.testFiles) && opts.testFiles.length ? new Set(opts.testFiles.map(norm)) : null;
   let known = knownSet; let fellBack = false;
+  // Residual (slice 3 review): with a list supplied, a missed entry with NO path separator is still counted as a test. The plan
+  // cannot produce that (discoverTestFiles returns paths from the tree); only a caller error can.
   const unlisted = new Set();
   // A list that is partial must not turn a file entry into a passing test (slice 3 review B1): an entry missing from the list
   // that has a path separator and a source extension is still a file entry. A bare "app.js" has no separator and stays a test.

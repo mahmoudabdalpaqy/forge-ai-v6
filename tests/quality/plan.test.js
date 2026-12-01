@@ -18,6 +18,7 @@ test('project type: each type is recognised from its manifests with the evidence
   assert.equal(t({ 'package.json': pj({ name: 'x' }) }, ['index.html']).type, 'web-app');
   assert.equal(t({ 'package.json': pj({ name: 'x' }) }).type, 'node-library');
   assert.equal(t({ 'go.mod': 'module x' }).type, 'go-module');
+  for (const f of ['setup.py', 'setup.cfg', 'Pipfile', 'pyproject.toml']) assert.equal(t({ [f]: '' }).type, 'python-project', f);
   assert.equal(t({ 'requirements.txt': 'flask' }).type, 'python-project');
   assert.equal(t({ 'CMakeLists.txt': '' }).type, 'c-cpp-build');
   assert.equal(t({ Makefile: 'all:' }, ['main.c']).type, 'c-cpp-build');

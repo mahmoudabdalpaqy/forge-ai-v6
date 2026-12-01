@@ -3,6 +3,8 @@
 // Several types in one tree are all reported (`types`); `type` is the single one, `multi` when more than one, `unknown` when none.
 export const PROJECT_TYPES = Object.freeze(['web-app', 'node-library', 'python-project', 'go-module', 'c-cpp-build']);
 const base = (p) => p.split('/').pop();
+// Note (slice 3 review): a bundler or dev server in devDependencies (vite, webpack, parcel) is not by itself a web framework; a
+// library that only builds with vite is typed web-app and then needs a build forever. Known heuristic, not fixed.
 const WEB_DEPS = /^(react|react-dom|vue|svelte|@sveltejs\/kit|next|nuxt|vite|@angular\/core|solid-js|preact|astro|parcel|webpack)$/;
 const C_SRC = /\.(?:c|cc|cpp|cxx|h|hpp)$/i;
 

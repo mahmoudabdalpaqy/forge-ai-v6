@@ -155,3 +155,6 @@ Review findings fixed: B1 (space in test file path; known-files option), B2 (set
 
 ## P6 slice 3
 Project-type rule, rule-based Test Plan with explicit gaps, promotion binding, test-file list wired to the TAP parser with a mismatch fallback. Q12 defended (tests cited in QUALITY_MODEL.md). Not claimed: no model-quality judgement, no UI, Windows deferred (EXCEPTION-001).
+
+## P6 slice 4
+Browser scenario runner, real Chrome adapter in the Node harness (playwright-core devDependency, package-lock diff is 17 lines), click-test wrapper over real V5 clickErrors output, helper-side requirement written down and unverified. Slice 3 carries done (setup.py, setup.cfg, Pipfile tests; extension pin; vite note and residual as comments). Not claimed: in-app browser checks, redaction of screenshots, Windows (EXCEPTION-001).

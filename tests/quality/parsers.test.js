@@ -225,5 +225,199 @@ test('slice 3 review B1: a PARTIAL test-file list never turns an empty file into
   const both = fx('node-title-and-empty');
   assert.equal(parseNodeTap(both.text, { testFiles: ['b.test.js'] }).counts.total, 1, 'bare app.js has no separator: still a test');
   assert.equal(parseNodeTap(f.text, { testFiles: ['tests/a.test.js'], cwd: '/run/tree' }).counts.total, 0);
-  assert.equal(parseNodeTap('TAP version 13\n# Subtest: /run/tree/tests/a.test.js\nok 1 - /run/tree/tests/a.test.js\n1..1\n# tests 1\n# pass 1\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n', { testFiles: ['tests/a.test.js'], cwd: '/run/tree' }).counts.total, 0, 'cwd-prefixed entry name matches the relative list (normalisation pin)');
+  assert.equal(parseNodeTap('TAP version 13\n# Subtest: /run/tree/tests/a.test.js\nok 1 - /run/tree/tests/a.test.js\n1..1\n# tests 1\n# pass 1\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n', { testFiles: ['tests/a.test.js'], cwd: '/run/tree' }).counts.total, 0, 'an absolute entry name under the cwd is a file entry (by path shape; the cwd strip is not what makes this pass)');
+});
+
+test('slice 3 review pins: dropping the extension condition from the unlisted-entry rule would turn a bare directory-like title into a file entry (safe direction, but pinned)', () => {
+  const mixed = judged('node-zero-plus-real', tap);
+  assert.equal(mixed.p.counts.total, 1);
+  assert.equal(mixed.j.state, 'pass', 'one real test passes; the empty file is a finding, not a test');
+  assert.ok(mixed.p.findings.some((x) => x.kind === 'empty-test-file'));
+  // a run that matched no files at all
+  assert.equal(judged('node-no-files', tap).j.state, 'inconclusive');
+});
+
+test('node --test TAP: a load error is a failed unit (exit 1, attributable), not an error and not a pass', () => {
+  const r = judged('node-load-error', tap);
+  assert.equal(r.p.counts.failed, 1);
+  assert.equal(r.p.counts.passed, 1);
+  assert.ok(r.p.findings.some((x) => x.kind === 'load-error'));
+  assert.equal(r.j.state, 'fail');
+});
+
+test('node --test TAP: stdout written by a test cannot forge a count (real output: node prefixes it as a comment)', () => {
+  const f = fx('node-stdout-forgery');
+  assert.match(f.stdout, /^# ok 1 - forged$/m, 'premise, real output: the forged line arrives escaped');
+  const p = tap(f);
+  assert.equal(p.counts.total, 1);
+  assert.deepEqual(p.problems, []);
+});
+
+test('node --test TAP: a summary that disagrees with the parsed tests, a bad plan line, a cut output or non-TAP text is inconclusive (Q14, Q5)', () => {
+  const real = fx('node-pass').text;
+  assert.deepEqual(parseNodeTap(real).problems, [], 'control');
+  assert.ok(parseNodeTap(real.replace('# pass 2', '# pass 5')).problems.some((x) => /pass=2.*summary says 5/.test(x)));
+  assert.ok(parseNodeTap(real.replace('# tests 2', '# tests 9')).problems.some((x) => /tests=2.*summary says 9/.test(x)));
+  assert.ok(parseNodeTap(real.replace('1..2', '1..7')).problems.some((x) => /plan says 7/.test(x)));
+  assert.ok(parseNodeTap(real.split('# tests')[0]).problems.some((x) => /no "# tests" summary/.test(x)), 'cut before the summary');
+  assert.ok(parseNodeTap('PASS everything is fine\n').problems.some((x) => /TAP version/.test(x)));
+  assert.ok(parseNodeTap(real.replace('TAP version 13\n', '')).problems.some((x) => /TAP version/.test(x)));
+});
+
+test('go test -json: pass with subtests, fail, skip, no test files, and a build error are counted from the events', () => {
+  const gp = judged('go-pass', (f) => parseGoJson(f.text));
+  assert.equal(gp.p.counts.total, 3, 'TestA, TestB and TestB/sub');
+  assert.equal(gp.j.state, 'pass');
+  const gf = judged('go-fail', (f) => parseGoJson(f.text));
+  assert.equal(gf.j.state, 'fail');
+  assert.equal(gf.p.counts.failed, 1);
+  assert.equal(judged('go-skip', (f) => parseGoJson(f.text)).j.state, 'inconclusive', 'Q2: the only test skipped');
+  const gn = judged('go-no-tests', (f) => parseGoJson(f.text));
+  assert.equal(gn.p.counts.total, 0);
+  assert.equal(gn.j.state, 'inconclusive', 'Q1: no test files, exit 0');
+  const gb = judged('go-build-error', (f) => parseGoJson(f.text));
+  assert.equal(gb.p.counts.failed, 1, 'a package that fails with no failing test is one failed unit');
+  assert.equal(gb.j.state, 'fail');
+  assert.ok(parseGoJson(fx('go-pass').text + '\nFAIL something not json\n').problems.length, 'a non-JSON line is a problem');
+});
+
+test('python3 -m unittest: ok, failure, skip, zero tests and an import error are read from the verdict line', () => {
+  const py = (f) => parsePyUnittest(f.text);
+  assert.equal(judged('py-pass', py).j.state, 'pass');
+  assert.equal(judged('py-pass', py).p.counts.total, 2);
+  assert.equal(judged('py-fail', py).j.state, 'fail');
+  assert.equal(judged('py-skip', py).p.counts.skipped, 1);
+  assert.equal(judged('py-skip', py).j.state, 'inconclusive', 'Q2');
+  const z = judged('py-zero', py);
+  assert.equal(z.p.counts.total, 0);
+  assert.match(z.j.reason, /Q1/, 'Python 3.10 prints "Ran 0 tests ... OK" with exit 0');
+  const le = judged('py-load-error', py);
+  assert.equal(le.p.counts.failed, 1);
+  assert.equal(le.j.state, 'fail');
+  assert.ok(parsePyUnittest('nothing here').problems.length);
+});
+
+test('tsc: clean, errors, and the two disagreements (errors with exit 0, exit 1 with no error line)', () => {
+  const ts = (f) => parseTsc(f.text, f.exitCode);
+  assert.equal(judged('tsc-clean', ts).j.state, 'pass');
+  assert.equal(judged('tsc-clean', ts).p.counts.unit, 'tsconfig project checked');
+  assert.equal(judged('tsc-errors', ts).j.state, 'fail');
+  assert.ok(parseTsc(fx('tsc-errors').text, 0).problems.some((x) => /exit code 0/.test(x)));
+  assert.ok(parseTsc('', 2).problems.some((x) => /cannot attribute/.test(x)));
+});
+
+test('eslint --format json: clean, errors, no files, and non-JSON output', () => {
+  const es = (f) => parseEslintJson(f.text);
+  assert.equal(judged('eslint-clean', es).j.state, 'pass');
+  assert.equal(judged('eslint-clean', es).p.counts.unit, 'file linted');
+  const bad = judged('eslint-errors', es);
+  assert.equal(bad.p.counts.failed, 1);
+  assert.equal(bad.j.state, 'fail');
+  assert.equal(parseEslintJson('[]').counts.total, 0);
+  assert.match(judgeCounts({ exitCode: 0, counts: parseEslintJson('[]').counts }).reason, /Q1/, 'a lint over zero files');
+  assert.ok(parseEslintJson('Oops, not json').problems.length);
+});
+
+test('exit-only builds: real make, gcc and cmake exits are one unit each, pass on 0 and fail on nonzero', () => {
+  const ok = (k) => { const f = fx(k); return judgeCounts({ exitCode: f.exitCode, counts: parseExitOnly('build', f.exitCode).counts }); };
+  assert.equal(ok('make-ok').state, 'pass');
+  assert.equal(ok('cmake-build-ok').state, 'pass');
+  assert.equal(ok('make-fail').state, 'fail');
+  assert.equal(fx('make-fail').exitCode, 2, 'real make exits 2 on a compile error');
+  assert.ok(parseExitOnly('build', null).problems.length);
+});
+
+test('UNVERIFIED-AGAINST-REAL-TOOL parsers (pytest, cargo, dotnet) read documented shapes only; their fixtures here are hand-written, not real output', () => {
+  const pt = parsePytest('============ 3 passed, 1 skipped in 0.12s ============\n');
+  assert.deepEqual([pt.counts.total, pt.counts.passed, pt.counts.skipped], [4, 3, 1]);
+  assert.equal(parsePytest('===== 1 failed, 2 passed in 0.1s =====\n').counts.failed, 1);
+  assert.ok(parsePytest('no summary').problems.length);
+  const cg = parseCargoTest('test result: ok. 5 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s\n');
+  assert.deepEqual([cg.counts.total, cg.counts.skipped], [6, 1]);
+  assert.ok(parseCargoTest('x').problems.length);
+  const dn = parseDotnetTest('Passed!  - Failed:     0, Passed:     3, Skipped:     0, Total:     3, Duration: 1 s\n');
+  assert.deepEqual([dn.counts.total, dn.counts.passed], [3, 3]);
+  assert.ok(parseDotnetTest('x').problems.length);
+});
+
+// ---- p6-slice2-r1 (review findings B1, B2, B3, N1, N2) ----
+test('r1 B1: a test file whose path contains a space is still a file entry - an empty one under "test files/" is zero tests, never a pass (real node output)', () => {
+  const { p, j } = judged('node-space-dir-empty', tap);
+  assert.equal(p.counts.total, 0);
+  assert.equal(j.state, 'inconclusive');
+  assert.match(j.reason, /zero tests executed/);
+  assert.ok(p.findings.some((x) => x.kind === 'empty-test-file' && /test files\/a\.test\.js/.test(x.message)));
+  const mixed = judged('node-space-dir-real', tap);
+  assert.equal(mixed.p.counts.total, 1, 'one real test; the empty spaced file is not a test');
+});
+
+test('r1 N1: with the known test files the parser tells a test titled "app.js" from a file entry; without them it errs toward zero tests (safe direction), never a false pass', () => {
+  const f = fx('node-title-filename');
+  assert.equal(parseNodeTap(f.text, { testFiles: ['a.test.js'] }).counts.total, 0, 'a list that matches no entry is distrusted (see the carry test)');
+  assert.equal(parseNodeTap(f.text).counts.total, 0, 'unknown file list: a file-looking title is under-counted');
+  const e = fx('node-space-dir-empty');
+  assert.equal(parseNodeTap(e.text, { testFiles: ['test files/a.test.js'] }).counts.total, 0);
+});
+
+test('r1 B2: python unittest setUpClass error ("Ran 0" + "FAILED (errors=1)", real output) is a FAIL, not an arithmetic problem', () => {
+  const { p, j } = judged('py-setupclass-error', (f) => parsePyUnittest(f.text));
+  assert.equal(p.counts.failed, 1);
+  assert.equal(j.state, 'fail');
+  assert.ok(p.findings.some((x) => x.kind === 'unittest-setup-errors'));
+});
+
+test('r1 B3: tsc configuration errors (TS5081 no tsconfig, TS18003 no inputs, real output) are inconclusive and named, not a code failure; a real TS1109 syntax error stays a failure', () => {
+  for (const k of ['tsc-no-tsconfig', 'tsc-no-inputs']) {
+    const { p, j } = judged(k, (f) => parseTsc(f.text));
+    assert.equal(j.state, 'inconclusive', k);
+    assert.match(j.reason, /could not check any code: configuration error TS(5081|18003)/);
+    assert.ok(p.findings.some((x) => x.kind === 'tsc-config-error'));
+  }
+  const syn = judged('tsc-syntax-error', (f) => parseTsc(f.text));
+  assert.equal(syn.j.state, 'fail');
+});
+
+test('r1 M12: exit 0 together with parsed failures is inconclusive (contradiction), never pass and never fail', () => {
+  assert.equal(judgeCounts({ exitCode: 0, counts: { total: 2, passed: 1, failed: 1, skipped: 0, todo: 0, unit: 'executed test' } }).state, 'inconclusive');
+});
+
+test('r1 M19: eslint fatalErrorCount (a parse error, real output) fails even when it is the only signal', () => {
+  const f = fx('eslint-parse-error');
+  const out = JSON.parse(f.stdout);
+  assert.ok(out[0].fatalErrorCount >= 1);
+  assert.equal(judgeCounts({ exitCode: f.exitCode, counts: parseEslintJson(f.stdout).counts }).state, 'fail');
+  const forged = JSON.stringify([{ filePath: 'a.js', errorCount: 0, fatalErrorCount: 1, warningCount: 0 }]);
+  assert.equal(judgeCounts({ exitCode: 1, counts: parseEslintJson(forged).counts }).state, 'fail', 'fatalErrorCount alone');
+});
+
+test('r1 carry: a supplied test-file list is normalised (./ and cwd prefix) and, when it matches NONE of the top-level entries, the parser falls back to the path-shape rule with a finding - a wrong list never brings the empty-file false pass back', () => {
+  const both = fx('node-title-and-empty');
+  const known = parseNodeTap(both.text, { testFiles: ['a.test.js', 'b.test.js'] });
+  assert.equal(known.counts.total, 1, 'known list: the test titled app.js is a test, the empty b.test.js is nothing');
+  assert.equal(judgeCounts({ exitCode: 0, counts: known.counts }).state, 'pass');
+  assert.equal(parseNodeTap(both.text, { testFiles: ['./a.test.js', '/run/tree/b.test.js'], cwd: '/run/tree' }).counts.total, 1, 'normalised against ./ and the cwd');
+  const e = fx('node-space-dir-empty');
+  for (const wrong of [['other/x.test.js'], ['a.test.js'], ['/somewhere/else/test files/a.test.js']]) {
+    const p = parseNodeTap(e.text, { testFiles: wrong });
+    assert.equal(p.counts.total, 0, `wrong list ${wrong}: still zero tests`);
+    assert.equal(judgeCounts({ exitCode: 0, counts: p.counts }).state, 'inconclusive');
+    assert.ok(p.findings.some((x) => x.kind === 'test-files-list-mismatch'));
+  }
+});
+
+test('slice 3 review B1: a PARTIAL test-file list never turns an empty file into a passing test; an unlisted entry with a path separator stays a file entry, a bare "app.js" stays a test', () => {
+  const f = fx('node-glob-empty-and-helper');
+  const partial = parseNodeTap(f.text, { testFiles: ['tests/a.test.js'] });
+  assert.equal(partial.counts.total, 0, 'a.test.js is listed but empty; helper.js is unlisted and must not count as a test');
+  assert.equal(judgeCounts({ exitCode: 0, counts: partial.counts }).state, 'inconclusive');
+  assert.ok(partial.findings.some((x) => x.kind === 'test-files-list-incomplete' && /helper\.js/.test(x.message)));
+  const both = fx('node-title-and-empty');
+  assert.equal(parseNodeTap(both.text, { testFiles: ['b.test.js'] }).counts.total, 1, 'bare app.js has no separator: still a test');
+  assert.equal(parseNodeTap(f.text, { testFiles: ['tests/a.test.js'], cwd: '/run/tree' }).counts.total, 0);
+  assert.equal(parseNodeTap('TAP version 13\n# Subtest: /run/tree/tests/a.test.js\nok 1 - /run/tree/tests/a.test.js\n1..1\n# tests 1\n# pass 1\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n', { testFiles: ['tests/a.test.js'], cwd: '/run/tree' }).counts.total, 0, 'an absolute entry name under the cwd is a file entry (by path shape; the cwd strip is not what makes this pass)');
+});
+
+test('slice 3 review pins: dropping the extension condition from the unlisted-entry rule would turn a bare directory-like title into a file entry (safe direction, but pinned)', () => {
+  const mixed = 'TAP version 13\n# Subtest: group/readme\nok 1 - group/readme\n# Subtest: x/a.test.js\nok 2 - x/a.test.js\n1..2\n# tests 2\n# pass 2\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n';
+  assert.equal(parseNodeTap(mixed, { testFiles: ['x/a.test.js'] }).counts.total, 1, 'group/readme has a separator but no source extension: it is a test, not a file entry');
 });

@@ -11,7 +11,7 @@ export const NOT_RUN_CAUSES = Object.freeze(['no-command-detected', 'policy-refu
 export const PARSER_EVIDENCE = Object.freeze(['real-output', 'unverified-against-real-tool', 'none']);
 // Adapters (slice 2): which parser reads a command's output. `unverified-*` parsers were written from documented output only
 // (the tool is not installed on the builder) and can never produce a pass; `unrecognised` has no parser and is inconclusive.
-export const ADAPTERS = Object.freeze(['node-tap', 'go-json', 'py-unittest', 'tsc', 'eslint-json', 'exit-only', 'unverified-pytest', 'unverified-cargo', 'unverified-dotnet', 'unrecognised']);
+export const ADAPTERS = Object.freeze(['node-tap', 'go-json', 'py-unittest', 'tsc', 'eslint-json', 'exit-only', 'browser-e2e', 'v5-click-test', 'unverified-pytest', 'unverified-cargo', 'unverified-dotnet', 'unrecognised']);
 // A result may be LOWERED from a clean pass to inconclusive only for a named reason (never raised).
 export const RESULT_CAPS = Object.freeze(['unverified-parser', 'artifact-missing']);
 export const PACK_SCHEMA_VERSION = 1;

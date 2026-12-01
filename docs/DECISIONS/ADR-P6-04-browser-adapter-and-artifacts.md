@@ -15,3 +15,13 @@ An adapter interface (open, act, assert, capture) with an honest stub. The real 
 
 ## r2 additions
 - A missing browser is `not-run` (tool not installed), stated once.
+
+## Slice 4 as built
+- `packages/quality/browser.js`: scenario validation (local http URL only, at least one step), `runScenario` over an injected adapter, hash function and artifact writer, and the honest `createUnavailableAdapter`. Every executed step must produce five artifacts (screenshot, console, page errors, failed requests, visible text), each with size and sha256. A step missing any of them makes the result inconclusive. An uncaught page error, a failed action or an unmet expectation fails the scenario; console errors and failed requests are findings unless the step says `noFailedRequests`.
+- Text artifacts pass through the P2 `redact` before hashing and storage. Screenshots are pixels and are NOT redacted: the result carries a `screenshot-not-redacted` finding. Slice 6 decides what may enter a pack.
+- `packages/quality/browser-playwright.js`: the real adapter. Node harness only, loads `playwright-core` (devDependency, `^1.65.1`, no browser download) and drives an installed Chrome. The app never imports it. Missing playwright-core or browser gives an unavailable adapter, which is `not-run` / `tool-missing`.
+- `packages/quality/click-test.js`: wraps the V5 click test by mapping what `clickErrors` returns (proven against the real V5 runtime) to a `click-test` result. Skipped controls are counted as skipped. V5 is unchanged.
+- Vocabulary change: ADAPTERS gains `browser-e2e` and `v5-click-test`.
+
+## Helper-side requirement (NOT built, NOT verified on the user's device)
+The in-app path has no real browser: the page cannot launch a browser, and the helper `/run` refuses a program path and absolute arguments outside the roots. For the app to run browser checks, the helper needs either an allowlisted browser program name or a dedicated browser-check endpoint with a fixed artifact directory, plus loopback-only URLs and the same approval and emergency-stop rules as `/run`. Until that exists and is tested on the user's device, the in-app adapter is the unavailable adapter and browser checks read `not-run`.
