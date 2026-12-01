@@ -17,8 +17,10 @@ test('the shipped app installs forge.v6 at startup', () => {
     // 53 V5 scripts (48 + core/forge-broker.js + P5 slice 3's core/forge-exec-token.js, core/forge-sandbox.js and
     // core/forge-helper-trust.js + P5 slice 4's core/forge-policy.js) + 9 V6 scripts: core bundle, core loader,
     // planning bundle, planning loader, brains bundle, brains wiring, collab bundle, handoff wiring, harness.
-    assert.equal(rt.scripts.length, 63, '53 V5 scripts + the 10 V6 scripts index.html loads (P5 review round 1 added core/forge-helper-paths.js)');
-    for (const f of ['core/forge-v6-core.bundle.js', 'core/forge-v6-loader.js', 'core/forge-v6-planning.bundle.js', 'core/forge-v6-planning-ui.js', 'core/forge-v6-brains.bundle.js', 'core/forge-brains.js', 'core/forge-v6-collab.bundle.js', 'core/forge-handoff.js', 'core/forge-harness.js']) {
+    // P7 slice 5 adds two V6 scripts: the model bundle and the port wiring that installs Forge.modelInvoke behind
+    // forge.model.enforce. V5 is untouched: 53 V5 scripts still, plus 12 V6 scripts.
+    assert.equal(rt.scripts.length, 65, '53 V5 scripts + the 12 V6 scripts index.html loads (P7 slice 5 added the model bundle and its port wiring)');
+    for (const f of ['core/forge-v6-core.bundle.js', 'core/forge-v6-loader.js', 'core/forge-v6-planning.bundle.js', 'core/forge-v6-planning-ui.js', 'core/forge-v6-brains.bundle.js', 'core/forge-brains.js', 'core/forge-v6-collab.bundle.js', 'core/forge-handoff.js', 'core/forge-harness.js', 'core/forge-v6-model.bundle.js', 'core/forge-model-port.js']) {
       assert.ok(rt.scripts.includes(f), `shipped app must load ${f}`);
     }
     assert.equal(F.v6Error, undefined, 'the loader reported no install error');

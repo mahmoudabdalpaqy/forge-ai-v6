@@ -1,0 +1,7 @@
+// P7 slice 5 - the browser entry for the model package: what the classic-script app can load.
+// The ESM sources stay the source of truth; this file only names what the page is allowed to reach.
+export { createGateway, LOCAL_KINDS, DEFAULT_ENDPOINTS, DEFAULT_TIMEOUT_MS } from './gateway.js';
+export { createBrowserTransport } from './transport.js';
+export { createOllamaAdapter, createLmStudioAdapter, requireCapabilities } from './adapters.js';
+export { resolveProfile, estimateTokens, planChatRequest, checkTruncation, checkModelIdentity } from './profiles.js';
+export { STATES, CODES, ALL_CODES, stateOfCode, served, refused, unavailable, unverified, isResult } from './contract.js';

@@ -81,6 +81,22 @@ export function requireCapabilities(record, needed) {
   return { ok: true };
 }
 
+/** A chat completion over the same transport. A plain object like every other adapter answer: never a contract result. */
+function chatCall(deps) {
+  return async function chat(body) {
+    const res = await call(deps, '/v1/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    if (!res.ok) return transportFailure(res, 'chat');
+    const httpBad = httpFailure(res, 'chat');
+    if (httpBad) return httpBad;
+    const data = parseJson(res);
+    if (!data || typeof data !== 'object') return unavailable('E_HEALTH_FAILED', 'chat: the daemon answered with something that is not a chat completion', { endpoint: res.url });
+    const choice = Array.isArray(data.choices) ? data.choices[0] : null;
+    const content = choice && choice.message && typeof choice.message.content === 'string' ? choice.message.content : null;
+    if (content === null) return unavailable('E_HEALTH_FAILED', 'chat: the daemon answered without a message', { endpoint: res.url });
+    return { ok: true, endpoint: res.url, model: typeof data.model === 'string' ? data.model : null, content, usage: data.usage || null };
+  };
+}
+
 /** @param {{transport: {request: Function}, baseUrl: string, timeoutMs?: number}} deps */
 export function createOllamaAdapter(deps) {
   requireTransport(deps);
@@ -121,6 +137,7 @@ export function createOllamaAdapter(deps) {
         }),
       };
     },
+    chat: chatCall(deps),
     async health() {
       const started = Date.now();
       const res = await call(deps, '/v1/models');
@@ -179,6 +196,7 @@ export function createLmStudioAdapter(deps) {
         }),
       };
     },
+    chat: chatCall(deps),
     async health() {
       const started = Date.now();
       const res = await call(deps, '/v1/models');

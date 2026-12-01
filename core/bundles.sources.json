@@ -32,6 +32,13 @@
         "packages/contracts"
       ],
       "sha256": "dd98fb86dce0e52ed03059701d3d959b83ca72dcc745fd48bea09234da278ff9"
+    },
+    "core/forge-v6-model.bundle.js": {
+      "entry": "packages/model/browser-entry.js",
+      "roots": [
+        "packages/model"
+      ],
+      "sha256": "5972371cb7d4de261e358b704bf55b778ad22d0ba787401e612c785a6c5c8c89"
     }
   }
 }

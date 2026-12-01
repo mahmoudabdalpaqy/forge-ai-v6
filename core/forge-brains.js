@@ -63,7 +63,12 @@
       memoryIsolation: 'process-isolated',
       lifecycleState: 'active',
       deps: {
-        invoke: function () { throw new Error('brains port invoke is not wired to a model gateway yet (P4 slice 7 wires identity, checksums and the registry; model runs come with the measurement harness)'); },
+        invoke: function (call) {
+          // P7 slice 5: the model hook is read at call time, so nothing changes when it is absent (forge.model.enforce off).
+          var hook = Forge.modelInvoke;
+          if (typeof hook === 'function') return hook(call);
+          throw new Error('brains port invoke is not wired to a model gateway yet (P4 slice 7 wires identity, checksums and the registry; model runs come with the measurement harness)');
+        },
         audit: function (rec) { audit.push(rec); if (audit.length > MAX_AUDIT) audit.shift(); try { Forge.events && Forge.events.emit && Forge.events.emit('brains:port-invoke', rec); } catch (e) {} },
       },
     });

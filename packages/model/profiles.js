@@ -131,7 +131,19 @@ export function resolveProfile(input) {
     Math.max(1, Math.min(base.maxOutput, Math.floor(contextWindow.value / 4))),
     tableId,
   );
-  const budget = contextWindow.value - maxOutput.value;
+  // Slice 5, N1: a DECLARED output cap can eat the prompt. A cap above three quarters of the window is clamped to the
+  // default quarter, and the clamp is recorded (`clampedFrom`), so a daemon cannot shrink the prompt budget to nothing
+  // while a normal declared cap is left exactly as declared.
+  let outputCap = maxOutput;
+  if (maxOutput.value > contextWindow.value * 0.75) {
+    outputCap = Object.freeze({
+      value: Math.max(1, Math.floor(contextWindow.value / 4)),
+      source: 'default',
+      table: tableId,
+      clampedFrom: Object.freeze({ value: maxOutput.value, source: maxOutput.source }),
+    });
+  }
+  const budget = contextWindow.value - outputCap.value;
   if (budget <= 0) throw new Error('model profile: the output cap leaves no room for a prompt');
 
   const aliases = Object.freeze((Array.isArray(f.aliases) ? f.aliases : [])
@@ -142,7 +154,7 @@ export function resolveProfile(input) {
     modelId,
     profileId: tableId,
     contextWindow,
-    maxOutput,
+    maxOutput: outputCap,
     tools: flag(caps.tools, tableId),
     streaming: flag(caps.streaming, tableId),
     budget,
@@ -239,7 +251,7 @@ export function checkTruncation(input) {
 
 /**
  * The model that answered must be the model that was asked for, unless the profile declares that alias.
- * @param {{requestedModelId?: string, servedModelId?: string, aliases?: string[]}} [input]
+ * @param {{requestedModelId?: string, servedModelId?: string, aliases?: readonly string[]}} [input]
  */
 export function checkModelIdentity(input) {
   const f = input || {};

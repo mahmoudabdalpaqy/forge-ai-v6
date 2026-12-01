@@ -60,7 +60,16 @@ test('profiles: a profile carries a provenance per field - measured, declared, o
 
   assert.throws(() => resolveProfile({ modelId: 'x', profileId: 'no-such-table' }), /unknown profile table entry/);
   assert.throws(() => resolveProfile({}), /model id is required/);
-  assert.throws(() => resolveProfile({ modelId: 'x', measured: { contextWindow: 1024, maxOutput: 1024 } }), /leaves no room for a prompt/);
+  // Slice 5, N1: a cap above three quarters of the window is clamped, and the clamp is recorded rather than hidden.
+  const clamped = resolveProfile({ modelId: 'x', capabilities: { contextWindow: { value: 4096, source: 'declared' }, maxOutput: { value: 4000, source: 'declared' } } });
+  assert.equal(clamped.maxOutput.value, 1024, 'the daemon cannot shrink the prompt budget to nothing');
+  assert.equal(clamped.maxOutput.source, 'default');
+  assert.deepEqual({ ...clamped.maxOutput.clampedFrom }, { value: 4000, source: 'declared' });
+  assert.equal(clamped.budget, 3072);
+  const normal = resolveProfile({ modelId: 'x', capabilities: { contextWindow: { value: 8192, source: 'declared' }, maxOutput: { value: 4096, source: 'declared' } } });
+  assert.equal(normal.maxOutput.value, 4096, 'a normal declared cap is left exactly as declared');
+  assert.equal(normal.maxOutput.source, 'declared');
+  assert.throws(() => resolveProfile({ modelId: 'x', measured: { contextWindow: 1, maxOutput: 1 } }), /leaves no room for a prompt/);
 });
 
 test('profiles: the default output cap never eats more than a quarter of the context', () => {

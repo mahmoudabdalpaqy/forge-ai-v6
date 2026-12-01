@@ -21,7 +21,7 @@ test('P7 carry set is explicit and small: only M7 (the daemon) and M10 (V5 cloud
 });
 
 test('P7 planned set names a real later slice for each planned row, and the close asserts it empties', () => {
-  assert.ok(Object.keys(PLANNED.P7).length > 0, 'slice 1: the later slices still own these defences');
+  assert.deepEqual(Object.keys(PLANNED.P7), [], 'every row is defended or in the explicit carry set, so nothing is still planned');
   for (const [id, slice] of Object.entries(PLANNED.P7)) {
     assert.ok(Number.isInteger(slice) && slice >= 2 && slice <= 8, `${id} names a real later slice`);
     assert.equal(Object.prototype.hasOwnProperty.call(CANNOT_DEFEND.P7, id), false, `${id} is not also a carry`);
