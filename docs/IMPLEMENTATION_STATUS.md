@@ -269,11 +269,12 @@ records the decision and what it supersedes in part (ADR-002, ADR-P7-01, ADR-P7-
 `docs/P7_FALLBACK_DESIGN.md` is the design note for review - the trigger and its eligible causes, how the task carries
 over without a restart, how the user is told, that `local-only` stays selectable, and how the slice 6 zero-external-attempt
 proofs become mode-scoped.
-Nothing is built: no code, no test, no bundle changed. Two boundaries are recorded rather than smoothed over. First, the
-15:36 approval is a relay from main and is not in this task's observation record (the 15:35 message is), so the design is
-proposed, not authorized, until the original is retrieved or he confirms directly. Second, the design retires the
-unconditional claim "no cloud request on the V6 path": in `local-only` mode it stays exactly true and stays proven; in
-`fallback-online` mode prompts can leave the machine, by his choice, and every online answer is marked.
+Nothing is built: no code, no test, no bundle changed. Provenance: both of his messages are read from the observation
+record (15:35:31 and 15:36:08, message ids in ADR-P7-09); the 15:36:08 one arrived first as a relay and was recorded as
+unverified until it was indexed and matched word for word. Still open with him: how visible the switch should be, and which
+provider it uses. The design also retires the unconditional claim "no cloud request on the V6 path": in `local-only` mode it
+stays exactly true and stays proven; in `fallback-online` mode prompts can leave the machine, by his choice, and every
+online answer is marked.
 
 ### P7 slice 6 r1 close record (review, verbatim)
 

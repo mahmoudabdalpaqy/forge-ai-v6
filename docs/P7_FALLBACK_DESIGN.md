@@ -1,14 +1,16 @@
 # P7 online fallback - design note
 
-Status: DRAFT for reviewer review. NOTHING HERE IS BUILT. The 15:36 approval is a relay from main and is not in this
-task's observation record; the 15:35 message is. Decision record: `docs/DECISIONS/ADR-P7-09-online-fallback-on-user-word.md`.
+Status: DRAFT for reviewer review. NOTHING HERE IS BUILT. Both messages are read from the observation record (15:35:31 and
+15:36:08, ids in ADR-P7-09). Still open with him: how visible the switch should be, and which provider it uses - the design
+assumes neither. Decision record: `docs/DECISIONS/ADR-P7-09-online-fallback-on-user-word.md`.
 No code, no test, no bundle changed for this note.
 
 ## What he asked for, with sources
 - 15:35:31 voice note (`wamid ...QUM3Mjg3...`, read from the record): "لا خليهم عشان لو المحل كان واقف نستخدم الاونلاين." -
   keep the online models, because if the local one is down we use online. Slice 8 cancelled; V5's cloud path stays.
-- 15:36 voice note (`wamid ...QUM4RUI4...`, relayed by main): if the local stops, it goes online by itself and continues,
-  does not start from the beginning. He was told his prompts could leave the machine before he answered.
+- 15:36:08 voice note (`wamid ...QUM4RUI4...`, read from the record): "اه خليه لو المحل وقف يشتغل على الاونلاين يكمل ما يبداش
+  من الاول." - if the local stops, it goes online by itself and continues, does not start from the beginning. He was told
+  his prompts could leave the machine before he answered, and this was his answer to automatic versus manual.
 
 ## 1. The switch, and the exact trigger set
 `forge.model.mode` in localStorage, read on every call: `local-only` (today, byte for byte), `fallback-online` (his

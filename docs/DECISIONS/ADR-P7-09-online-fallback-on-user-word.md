@@ -1,10 +1,11 @@
 # ADR-P7-09: automatic online fallback, on the user's word (proposal)
 
-Status: DRAFT - PROPOSED ONLY. Design note: `docs/P7_FALLBACK_DESIGN.md`. Nothing built.
-BOUNDARY, stated before anything else: the 15:36 message is a RELAY from main and is NOT in this task's observation
-record. The 15:35 message IS in the record and is quoted from it. So this ADR records a request that one person's
-channel reports and the other has not yet been able to read; nothing may be built on it until the original is
-retrieved or the user confirms it directly.
+Status: DRAFT - proposed, decision verified against the record. Design note: `docs/P7_FALLBACK_DESIGN.md`. Nothing built.
+PROVENANCE: both messages are now read from the observation record, not from a relay. The 15:35:31 voice note and the
+15:36:08 voice note are quoted from the record below, each with its message id. The 15:36:08 one arrived while this ADR was
+being written as a relay from main and was recorded as unverified; it has since been indexed and matches main's transcript
+word for word, so the boundary that stood here is lifted. What is still open is not the decision but two of its details -
+how visible he wants the switch, and which provider it uses - and both are with him.
 Phase: P7 (Local Model Runtime)
 Supersedes in part: ADR-002 (strict local-only), ADR-P7-01 (local-only contract), ADR-P7-05 (cloud removal), ADR-P7-08
 (gateway: no cloud branch, no consent flag). ADR-P7-02's transport rules stand unchanged for the local path; the online
@@ -17,10 +18,11 @@ Supersedes: the user's own instruction of 2026-12-01 01:38:46 (`wamid.HBgMMjAxMT
   transcript read from the observation record: "لا خليهم عشان لو المحل كان واقف نستخدم الاونلاين." - keep them (the online
   models), because if the local one is down we use online. This is why slice 8 is cancelled: V5's cloud adapters, key
   flows and cloud UI stay.
-- 2026-12-01 15:36, WhatsApp voice note, `wamid ...QUM4RUI4RUE3NDA0OEJBNjhDQzFCRDY0QzYzODJFNzUA`, relayed by main:
-  when the local model stops, the program should go online by itself and continue the same task without starting over.
-  Main put the privacy consequence to him first - an automatic fallback means his prompts can leave the machine - and
-  reports that he chose it anyway.
+- 2026-12-01 15:36:08, WhatsApp voice note,
+  `wamid.HBgMMjAxMTMxNTc5NDYzFQIAEhggQUM4RUI4RUE3NDA0OEJBNjhDQzFCRDY0QzYzODJFNzUA`, transcript read from the observation
+  record: "اه خليه لو المحل وقف يشتغل على الاونلاين يكمل ما يبداش من الاول." - yes, let it: if the local one stops, it works on
+  online and continues, does not start from the beginning. It was his answer to main's question whether the switch should
+  be automatic or his own manual choice, after main warned him that automatic means his prompts can leave the machine.
 - 2026-12-01 01:38:46, `wamid ...M0QjAA`: "لا يستخدم أي API مدفوع أو نموذج سحابي أو Cloud Fallback" - no paid API, no cloud
   model, no cloud fallback. This is the instruction the later word reverses, for this case, and it is quoted rather than
   deleted so the record shows what changed and when.
