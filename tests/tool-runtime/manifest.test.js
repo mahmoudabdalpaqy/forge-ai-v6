@@ -11,7 +11,9 @@ const byId = (records) => new Map(records.map((r) => [r.id, r]));
 test('manifest: the generated table equals the live registry exactly, and every record validates', () => {
   const live = buildRecords();
   assert.deepEqual(JSON.parse(JSON.stringify(TOOL_RECORDS)), JSON.parse(JSON.stringify(live)), 'the committed table drifted from the live registry; re-run scripts/generate-tool-records.mjs');
-  assert.equal(live.length, 82, 'the registry has 82 tools today; a change here is a change to the generated table, not to this number');
+  // 83 since the fix loop's slice 3 added project.write: the count is a tripwire, and adding a tool means regenerating the table
+  // (node scripts/generate-tool-records.mjs) and saying so here.
+  assert.equal(live.length, 83, 'the registry has 83 tools today; a change here is a change to the generated table, not to this number');
   assert.equal(new Set(live.map((r) => r.id)).size, live.length, 'ids are unique');
   for (const record of live) {
     const v = validateRecord(record);

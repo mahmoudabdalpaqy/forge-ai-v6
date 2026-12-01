@@ -28,6 +28,10 @@ var ForgeV6Tools = (() => {
     MESSAGES: () => MESSAGES,
     TOOL_RECORDS: () => TOOL_RECORDS,
     attemptLabel: () => attemptLabel,
+    checkResultFromV5: () => checkResultFromV5,
+    createFixApplier: () => createFixApplier,
+    createPageFixLoop: () => createPageFixLoop,
+    createProposer: () => createProposer,
     direction: () => direction,
     fixLoopLines: () => fixLoopLines,
     fixLoopText: () => fixLoopText,
@@ -36,6 +40,7 @@ var ForgeV6Tools = (() => {
     panelText: () => panelText,
     readLang: () => readLang,
     renderPanel: () => renderPanel,
+    runFixLoop: () => runFixLoop,
     stopLabel: () => stopLabel,
     t: () => t
   });
@@ -464,6 +469,10 @@ var ForgeV6Tools = (() => {
       "fixloop.refused.noModel": "\u0645\u0641\u064A\u0634 \u0645\u0648\u062F\u064A\u0644 \u0645\u062A\u0627\u062D \u064A\u0642\u062A\u0631\u062D \u0625\u0635\u0644\u0627\u062D",
       "fixloop.stillFailing": "\u0644\u0633\u0647 \u0641\u0627\u0634\u0644: {ids}",
       "fixloop.changes.kept": "\u0627\u0644\u062A\u0639\u062F\u064A\u0644\u0627\u062A \u0627\u0644\u0644\u064A \u0627\u062A\u0639\u0645\u0644\u062A \u0644\u062D\u062F \u062F\u0644\u0648\u0642\u062A\u064A \u0644\u0633\u0647 \u0641\u064A \u0645\u0643\u0627\u0646\u0647\u0627",
+      "fixloop.offer": "\u0623\u062D\u0627\u0648\u0644 \u0623\u0635\u0644\u062D\u0647\u0627\u061F \u062F\u0647 \u0647\u064A\u0634\u063A\u0651\u0644 \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0639\u0634\u0627\u0646 \u064A\u062A\u0623\u0643\u062F",
+      "fixloop.offerAction": "\u0623\u0635\u0644\u062D\u0647\u0627",
+      "fixloop.refused.withReason": "\u0627\u0644\u0625\u0635\u0644\u0627\u062D \u0627\u062A\u0631\u0641\u0636: {reason}",
+      "fixloop.unavailable": "\u0627\u0644\u0625\u0635\u0644\u0627\u062D \u0627\u0644\u062A\u0644\u0642\u0627\u0626\u064A \u0645\u0634 \u062C\u0627\u0647\u0632 \u0647\u0646\u0627: {why}",
       "notice.close": "\u0625\u063A\u0644\u0627\u0642",
       "notice.title": "\u0627\u0644\u0631\u062F \u062F\u0647 \u062C\u0627\u064A \u0645\u0646 \u0628\u0631\u0651\u0647 \u062C\u0647\u0627\u0632\u0643",
       "notice.cause.down": "\u0627\u0644\u0645\u0648\u062F\u064A\u0644 \u0627\u0644\u0645\u062D\u0644\u064A \u0645\u0634 \u0634\u063A\u0627\u0644 \u062F\u0644\u0648\u0642\u062A\u064A\u060C \u0641\u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u062D\u0648\u0651\u0644 \u0644\u0644\u0631\u062F \u0623\u0648\u0646\u0644\u0627\u064A\u0646.",
@@ -504,6 +513,10 @@ var ForgeV6Tools = (() => {
       "fixloop.refused.noModel": "no model available to propose a fix",
       "fixloop.stillFailing": "still failing: {ids}",
       "fixloop.changes.kept": "the changes made so far are still in place",
+      "fixloop.offer": "Shall I try to fix it? This runs the project to check it.",
+      "fixloop.offerAction": "Fix it",
+      "fixloop.refused.withReason": "the fix was refused: {reason}",
+      "fixloop.unavailable": "the fix loop is not ready here: {why}",
       "notice.close": "Close",
       "notice.title": "This reply came from outside your machine",
       "notice.cause.down": "The local model is not usable right now, so the app fell back to answering online.",
@@ -611,12 +624,27 @@ var ForgeV6Tools = (() => {
       root2.appendChild(box);
     }
     const fixloop = i.fixloop || null;
-    if (fixloop && Array.isArray(fixloop.lines) && fixloop.lines.length) {
+    const offerText = fixloop && typeof fixloop.offer === "string" && fixloop.offer ? fixloop.offer : null;
+    const lines = fixloop && Array.isArray(fixloop.lines) ? fixloop.lines : [];
+    if (offerText || lines.length) {
       const box = el(doc, "section");
       box.appendChild(el(doc, "h3", t(lang, "fixloop.title")));
-      const list3 = el(doc, "ul");
-      for (const line of fixloop.lines) list3.appendChild(el(doc, "li", String(line)));
-      box.appendChild(list3);
+      if (offerText) {
+        const ask = el(doc, "p");
+        ask.appendChild(el(doc, "span", offerText));
+        const button = el(doc, "button", typeof fixloop.offerLabel === "string" && fixloop.offerLabel ? fixloop.offerLabel : t(lang, "fixloop.offerAction"));
+        button.setAttribute("type", "button");
+        if (typeof fixloop.onRun === "function" && typeof button.addEventListener === "function") button.addEventListener("click", () => {
+          fixloop.onRun();
+        });
+        ask.appendChild(button);
+        box.appendChild(ask);
+      }
+      if (lines.length) {
+        const list3 = el(doc, "ul");
+        for (const line of lines) list3.appendChild(el(doc, "li", String(line)));
+        box.appendChild(list3);
+      }
       root2.appendChild(box);
     }
     return Object.freeze({ lang, dir: direction(lang), enabled: enabledCount, total: records.length });
@@ -1997,6 +2025,25 @@ var ForgeV6Tools = (() => {
       "provenance": "core/forge-tools.js registration"
     },
     {
+      "id": "project.write",
+      "group": "project",
+      "tier": "browser",
+      "risk": "write",
+      "title": "Write a project file",
+      "description": "Create or replace one file in the project the preview and the output check read. Undo restores it.",
+      "args": {
+        "path": "string",
+        "content": "string"
+      },
+      "capabilities": [],
+      "egress": {
+        "needs": false,
+        "hosts": []
+      },
+      "origin": "builtin",
+      "provenance": "core/forge-tools.js registration"
+    },
+    {
       "id": "pypi.info",
       "group": "packages",
       "tier": "browser",
@@ -2401,6 +2448,24 @@ var ForgeV6Tools = (() => {
     dependency: "manifest examined",
     "static-gate": "gate rule evaluated"
   });
+  var isInt = (n) => Number.isInteger(n) && n >= 0;
+  function judgeCounts(input) {
+    const { exitCode, counts } = input || {};
+    if (!Number.isInteger(exitCode)) return { state: "inconclusive", reason: "no exit code" };
+    if (!counts || !["total", "passed", "failed", "skipped"].every((k) => isInt(counts[k])) || counts.todo !== void 0 && !isInt(counts.todo)) {
+      return { state: "inconclusive", reason: "counts could not be parsed" };
+    }
+    const todo = counts.todo || 0;
+    if (counts.passed + counts.failed + counts.skipped + todo !== counts.total) return { state: "inconclusive", reason: "counts do not add up (Q14)" };
+    if (input.truncated && !(input.verdictSurvivedTruncation === true)) return { state: "inconclusive", reason: "output truncated and the verdict lines did not survive (Q5)" };
+    if (counts.total === 0) return { state: "inconclusive", reason: "zero tests executed (Q1)" };
+    if (counts.failed > 0) {
+      return exitCode === 0 ? { state: "inconclusive", reason: "exit 0 but failures parsed (Q14)" } : { state: "fail", reason: `${counts.failed} failed` };
+    }
+    if (exitCode !== 0) return { state: "inconclusive", reason: "nonzero exit but no failure parsed (Q14)" };
+    if (counts.passed === 0) return { state: "inconclusive", reason: "nothing passed: everything skipped or todo (Q2)" };
+    return { state: "pass", reason: `${counts.passed} passed` };
+  }
 
   // packages/planning-ui/sha256.js
   var K = new Uint32Array([
@@ -2469,6 +2534,49 @@ var ForgeV6Tools = (() => {
     3204031479,
     3329325298
   ]);
+  function sha256(text) {
+    const data = new TextEncoder().encode(String(text));
+    const len = data.length;
+    const padded = new Uint8Array(len + 9 + 63 >> 6 << 6);
+    padded.set(data);
+    padded[len] = 128;
+    const dv = new DataView(padded.buffer);
+    dv.setUint32(padded.length - 8, Math.floor(len * 8 / 4294967296));
+    dv.setUint32(padded.length - 4, len * 8 >>> 0);
+    const h = new Uint32Array([1779033703, 3144134277, 1013904242, 2773480762, 1359893119, 2600822924, 528734635, 1541459225]);
+    const w = new Uint32Array(64);
+    const rotr = (x, n) => x >>> n | x << 32 - n;
+    for (let off = 0; off < padded.length; off += 64) {
+      for (let i = 0; i < 16; i += 1) w[i] = dv.getUint32(off + i * 4);
+      for (let i = 16; i < 64; i += 1) {
+        const s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ w[i - 15] >>> 3;
+        const s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ w[i - 2] >>> 10;
+        w[i] = w[i - 16] + s0 + w[i - 7] + s1 >>> 0;
+      }
+      let [a, b, c, d, e, f, g, hh] = h;
+      for (let i = 0; i < 64; i += 1) {
+        const t1 = hh + (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) + (e & f ^ ~e & g) + K[i] + w[i] >>> 0;
+        const t2 = (rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) + (a & b ^ a & c ^ b & c) >>> 0;
+        hh = g;
+        g = f;
+        f = e;
+        e = d + t1 >>> 0;
+        d = c;
+        c = b;
+        b = a;
+        a = t1 + t2 >>> 0;
+      }
+      h[0] += a;
+      h[1] += b;
+      h[2] += c;
+      h[3] += d;
+      h[4] += e;
+      h[5] += f;
+      h[6] += g;
+      h[7] += hh;
+    }
+    return [...h].map((x) => x.toString(16).padStart(8, "0")).join("");
+  }
 
   // packages/fixloop/digest.js
   var LINE_CAP = 240;
@@ -2485,10 +2593,122 @@ var ForgeV6Tools = (() => {
       return { id, line: normaliseLine(raw ?? "") };
     }).sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   }
+  function failureDigest(result) {
+    const r = result || {};
+    const units = failingUnits(r);
+    const counts = r.counts && typeof r.counts === "object" ? r.counts : {};
+    const parts = [
+      `id:${String(r.id ?? "")}`,
+      `kind:${String(r.kind ?? "")}`,
+      `state:${String(r.state ?? "")}`,
+      `reason:${normaliseLine(r.reason)}`,
+      `counts:${Number(counts.failed) || 0}/${Number(counts.total) || 0}`,
+      ...units.map((u) => `unit:${u.id}=${u.line}`)
+    ];
+    return sha256(parts.join("\n"));
+  }
 
   // packages/fixloop/loop.js
   var STOPPED = Object.freeze(["pass", "repeated", "refused", "inconclusive", "budget", "max", "error"]);
+  var MAX_ATTEMPTS = 3;
+  var DEFAULT_ATTEMPT_MS = 9e4;
+  var DEFAULT_TOTAL_MS = 3e5;
   var NO_PROPOSER = "no model available to propose a fix";
+  var clampInt = (value, min, max, fallback) => {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.min(max, Math.max(min, Math.trunc(n)));
+  };
+  var GUARDED_APPLY = /* @__PURE__ */ Symbol.for("forge.fixloop.guarded-apply");
+  function isGuardedApply(value) {
+    return !!(value && value[GUARDED_APPLY] === true && typeof value.write === "function");
+  }
+  function stateOf(result) {
+    const state = result && result.state;
+    return STATES2.includes(state) ? state : "inconclusive";
+  }
+  function unitIds(result) {
+    const ids = failingUnits(result).map((u) => u.id).slice(0, 5);
+    return ids.length ? ids.join(", ") : "no unit ids reported";
+  }
+  async function runFixLoop(input) {
+    const i = (
+      /** @type {any} */
+      input || {}
+    );
+    if (typeof i.check !== "function") throw new Error("fixloop: check is required");
+    if (typeof i.propose !== "function") throw new Error("fixloop: propose is required");
+    const now = typeof i.now === "function" ? i.now : () => Date.now();
+    const maxAttempts = clampInt(i.maxAttempts, 1, MAX_ATTEMPTS, MAX_ATTEMPTS);
+    const attemptMs = clampInt(i.attemptMs, 1e3, DEFAULT_ATTEMPT_MS, DEFAULT_ATTEMPT_MS);
+    const totalMs = clampInt(i.totalMs, 1e3, DEFAULT_TOTAL_MS, DEFAULT_TOTAL_MS);
+    const attemptCap = Math.min(attemptMs, totalMs);
+    const attempts = [];
+    const stop = (stopped, reason, extra) => Object.freeze({ attempts: Object.freeze(attempts), stopped, reason, maxAttempts, ...extra || {}, final: attempts.length ? attempts[attempts.length - 1].result : null });
+    if (!isGuardedApply(i.apply)) {
+      return stop("error", "apply is not the guarded write path");
+    }
+    const started = now();
+    const seen = /* @__PURE__ */ new Set();
+    for (let n = 1; n <= maxAttempts; n += 1) {
+      const spent = now() - started;
+      if (totalMs - spent < attemptCap) return stop("budget", "not enough time left for another attempt", { cap: "total" });
+      const t0 = now();
+      let result;
+      try {
+        result = await i.check({ attempt: n });
+      } catch (e) {
+        attempts.push(Object.freeze({ attempt: n, state: "error", ms: now() - t0, digest: null, result: null }));
+        return stop("error", `the check threw: ${e && e.message ? e.message : String(e)}`);
+      }
+      const state = stateOf(result);
+      const record = (extra) => attempts.push(Object.freeze({ attempt: n, state, ms: now() - t0, digest: null, result, ...extra || {} }));
+      if (state === "pass") {
+        record();
+        return stop("pass", "the check passed");
+      }
+      if (state !== "fail") {
+        record();
+        return stop("inconclusive", `the check could not measure a failure (${state}${result && result.reason ? `: ${result.reason}` : ""})`);
+      }
+      const digest = failureDigest(result);
+      if (seen.has(digest)) {
+        record({ digest });
+        return stop("repeated", `the same failure came back: ${unitIds(result)}`);
+      }
+      seen.add(digest);
+      if (n === maxAttempts) {
+        record({ digest });
+        if (now() - t0 > attemptCap) return stop("budget", "this attempt took longer than its time limit", { cap: "attempt" });
+        return stop("max", `stopped after ${maxAttempts} attempts, still failing`);
+      }
+      let proposal;
+      try {
+        proposal = await i.propose({ digest, attempt: n, result });
+      } catch (e) {
+        record({ digest });
+        return stop("error", `the proposer threw: ${e && e.message ? e.message : String(e)}`);
+      }
+      if (!proposal || proposal.refuse) {
+        record({ digest });
+        return stop("refused", proposal && (proposal.why || proposal.reason) || NO_PROPOSER);
+      }
+      let applied;
+      try {
+        applied = await i.apply.write(proposal.patch, { attempt: n });
+      } catch (e) {
+        record({ digest });
+        return stop("error", `applying the patch threw: ${e && e.message ? e.message : String(e)}`);
+      }
+      if (!applied || applied.ok !== true) {
+        record({ digest, written: applied && Array.isArray(applied.written) ? applied.written : [] });
+        return stop("error", applied && applied.reason || "the guarded write path refused the patch");
+      }
+      record({ digest, written: applied.written });
+      if (now() - t0 > attemptCap) return stop("budget", "this attempt took longer than its time limit", { cap: "attempt" });
+    }
+    return stop("max", `stopped after ${maxAttempts} attempts, still failing`);
+  }
 
   // packages/fixloop/counter.js
   var STOP_KEYS = Object.freeze({
@@ -2516,7 +2736,8 @@ var ForgeV6Tools = (() => {
     if (!STOPPED.includes(stopped)) throw new Error(`fixloop counter: ${JSON.stringify(stopped)} is not a stop reason`);
     if (stopped === "refused") {
       const reason = typeof result.reason === "string" ? result.reason : "";
-      return reason === NO_PROPOSER ? t(lang, "fixloop.refused.noModel") : reason || t(lang, "fixloop.refused.noModel");
+      if (reason === NO_PROPOSER || !reason) return t(lang, "fixloop.refused.noModel");
+      return t(lang, "fixloop.refused.withReason", { reason });
     }
     const key = STOP_KEYS[stopped];
     if (!key) return typeof result.reason === "string" && result.reason ? result.reason : stopped;
@@ -2545,6 +2766,276 @@ var ForgeV6Tools = (() => {
     return fixLoopLines(result, lang).join("\n");
   }
 
+  // packages/fixloop/check-result.js
+  var V5_CHECK_ID = "app.output-check";
+  var V5_CHECK_KIND = "click-test";
+  var shown = (value) => typeof value === "string" ? value : Object.prototype.toString.call(value);
+  function checkResultFromV5(returned, meta) {
+    const m = (
+      /** @type {any} */
+      meta || {}
+    );
+    const base = {
+      id: typeof m.id === "string" && m.id ? m.id : V5_CHECK_ID,
+      kind: typeof m.kind === "string" && m.kind ? m.kind : V5_CHECK_KIND,
+      source: typeof m.source === "string" && m.source ? m.source : "declared",
+      adapter: typeof m.adapter === "string" && m.adapter ? m.adapter : "v5-click-test"
+    };
+    if (returned === null || returned === void 0) {
+      return { ...base, state: "not-run", cause: "no-command-detected", reason: "the app cannot check this project" };
+    }
+    if (!Array.isArray(returned)) {
+      return { ...base, state: "inconclusive", reason: `the app's check returned ${shown(returned)}, which is not a list of errors` };
+    }
+    const lines = returned.filter((x) => typeof x === "string" && x.trim() !== "");
+    if (!lines.length) {
+      if (returned.length) {
+        return { ...base, state: "inconclusive", reason: "the check produced no readable error line", counts: { total: returned.length, passed: 0, failed: 0, skipped: returned.length } };
+      }
+      const judged2 = judgeCounts({ exitCode: 0, counts: { total: 1, passed: 1, failed: 0, skipped: 0 } });
+      return { ...base, state: judged2.state, reason: judged2.reason, exitCode: 0, counts: { unit: "project run in the sandbox", total: 1, passed: 1, failed: 0, skipped: 0 } };
+    }
+    const judged = judgeCounts({ exitCode: 1, counts: { total: lines.length, passed: 0, failed: lines.length, skipped: 0 } });
+    return {
+      ...base,
+      state: judged.state,
+      reason: judged.reason,
+      exitCode: 1,
+      counts: { unit: "error line from the project run", total: lines.length, passed: 0, failed: lines.length, skipped: 0 },
+      failures: lines.map((line, i) => ({ id: `error-${i + 1}`, message: line }))
+    };
+  }
+
+  // packages/fixloop/page.js
+  function createPageFixLoop(input) {
+    const i = (
+      /** @type {any} */
+      input || {}
+    );
+    if (typeof i.check !== "function") throw new Error("fixloop page: a check is required");
+    if (typeof i.propose !== "function") throw new Error("fixloop page: a proposer is required");
+    if (typeof i.snapshot !== "function") throw new Error("fixloop page: a snapshot is required");
+    if (!isGuardedApply(i.apply)) throw new Error("fixloop page: the applier must be the guarded write path");
+    const run = typeof i.loop === "function" ? i.loop : runFixLoop;
+    const lang = typeof i.lang === "string" ? i.lang : "ar";
+    let lastCheck = null;
+    let lastRun = null;
+    const snapshotOnce = () => {
+      let taken = false;
+      let snapshotError = null;
+      const applier = {
+        [GUARDED_APPLY]: true,
+        toolId: i.apply.toolId,
+        async write(patch, meta) {
+          if (snapshotError) throw snapshotError;
+          if (!taken) {
+            taken = true;
+            try {
+              await i.snapshot();
+            } catch (e) {
+              snapshotError = new Error(`the project could not be snapshotted before the write: ${e && e.message ? e.message : String(e)}`);
+              throw snapshotError;
+            }
+          }
+          return i.apply.write(patch, meta);
+        }
+      };
+      return Object.freeze(applier);
+    };
+    return Object.freeze({
+      /** The app's own check result. It is the only thing that can make an offer appear. */
+      afterCheck(returned) {
+        lastCheck = checkResultFromV5(returned);
+        return lastCheck.state === "fail";
+      },
+      /** True when the last check failed and a run is therefore on offer. */
+      offered() {
+        return !!(lastCheck && lastCheck.state === "fail");
+      },
+      /** The question, in the page's language. Null when there is nothing to offer. */
+      offer() {
+        return lastCheck && lastCheck.state === "fail" ? t(lang, "fixloop.offer") : null;
+      },
+      /** One run. Refuses to start when the last check did not fail. */
+      async run(opts) {
+        const o = (
+          /** @type {any} */
+          opts || {}
+        );
+        if (!lastCheck || lastCheck.state !== "fail") {
+          return Object.freeze({ started: false, why: "there is no failing check to fix", result: null, lines: [], text: "" });
+        }
+        const result = await run({
+          check: async (ctx) => {
+            const returned = await i.check(ctx);
+            const mapped = returned && typeof returned === "object" && !Array.isArray(returned) && typeof returned.state === "string" ? returned : checkResultFromV5(returned);
+            lastCheck = mapped;
+            return mapped;
+          },
+          propose: i.propose,
+          apply: snapshotOnce(),
+          maxAttempts: o.maxAttempts,
+          attemptMs: o.attemptMs,
+          totalMs: o.totalMs,
+          now: i.now
+        });
+        lastRun = result;
+        return Object.freeze({ started: true, result, lines: Object.freeze(fixLoopLines(result, lang)), text: fixLoopText(result, lang) });
+      },
+      last() {
+        return lastRun;
+      },
+      lastCheck() {
+        return lastCheck;
+      }
+    });
+  }
+
+  // packages/fixloop/propose.js
+  var MAX_CHARS = 7e4;
+  var MAX_FILE_CHARS = 2e4;
+  var MAX_LINES = 5;
+  var MAX_LINE_CHARS = 300;
+  var NO_MODEL_CODES = Object.freeze([
+    "E_NO_LOCAL_MODEL",
+    "E_NON_LOOPBACK",
+    "E_CLOUD_DISABLED",
+    "E_ONLINE_HOST_REFUSED",
+    "E_DAEMON_UNREACHABLE",
+    "E_HEALTH_FAILED",
+    "E_CORS",
+    "E_STREAM_TIMEOUT",
+    "E_ONLINE_UNAVAILABLE"
+  ]);
+  var refuse = (why) => ({ refuse: true, why });
+  function failingLines(result) {
+    return failingUnits(result).map((u) => `${u.id}: ${u.line}`.slice(0, MAX_LINE_CHARS)).slice(0, MAX_LINES);
+  }
+  function namedFiles(lines, paths) {
+    const found = [];
+    for (const line of lines) for (const p of paths) if (line.includes(p) && !found.includes(p)) found.push(p);
+    return found;
+  }
+  function createProposer(input) {
+    const i = (
+      /** @type {any} */
+      input || {}
+    );
+    if (typeof i.modelInvoke !== "function") throw new Error("fixloop proposer: the model port is required");
+    if (typeof i.parseFiles !== "function") throw new Error("fixloop proposer: the file-block parser is required");
+    if (typeof i.files !== "function") throw new Error("fixloop proposer: a project reader is required");
+    const maxChars = Number.isInteger(i.maxChars) && i.maxChars > 0 ? i.maxChars : MAX_CHARS;
+    const maxFileChars = Number.isInteger(i.maxFileChars) && i.maxFileChars > 0 ? i.maxFileChars : MAX_FILE_CHARS;
+    return async function propose(req) {
+      const r = (
+        /** @type {any} */
+        req || {}
+      );
+      const project = i.files() || {};
+      const paths = Object.keys(project);
+      const lines = failingLines(r.result);
+      const named = namedFiles(lines, paths);
+      const chosen = named.length ? named : paths;
+      const blocks = [];
+      let total = 0;
+      for (const p of chosen) {
+        const body = typeof project[p] === "string" ? project[p] : "";
+        if (body.length > maxFileChars) {
+          return refuse(`the file ${p} is ${body.length} characters and cannot be sent (the limit is ${maxFileChars}), so no fix was proposed`);
+        }
+        const block = `
+--- ${p} ---
+${body}
+`;
+        if (total + block.length > maxChars) {
+          return refuse(`${named.length ? "the files the errors name" : "the project"} do not fit in one request (${total + block.length} characters, the limit is ${maxChars}), so no fix was proposed`);
+        }
+        blocks.push(block);
+        total += block.length;
+      }
+      const intent = [
+        "Fix the failing checks in this project. Change only what is needed.",
+        "",
+        "What failed:",
+        lines.length ? lines.join("\n") : "(the check reported a failure without naming a unit)",
+        "",
+        "Reply with the COMPLETE corrected files, each in a fenced block whose info string is file:PATH, like:",
+        "```file:index.html",
+        "...the whole file...",
+        "```",
+        "Send only the files you changed. Do not describe the change without sending the file.",
+        "",
+        `Project files:${blocks.join("")}`
+      ].join("\n");
+      let answer;
+      try {
+        answer = await i.modelInvoke({ intent });
+      } catch (e) {
+        throw new Error(`the model call threw: ${e && e.message ? e.message : String(e)}`);
+      }
+      const state = answer && answer.state;
+      if (state !== "served") {
+        const code = answer && answer.code ? String(answer.code) : "";
+        if (NO_MODEL_CODES.includes(code)) return refuse(NO_PROPOSER);
+        return refuse(`the model did not answer${code ? ` (${code})` : ""}`);
+      }
+      const content = typeof answer.content === "string" ? answer.content : "";
+      const files = i.parseFiles(content);
+      if (!Array.isArray(files) || !files.length) return refuse("nothing usable came back: the answer had no file block");
+      for (const f of files) {
+        if (!f || typeof f.path !== "string" || !f.path) return refuse("the answer named a file with no path");
+        if (typeof f.content !== "string") return refuse(`the answer gave no text for ${f.path}`);
+        if (f.content.length > maxFileChars) return refuse(`the answer rewrote ${f.path} with ${f.content.length} characters, above the ${maxFileChars} a file can carry`);
+      }
+      return { patch: { files: files.map((f) => ({ path: f.path, content: f.content })) } };
+    };
+  }
+
+  // packages/fixloop/apply.js
+  var WRITE_TOOL = "fs.write";
+  function createFixApplier(input) {
+    const i = (
+      /** @type {any} */
+      input || {}
+    );
+    const runtime = i.runtime;
+    if (!runtime || typeof runtime.run !== "function") throw new Error("fixloop: the guarded runtime is required");
+    const toolId = typeof i.toolId === "string" && i.toolId ? i.toolId : WRITE_TOOL;
+    const log = Array.isArray(i.log) ? i.log : null;
+    const note = (entry) => {
+      if (log) log.push(Object.freeze({ kind: "fixloop.write", ...entry }));
+    };
+    const applier = {
+      [GUARDED_APPLY]: true,
+      toolId,
+      /**
+       * Write one patch: each file through the guarded runtime, in order, stopping at the first refusal.
+       * @param {{files?: {path: string, content: string}[]}} patch
+       * @param {{attempt?: number}} [meta]
+       */
+      async write(patch, meta) {
+        const files = patch && Array.isArray(patch.files) ? patch.files : [];
+        const attempt = meta && Number.isInteger(meta.attempt) ? meta.attempt : null;
+        if (!files.length) return { ok: false, reason: "the patch has no files" };
+        const written = [];
+        for (const f of files) {
+          const path = f && typeof f.path === "string" ? f.path : "";
+          const content = f && typeof f.content === "string" ? f.content : null;
+          if (!path || content === null) return { ok: false, reason: "a patch entry needs a path and content", written };
+          const r = await runtime.run(toolId, { path, content }, { attempt });
+          if (!r || r.ok !== true) {
+            note({ attempt, path, ok: false, reason: r && (r.reason || r.code) || "refused" });
+            return { ok: false, reason: r && (r.reason || r.code) || "the guarded runtime refused the write", written, path };
+          }
+          note({ attempt, path, ok: true });
+          written.push(path);
+        }
+        return { ok: true, written };
+      }
+    };
+    return Object.freeze(applier);
+  }
+
   // packages/tool-runtime/browser-entry.js
   var root = (
     /** @type {any} */
@@ -2552,6 +3043,21 @@ var ForgeV6Tools = (() => {
   );
   root.ForgeToolStrings = Object.freeze({ t, readLang, keys, direction, MESSAGES, LANGS, DEFAULT_LANG, LANG_KEY });
   root.ForgeToolRuntime = Object.freeze({ installToolRuntime, renderPanel, panelText, FLAG, LANG_KEY, TOOL_RECORDS });
-  root.ForgeFixLoop = Object.freeze({ fixLoopLines, fixLoopText, attemptLabel, stopLabel });
+  root.ForgeFixLoop = Object.freeze({
+    fixLoopLines,
+    fixLoopText,
+    attemptLabel,
+    stopLabel,
+    createPageFixLoop,
+    createProposer,
+    checkResultFromV5,
+    runFixLoop,
+    createFixApplier,
+    GUARDED_APPLY,
+    NO_PROPOSER,
+    NO_MODEL_CODES,
+    MAX_CHARS,
+    MAX_FILE_CHARS
+  });
   return __toCommonJS(browser_entry_exports);
 })();

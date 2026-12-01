@@ -128,4 +128,47 @@
     async function (a) { if (a.mode === 'decode') return decodeURIComponent(escape(atob(a.text))); return btoa(unescape(encodeURIComponent(a.text))); }, async function () { });
   web('util.regex', 'utils', 'Test a regex', 'Run a JavaScript regular expression on text and list matches.', { pattern: { type: 'string', required: true }, text: { type: 'string', required: true }, flags: 'string' }, ['regex', 'pattern', 'match'],
     async function (a) { if (a.pattern.length > 300 || a.text.length > 20000) throw new Error('too long'); var re = new RegExp(a.pattern, (a.flags || 'g').replace(/[^gimsuy]/g, '')), out = [], m; var g = re.global; var guard = 0; while ((m = re.exec(a.text)) && guard++ < 200) { out.push({ at: m.index, match: m[0], groups: m.slice(1) }); if (!g) break; if (m[0] === '') re.lastIndex++; } return out; }, async function () { });
+
+  // P7 post-10, idea 2, slice 3: the page's own project write. The fix loop's patch must land in the map the app's output check
+  // reads (runCheck, app3.js) and the preview draws (render, app.js) - fs.write is the helper's real disk, which neither sees.
+  // Additive: a new tool, nothing existing changed. No network, and nothing here runs on its own.
+  // One limit on a file's size, and it is the registry's own: checkArgs (core/forge-tools.js) refuses a string argument longer
+  // than 20,000 characters, so a second cap here would be dead code. The fix loop's proposer refuses a file that large before
+  // it ever reaches this tool, so the user gets a named refusal instead of "argument too long".
+  var BAD_NAMES = ['__proto__', 'constructor', 'prototype'];
+  function badPath(p) {
+    if (typeof p !== 'string' || !p.trim()) return 'the path is empty';
+    if (p.length > 300) return 'the path is too long';
+    if (/^[\\/]/.test(p) || /^[A-Za-z]:/.test(p)) return 'the path must be relative to the project';
+    if (p.split(/[\\/]/).some(function (x) { return x === '..' || x === '.'; })) return 'the path must not walk up the project';
+    if (BAD_NAMES.indexOf(p) >= 0) return 'that is not a file name';
+    if (/[\u0000]/.test(p)) return 'the path has a control character';
+    return null;
+  }
+  T.register({
+    id: 'project.write', group: 'project', tier: 'browser', risk: 'write',
+    title: 'Write a project file', desc: 'Create or replace one file in the project the preview and the output check read. Undo restores it.',
+    args: { path: { type: 'string', required: true }, content: { type: 'string', required: true } },
+    keywords: ['write', 'file', 'project', 'fix', 'edit', 'save', 'ملف'],
+    check: async function () { if (!(root.Forge && root.Forge.state && typeof root.Forge.state.getFiles === 'function')) throw new Error('the project is not loaded'); },
+    run: function (a) {
+      var bad = badPath(a.path); if (bad) throw new Error(bad);
+      if (typeof a.content !== 'string') throw new Error('the content must be text');
+      var m = root.Forge.state.getFiles();
+      var had = Object.prototype.hasOwnProperty.call(m, a.path);
+      var before = had ? m[a.path] : undefined;
+      m[a.path] = a.content;
+      // save() writes localStorage with no try/catch (app.js), so a full or blocked store throws AFTER the map changed. Put the
+      // entry back exactly and refuse: the project must never hold a change that was not persisted.
+      try {
+        if (typeof root.save !== 'function') throw new Error('no save');
+        root.save();
+      } catch (e) {
+        if (had) m[a.path] = before; else delete m[a.path];
+        throw new Error('the file was not saved (storage is full or blocked): nothing was changed');
+      }
+      if (typeof root.render === 'function') root.render();
+      return { path: a.path, chars: a.content.length };
+    },
+  });
 })(typeof globalThis !== 'undefined' ? globalThis : this);

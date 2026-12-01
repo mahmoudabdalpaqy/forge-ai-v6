@@ -13,7 +13,7 @@ function el(doc, tag, text) {
 
 /**
  * Render the panel into `root`. Returns the counts it drew, so a caller can assert on what was shown without reading the DOM.
- * @param {{doc?: any, root: any, lang?: string, store?: any, records?: any[], plan?: any, attempts?: any[], enabled?: Function, fixloop?: {lines: string[]}}} input
+ * @param {{doc?: any, root: any, lang?: string, store?: any, records?: any[], plan?: any, attempts?: any[], enabled?: Function, fixloop?: {lines?: string[], offer?: string|null, offerLabel?: string, onRun?: Function}}} input
  */
 export function renderPanel(input) {
   const i = /** @type {any} */ (input || {});
@@ -87,12 +87,27 @@ export function renderPanel(input) {
   // The fix loop's own run, as lines it already produced (packages/fixloop/counter.js builds them from the string table). The
   // panel draws what it is handed: it does not decide why a loop stopped, and it never re-derives what changed on disk.
   const fixloop = i.fixloop || null;
-  if (fixloop && Array.isArray(fixloop.lines) && fixloop.lines.length) {
+  const offerText = fixloop && typeof fixloop.offer === 'string' && fixloop.offer ? fixloop.offer : null;
+  const lines = fixloop && Array.isArray(fixloop.lines) ? fixloop.lines : [];
+  if (offerText || lines.length) {
     const box = el(doc, 'section');
     box.appendChild(el(doc, 'h3', t(lang, 'fixloop.title')));
-    const list3 = el(doc, 'ul');
-    for (const line of fixloop.lines) list3.appendChild(el(doc, 'li', String(line)));
-    box.appendChild(list3);
+    // The offer is the question and ONE button. Pressing it is the only way a run starts: the panel never calls onRun itself.
+    if (offerText) {
+      // The question is its own element so a reader (and panelText) sees it even though the button sits beside it.
+      const ask = el(doc, 'p');
+      ask.appendChild(el(doc, 'span', offerText));
+      const button = el(doc, 'button', typeof fixloop.offerLabel === 'string' && fixloop.offerLabel ? fixloop.offerLabel : t(lang, 'fixloop.offerAction'));
+      button.setAttribute('type', 'button');
+      if (typeof fixloop.onRun === 'function' && typeof button.addEventListener === 'function') button.addEventListener('click', () => { fixloop.onRun(); });
+      ask.appendChild(button);
+      box.appendChild(ask);
+    }
+    if (lines.length) {
+      const list3 = el(doc, 'ul');
+      for (const line of lines) list3.appendChild(el(doc, 'li', String(line)));
+      box.appendChild(list3);
+    }
     root.appendChild(box);
   }
 

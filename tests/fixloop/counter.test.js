@@ -67,10 +67,15 @@ test('fixloop: each reason gets its OWN sentence - no two reasons share one', ()
   assert.equal(new Set(en).size, en.length, `two stop reasons read the same: ${en.join(' / ')}`);
 });
 
-test('fixloop: an unavailable proposer uses its own sentence, any other refusal keeps its reason', () => {
+test('fixloop: an unavailable proposer uses its own sentence, any other refusal is wrapped and keeps its reason', () => {
   assert.equal(stopLabel(result({ stopped: 'refused', reason: NO_PROPOSER }), 'en'), t('en', 'fixloop.refused.noModel'));
   assert.equal(stopLabel(result({ stopped: 'refused', reason: NO_PROPOSER }), 'ar'), t('ar', 'fixloop.refused.noModel'));
-  assert.equal(stopLabel(result({ stopped: 'refused', reason: 'the patch would delete the only copy' }), 'en'), 'the patch would delete the only copy');
+  // The wrapper is translated; the reason after it is the guard's or the project's own words, unchanged.
+  for (const lang of LANGS) {
+    const line = stopLabel(result({ stopped: 'refused', reason: 'the patch would delete the only copy' }), lang);
+    assert.equal(line, t(lang, 'fixloop.refused.withReason', { reason: 'the patch would delete the only copy' }));
+    assert.ok(line.includes('the patch would delete the only copy'), `${lang}: the reason survives the wrapper`);
+  }
 });
 
 test('fixloop: an error speaks in the loop\'s own words, and an unknown stop reason is an error', () => {

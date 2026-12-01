@@ -10,11 +10,20 @@ import { renderPanel, panelText } from './panel.js';
 import { t, readLang, keys, direction, MESSAGES, LANGS, DEFAULT_LANG, LANG_KEY } from './strings.js';
 import { TOOL_RECORDS } from './records.generated.js';
 import { fixLoopLines, fixLoopText, attemptLabel, stopLabel } from '../fixloop/counter.js';
+import { createPageFixLoop } from '../fixloop/page.js';
+import { createProposer, MAX_CHARS, MAX_FILE_CHARS, NO_MODEL_CODES } from '../fixloop/propose.js';
+import { checkResultFromV5 } from '../fixloop/check-result.js';
+import { runFixLoop, GUARDED_APPLY, NO_PROPOSER } from '../fixloop/loop.js';
+import { createFixApplier } from '../fixloop/apply.js';
 
 const root = /** @type {any} */ (typeof globalThis !== 'undefined' ? globalThis : {});
 
 root.ForgeToolStrings = Object.freeze({ t, readLang, keys, direction, MESSAGES, LANGS, DEFAULT_LANG, LANG_KEY });
 root.ForgeToolRuntime = Object.freeze({ installToolRuntime, renderPanel, panelText, FLAG, LANG_KEY, TOOL_RECORDS });
-root.ForgeFixLoop = Object.freeze({ fixLoopLines, fixLoopText, attemptLabel, stopLabel });
+root.ForgeFixLoop = Object.freeze({
+  fixLoopLines, fixLoopText, attemptLabel, stopLabel,
+  createPageFixLoop, createProposer, checkResultFromV5, runFixLoop, createFixApplier,
+  GUARDED_APPLY, NO_PROPOSER, NO_MODEL_CODES, MAX_CHARS, MAX_FILE_CHARS,
+});
 
-export { installToolRuntime, renderPanel, panelText, t, readLang, keys, direction, MESSAGES, LANGS, DEFAULT_LANG, LANG_KEY, FLAG, TOOL_RECORDS, fixLoopLines, fixLoopText, attemptLabel, stopLabel };
+export { installToolRuntime, renderPanel, panelText, t, readLang, keys, direction, MESSAGES, LANGS, DEFAULT_LANG, LANG_KEY, FLAG, TOOL_RECORDS, fixLoopLines, fixLoopText, attemptLabel, stopLabel, createPageFixLoop, createProposer, checkResultFromV5, runFixLoop, createFixApplier };

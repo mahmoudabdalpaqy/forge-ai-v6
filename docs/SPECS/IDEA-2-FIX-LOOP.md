@@ -168,10 +168,12 @@ The table refuses to run on a red baseline: a broken test file makes every mutat
 killed mutation from a broken test proves nothing. (Found the hard way: a syntax error in the new counter test turned a 22/23
 run into a false 23/23.)
 
-## 7. Slice 3 - the loop on the page (spec r2, for review before any code)
+## 7. Slice 3 - the loop on the page (spec r3, for review before any code)
 
-Status: not built - this section is the review artifact, and no slice-3 code is written until it is closed. Slice 1 (the loop)
-and slice 2 (the counter and its strings) are built and closed. r2 answers the reviewer's seven findings.
+Status: BUILT and sent for review (packages/fixloop/check-result.js, propose.js, page.js; the `project.write` tool; the offer
+surface in packages/tool-runtime/panel.js and the mount in core/forge-tools-ui.js). Slices 1 (the loop) and 2 (the counter) are
+built and closed. r3 answers the reviewer's seven findings and the three that followed; three corrections found while building
+are recorded at the end of this section.
 
 ### 7.1 What exists in the page today, measured
 - **The project is an in-memory map, not the disk.** `app.js:18` holds `files` (persisted by `save()`, drawn by `render()` at
@@ -207,8 +209,10 @@ What `project.write` refuses, all as a refusal and never a partial write:
 - a path that is empty, absolute, carries a `..` segment, or is not a string;
 - a prototype-family key - `__proto__`, `constructor`, `prototype` - the same family `UNSAFE_KEYS` already names
   (`core/forge-storage.js:7`) and `parseFiles` already drops (`app.js:50`);
-- content that is not a string, or longer than **2,000,000 characters** (the cap is named in the refusal: a single file that
-  large cannot be persisted by a `localStorage` that holds the whole project);
+- content that is not a string. The size limit is the registry's own, not a second one here: `checkArgs`
+  (`core/forge-tools.js`) refuses a string argument longer than **20,000 characters**, so a cap in this tool would be dead code.
+  The proposer refuses a file that large BEFORE the write (7.2.3), so a person reads a named limit and a reason, not
+  "argument too long";
 - a write whose `save()` throws. `save()` (`app.js:23-31`) writes `localStorage` with no try/catch, so a large file can throw
   AFTER the map was mutated. `project.write` puts the entry back exactly as it was - the previous content, or no key at all if
   there was none - and refuses with `the file was not saved`. The map is never left holding a change that is not persisted.
@@ -305,6 +309,17 @@ project refusal unwrapped; `offer()` calling `run()`; the mount offering after a
 per run; the snapshot taken after the first write; `project.write` writing the real disk tool instead of the map; `project.write` accepting a prototype-family key; a `save()`
 failure leaving the mutated entry in the map; the content cap removed; the guarded
 applier replaced by a direct write.
+
+### 7.6a Corrections found while building (recorded, not hidden)
+- **The file-size cap is 20,000 characters, not 2,000,000.** `core/forge-tools.js` `checkArgs` refuses a longer string argument
+  before the tool runs, so a bigger cap in `project.write` would be dead code. The tool has none, the proposer refuses at 20,000
+  with the number in the reason, and a test pins both the registry's refusal and the proposer's.
+- **`page.js` refuses an applier that is not already the guarded one.** Its own wrapper marks the applier it hands the loop as
+  guarded, so without this check it would launder a plain `write` into the loop's write path. The constructor throws instead, and
+  a test pins it.
+- **The offer's producer is the app's own check, watched rather than changed.** The mount reroutes `window.runCheck` (the same
+  technique the tool runtime already uses to reroute `Forge.tools.run`), calls the original with its own arguments, returns its
+  answer untouched, and records the verdict after it. No V5 file is edited for it.
 
 ### 7.7 What this does NOT prove
 - **A loop run executes the model's code.** `checkWeb` runs the assembled project in a sandboxed iframe for up to 3 seconds

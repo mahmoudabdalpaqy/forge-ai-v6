@@ -51,7 +51,10 @@ export function stopLabel(result, lang) {
   if (!STOPPED.includes(stopped)) throw new Error(`fixloop counter: ${JSON.stringify(stopped)} is not a stop reason`);
   if (stopped === 'refused') {
     const reason = typeof result.reason === 'string' ? result.reason : '';
-    return reason === NO_PROPOSER ? t(lang, 'fixloop.refused.noModel') : reason || t(lang, 'fixloop.refused.noModel');
+    // "No model can propose" has its own sentence. Every other refusal - the guard's, the project's, the payload's - is wrapped
+    // in a translated line and keeps its own words after it: the wrapper says what kind of thing happened, the reason says which.
+    if (reason === NO_PROPOSER || !reason) return t(lang, 'fixloop.refused.noModel');
+    return t(lang, 'fixloop.refused.withReason', { reason });
   }
   const key = STOP_KEYS[stopped];
   // A reason with no sentence of its own (error) is shown as the loop wrote it: a code a person cannot read is worse than

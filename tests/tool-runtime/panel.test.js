@@ -15,6 +15,9 @@ function fakeDoc() {
     appendChild(c) { this.children.push(c); return c; },
     setAttribute(k, v) { this.attrs[k] = String(v); },
     replaceChildren() { this.children = []; },
+    listeners: [],
+    addEventListener(type, fn) { (this.listeners = this.listeners || []).push(fn); },
+    click() { for (const fn of this.listeners || []) fn(); },
     get text() { return this.textContent + this.children.map((c) => c.text).join(' '); },
   });
   return { createElement: mk, root: mk('div') };
@@ -247,4 +250,29 @@ test('the fix loop section draws the lines it was handed, in both languages, as 
     for (const line of localized) assert.ok(drawn.includes(line), `${lang}: the panel shows "${line}"`);
     assert.equal(/<[a-z]/i.test(drawn.join('')), false, `${lang}: no markup is drawn`);
   }
+});
+
+test('the fix loop offer is the question and ONE button, and pressing it is the only thing that runs', () => {
+  const findButton = (n) => {
+    if (n.tagName === 'button') return n;
+    for (const c of n.children || []) { const f = findButton(c); if (f) return f; }
+    return null;
+  };
+  for (const lang of ['ar', 'en']) {
+    const d = fakeDoc();
+    let pressed = 0;
+    renderPanel({ doc: d, root: d.root, lang, records, fixloop: { offer: t(lang, 'fixloop.offer'), offerLabel: t(lang, 'fixloop.offerAction'), lines: [], onRun: () => { pressed += 1; } } });
+    const drawn = panelText({ root: d.root });
+    assert.ok(drawn.includes(t(lang, 'fixloop.offer')), `${lang}: the question is drawn`);
+    const b = findButton(d.root);
+    assert.ok(b, `${lang}: a button is drawn`);
+    assert.equal(b.textContent, t(lang, 'fixloop.offerAction'));
+    assert.equal(pressed, 0, `${lang}: drawing pressed nothing`);
+    b.click();
+    assert.equal(pressed, 1, `${lang}: the press is what runs it`);
+  }
+  // No offer and no lines, no section: nothing is drawn when there is nothing to say.
+  const empty = fakeDoc();
+  renderPanel({ doc: empty, root: empty.root, lang: 'en', records, fixloop: { offer: null, lines: [] } });
+  assert.equal(panelText({ root: empty.root }).join(' | ').includes(t('en', 'fixloop.title')), false);
 });

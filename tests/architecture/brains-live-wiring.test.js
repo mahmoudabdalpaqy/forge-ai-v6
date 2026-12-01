@@ -69,7 +69,8 @@ test('P4 slice 7: V5 is untouched - the tool registry, the facade and the guard 
   const rt = createForgeRuntime();
   try {
     const F = rt.ctx.Forge;
-    assert.equal(F.tools.count(), 82);
+    // 83 since slice 3 of the fix loop added project.write, the page-local write the loop's patch lands in (tools/web-tools.js).
+    assert.equal(F.tools.count(), 83);
     assert.ok(F.v6, 'the V6 facade is still installed');
     assert.equal(F.v6Error, undefined);
     assert.equal(typeof F.brain.permissions.authorize, 'function');
