@@ -30,6 +30,54 @@
     try { return ls.getItem(FLAG) === 'on'; } catch (e) { return false; }
   }
 
+  // Slice 9c r3: the badge and the notice, rendered by THIS file. No V5 file is edited: the elements are created here, on
+  // the document the page already has, and only when the flag is on. With no document (a test, a worker) nothing renders.
+  var ui = { badge: null, notice: null };
+
+  function doc() {
+    var d = root.document;
+    return d && typeof d.createElement === 'function' && d.body ? d : null;
+  }
+
+  function badgeEl() {
+    var d = doc();
+    if (!d) return null;
+    if (ui.badge && ui.badge.parentNode) return ui.badge;
+    var el = d.createElement('div');
+    el.id = 'forge-model-badge';
+    el.setAttribute('data-forge-model-badge', '1');
+    el.style.cssText = 'position:fixed;right:12px;bottom:12px;z-index:2147483000;font:12px/1.4 system-ui,sans-serif;'
+      + 'background:#111;color:#fff;padding:4px 8px;border-radius:6px;opacity:.85;pointer-events:none;max-width:60ch';
+    d.body.appendChild(el);
+    ui.badge = el;
+    return el;
+  }
+
+  function noticeEl(notice) {
+    var d = doc();
+    if (!d) return null;
+    if (ui.notice && ui.notice.parentNode) {
+      ui.notice.textContent = notice.text;
+      return ui.notice;
+    }
+    var el = d.createElement('div');
+    el.id = 'forge-model-notice';
+    el.setAttribute('data-forge-model-notice', '1');
+    el.style.cssText = 'position:fixed;left:12px;bottom:12px;z-index:2147483000;font:12px/1.5 system-ui,sans-serif;'
+      + 'background:#fffbe6;color:#111;border:1px solid #e0c96a;padding:8px 10px;border-radius:6px;max-width:52ch;white-space:pre-wrap';
+    el.textContent = notice.text;
+    var close = d.createElement('button');
+    close.type = 'button';
+    close.textContent = 'x';
+    close.setAttribute('data-forge-model-notice-close', '1');
+    close.style.cssText = 'float:right;margin-left:8px;border:0;background:transparent;cursor:pointer;font:inherit';
+    close.onclick = function () { try { el.remove(); } catch (e) { el.parentNode && el.parentNode.removeChild(el); } ui.notice = null; };
+    el.appendChild(close);
+    d.body.appendChild(el);
+    ui.notice = el;
+    return el;
+  }
+
   /** A settings value, read defensively: a store that throws is a store that says nothing. */
   function readSetting(name) {
     var ls = store();
@@ -70,6 +118,9 @@
   function install() {
     if (!enabled()) {
       try { delete Forge.modelInvoke; } catch (e) { Forge.modelInvoke = undefined; }
+      try { if (ui.badge && ui.badge.parentNode) ui.badge.parentNode.removeChild(ui.badge); } catch (e) { /* nothing drawn */ }
+      try { if (ui.notice && ui.notice.parentNode) ui.notice.parentNode.removeChild(ui.notice); } catch (e) { /* nothing drawn */ }
+      ui.badge = null; ui.notice = null;
       state = { installed: false, reason: 'the flag is off', flag: FLAG, mode: 'local-only', onlineCount: 0, onlineFailures: 0, noticeSent: false };
       return state;
     }
@@ -139,14 +190,18 @@
               // The badge goes with every online answer; the NOTICE (the "what leaves your machine" paragraph) is
               // first-per-session, so it is not repeated on every reply.
               Forge.events.emit('model:served-online', { badge: badge, provider: via.provider, model: via.model, cause: cause });
+              if (badge) { var b = badgeEl(); if (b) b.textContent = badge; }
               if (!state.noticeSent && typeof bundle.buildFallbackNotice === 'function') {
                 var notice = bundle.buildFallbackNotice({ cause: cause, provider: via.provider, model: via.model });
                 state.noticeSent = true;
+                noticeEl(notice);
                 Forge.events.emit('model:fallback', { notice: notice, badge: badge, cause: cause, provider: via.provider, model: via.model });
               }
             }
           } catch (e) { /* the notice is not the answer */ }
         } else if (via && via.where === 'online') {
+          // Nothing is drawn for a failed attempt: no badge, no notice. The event carries the code for a page that wants to
+          // say something of its own.
           // An online attempt that did not serve: no badge, no "this reply comes from ..." claim. The page is told the
           // attempt failed, with the code, and nothing else.
           state.onlineFailures += 1;
