@@ -24,6 +24,14 @@
         "packages/contracts"
       ],
       "sha256": "7e3aca18746c6e3c5fc8cffa577dbcef758aa09a1bb7c8591a080997473ce26f"
+    },
+    "core/forge-v6-collab.bundle.js": {
+      "entry": "packages/collab/browser-entry.js",
+      "roots": [
+        "packages/collab",
+        "packages/contracts"
+      ],
+      "sha256": "8f9816a14155195e26b780717ab540c7cec9eeb2099939750a6323bb2b88c018"
     }
   }
 }
