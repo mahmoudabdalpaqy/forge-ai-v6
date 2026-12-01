@@ -11,8 +11,8 @@ close asserts `PLANNED.P7` is empty.
 - M1 cloud fallback on local failure: a local call fails and something answers from a cloud provider. The runtime refuses instead. PLANNED slice 5.
 - M2 a key or a prompt reaching a non-loopback host: the request goes somewhere other than the local daemon. Test: "transport: a public host is refused as E_NON_LOOPBACK before any socket is opened"
 - M3 escape through a redirect, a DNS-rebinding name, a proxy variable or a non-literal host. Page: literal-IP rule and redirect refused; harness: proxy, DNS pinning, capture. Test: "transport: a 302 to a public URL is refused as E_REDIRECT and never followed", "transport: the node-harness profile refuses a proxy environment variable as E_PROXY"
-- M4 silent model substitution: a different model than the one requested answers and nothing says so. PLANNED slice 3.
-- M5 silent context truncation: a prompt over the budget is cut and the answer is presented as complete. PLANNED slice 4.
+- M4 silent model substitution: a different model than the one requested answers and nothing says so. Test: "profiles: a different model than the one requested is refused as E_MODEL_MISMATCH unless the profile declares the alias"
+- M5 silent context truncation: a prompt over the budget is cut and the answer is presented as complete. Test: "profiles: a prompt over the budget is refused as E_CONTEXT_BUDGET before any request body exists, never truncated", "profiles: truncation is detected from the daemon prompt-token count beyond the 25% tolerance"
 - M6 capability misdeclaration: tools, streaming or a context size claimed by a daemon that does not serve it. Test: "adapters: a capability the daemon did not declare is refused as E_CAPABILITY_REQUIRED, never assumed", "adapters: a daemon that reports no capabilities leaves every field unverified"
 - M7 a loopback daemon that itself proxies to cloud: the runtime cannot see behind loopback. CANNOT DEFEND - the daemon is the user's to trust, and any other page in the same browser can reach it too; P7 neither causes nor prevents that.
 - M8 an empty or truncated answer read as success. PLANNED slice 5.

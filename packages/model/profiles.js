@@ -1,0 +1,238 @@
+// P7 slice 4 (ADR-P7-04): model profiles, the labelled prompt estimate, the context budget and truncation detection.
+// What this proves: a prompt over the profile's budget is refused as E_CONTEXT_BUDGET before any request body exists, the
+// body tells the daemon what context it may use instead of letting it choose, and an answer whose reported prompt-token
+// count falls short of the estimate by more than the stated tolerance is E_TRUNCATED (unverified), never served.
+// What this does NOT prove: that the estimate is a token count. There is no tokenizer in this build. Every number this
+// module computes is labelled an ESTIMATE, and the only exact count is the one the daemon reports back after the fact.
+
+import { refused, unverified } from './contract.js';
+
+/**
+ * ESTIMATE ONLY (ADR-P7-04). Characters per token, per script band. The design states the Latin and CJK figures; the
+ * third band is slice 4's addition: every other non-ASCII script - Arabic, Hebrew, Cyrillic, Devanagari - is denser than
+ * Latin in current BPE vocabularies, so counting it as Latin under-counts a prompt by about 40% and a budget built on an
+ * under-count truncates. An over-count refuses a prompt that would have fitted, which is visible and fixable; an
+ * under-count cuts silently, which is what this slice exists to prevent.
+ */
+export const CHARS_PER_TOKEN = Object.freeze({ latin: 3.6, cjk: 1.8, other: 2.2 });
+export const MESSAGE_OVERHEAD_TOKENS = 4;
+export const REQUEST_OVERHEAD_TOKENS = 3;
+export const TRUNCATION_TOLERANCE = 0.25;
+export const ESTIMATE_LABEL = 'estimate';
+
+/** The named default table. Small on purpose: a profile is data, and an entry is added only with evidence. */
+export const PROFILE_TABLE = Object.freeze({
+  'conservative-4k': Object.freeze({ contextWindow: 4096, maxOutput: 1024 }),
+});
+export const DEFAULT_PROFILE_ID = 'conservative-4k';
+
+const ROLES = Object.freeze(['system', 'user', 'assistant', 'tool']);
+
+/** @param {number} cp */
+function isCjk(cp) {
+  return (cp >= 0x2e80 && cp <= 0x9fff)   // CJK radicals, kana, unified ideographs
+    || (cp >= 0xac00 && cp <= 0xd7af)     // Hangul syllables
+    || (cp >= 0xf900 && cp <= 0xfaff)     // CJK compatibility ideographs
+    || (cp >= 0x20000 && cp <= 0x2ffff);  // extension planes
+}
+
+/** @param {unknown} value @returns {number|null} */
+function positiveNumber(value) {
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+/**
+ * The prompt-size ESTIMATE (never a tokenizer). A string, or a list of chat messages whose `content` is counted with the
+ * per-message overhead the request will add.
+ * @param {string|readonly {content?: unknown}[]} input
+ * @returns {number}
+ */
+export function estimateTokens(input) {
+  let texts;
+  if (typeof input === 'string') texts = [input];
+  else if (Array.isArray(input)) texts = input.map((m) => String((m && typeof m === 'object' ? m.content : '') ?? ''));
+  else throw new Error('model profile: estimateTokens takes a string or a list of messages');
+  let total = REQUEST_OVERHEAD_TOKENS;
+  for (const text of texts) {
+    let cjk = 0;
+    let other = 0;
+    let latin = 0;
+    for (const ch of text) {
+      const cp = /** @type {number} */ (ch.codePointAt(0));
+      if (isCjk(cp)) cjk += 1;
+      else if (cp > 0x7f) other += 1;
+      else latin += 1;
+    }
+    total += MESSAGE_OVERHEAD_TOKENS
+      + Math.ceil(cjk / CHARS_PER_TOKEN.cjk)
+      + Math.ceil(other / CHARS_PER_TOKEN.other)
+      + Math.ceil(latin / CHARS_PER_TOKEN.latin);
+  }
+  return total;
+}
+
+/** @param {unknown} value @param {string} what @returns {string} */
+function requireText(value, what) {
+  if (typeof value !== 'string' || value.trim() === '') throw new Error(`model profile: ${what} is required`);
+  return value;
+}
+
+/**
+ * One field's value and where it came from: `measured` by the runtime, `declared` by the daemon, or `default` from the
+ * named table. Nothing else is accepted, and a value that is not a positive number never becomes one.
+ * @param {unknown} measuredValue @param {unknown} declaredValue @param {number} defaultValue @param {string} tableId
+ */
+function provenance(measuredValue, declaredValue, defaultValue, tableId) {
+  const m = positiveNumber(measuredValue);
+  if (m !== null) return Object.freeze({ value: m, source: 'measured' });
+  const d = positiveNumber(declaredValue);
+  if (d !== null) return Object.freeze({ value: d, source: 'declared' });
+  return Object.freeze({ value: defaultValue, source: 'default', table: tableId });
+}
+
+/**
+ * A flag (tools, streaming) is `declared` only when the daemon declared a boolean. Otherwise it is the table's `false`:
+ * an undeclared capability is never upgraded to true here.
+ * @param {any} capability @param {string} tableId
+ */
+function flag(capability, tableId) {
+  if (capability && capability.source === 'declared' && typeof capability.value === 'boolean') {
+    return Object.freeze({ value: capability.value, source: 'declared' });
+  }
+  return Object.freeze({ value: false, source: 'default', table: tableId });
+}
+
+/**
+ * Resolve the profile the runtime will call a model with. The budget is the context window minus the output cap: the
+ * prompt may use what is left, and nothing here ever cuts a prompt to fit.
+ * @param {{modelId?: string, capabilities?: any, measured?: any, profileId?: string, aliases?: string[]}} [input]
+ */
+export function resolveProfile(input) {
+  const f = input || {};
+  const modelId = requireText(f.modelId, 'a model id').trim();
+  const tableId = typeof f.profileId === 'string' && f.profileId.trim() ? f.profileId.trim() : DEFAULT_PROFILE_ID;
+  const base = PROFILE_TABLE[tableId];
+  if (!base) throw new Error(`model profile: unknown profile table entry ${tableId}`);
+  const caps = f.capabilities && typeof f.capabilities === 'object' ? f.capabilities : {};
+  const measured = f.measured && typeof f.measured === 'object' ? f.measured : {};
+  const declaredValue = (field) => (caps[field] && caps[field].source === 'declared' ? caps[field].value : null);
+
+  const contextWindow = provenance(measured.contextWindow, declaredValue('contextWindow'), base.contextWindow, tableId);
+  const declaredOut = positiveNumber(declaredValue('maxOutput'));
+  const maxOutput = provenance(
+    measured.maxOutput,
+    declaredOut,
+    Math.max(1, Math.min(base.maxOutput, Math.floor(contextWindow.value / 4))),
+    tableId,
+  );
+  const budget = contextWindow.value - maxOutput.value;
+  if (budget <= 0) throw new Error('model profile: the output cap leaves no room for a prompt');
+
+  const aliases = Object.freeze((Array.isArray(f.aliases) ? f.aliases : [])
+    .filter((a) => typeof a === 'string' && a.trim() !== '')
+    .map((a) => a.trim()));
+
+  return Object.freeze({
+    modelId,
+    profileId: tableId,
+    contextWindow,
+    maxOutput,
+    tools: flag(caps.tools, tableId),
+    streaming: flag(caps.streaming, tableId),
+    budget,
+    aliases,
+  });
+}
+
+/**
+ * A copy of the caller's messages, with no message dropped and nothing rewritten: the runtime has no truncation path.
+ * @param {unknown} messages
+ */
+function normalizeMessages(messages) {
+  if (!Array.isArray(messages) || messages.length === 0) throw new Error('model profile: at least one message is required');
+  return Object.freeze(messages.map((m) => {
+    const message = /** @type {any} */ (m || {});
+    const role = requireText(message.role, 'a message role');
+    if (!ROLES.includes(role)) throw new Error(`model profile: unknown message role ${role}`);
+    if (typeof message.content !== 'string') throw new Error('model profile: a message needs string content');
+    return Object.freeze({ role, content: message.content });
+  }));
+}
+
+/**
+ * Build the request body for a chat call, or refuse it as E_CONTEXT_BUDGET before any body exists. The profile's context
+ * size is sent explicitly (Ollama `options.num_ctx`) and the output cap as `max_tokens`, so the daemon is told what it may
+ * use instead of choosing for itself.
+ * @param {{profile?: any, adapter?: string, messages?: any, stream?: boolean}} [input]
+ */
+export function planChatRequest(input) {
+  const f = input || {};
+  const profile = f.profile;
+  if (!profile || !profile.contextWindow || !profile.maxOutput || !profile.modelId) {
+    throw new Error('model profile: a resolved profile is required');
+  }
+  const adapter = f.adapter === 'ollama' || f.adapter === 'lmstudio' ? f.adapter : null;
+  if (!adapter) throw new Error('model profile: the adapter kind must be ollama or lmstudio');
+  const messages = normalizeMessages(f.messages);
+  const estimate = estimateTokens(messages);
+  const budget = profile.contextWindow.value - profile.maxOutput.value;
+  if (estimate > budget) {
+    return refused('E_CONTEXT_BUDGET',
+      `the prompt is an estimated ${estimate} tokens, over the ${budget} this profile allows (${profile.contextWindow.value} context minus ${profile.maxOutput.value} output); the runtime refuses rather than truncate`,
+      { estimate, budget, contextWindow: profile.contextWindow.value, maxOutput: profile.maxOutput.value, profileId: profile.profileId, estimateLabel: ESTIMATE_LABEL });
+  }
+  const body = { model: profile.modelId, messages, stream: f.stream === true, max_tokens: profile.maxOutput.value };
+  if (adapter === 'ollama') body.options = { num_ctx: profile.contextWindow.value };
+  return Object.freeze({ ok: true, adapter, estimate, budget, estimateLabel: ESTIMATE_LABEL, body: Object.freeze(body) });
+}
+
+/** @param {any} usage @returns {number|null} the prompt tokens the daemon says it processed */
+export function promptTokensFromUsage(usage) {
+  if (!usage || typeof usage !== 'object') return null;
+  for (const key of ['prompt_tokens', 'prompt_eval_count']) {
+    const n = Number(usage[key]);
+    if (Number.isFinite(n) && n >= 0) return n;
+  }
+  return null;
+}
+
+/**
+ * Truncation, detected after the fact from the daemon's own prompt-token count. A shortfall against the ESTIMATE beyond
+ * the stated tolerance means the prompt was probably cut, so the answer is `unverified` E_TRUNCATED - never served. A
+ * daemon that reports no count cannot be checked this way: that is E_NO_USAGE when the caller required the check.
+ * @param {{estimate?: number, usage?: any, required?: boolean}} [input]
+ */
+export function checkTruncation(input) {
+  const f = input || {};
+  const estimate = positiveNumber(f.estimate);
+  if (estimate === null) throw new Error('model profile: an estimate is required to check truncation');
+  const reported = promptTokensFromUsage(f.usage);
+  if (reported === null) {
+    if (f.required === true) {
+      return unverified('E_NO_USAGE', 'the daemon reported no prompt-token count, so truncation cannot be checked', { estimate, estimateLabel: ESTIMATE_LABEL });
+    }
+    return Object.freeze({ ok: true, checked: false, estimate, reported: null });
+  }
+  const shortfall = (estimate - reported) / estimate;
+  if (shortfall > TRUNCATION_TOLERANCE) {
+    return unverified('E_TRUNCATED',
+      `the daemon processed ${reported} prompt tokens against an estimated ${estimate}: a shortfall of ${Math.round(shortfall * 100)}%, beyond the ${Math.round(TRUNCATION_TOLERANCE * 100)}% tolerance, so the prompt was probably cut and the answer is not presented as complete`,
+      { estimate, reported, shortfall, tolerance: TRUNCATION_TOLERANCE, estimateLabel: ESTIMATE_LABEL });
+  }
+  return Object.freeze({ ok: true, checked: true, estimate, reported, shortfall });
+}
+
+/**
+ * The model that answered must be the model that was asked for, unless the profile declares that alias.
+ * @param {{requestedModelId?: string, servedModelId?: string, aliases?: string[]}} [input]
+ */
+export function checkModelIdentity(input) {
+  const f = input || {};
+  const requested = requireText(f.requestedModelId, 'the requested model id');
+  const served = requireText(f.servedModelId, 'the served model id');
+  if (requested === served) return Object.freeze({ ok: true, alias: false });
+  const aliases = Array.isArray(f.aliases) ? f.aliases : [];
+  if (aliases.includes(served)) return Object.freeze({ ok: true, alias: true });
+  return refused('E_MODEL_MISMATCH', `asked for ${requested}, ${served} answered`, { requestedModelId: requested, servedModelId: served });
+}
