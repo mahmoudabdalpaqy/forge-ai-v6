@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createForgeRuntime } from '../helpers/fixtures.js';
+import { extractTestTitles, collectAllTitles, checkRows, CANNOT_DEFEND, P5_CONFIG } from '../../scripts/threat-gate.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '../..');
 
@@ -144,32 +145,15 @@ test('escape T3: a setUrl token-leak attempt sends the token nowhere', async () 
 // A defended row cites its proof with the fixed marker  Test: "<text>"  where <text> is an exact substring of a real
 // test title (a test('...') call in tests/architecture). A quoted name without the marker counts for nothing, and a
 // marker whose text matches no title fails - the earlier keyword heuristic let a row name a nonexistent test.
-export function extractTestTitles(source) {
-  const titles = [];
-  const re = /\btest\(\s*(['"`])((?:\\.|(?!\1)[^\\])*)\1/g;
-  let m;
-  while ((m = re.exec(source))) titles.push(m[2].replace(/\\(['"`\\])/g, '$1'));
-  return titles;
-}
-export function checkThreatRows(doc, titles) {
-  const problems = [];
-  const rows = [...doc.matchAll(/^- (T\d+) (.+?)(?=\n- T\d+ |\n\n## |\n$)/gms)].map((m) => [m[1], m[2].replace(/\s+/g, ' ')]);
-  if (rows.length < 11) problems.push(`expected the T1..T11 rows, found ${rows.length}`);
-  for (const [id, body] of rows) {
-    const markers = [...body.matchAll(/Tests?: "([^"]{12,})"/g)].map((m) => m[1]);
-    const undefended = /CANNOT DEFEND|No code defence|doc line/.test(body);
-    if (!undefended && markers.length === 0) problems.push(`${id}: no Test: "..." marker and no cannot-defend status`);
-    for (const t of markers) {
-      if (!titles.some((title) => title.includes(t))) problems.push(`${id}: Test: "${t}" matches no real test title`);
-    }
-  }
-  return problems;
+export { extractTestTitles };
+export function checkThreatRows(doc, titles, cannotDefend = P5_CONFIG.cannotDefend) {
+  return checkRows(doc, titles, { ...P5_CONFIG, cannotDefend });
 }
 
 test('ADR-P5-05 gate bites: a row naming a nonexistent test, or naming one without the marker, fails', () => {
   const titles = ['escape T5: path traversal is blocked', 'P5 review: a real test title here'];
-  const good = '- T1 x. CANNOT DEFEND in-page.\n- T2 x. Test: "a real test title here"\n';
-  const rowsPad = Array.from({ length: 9 }, (_, i) => `- T${i + 3} y. Test: "path traversal is blocked"`).join('\n');
+  const good = '- T1 x. CANNOT DEFEND in-page.\n- T8 x. CANNOT DEFEND, caller-asserted.\n- T2 x. Test: "a real test title here"\n';
+  const rowsPad = Array.from({ length: 8 }, (_, i) => `- T${i + 3 > 7 ? i + 4 : i + 3} y. Test: "path traversal is blocked"`).join('\n');
   assert.deepEqual(checkThreatRows(good + rowsPad + '\n', titles), [], 'a clean doc passes');
   const phantom = good + rowsPad + '\n- T12 z. Test: "nonexistent escape test refuses everything"\n';
   assert.ok(checkThreatRows(phantom, titles).some((p) => /T12.*matches no real test title/.test(p)), 'a phantom test name fails (the old keyword gate let this pass)');
@@ -178,11 +162,31 @@ test('ADR-P5-05 gate bites: a row naming a nonexistent test, or naming one witho
   assert.deepEqual(extractTestTitles("test('it\\'s a \"quoted\" title', () => {}); test(\"two\", () => {});"), ['it\'s a "quoted" title', 'two'], 'title extraction handles escapes and both quote styles');
 });
 
-test('ADR-P5-05: the threat model is a maintained document - every row names its test (exact marker) or its cannot-defend status', () => {
+test('P6 slice 1: the old free-text "doc line" / "No code defence" downgrade no longer excuses a row (explicit id set, checked both ways)', () => {
+  const titles = ['P5 review: a real test title here'];
+  const base = (extra) => '- T1 x. CANNOT DEFEND in-page.\n- T8 x. CANNOT DEFEND, caller-asserted.\n' +
+    Array.from({ length: 9 }, (_, i) => `- T${i + 2 >= 8 ? i + 3 : i + 2} y. Test: "a real test title here"`).join('\n') + '\n' + extra;
+  assert.deepEqual(checkThreatRows(base(''), titles), [], 'control: the clean doc passes');
+  // the exact hole: a row with no test that merely says "doc line" or "No code defence"
+  assert.ok(checkThreatRows(base('- T20 z. Doc line, no test possible.\n'), titles).some((p) => /T20.*no Test:/.test(p)), '"doc line" is not a cannot-defend status');
+  assert.ok(checkThreatRows(base('- T20 z. No code defence is claimed.\n'), titles).some((p) => /T20.*no Test:/.test(p)), '"No code defence" is not a cannot-defend status');
+  // a row cannot claim CANNOT DEFEND unless its id is in the set
+  assert.ok(checkThreatRows(base('- T20 z. CANNOT DEFEND, trust me.\n'), titles).some((p) => /T20.*not in the explicit cannot-defend set/.test(p)), 'self-declared CANNOT DEFEND outside the set fails');
+  // an id in the set needs a doc row that says so
+  const noT8 = base('').replace('- T8 x. CANNOT DEFEND, caller-asserted.\n', '- T8 x. Test: "a real test title here"\n');
+  assert.ok(checkThreatRows(noT8, titles).some((p) => /T8.*does not say CANNOT DEFEND/.test(p)), 'a set id whose row claims a test fails');
+  const gone = base('').replace(/- T8 [^\n]*\n/, '');
+  assert.ok(checkThreatRows(gone, titles).some((p) => /T8.*no row for it/.test(p)), 'a set id with no doc row fails');
+  const both = base('').replace('- T1 x. CANNOT DEFEND in-page.', '- T1 x. CANNOT DEFEND in-page. Test: "a real test title here"');
+  assert.ok(checkThreatRows(both, titles).some((p) => /T1.*also cites a Test/.test(p)), 'undefended and defended at once fails');
+  assert.deepEqual(Object.keys(CANNOT_DEFEND.P5).sort(), ['T1', 'T8'], 'the P5 set is exactly T1 and T8');
+  assert.ok(checkRows(base(''), titles, { ...P5_CONFIG, cannotDefend: { T1: 'short' } }).some((p) => /needs a real reason/.test(p)), 'a set entry needs a real reason');
+});
+
+test('ADR-P5-05: the threat model is a maintained document - every row names its test (exact marker) or is in the explicit cannot-defend set', () => {
   const doc = fs.readFileSync(path.join(ROOT, 'docs/THREAT_MODEL.md'), 'utf8');
-  const titles = fs.readdirSync(path.join(ROOT, 'tests/architecture'))
-    .filter((f) => f.endsWith('.test.js'))
-    .flatMap((f) => extractTestTitles(fs.readFileSync(path.join(ROOT, 'tests/architecture', f), 'utf8')));
+  // P6 slice 1: titles come from EVERY test file `npm test` runs, not only tests/architecture.
+  const titles = collectAllTitles(ROOT);
   assert.deepEqual(checkThreatRows(doc, titles), []);
   assert.ok(/## Cannot defend against/.test(doc), 'the cannot-defend list is present');
   assert.ok(/T1/.test(doc.split('## Cannot defend against')[1]), 'T1 stands in the cannot-defend list (no test is possible)');

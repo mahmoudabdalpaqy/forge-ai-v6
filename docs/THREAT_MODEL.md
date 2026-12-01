@@ -88,7 +88,7 @@ source of decisions when the flag is on: met for the censused surface; as shippe
   bounded: prevents OUTSIDE replay of a spent token; says nothing about page-driven approval (T2).
 - T8 forged initiator: "autonomous" vs "user-initiated" is caller-asserted today (fromContent and friends); page code
   can forge it. Definitions in docs/P5_DESIGN.md; the initiator is treated as untrusted input in every P5 decision,
-  not as a fact. No code defence is claimed in this phase.
+  not as a fact. CANNOT DEFEND in-page (explicit id in scripts/threat-gate.mjs); no code defence is claimed.
 - T9 egress exfiltration: model calls and registry checks send data and keys off the page (sites in the census
   baseline). Landed (slice 4, flag forge.policy.enforce): a window.fetch wrapper refuses unknown hosts
   (E_EGRESS_HOST) and key-bearing requests to no-keys hosts (E_EGRESS_KEYS), before the network; the host list is the

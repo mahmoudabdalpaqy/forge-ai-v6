@@ -1,4 +1,4 @@
-# P6 - Quality Engine: design (DRAFT r2, no code)
+# P6 - Quality Engine: design (DRAFT r2a, slice 1 in progress)
 
 Status: DRAFT for review, revised after two design reviews (p6-design -> r1: 15 changes; r1 -> r2: 9 text-level changes plus the
 builder's product decision on convention commands). Nothing here is implemented. P5 is closed (tag p5-closed); no P6 code
@@ -55,16 +55,16 @@ Scope from the V6 spec (P6, "Quality Engine"; phase exit: "every Run's result is
 
 ## What a run checks: one materialised tree (new in r2)
 A P6 run checks a MATERIALISED TREE: the project file map written to a run directory (default
-`<workspace>/.forge/runs/<run-id>/tree/`, or a user-chosen directory the user names), by a helper-run step so P5's
+`<workspace>/.forge/runs/<run-id>/tree/` (r2a decision: the default run directory is INSIDE the workspace, and `.forge/` is on the ignore policy: never materialised into a tree, never hashed, never scanned as project content), or a user-chosen directory the user names), by a helper-run step so P5's
 path rules apply. V5's `app9.js` gate checks the in-page file map in memory; that stays V5's own subject and enters the
 pack only as its `static-gate` result. The materialised tree is the ONE subject: the tree hash, every CheckSpec's
 resolved root and cwd, every command, the secret scan's read path and the browser artifacts' served directory all refer to
-it. The tree hash covers the files in the tree and the files the run read; `node_modules`, a package manager cache and
+it. The tree hash covers EVERY file in the materialised tree and nothing else. Anything a check read outside the tree is listed in the pack by path and hash but is NOT part of the tree hash (a stated limit: a change to such a file does not change the tree hash). `node_modules`, a package manager cache and
 global toolchains live OUTSIDE the hash and are recorded by version only (a stated limit: a change there is not a tree
 change). Cleanup: the run directory under `.forge/runs/` is removed by the run's own close step on pass, fail or
 incomplete unless the user keeps it; a directory the user chose is never deleted by P6; a crash leaves the directory and
 the next start lists it for removal. Q4 defence: the CheckSpec records the resolved root and cwd, the adapter REFUSES a
-cwd outside the tree, and the hash covers read files.
+cwd outside the tree, and the hash covers every file in the tree (reads outside it are listed, not hashed).
 
 ## The result states (published; the vocabulary is closed - adding one is an ADR change)
 | state | meaning | gate effect |
@@ -116,7 +116,7 @@ Pure data and validators, no I/O: the state table above, CheckSpec / CheckResult
 free-text downgrade (`doc line`) with an EXPLICIT cannot-defend id set, in code, one reason per row (T1, T8 for P5; Q9 and the
 fixed ids for P6); a row is undefended only if its id is in that set AND the doc row carries the reason, and the test fails if
 an id is in the set without a doc row or vice versa. Widen the title scan beyond `tests/architecture` to every test directory
-`npm test` runs, and make `npm test` auto-discover test directories with node's own glob, QUOTED (`node --test "tests/**/*.test.js"`; an unquoted glob reaches node literally on cmd.exe, and a glob that matches nothing is itself a zero-evidence run, so the script fails on zero tests), with a probe that a new directory runs. The widened title scan lands in the SAME slice that first adds `tests/quality` (this slice), never later.
+`npm test` runs, and make `npm test` auto-discover test directories with node's own glob, QUOTED (`node --test "tests/**/*.test.js"`; an unquoted glob reaches node literally on cmd.exe). Reproduced: `node --test` with a glob matching nothing EXITS 0 with `# tests 0`, and no flag changes that. So `npm test` is a small wrapper (`scripts/run-tests.mjs`): it discovers the test files itself, refuses to run when it finds none, runs node's quoted glob, parses the `# tests` count and exits non-zero when that is zero or disagrees with the discovered files; a test with an empty glob proves the wrapper fails, with a probe that a new directory runs. The widened title scan lands in the SAME slice that first adds `tests/quality` (this slice), never later.
 
 ### Slice 2 - resolver and check adapters per toolchain (ADR-P6-02)
 **Resolver (P6's own, not detect.js):** keeps EVERY candidate per command name; `source` is split into
@@ -137,7 +137,7 @@ Parser honesty per toolchain:
   evidence for a required kind (Q7). Consequence stated openly: a Go, Python, C/C++ or dotnet project has no declared
   command, so it stays `incomplete` until its commands are PROMOTED. Promotion (the product decision recorded below): the
   user confirms a convention command once, through the same helper approval channel as a waiver; it is then recorded as
-  `declared` with actor, reason and the manifest evidence path, bound to the tree hash and an expiry like a waiver, and
+  `declared` with actor, reason and the manifest evidence path, bound to the PROJECT IDENTITY, the exact command string, the manifest path AND its hash, plus an expiry (a changed command or manifest invalidates it; it is NOT bound to the tree hash, which stays for per-run waivers only), and
   listed in the pack. Without a paired helper there is no promotion channel and the project stays `incomplete`.
 
 ### Slice 3 - project type and Test Plan (ADR-P6-03)
@@ -261,6 +261,6 @@ checks, scan entry point, hit kinds, fixture policy. ADR-P6-06 pack schema + sto
 preservation + repeatability. ADR-P6-07 V5 regression manifest with coverage floor.
 
 ## Answers recorded from the main agent (builder's scope calls, not the user's words)
-Convention commands are weaker evidence, never the sole evidence for a required kind, unless the user promotes one (confirm once, recorded as declared with actor, reason and manifest evidence, tree-bound and expiring, like a waiver). The required-checks table ships
+Convention commands are weaker evidence, never the sole evidence for a required kind, unless the user promotes one (confirm once, recorded as declared with actor, reason and manifest evidence, bound to project identity + exact command + manifest path and hash + expiry, not the tree hash). The required-checks table ships
 conservative defaults and changes only through a recorded waiver with reason and actor. Repeat-run flake detection is a
 documented knob, default off.

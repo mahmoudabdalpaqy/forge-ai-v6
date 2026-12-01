@@ -1,5 +1,6 @@
 // Regressions for the independent P2 review (B1, B2, S1-S9). Each shape is tested END TO END through search().
 import test from 'node:test';
+import { discoverTests } from '../../scripts/run-tests.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -68,7 +69,10 @@ test('B2: line numbers stay true after a multi-line PEM block (hit, symbol, hash
 
 test('B3: the P2 tests are in the npm test glob', () => {
   const pkg = JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
-  assert.ok(pkg.scripts.test.includes('tests/project-intelligence/*.test.js'));
+  // P6 slice 1: npm test is scripts/run-tests.mjs, which auto-discovers tests/**/*.test.js (the old explicit list is gone).
+  assert.equal(pkg.scripts.test, 'node scripts/run-tests.mjs');
+  const found = discoverTests(new URL('../..', import.meta.url).pathname);
+  assert.ok(found.some((f) => f.startsWith('tests/project-intelligence/')), 'the P2 tests are discovered by the wrapper');
 });
 
 test('S1: case-insensitive and extra secret files and dirs are never read', () => {
