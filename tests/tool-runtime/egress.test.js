@@ -261,6 +261,14 @@ test('r1/restore: the registry gets its own fetch back, and two overlapping runs
     fetchImpl: async (u) => { seen.push(String(u)); return { ok: true, text: async () => 'x' }; },
     log,
   });
+  // The registry holds ONE configured fetch, so serialisation is the guarantee that only one guarded run is in flight: the
+  // start and end order is what makes that visible (each tool snapshots its own ctx, so per-run correctness alone would pass
+  // even when two runs interleave).
+  const order = [];
+  registry.register({ id: 'synth.order', group: 'x', tier: 'browser', risk: 'read', title: 't', desc: 'd', args: {}, keywords: [], run: async () => { order.push('start'); await new Promise((r) => setTimeout(r, 10)); order.push('end'); return { ok: true }; } });
+  const gOrder = createGuardedTools({ tools: registry, records: [record('synth.order', [])], mode: 'fallback-online', fetchImpl: async () => ({ ok: true }) });
+  await Promise.all([gOrder.run('synth.order', {}), gOrder.run('synth.order', {})]);
+  assert.deepEqual(order, ['start', 'end', 'start', 'end'], 'two guarded runs never overlap');
   const [ra, rb] = await Promise.all([g.run('synth.a', {}), g.run('synth.b', {})]);
   assert.equal(ra.ok, true, JSON.stringify(ra));
   assert.equal(rb.ok, true, JSON.stringify(rb));
