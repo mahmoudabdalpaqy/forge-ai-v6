@@ -187,3 +187,15 @@ test('notice r1: the port fills the provider from the answer, never a raw placeh
   assert.match(notice.textContent, /gemini/, 'the provider that answered is named');
   assert.match(notice.textContent, /اللي مش بيتبعت/, 'the Arabic body states what is not sent');
 });
+
+test('origin: a manifest that narrows a BUILT-IN id keeps origin builtin - it is still the app\'s own tool', () => {
+  const narrowed = validateManifest({
+    records: [{ id: 'web.read', risk: 'read', capabilities: ['network'], egress: { needs: true, hosts: ['r.jina.ai'] }, description: 'reads a page', args: { url: 'string' } }],
+    builtins: TOOL_RECORDS,
+  }).accepted[0];
+  assert.equal(narrowed.origin, 'builtin', 'a narrowed built-in is not an imported tool');
+  assert.equal(narrowed.provenance, 'core/forge-tools.js registration');
+  const d = fakeDoc();
+  renderPanel({ doc: d, root: d.root, lang: 'en', records: [narrowed] });
+  assert.equal(panelText({ root: d.root }).join(' ').includes(MESSAGES.en['panel.tier.imported']), false);
+});

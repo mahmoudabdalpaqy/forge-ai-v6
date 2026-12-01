@@ -16,6 +16,7 @@
   "test:brain": "node --test tests/brain/*.test.js",
   "test:planning-ui": "node --test tests/planning-ui/*.test.js",
   "test:browser": "node tests/browser/brains-ui.playwright.mjs",
+ "test:browser:tools": "node tests/browser/tools-panel.playwright.mjs",
   "validate:models": "node scripts/validate-local-models.mjs",
   "check:syntax": "node scripts/check-syntax.mjs",
   "check:dist": "node scripts/check-dist.mjs",

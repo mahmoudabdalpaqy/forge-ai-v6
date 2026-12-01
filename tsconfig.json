@@ -22,6 +22,7 @@
     "node_modules",
     "core/forge-v6-core.bundle.js",
     "core/forge-v6-planning.bundle.js",
+    "core/forge-v6-tools.bundle.js",
     "dist",
     "vendor",
     "tests",

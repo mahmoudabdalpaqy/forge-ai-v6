@@ -16,6 +16,7 @@ const targets = [
   { entry: 'packages/brains/browser-entry.js', outfile: 'core/forge-v6-brains.bundle.js', globalName: 'ForgeV6Brains', roots: ['packages/brains', 'packages/contracts'] },
   { entry: 'packages/collab/browser-entry.js', outfile: 'core/forge-v6-collab.bundle.js', globalName: 'ForgeV6Collab', roots: ['packages/collab', 'packages/contracts'] },
   { entry: 'packages/model/browser-entry.js', outfile: 'core/forge-v6-model.bundle.js', globalName: 'ForgeV6Model', roots: ['packages/model'] },
+  { entry: 'packages/tool-runtime/browser-entry.js', outfile: 'core/forge-v6-tools.bundle.js', globalName: 'ForgeV6Tools', roots: ['packages/tool-runtime', 'packages/model'] },
 ];
 
 /** @type {Record<string, { entry: string, roots: string[], sha256: string }>} */

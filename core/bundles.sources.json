@@ -39,6 +39,14 @@
         "packages/model"
       ],
       "sha256": "d3a0156b7883a5f03bc1844e12dd1f2278b4945e09c42f9b210fdbde91ce6876"
+    },
+    "core/forge-v6-tools.bundle.js": {
+      "entry": "packages/tool-runtime/browser-entry.js",
+      "roots": [
+        "packages/tool-runtime",
+        "packages/model"
+      ],
+      "sha256": "16cda71b5107c765bccb000aa88c21de3b152a8b247ffe6b65ecc8dd5b7da1f1"
     }
   }
 }

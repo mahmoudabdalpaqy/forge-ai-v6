@@ -19,9 +19,10 @@ test('the shipped app installs forge.v6 at startup', () => {
     // + 12 V6 scripts: core bundle, core loader, planning bundle, planning loader, brains bundle, brains wiring,
     // collab bundle, handoff wiring, harness, and P7 slice 5's model bundle and model port. 53 + 12 = 65.
     // P7 slice 5 adds two V6 scripts: the model bundle and the port wiring that installs Forge.modelInvoke behind
-    // forge.model.enforce. V5 is untouched: 53 V5 scripts still, plus 12 V6 scripts.
-    assert.equal(rt.scripts.length, 65, '53 V5 scripts + the 12 V6 scripts index.html loads (P7 slice 5 added the model bundle and its port wiring)');
-    for (const f of ['core/forge-v6-core.bundle.js', 'core/forge-v6-loader.js', 'core/forge-v6-planning.bundle.js', 'core/forge-v6-planning-ui.js', 'core/forge-v6-brains.bundle.js', 'core/forge-brains.js', 'core/forge-v6-collab.bundle.js', 'core/forge-handoff.js', 'core/forge-harness.js', 'core/forge-v6-model.bundle.js', 'core/forge-model-port.js']) {
+    // forge.model.enforce. P7 slice 10(d) adds two more: the tool-runtime bundle (the string table and the panel) and the
+    // mount script that puts the panel in the app's own tab shell. V5 is untouched: 53 V5 scripts still, plus 14 V6 scripts.
+    assert.equal(rt.scripts.length, 67, '53 V5 scripts + the 14 V6 scripts index.html loads (P7 slice 10(d) added the tool-runtime bundle and the panel mount)');
+    for (const f of ['core/forge-v6-core.bundle.js', 'core/forge-v6-loader.js', 'core/forge-v6-planning.bundle.js', 'core/forge-v6-planning-ui.js', 'core/forge-v6-brains.bundle.js', 'core/forge-brains.js', 'core/forge-v6-collab.bundle.js', 'core/forge-handoff.js', 'core/forge-harness.js', 'core/forge-v6-model.bundle.js', 'core/forge-model-port.js', 'core/forge-v6-tools.bundle.js', 'core/forge-tools-ui.js']) {
       assert.ok(rt.scripts.includes(f), `shipped app must load ${f}`);
     }
     assert.equal(F.v6Error, undefined, 'the loader reported no install error');
