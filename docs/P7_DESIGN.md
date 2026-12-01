@@ -8,6 +8,11 @@ it says so. The user's own words for this build are quoted in "What P7 changes, 
 
 "P7 design accepted (DRAFT r2, tag p7-design-r1) after design review round 2, with S1-S5 applied before slice 1 code. The runtime is one injected transport in two enforcement profiles - the page refuses any host that is not a literal loopback address, hostnames included, and never follows a redirect; the Node harness adds proxy refusal and DNS pinning and produces the capture evidence - one closed vocabulary with a 20-code table that no constructor can escape, Ollama and LM Studio adapters with declared capabilities and CORS as a user-side step, profiles with a labelled token estimate and a budget that refuses rather than truncates, truncation detected from the daemon's reported prompt tokens beyond a stated tolerance, a V6 gateway with no cloud branch or consent flag or fallback, the V6 brain port behind forge.model.enforce, and a capture/deny harness proving zero non-loopback attempts on the V6 model path. Cloud is removed from the V6 path in P7; V5's own cloud path is a named migration slice (slice 8) that runs only on the user's explicit approval, and until then the record says the shipped app still carries it. P7 cannot close its exit criterion here: the build and gates complete in this environment, and real-model evidence stays open until his local daemon exists. Not claimed: the honesty of the daemon (M7) or of other pages reaching it, proxy safety in the page, model quality, multi-device use, any model or OS not run, and Windows under EXCEPTION-001."
 
+Mode scope (ADR-P7-09, 2026-12-01): every "no cloud / no fallback" sentence in this section is true of the gateway and of
+`local-only` mode. In `fallback-online` mode an online attempt is made by the fallback wrapper around the gateway, never by
+the gateway, and only after a named local stop. The unconditional "no cloud request" claim is retired and replaced by the
+mode-scoped pair in `docs/P7_FALLBACK_DESIGN.md`.
+
 Scope from the V6 spec (P7, "Local Model Runtime"; phase exit: every inference is local, proven; no cloud request):
 1. Redesign the Model Gateway for strict local-only.
 2. Ollama and LM Studio adapters with endpoint, model and capability discovery.
@@ -143,6 +148,9 @@ cannot-defend set (M7 only), and `PLANNED.P7` must be empty at the phase close, 
    key flows and the cloud UI path from V5, keep every local provider and every other V5 function, and prove with the
    V5 regression manifest that nothing else changed. If the user has not approved it when the earlier slices are done,
    this slice is reported as open and P7 does not claim cloud is gone.
+   DECLINED by the user on 2026-12-01 15:35 ("keep the online models, in case the local one is down we use online"):
+   slice 8 does not run, V5's cloud path stays, and no automatic cloud fallback is built while his answer on automatic
+   versus manual is open (docs/IMPLEMENTATION_STATUS.md, "P7 slice 8, user decision").
 
 ## The code table (R2) - one list, every code named anywhere in the P7 docs
 `refused`: `E_NO_LOCAL_MODEL`, `E_NON_LOOPBACK`, `E_REDIRECT`, `E_PROXY`, `E_BAD_URL`, `E_CLOUD_DISABLED`,
@@ -179,6 +187,6 @@ plus one recorded V6 run with the served model id and digest, and confirms the h
 - Not that another page in the same browser cannot reach the same daemon.
 - Not that the model is good, fast, or the right one for a task.
 - Not multi-device or remote use; the tunnel advice in V5 is not a V6 feature.
-- Not that V5's cloud path is gone before slice 8 runs with the user's approval.
+- Not that V5's cloud path is gone: slice 8 was declined on 2026-12-01 15:35, so the shipped app keeps it.
 - Not a proof for a model, GPU or OS that was not run.
 - Windows stays deferred under EXCEPTION-001 (wamid ...RkI4ODcA) and is not exercised.

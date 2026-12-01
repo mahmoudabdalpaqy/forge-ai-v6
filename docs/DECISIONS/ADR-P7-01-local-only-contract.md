@@ -1,4 +1,6 @@
 # ADR-P7-01: strict local-only contract, closed vocabulary, threat rows
+
+Superseded in part: ADR-P7-09 (2026-12-01) adds an online fallback mode outside this contract; the contract's own local-only states and codes are unchanged and remain the proof basis.
 Status: DRAFT r2 - proposed (revised after design review 1, R2)
 Phase: P7 (Local Model Runtime)
 Supersedes: none

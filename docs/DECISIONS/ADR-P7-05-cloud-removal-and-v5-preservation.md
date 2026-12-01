@@ -1,4 +1,6 @@
 # ADR-P7-05: cloud removed from the V6 path now; V5 cloud removal is a gated migration slice
+
+Superseded in part: ADR-P7-09 (2026-12-01). Slice 8 was declined by the user, and V5's cloud adapters become the mechanism an online fallback uses rather than debt to remove.
 Status: DRAFT r2 - proposed (revised after design review 1, R5)
 Phase: P7 (Local Model Runtime)
 Supersedes: none
@@ -28,3 +30,11 @@ V5 behaviour is unchanged when the switch is off.
 - The phase exit "no cloud request" is provable on the V6 model path only; the V5 path is stated, not claimed.
 - Slice 8 is open until the user says yes, and the phase report says so rather than quietly closing it.
 - The build's scope convention is labelled as the build's, and the user's two sentences are quoted as his.
+
+## User decision, 2026-12-01 15:35
+The approval this ADR makes step 2 conditional on was asked for and declined. His answer, relayed by main from a 15:35
+voice note: keep the online models, "in case the local one is down we use online". So step 2 does not run, V5 keeps its
+cloud adapters, key flows and cloud UI, and the phase record states that rather than closing it. The answer also conflicts
+with his own 2026-12-01 01:38 instruction (no paid API, no cloud model, no cloud fallback): an automatic cloud fallback is
+therefore NOT built, and whether he wants an automatic fallback or a manual choice is open with him. Step 1 is unaffected -
+the V6 path has no cloud branch at all.

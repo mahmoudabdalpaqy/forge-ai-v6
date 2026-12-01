@@ -1,6 +1,7 @@
 # ADR-002 - STRICT LOCAL-ONLY inference
 
 Status: ACCEPTED (spec section 2; change requires a new ADR)
+Superseded in part: ADR-P7-09 (2026-12-01) - the absolute "no cloud fallback, ever" holds in the app's `local-only` mode; an online fallback mode (`fallback-online`) is proposed on a later relayed request and is not yet authorized. The rest of this ADR stands.
 Date: 2026-12-01 (recorded during P0)
 
 ## Decision

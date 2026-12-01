@@ -1,4 +1,6 @@
 # ADR-P7-08: the V6 gateway, and how the brain port reaches it
+
+Superseded in part: ADR-P7-09 (2026-12-01). The gateway itself keeps no cloud branch and no consent flag - that is now what makes the local-only proof a property of the gateway - and the online fallback lives in a wrapper around it.
 Status: proposed (slice 5)
 Phase: P7 (Local Model Runtime)
 Supersedes: none

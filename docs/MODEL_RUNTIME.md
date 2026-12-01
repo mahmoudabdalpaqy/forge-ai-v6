@@ -17,7 +17,7 @@ close asserts `PLANNED.P7` is empty.
 - M7 a loopback daemon that itself proxies to cloud: the runtime cannot see behind loopback. CANNOT DEFEND - the daemon is the user's to trust, and any other page in the same browser can reach it too; P7 neither causes nor prevents that.
 - M8 an empty or truncated answer read as success. Test: "gateway: an empty answer is E_EMPTY_ANSWER and a cut prompt is E_TRUNCATED, never served"
 - M9 a stream that hangs or is cancelled and leaves a run in limbo. Test: "gateway: its own timeout is an unavailable E_STREAM_TIMEOUT at any step, and a caller cancel is a refused E_CANCELLED", "gateway: a daemon wedged before chat is an unavailable E_STREAM_TIMEOUT, never E_NO_LOCAL_MODEL", "gateway: a caller cancel that arrives first sends nothing at all"
-- M10 the V5 cloud path still reachable on the V5 path: CANNOT DEFEND in P7 - a statement about V5's code that P7 may not touch without the user's approval (the P6 Q9 pattern); slice 8 is gated on his word, so this is a stated carry, not a planned defence.
+- M10 the V5 cloud path still reachable on the V5 path: CANNOT DEFEND in P7 - a statement about V5's code that P7 may not touch without the user's approval (the P6 Q9 pattern); the user declined slice 8 on 2026-12-01 15:35, so V5's cloud path stays and this remains a stated carry, not a planned defence. ADR-P7-09 proposes making that same V5 cloud path the mechanism of an automatic online fallback in `fallback-online` mode; the row gains a fallback-specific defence when that slice is built, and until then the carry stands for both readings.
 
 ## What these rows do not cover
 Model quality, speed, GPU behaviour, multi-device use, and anything on a model or OS not run here. Windows stays deferred

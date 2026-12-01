@@ -140,6 +140,8 @@ test('offline: a CORS refusal reaches the caller as refused E_NO_LOCAL_MODEL, wi
   assert.equal(r.state, 'refused');
   assert.equal(r.code, 'E_NO_LOCAL_MODEL');
   assert.equal(capture.attempts.some((a) => a.code === 'E_CORS'), true, 'the cause is not lost: E_CORS is in the attempt trail');
+  // One line, one claim: the CORS sentence reaches the sentence a person would read, and it does not say the daemon is down.
+  assert.match(r.reason, /may be running/i, 'the gateway reason carries the CORS sentence, which says the daemon may be running');
   assert.deepEqual(capture.nonLoopback(), []);
   assert.equal(capture.attempts.every((a) => isLoopbackHost(a.host)), true);
 });
