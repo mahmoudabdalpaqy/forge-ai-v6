@@ -12,8 +12,10 @@ export const CHROME_CANDIDATES = Object.freeze(['/usr/bin/google-chrome', '/usr/
 export async function createPlaywrightAdapter(opts = {}) {
   let chromium;
   try { ({ chromium } = await import(/* @vite-ignore */ 'playwright-core')); } catch (e) { return createUnavailableAdapter(`playwright-core is not installed (${String(e && e.code || e).slice(0, 60)})`); }
+  // --no-sandbox below disables Chrome's renderer sandbox: fine in a container, a reduced guard on a user machine; only loopback URLs are allowed.
   const exe = opts.executablePath || CHROME_CANDIDATES.find((p) => fs.existsSync(p));
   if (!exe) return createUnavailableAdapter('no installed Chrome or Chromium was found; no browser is downloaded');
+  if (opts.executablePath && !fs.existsSync(opts.executablePath)) return createUnavailableAdapter(`the given browser path does not exist: ${opts.executablePath}`);
   let browser = null; let page = null;
   const consoleMsgs = []; const pageErrors = []; const failed = [];
   const timeout = opts.timeoutMs || 10000;

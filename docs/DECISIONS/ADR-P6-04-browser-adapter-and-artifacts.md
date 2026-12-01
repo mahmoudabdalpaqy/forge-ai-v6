@@ -25,3 +25,8 @@ An adapter interface (open, act, assert, capture) with an honest stub. The real 
 
 ## Helper-side requirement (NOT built, NOT verified on the user's device)
 The in-app path has no real browser: the page cannot launch a browser, and the helper `/run` refuses a program path and absolute arguments outside the roots. For the app to run browser checks, the helper needs either an allowlisted browser program name or a dedicated browser-check endpoint with a fixed artifact directory, plus loopback-only URLs and the same approval and emergency-stop rules as `/run`. Until that exists and is tested on the user's device, the in-app adapter is the unavailable adapter and browser checks read `not-run`.
+
+## Slice 4 r1
+- The click-test log is now redacted before hashing, stored through the injected writer, and carries its redaction count. A wrong `executablePath` gives the unavailable adapter (not-run, nothing started).
+- `chromium.launch` uses `--no-sandbox`: acceptable in a container, but it disables Chrome's renderer sandbox on a user machine. Only loopback URLs are allowed, so exposure is small.
+- Carry: with no writeArtifact injected, artifacts carry no path and a pack row for them is refused; slice 6 requires the writer.

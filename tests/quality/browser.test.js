@@ -98,6 +98,14 @@ test('click-test wrapper: the REAL V5 clickErrors output (app13 in the V5 runtim
   try {
     const run = (msgs) => rt.run(`clickErrors(${JSON.stringify(msgs)})`);
     const good = run(['CLICKTEST 2 elements (skipped 1)', 'CLICKSKIP x (reason)', 'CLICK #1 A', 'CLICKOK #1 A', 'CLICK #2 B', 'CLICKOK #2 B']);
+    const secret = 'sk-' + 'a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6';
+    const writes = [];
+    const w = await clickTestToResult('ct2', run([`CLICKTEST 1 elements`, `CLICK #1 key=${secret}`, `CLICKOK #1 key=${secret}`]), { sha256, writeArtifact: async (n, b) => { writes.push([n, Buffer.from(b).toString('utf8')]); return `/art/${n}`; } });
+    assert.equal(writes.length, 1, 'the log is stored through the writer');
+    assert.ok(!writes[0][1].includes(secret), 'the stored log is redacted');
+    assert.equal(w.artifacts[0].sha256, crypto.createHash('sha256').update(writes[0][1]).digest('hex'), 'the hash is of the REDACTED bytes that were stored');
+    assert.ok(w.artifacts[0].redactions > 0);
+    assert.equal(w.artifacts[0].path, '/art/ct2/click-log');
     const g = await clickTestToResult('ct', good, { sha256 });
     assert.equal(g.result.state, 'pass');
     assert.deepEqual([g.result.counts.total, g.result.counts.passed, g.result.counts.skipped], [3, 2, 1], 'skipped controls are counted as skipped, not as exercised');
@@ -147,9 +155,10 @@ test('LIVE headless Chrome: a real uncaught page error fails the scenario; a sel
   } finally { srv.close(); }
 });
 
-test('LIVE: a browser path that does not exist, or no browser, gives an unavailable adapter and not-run - never a pass', async () => {
+test('LIVE: a browser path that does not exist gives an unavailable adapter and not-run tool-missing, with nothing started - never a pass', async () => {
   const a = await createPlaywrightAdapter({ executablePath: '/nonexistent/chrome' });
+  assert.equal(a.available, false);
   const r = await runScenario(sc([{ action: 'click', selector: '#a' }]), a, deps);
-  assert.notEqual(r.result.state, 'pass');
-  assert.ok(['error', 'not-run'].includes(r.result.state));
+  assert.equal(r.result.state, 'not-run');
+  assert.equal(r.result.cause, 'tool-missing');
 });

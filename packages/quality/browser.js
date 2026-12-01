@@ -84,6 +84,7 @@ export async function runScenario(scenario, adapter, deps) {
           if (t) await put(kind, t.bytes, t.redactions);
         }
       } else missing.push(...ARTIFACT_KINDS);
+      // a failed action whose capture also failed reads inconclusive, not fail (missing evidence is checked first): the safe direction
       if (missing.length) { rec.state = 'inconclusive'; rec.detail = `missing artifact(s): ${missing.join(', ')}`; inconclusive = inconclusive || `step ${n} produced no evidence for: ${missing.join(', ')}`; continue; }
       if (actErr) { rec.state = 'fail'; rec.detail = `action failed: ${String(actErr && actErr.message || actErr).slice(0, 200)}`; failed = failed || `step ${n} (${step.action}) failed: ${rec.detail}`; break; }
       const ex = step.expect || {};
