@@ -51,6 +51,7 @@ test('fixloop: a digest that repeats any earlier attempt stops the loop (A, B, A
   let proposed = 0;
   const r = await runFixLoop({ check: async () => results[i++], propose: async () => { proposed += 1; return { patch }; }, apply: applier(fakeRuntime()) });
   assert.equal(r.stopped, 'repeated', 'A, B, A is the same failure coming back');
+  assert.match(r.reason, /t1/, 'the reason names the failure that came back');
   assert.equal(r.attempts.length, 3);
   assert.equal(proposed, 2, 'it proposed for A and for B, and stopped before proposing for the repeat');
 });
@@ -110,17 +111,40 @@ test('fixloop: maxAttempts is clamped to 1..3', async () => {
   assert.equal((await run(2)).attempts.length, 2);
 });
 
-test('fixloop: the per-attempt cap stops with reason budget', async () => {
+test('fixloop: the per-attempt cap stops with reason budget, and it covers the whole attempt', async () => {
   let t = 0;
-  const r = await runFixLoop({
+  const slowCheck = await runFixLoop({
     check: async () => { t += 120_000; return fail('p6:test', 'slow'); },
     propose: async () => ({ patch }),
     apply: applier(fakeRuntime()),
     now: () => t,
   });
-  assert.equal(r.stopped, 'budget');
-  assert.equal(r.cap, 'attempt');
-  assert.equal(r.attempts.length, 1);
+  assert.equal(slowCheck.stopped, 'budget');
+  assert.equal(slowCheck.cap, 'attempt');
+  assert.equal(slowCheck.attempts.length, 1);
+  // A fast check with a slow PROPOSER is just as much of an attempt: the clock covers check, propose and apply.
+  let t2 = 0;
+  const slowPropose = await runFixLoop({
+    check: async () => fail('p6:test', 'x'),
+    propose: async () => { t2 += 100_000; return { patch }; },
+    apply: applier(fakeRuntime()),
+    now: () => t2,
+  });
+  assert.equal(slowPropose.stopped, 'budget');
+  assert.equal(slowPropose.cap, 'attempt');
+  assert.equal(slowPropose.attempts[0].ms >= 100_000, true, 'the recorded ms covers the proposal');
+});
+
+test('fixloop: a pass that took longer than the attempt cap is still a pass', async () => {
+  let t = 0;
+  const r = await runFixLoop({
+    check: async () => { t += 200_000; return pass(); },
+    propose: async () => ({ patch }),
+    apply: applier(fakeRuntime()),
+    now: () => t,
+  });
+  assert.equal(r.stopped, 'pass', 'the state is judged first: a slow green run is not a budget stop');
+  assert.equal(r.cap, undefined);
 });
 
 test('fixloop: the total cap stops with reason budget even when each attempt was short', async () => {
@@ -135,6 +159,38 @@ test('fixloop: the total cap stops with reason budget even when each attempt was
   assert.equal(r.stopped, 'budget');
   assert.equal(r.cap, 'total');
   assert.equal(r.attempts.length <= 3, true);
+});
+
+test('fixloop: an attempt cap larger than the total budget is clamped to it, so the loop still runs once', async () => {
+  let t = 0;
+  const r = await runFixLoop({
+    check: async () => { t += 1_000; return fail(['t1']); },
+    propose: async () => ({ patch }),
+    apply: applier(fakeRuntime()),
+    now: () => t,
+    attemptMs: 90_000,
+    totalMs: 2_000,
+  });
+  assert.equal(r.attempts.length, 1, 'a 90s attempt cap inside a 2s total must not refuse to start anything');
+  assert.equal(r.stopped, 'budget');
+  assert.equal(r.cap, 'total', 'the loop then stops on the real total, not on an attempt cap larger than it');
+});
+
+test('fixloop: the total cap is not overshot by starting an attempt that cannot fit', async () => {
+  let t = 0;
+  const r = await runFixLoop({
+    check: async () => { t += 40_000; return fail('p6:test', `short ${t}`); },
+    propose: async () => ({ patch }),
+    apply: applier(fakeRuntime()),
+    now: () => t,
+    attemptMs: 90_000,
+    totalMs: 120_000,
+  });
+  // 40s spent of 120s leaves 80s, which cannot hold a 90s attempt: the loop stops instead of starting one and running over.
+  assert.equal(r.stopped, 'budget');
+  assert.equal(r.cap, 'total');
+  assert.equal(r.attempts.length, 1, 'no attempt was started that could not finish inside the total');
+  assert.equal(t <= 120_000, true, `the clock never ran past the total (${t})`);
 });
 
 test('fixloop: apply goes through the guarded write path and cannot bypass it', async () => {
@@ -160,6 +216,20 @@ test('fixloop: apply goes through the guarded write path and cannot bypass it', 
   assert.deepEqual(rt.calls[0].ctx, { attempt: 1 }, 'the attempt number travels with the write');
   assert.deepEqual(rt.calls[1].ctx, { attempt: 2 });
   assert.equal(r.stopped, 'max');
+});
+
+test('fixloop: a successful write leaves a trail entry with its attempt number', async () => {
+  const log = [];
+  const rt = fakeRuntime();
+  let n = 0;
+  const r = await runFixLoop({ check: async () => fail('p6:test', `broken ${(n += 1)}`), propose: async () => ({ patch }), apply: createFixApplier({ runtime: rt, log }) });
+  assert.equal(r.stopped, 'max');
+  const writes = log.filter((e) => e && e.kind === 'fixloop.write');
+  assert.equal(writes.length, 2, 'one entry per applied patch');
+  assert.equal(writes[0].attempt, 1, 'the trail says which attempt wrote');
+  assert.equal(writes[1].attempt, 2);
+  assert.equal(writes[0].path, 'src/a.js');
+  assert.equal(writes[0].ok, true);
 });
 
 test('fixloop: a refused write stops the loop instead of checking code that was never written', async () => {

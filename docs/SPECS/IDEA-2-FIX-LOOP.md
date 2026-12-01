@@ -116,10 +116,16 @@ Drawn through `textContent`, from the table, like every other panel string.
 - `fixloop: apply goes through the guarded write path and cannot bypass it`
 - `fixloop: the counter says "attempt 2 of 3" in both languages, through the string table`
 ## 6. Mutations (each must be killed by the test above it)
-`judgeCounts` replaced by `exitCode === 0`; the digest compared on the diff instead of the failures; the digest compared only
+`judgeCounts` replaced by `exitCode === 0`; the digest compared only
 with the previous attempt (A, B, A survives); the inconclusive branch merged into fail; the clamp removed; the per-attempt and
 total caps removed; `apply` called directly instead of through the guarded path; the trail write for a patch removed; an
 unavailable proposer reported as error instead of refused; the counter drawn from a literal instead of the table.
+
+Slice 1 r1 notes: (a) "the digest compared on the diff instead of the failures" is NOT expressible in this design: the loop
+never sees a diff, it receives only a CheckResult, so there is no diff to compare and the mutation was dropped from the table.
+(b) Added rows: slow pass turned into a budget stop; attempt that cannot fit the total budget; repeated reason without the
+failing ids; attempt cap not clamped to the total; trail write for a patch removed. (c) The separate "elapsed >= total" check was
+removed as dead code (the before-attempt remaining-time check fires first in every case); the table has one total-cap row.
 
 ## 7. Effort
 Two slices, roughly the size of 9(c): (a) the loop and its digest with a fake checker and a fake proposer; (b) the counter in

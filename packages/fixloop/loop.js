@@ -3,12 +3,13 @@
 // touch (that is the guarded tool runtime). It never writes a file itself: the only write path it can reach is the guarded
 // applier it was handed, and it refuses to start without one.
 //
-// What this proves: a pass can only come from the check's own state; a broken or unmeasured check is not a failure to fix; a
-// failure that repeats anywhere in the run stops the loop; the loop never runs more than three attempts or past its clocks.
+// What this proves: a pass can only come from the check's own state and is never reported as a budget stop; a broken or
+// unmeasured check is not a failure to fix; a failure that repeats anywhere in the run stops the loop and says which one; an
+// attempt is one clock over check, propose and apply; the loop never runs more than three attempts or past its clocks.
 // What this does NOT prove: that a proposal is good, or that the check measures the right thing.
 
 import { STATES } from '../quality/index.js';
-import { failureDigest } from './digest.js';
+import { failureDigest, failingUnits } from './digest.js';
 
 /** The stop reasons, closed. `error` is kept for something that broke (a proposer that throws), never for "cannot propose". */
 export const STOPPED = Object.freeze(['pass', 'repeated', 'refused', 'inconclusive', 'budget', 'max', 'error']);
@@ -41,6 +42,12 @@ function stateOf(result) {
   return STATES.includes(state) ? state : 'inconclusive';
 }
 
+/** The failing units' ids, for a reason a person can read. Capped: a reason line is not a log file. */
+function unitIds(result) {
+  const ids = failingUnits(result).map((u) => u.id).slice(0, 5);
+  return ids.length ? ids.join(', ') : 'no unit ids reported';
+}
+
 /**
  * Run the loop.
  * @param {{check: Function, propose: Function, apply: any, maxAttempts?: number, attemptMs?: number, totalMs?: number,
@@ -55,6 +62,9 @@ export async function runFixLoop(input) {
   const maxAttempts = clampInt(i.maxAttempts, 1, MAX_ATTEMPTS, MAX_ATTEMPTS);
   const attemptMs = clampInt(i.attemptMs, 1_000, DEFAULT_ATTEMPT_MS, DEFAULT_ATTEMPT_MS);
   const totalMs = clampInt(i.totalMs, 1_000, DEFAULT_TOTAL_MS, DEFAULT_TOTAL_MS);
+  // One attempt can never be allowed more time than the whole loop has: otherwise a misconfiguration (a 90s attempt cap
+  // inside a 60s total) would refuse to run anything at all.
+  const attemptCap = Math.min(attemptMs, totalMs);
   const attempts = [];
   const stop = (stopped, reason, extra) => Object.freeze({ attempts: Object.freeze(attempts), stopped, reason, ...(extra || {}), final: attempts.length ? attempts[attempts.length - 1].result : null });
 
@@ -66,62 +76,77 @@ export async function runFixLoop(input) {
   const started = now();
   const seen = new Set();
   for (let n = 1; n <= maxAttempts; n += 1) {
-    if (now() - started >= totalMs) return stop('budget', 'the total time for the loop ran out', { cap: 'total' });
+    // ONE rule for the total budget, and it is checked before the attempt starts: do not begin work that cannot finish inside
+    // the time the loop has. A second "elapsed >= total" check would be dead code, because this one already fires in every
+    // state where that one would (remaining time is never larger than the time left).
+    const spent = now() - started;
+    if (totalMs - spent < attemptCap) return stop('budget', 'not enough time left for another attempt', { cap: 'total' });
 
+    // One clock for the whole attempt: the check, the proposal and the write are one unit of work, and a slow proposer or a
+    // slow write is as much of an attempt as a slow check.
     const t0 = now();
     let result;
     try {
       result = await i.check({ attempt: n });
     } catch (e) {
-      attempts.push(Object.freeze({ attempt: n, state: 'error', ms: now() - t0, result: null }));
+      attempts.push(Object.freeze({ attempt: n, state: 'error', ms: now() - t0, digest: null, result: null }));
       return stop('error', `the check threw: ${e && e.message ? e.message : String(e)}`);
     }
-    const ms = now() - t0;
     const state = stateOf(result);
+    const record = (extra) => attempts.push(Object.freeze({ attempt: n, state, ms: now() - t0, digest: null, result, ...(extra || {}) }));
 
-    if (ms > attemptMs) {
-      attempts.push(Object.freeze({ attempt: n, state, ms, digest: null, result }));
-      return stop('budget', 'this attempt took longer than its time limit', { cap: 'attempt' });
-    }
-    // A pass can only come from the check's own judged state. Nothing here turns an exit code into a pass.
+    // The state is judged FIRST. A green run that took a while is a pass, not a budget stop: the cap exists to bound a loop
+    // that is failing, never to turn a success into a failure.
     if (state === 'pass') {
-      attempts.push(Object.freeze({ attempt: n, state, ms, digest: null, result }));
+      record();
       return stop('pass', 'the check passed');
     }
     // A broken or unmeasured check is NOT a failure to fix: looping on it would spend the user's quota fixing the measurement.
     if (state !== 'fail') {
-      attempts.push(Object.freeze({ attempt: n, state, ms, digest: null, result }));
+      record();
       return stop('inconclusive', `the check could not measure a failure (${state}${result && result.reason ? `: ${result.reason}` : ''})`);
     }
 
     const digest = failureDigest(result);
-    attempts.push(Object.freeze({ attempt: n, state, ms, digest, result }));
     // Compared against EVERY digest this run has produced, not just the last one: A, B, A is the same failure coming back.
-    if (seen.has(digest)) return stop('repeated', 'the same failure came back');
+    if (seen.has(digest)) {
+      record({ digest });
+      return stop('repeated', `the same failure came back: ${unitIds(result)}`);
+    }
     seen.add(digest);
 
-    if (now() - started >= totalMs) return stop('budget', 'the total time for the loop ran out', { cap: 'total' });
-    if (n === maxAttempts) return stop('max', `stopped after ${maxAttempts} attempts, still failing`);
+    if (n === maxAttempts) {
+      record({ digest });
+      if (now() - t0 > attemptCap) return stop('budget', 'this attempt took longer than its time limit', { cap: 'attempt' });
+      return stop('max', `stopped after ${maxAttempts} attempts, still failing`);
+    }
 
     let proposal;
     try {
       proposal = await i.propose({ digest, attempt: n, result });
     } catch (e) {
+      record({ digest });
       return stop('error', `the proposer threw: ${e && e.message ? e.message : String(e)}`);
     }
     if (!proposal || proposal.refuse) {
+      record({ digest });
       return stop('refused', (proposal && (proposal.why || proposal.reason)) || NO_PROPOSER);
     }
     let applied;
     try {
       applied = await i.apply.write(proposal.patch, { attempt: n });
     } catch (e) {
+      record({ digest });
       return stop('error', `applying the patch threw: ${e && e.message ? e.message : String(e)}`);
     }
     if (!applied || applied.ok !== true) {
       // A refused write is not a success: the loop stops rather than checking code that was never written.
+      record({ digest });
       return stop('error', (applied && applied.reason) || 'the guarded write path refused the patch');
     }
+    record({ digest, written: applied.written });
+    // The cap is tested after the write, so it covers the whole attempt and not only its check.
+    if (now() - t0 > attemptCap) return stop('budget', 'this attempt took longer than its time limit', { cap: 'attempt' });
   }
   return stop('max', `stopped after ${maxAttempts} attempts, still failing`);
 }
