@@ -64,3 +64,20 @@ test('P7 doc gate config is pinned: exact id set, ten rows minimum, ids M1..M10'
   assert.equal(P7_CONFIG.cannotDefend, CANNOT_DEFEND.P7);
   assert.equal(P7_CONFIG.planned, PLANNED.P7);
 });
+
+test('P7 code table is the design document: CODES must match the code-table section state by state', () => {
+  const design = fs.readFileSync(path.join(ROOT, 'docs/P7_DESIGN.md'), 'utf8');
+  const section = design.split('## The code table')[1].split('\n## ')[0];
+  const order = ['refused', 'unavailable', 'unverified'];
+  const fromDoc = {};
+  for (const state of order) {
+    const at = section.indexOf('`' + state + '`:');
+    assert.ok(at >= 0, `the design lists ${state}`);
+    const rest = section.slice(at);
+    const next = order.filter((x) => x !== state).map((x) => rest.indexOf('`' + x + '`:'))
+      .filter((i) => i > 0).sort((a, b) => a - b)[0];
+    const chunk = next ? rest.slice(0, next) : rest;
+    fromDoc[state] = [...chunk.matchAll(/`(E_[A-Z_]+)`/g)].map((m) => m[1]);
+  }
+  assert.deepEqual(fromDoc, JSON.parse(JSON.stringify(CODES)), 'the table in code and the table in the design are the same, state by state');
+});

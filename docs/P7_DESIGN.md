@@ -84,6 +84,19 @@ The user's own words for this build, WhatsApp 2026-12-01 01:38:46 (wamid.HBgMMjA
   report say plainly that the shipped app still carries V5's cloud path, and that "no cloud request" is met on the V6
   model path only.
 
+## No content policy in the app (the user's product decision)
+The user's message of 2026-12-01 14:06:59 (WhatsApp, wamid.HBgMMjAxMTMxNTc5NDYzFQIAEhgWM0VCMEY5RTIxRjU4QTE4RjBFMTg2RQA=) asks
+that the program have no ethics or standards of its own, so it will build anything: "محتاج اضيف حاجه لوينفع محتاك البرنامج ميكونش
+عنده اخلاق او معاييير يعني ابرمج اى شئ". Recorded as a product fact in ADR-P7-07 and binding on every later slice:
+- The V6 app adds NO refusal, filtering, moderation or content-policy layer of its own, and never refuses a request on
+  content grounds. What comes back is the model the user installed; answer behaviour belongs to the model.
+- The technical refusals in this design are unchanged and are not content refusals: the local-only transport rules, the
+  cloud ban, the context budget, the capability and model-identity checks, and the honesty codes for an empty, truncated
+  or unexplained answer. They protect invariants, not content.
+- No later slice may add a content filter or a refusal template; a slice that thinks it needs one comes back to the user.
+- Model recommendation is deferred to final testing on his machine, where open models trained without the usual refusal
+  behaviour are an option he chooses.
+
 ## Threat rows (docs/MODEL_RUNTIME.md, written in slice 1 with its own doc gate)
 - M1 cloud fallback on local failure - refuse, never switch. Slice 5.
 - M2 a key or prompt reaching a non-loopback host. Slice 2.
@@ -117,7 +130,7 @@ cannot-defend set (M7 only), and `PLANNED.P7` must be empty at the phase close, 
    size explicitly (Ollama `options.num_ctx`; output cap via `max_tokens`). Over budget is `E_CONTEXT_BUDGET`, refused
    before the request. Truncation is detected after the fact: the daemon's reported prompt-token count is compared with
    the estimate, and a shortfall beyond 25% is `E_TRUNCATED` (`unverified`), never `served`.
-5. Gateway. Strict local-only selection, no cloud branch, no consent flag, no fallback, deterministic `E_NO_LOCAL_MODEL`,
+5. Gateway. Strict local-only selection, no cloud branch, no consent flag, no fallback, no content policy or refusal template of any kind (ADR-P7-07), deterministic `E_NO_LOCAL_MODEL`,
    model-substitution refusal, and the V6 brain port's `invoke` wired to it behind `forge.model.enforce` (off by
    default; V5 behaviour unchanged when off).
 6. Offline and no-fallback proof. Capture transport and deny-all transport; the full V6 model path run with egress
