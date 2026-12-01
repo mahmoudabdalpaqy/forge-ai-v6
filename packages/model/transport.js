@@ -52,9 +52,10 @@ function isRedirectError(err) {
 }
 
 /**
- * @param {{fetchImpl?: Function, tls?: boolean}} [deps]
+ * @param {{fetchImpl?: Function, tls?: boolean}} deps
+ * @param {string} profileName
  */
-function baseRequest(deps) {
+function baseRequest(deps, profileName) {
   const fetchImpl = deps && deps.fetchImpl;
   if (typeof fetchImpl !== 'function') throw new Error('model transport: a fetch implementation is required (the runtime never calls global fetch)');
   return async function request(req) {
@@ -67,19 +68,30 @@ function baseRequest(deps) {
     const options = {
       method: r.method || 'GET',
       headers: r.headers || {},
-      redirect: 'error',
+      // 'manual' rather than 'error': the runtime then sees the 3xx (or an opaque redirect in a page) and refuses it
+      // itself, instead of depending on how a fetch implementation words its redirect error.
+      redirect: 'manual',
       credentials: 'omit',
       ...(r.body === undefined ? {} : { body: r.body }),
       ...(r.signal === undefined ? {} : { signal: r.signal }),
     };
     try {
       const res = await fetchImpl(check.url, options);
-      if (res.status >= 300 && res.status < 400) return { ok: false, code: 'E_REDIRECT', reason: `HTTP ${res.status} redirect refused`, url: check.url };
+      if (res.type === 'opaqueredirect' || (res.status >= 300 && res.status < 400)) {
+        return { ok: false, code: 'E_REDIRECT', reason: 'a redirect was refused (the runtime never follows one)', url: check.url };
+      }
       const text = await res.text();
       return { ok: true, status: res.status, url: check.url, host: check.host, text, options };
     } catch (e) {
-      if (isRedirectError(e)) return { ok: false, code: 'E_REDIRECT', reason: 'a redirect was refused (redirect: error)', url: check.url };
-      const msg = (/** @type {any} */ (e) && /** @type {any} */ (e).message) || 'fetch failed';
+      const err = /** @type {any} */ (e || {});
+      if (err.name === 'AbortError') return { ok: false, code: 'E_CANCELLED', reason: 'the request was cancelled', url: check.url };
+      if (isRedirectError(e)) return { ok: false, code: 'E_REDIRECT', reason: 'a redirect was refused', url: check.url };
+      if (profileName === 'browser') {
+        // A page cannot tell a CORS refusal from a daemon that is not running: both surface as an opaque fetch failure.
+        // The code names CORS because that is the fixable case, and the reason names both.
+        return { ok: false, code: 'E_CORS', reason: 'the page could not read the endpoint: a CORS refusal (allow this app origin in the daemon settings) or a daemon that is not running', url: check.url };
+      }
+      const msg = err.message || 'fetch failed';
       return { ok: false, code: 'E_DAEMON_UNREACHABLE', reason: `the endpoint did not answer: ${msg}`, url: check.url };
     }
   };
@@ -87,7 +99,7 @@ function baseRequest(deps) {
 
 /** @param {{fetchImpl: Function, tls?: boolean}} deps */
 export function createBrowserTransport(deps) {
-  const request = baseRequest(deps);
+  const request = baseRequest(deps, 'browser');
   return { profile: 'browser', request };
 }
 
@@ -97,7 +109,7 @@ export function createBrowserTransport(deps) {
 export function createNodeHarnessTransport(deps) {
   const env = deps && deps.env;
   if (!env || typeof env !== 'object') throw new Error('model transport: the node-harness profile needs an env object to check proxy variables');
-  const request = baseRequest(deps);
+  const request = baseRequest(deps, 'node-harness');
   return {
     profile: 'node-harness',
     async request(req) {
@@ -116,7 +128,9 @@ export function createCaptureTransport(inner) {
   return {
     profile: `capture:${inner.profile || 'unknown'}`,
     get attempts() { return attempts.slice(); },
-    /** Attempts whose URL host was not a literal loopback address: the harness asserts this is empty. */
+    /** Attempts whose URL host was not a literal loopback address: the harness asserts this is empty.
+     * A URL that does not parse counts as non-loopback here: conservative on purpose, so slice 6's zero-egress
+     * assertion can never read a malformed attempt as a loopback one. */
     nonLoopback() { return attempts.filter((a) => !isLoopbackHost(a.host)); },
     async request(req) {
       const raw = String((req && req.url) || '');

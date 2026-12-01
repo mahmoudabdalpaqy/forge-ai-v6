@@ -68,7 +68,7 @@ test('transport: a 302 to a public URL is refused as E_REDIRECT and never follow
     assert.equal(r.ok, false);
     assert.equal(r.code, 'E_REDIRECT');
     assert.deepEqual(s.seen, ['/redirect'], 'the stub saw one request: nothing was followed');
-    assert.equal(options[0].redirect, 'error', 'the runtime sets redirect: error rather than trusting the daemon');
+    assert.equal(options[0].redirect, 'manual', 'the runtime inspects the 3xx itself rather than trusting a fetch error message');
     assert.equal(options[0].credentials, 'omit');
   } finally { await s.close(); }
 });
@@ -78,6 +78,20 @@ test('transport: a 3xx returned by the fetch implementation is refused as E_REDI
   const r = await t.request({ url: 'http://127.0.0.1:11434/v1/models' });
   assert.equal(r.ok, false);
   assert.equal(r.code, 'E_REDIRECT', 'defence in depth: the status is checked, not only the fetch option');
+});
+
+test('transport: a transport refuses construction without a fetch implementation', () => {
+  assert.throws(() => createBrowserTransport({}), /fetch implementation is required/, 'the runtime never falls back to global fetch');
+  assert.throws(() => createNodeHarnessTransport({ env: {} }), /fetch implementation is required/);
+});
+
+test('transport: an opaque redirect from a page fetch is E_REDIRECT, and an abort is E_CANCELLED', async () => {
+  const opaque = createBrowserTransport({ fetchImpl: async () => ({ type: 'opaqueredirect', status: 0, text: async () => '' }) });
+  const r = await opaque.request({ url: 'http://127.0.0.1:11434/v1/models' });
+  assert.equal(r.code, 'E_REDIRECT', 'a page sees an opaque redirect and the runtime still refuses it');
+  const aborted = createBrowserTransport({ fetchImpl: async () => { const e = new Error('aborted'); e.name = 'AbortError'; throw e; } });
+  const a = await aborted.request({ url: 'http://127.0.0.1:11434/v1/models' });
+  assert.equal(a.code, 'E_CANCELLED', 'a cancellation is its own code, not an unreachable daemon');
 });
 
 test('transport: the node-harness profile refuses a proxy environment variable as E_PROXY', async () => {
