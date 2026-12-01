@@ -49,7 +49,9 @@ export const MESSAGES = Object.freeze({
     'panel.close': 'إغلاق',
     'notice.close': 'إغلاق',
     'notice.title': 'الرد ده جاي من برّه جهازك',
-    'notice.body': 'جهازك مش قادر يجاوب، فالرد ده جاي من {provider} أونلاين. اللي بيتبعت: كلامك، والسياق اللي الطلب محتاجه، ووصف الأدوات اللي النموذج شافها.',
+    'notice.cause.down': 'الموديل المحلي مش شغال دلوقتي، فالتطبيق حوّل للرد أونلاين.',
+    'notice.cause.onlineOnly': 'التطبيق متظبط إنه يجاوب أونلاين على طول.',
+    'notice.body': '{cause} الرد ده جاي من {provider} أونلاين.\n\nاللي بيتبعت: كلامك، والمحادثة كلها لحد دلوقتي، ومحتوى ومسارات الملفات اللي المهمة دي قرأتها، ووصف الأدوات اللي النموذج شافها.\n\nاللي مش بيتبعت: مفاتيح الـ API، ولا أي بيانات دخول، ولا أي حاجة برّه المحادثة دي.\n\nالنسخة المجانية: ممكن المزوّد يستخدم اللي بتبعته لتحسين خدماته.',
   }),
   en: Object.freeze({
     'panel.title': 'Tools',
@@ -76,7 +78,9 @@ export const MESSAGES = Object.freeze({
     'panel.close': 'Close',
     'notice.close': 'Close',
     'notice.title': 'This reply came from outside your machine',
-    'notice.body': 'Your machine could not answer, so this reply came from {provider} online. What was sent: your words, the context the request needed, and the descriptions of the tools the model looked at.',
+    'notice.cause.down': 'The local model is not usable right now, so the app fell back to answering online.',
+    'notice.cause.onlineOnly': 'The app is set to answer online only.',
+    'notice.body': '{cause} This reply came from {provider} online.\n\nWhat is sent: your words, the whole conversation so far, the contents and paths of the files this task has read, and the descriptions of the tools the model looked at.\n\nWhat is NOT sent: API keys, credentials, or anything outside this conversation.\n\nFree tier: the provider may use what you send to improve its products.',
   }),
 });
 

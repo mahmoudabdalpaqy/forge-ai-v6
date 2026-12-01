@@ -72,11 +72,11 @@
     try { ui.badge.style.bottom = offset + 'px'; } catch (e) { /* the position is cosmetic */ }
   }
 
-  function noticeEl(notice) {
+  function noticeEl(notice, provider, cause) {
     var d = doc();
     if (!d) return null;
     if (ui.notice && ui.notice.parentNode) {
-      ui.notice.textContent = str('notice.body', { provider: notice.provider }, notice.text);
+      ui.notice.textContent = noticeText(notice, provider, cause);
       return ui.notice;
     }
     var el = d.createElement('div');
@@ -86,7 +86,7 @@
     el.setAttribute('aria-live', 'polite');
     el.style.cssText = 'position:fixed;left:12px;right:12px;bottom:12px;z-index:2147483000;font:12px/1.5 system-ui,sans-serif;'
       + 'background:#fffbe6;color:#111;border:1px solid #e0c96a;padding:8px 10px;border-radius:6px;max-width:52ch;white-space:pre-wrap';
-    el.textContent = str('notice.body', { provider: notice.provider }, notice.text);
+    el.textContent = noticeText(notice, provider, cause);
     var close = d.createElement('button');
     close.type = 'button';
     close.textContent = '\u00d7';
@@ -110,12 +110,27 @@
    * loads when it loads the tool panel; when it is absent - a page that has not adopted it, or a test - the English fallback is
    * used, so this port never depends on it being there. The language is the same stored key the panel reads.
    */
+  function uiLang() {
+    try { var raw = readSetting('forge.ui.lang'); return raw === 'en' || raw === 'ar' ? raw : 'ar'; } catch (e) { return 'ar'; }
+  }
   function str(key, params, fallback) {
     var S = root.ForgeToolStrings;
     if (!S || typeof S.t !== 'function') return fallback;
-    var lang = 'ar';
-    try { var raw = readSetting('forge.ui.lang'); if (raw === 'en' || raw === 'ar') lang = raw; } catch (e) { lang = 'ar'; }
-    try { return S.t(lang, key, params); } catch (e) { return fallback; }
+    try { return S.t(uiLang(), key, params); } catch (e) { return fallback; }
+  }
+  /**
+   * The notice in the page's language. The table's body is complete on its own (what is sent, what is not sent, the free-tier
+   * line and the cause), so nothing the English sentence said is dropped when the table is present; without the table the
+   * bundle's sentence is used unchanged.
+   */
+  function noticeText(notice, provider, cause) {
+    var S = root.ForgeToolStrings;
+    if (!S || typeof S.t !== 'function') return notice.text;
+    var lang = uiLang();
+    var causeKey = cause === 'online-only' ? 'notice.cause.onlineOnly' : 'notice.cause.down';
+    var causeText = '';
+    try { causeText = S.t(lang, causeKey); } catch (e) { causeText = ''; }
+    try { return S.t(lang, 'notice.body', { provider: provider, cause: causeText }); } catch (e) { return notice.text; }
   }
 
   /** A settings value, read defensively: a store that throws is a store that says nothing. */
@@ -234,7 +249,7 @@
               if (!state.noticeSent && typeof bundle.buildFallbackNotice === 'function') {
                 var notice = bundle.buildFallbackNotice({ cause: cause, provider: via.provider, model: via.model });
                 state.noticeSent = true;
-                noticeEl(notice);
+                noticeEl(notice, via.provider, cause);
                 Forge.events.emit('model:fallback', { notice: notice, badge: badge, cause: cause, provider: via.provider, model: via.model });
               }
             }

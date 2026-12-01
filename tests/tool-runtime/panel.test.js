@@ -139,3 +139,51 @@ test('port: the notice close label and the badge come from the string table when
   const closeFallback = none.nodes.find((n) => n.attrs && n.attrs['data-forge-model-notice-close']);
   assert.equal(closeFallback.attrs['aria-label'], 'Dismiss the online-fallback notice', 'no table, the English fallback');
 });
+
+test('notice r1: the table body carries every fact the bundle sentence states, and the provider is filled in', () => {
+  for (const lang of ['ar', 'en']) {
+    const body = MESSAGES[lang]['notice.body'];
+    assert.match(body, /\{provider\}/, `${lang} fills the provider`);
+    assert.match(body, /\{cause\}/, `${lang} carries the cause`);
+    // What is sent, what is NOT sent, the free tier, and the file contents and paths: the four facts the bundle states.
+    assert.match(body, lang === 'ar' ? /محتوى ومسارات الملفات/ : /contents and paths of the files/);
+    assert.match(body, lang === 'ar' ? /اللي مش بيتبعت/ : /What is NOT sent/);
+    assert.match(body, lang === 'ar' ? /مفاتيح الـ API/ : /API keys/);
+    assert.match(body, lang === 'ar' ? /النسخة المجانية/ : /Free tier/);
+    assert.match(body, lang === 'ar' ? /المحادثة كلها/ : /the whole conversation so far/);
+    assert.equal(MESSAGES[lang]['notice.body'].includes('{provider}'), true);
+  }
+});
+
+test('notice r1: the port fills the provider from the answer, never a raw placeholder', async () => {
+  const vm = await import('node:vm');
+  const nodes = [];
+  const mk = (tag) => { const n = { tagName: tag, attrs: {}, style: {}, children: [], textContent: '', setAttribute(k, v) { this.attrs[k] = String(v); }, appendChild(c) { this.children.push(c); return c; }, remove() {}, getBoundingClientRect: () => ({ height: 0 }) }; nodes.push(n); return n; };
+  const body = mk('body');
+  const doc = { createElement: mk, body, getElementById: () => null };
+  const bundle = {
+    readMode: () => 'fallback-online',
+    createGateway: () => ({ endpoints: ['http://127.0.0.1:11434'], invoke: async () => ({ state: 'refused', code: 'E_NO_LOCAL_MODEL', attempts: [{ code: 'E_DAEMON_UNREACHABLE' }] }) }),
+    createBrowserTransport: () => ({ request: async () => ({ ok: false }) }),
+    createFallback: () => ({ invoke: async () => ({ state: 'served', provider: 'gemini', servedModelId: 'm', content: 'x', via: { where: 'online', provider: 'gemini', model: 'm' } }) }),
+    createOnlineTransport: () => ({ request: async () => ({ ok: false }) }),
+    createGeminiAdapter: () => ({ provider: 'gemini', model: 'stub', invoke: async () => ({ state: 'served' }) }),
+    // The real bundle's notice carries no provider: exactly the shape the reviewer found.
+    buildFallbackNotice: () => ({ title: 't', lines: [], text: 'bundle sentence' }),
+    badgeLabel: () => 'Answered online by gemini/stub',
+  };
+  const map = { 'forge.model.enforce': 'on', 'forge.model.mode': 'fallback-online', 'forge.model.onlineKey': 'k', 'forge.ui.lang': 'ar' };
+  const Forge = { events: { emit() {} } };
+  const sandbox = { Forge, ForgeV6Model: bundle, localStorage: { getItem: (k) => (k in map ? map[k] : null), setItem() {}, removeItem() {} }, document: doc, fetch: async () => ({}), console };
+  sandbox.ForgeToolStrings = { t: (lg, key, params) => MESSAGES[lg][key].replace(/\{(\w+)\}/g, (w, n2) => String((params || {})[n2] ?? w)) };
+  sandbox.window = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'core/forge-model-port.js'), 'utf8'), sandbox);
+  await Forge.modelInvoke({ intent: 'answer me' });
+  const notice = nodes.find((n) => n.attrs && n.attrs['data-forge-model-notice']);
+  assert.ok(notice, 'the notice was drawn');
+  assert.equal(notice.textContent.includes('{provider}'), false, 'no raw placeholder');
+  assert.equal(notice.textContent.includes('{cause}'), false);
+  assert.match(notice.textContent, /gemini/, 'the provider that answered is named');
+  assert.match(notice.textContent, /اللي مش بيتبعت/, 'the Arabic body states what is not sent');
+});

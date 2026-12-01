@@ -205,7 +205,10 @@ export function validateManifest(input) {
     }
     // An accepted manifest record is imported by definition: this is the marker the panel reads, written here because this is
     // the only place that knows the record came from outside the app's registry.
-    accepted.push(Object.freeze({ ...record, origin: 'imported', provenance: 'manifest import' }));
+    // A manifest that re-declares a built-in id is still the app's own tool (narrowed), so only a NEW id is imported.
+    accepted.push(builtin
+      ? Object.freeze({ ...record, origin: 'builtin', provenance: builtin.provenance || 'core/forge-tools.js registration' })
+      : Object.freeze({ ...record, origin: 'imported', provenance: 'manifest import' }));
   }
   return Object.freeze({ ok: refused.length === 0, accepted: Object.freeze(accepted), refused: Object.freeze(refused) });
 }

@@ -527,8 +527,13 @@ sentence that is not in the tree. Slices 10(a)-(d), each with its own gate and r
   no producer emitted it. Records now carry an `origin` a producer actually writes - `recordFromDefinition` sets `builtin`, and
   `validateManifest` sets `imported` with `provenance: 'manifest import'` on every accepted manifest record - and the panel reads
   that. The test uses records a producer really emits (two from the generated table, one through `validateManifest`) and asserts
-  all 82 registry records draw "built in" while a manifest record draws "مضافة". The notice now draws in one language: its body
-  goes through `str('notice.body', {provider}, notice.text)`, so the bundle sentence is the fallback and V5 is unchanged. A risk
+  all 82 registry records draw "built in" while a manifest record draws "مضافة". The notice now draws in one language, and r2 made that body complete:
+  `noticeText()` fills `{provider}` from `via.provider` (the bundle's notice carries no provider, so passing `notice.provider`
+  printed a raw placeholder) and `{cause}` from a translated cause line; the table's body states what is sent (your words, the
+  whole conversation so far, the contents and paths of the files this task has read, the described tool list), what is NOT sent
+  (API keys, credentials, anything outside this conversation), and the free-tier line - nothing the bundle sentence said is
+  dropped. Without the table the bundle sentence is used unchanged. A manifest that re-declares a built-in id keeps
+  `origin: 'builtin'`; only a new id is `imported`. A risk
   the vocabulary does not know is shown as it is instead of throwing halfway through a panel.
 - NOT proved: this is a module plus a fake document; nothing in the shipped page calls `renderPanel` yet, and no real browser has
   drawn it. The page's own notice/badge still come from the bundle when `ForgeToolStrings` is not loaded.
