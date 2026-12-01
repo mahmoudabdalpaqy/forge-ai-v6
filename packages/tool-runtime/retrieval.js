@@ -50,7 +50,8 @@ export function renderDescription(record) {
 export function plain(value) {
   const raw = typeof value === 'string' ? value : String(value ?? '');
   return raw
-    .replace(/[\u0000-\u001f\u007f]+/g, ' ')
+    // C0/C1 controls, the Unicode line and paragraph separators, and the bidi overrides that can reorder a line on screen.
+    .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
     .replace(/\[(net|read|write|run)\]/gi, (m, word) => `(${word})`);

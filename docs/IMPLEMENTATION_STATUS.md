@@ -432,10 +432,10 @@ sentence that is not in the tree. Slices 10(a)-(d), each with its own gate and r
   its token cost. `renderDescription` marks a network tool with `[net]` and a write/run tool with its risk. `createDescriber`
   keeps the record of what was actually sent (`last()`, `lines()`), so a "what was sent" view reads the record instead of
   recomputing it.
-- Tests (`tests/tool-runtime/retrieval.test.js`, 6): 200 synthetic tools inside a 3,072-token budget with at most 12 described
+- Tests (`tests/tool-runtime/retrieval.test.js`, 8): 200 synthetic tools inside a 3,072-token budget with at most 12 described
   and no description cut; a caller asking for 50 still gets 12; a small budget drops candidates and names them; reserved tokens
   shrink the room and a zero room describes nothing; the record does not drift and is replaced by the next plan; the `[net]` and
-  risk markers; the ranking is lexical and deterministic. Mutation table `scripts/mutations/p7-slice10c.mjs`: 6/6 killed.
+  risk markers; the ranking is lexical and deterministic. Mutation table `scripts/mutations/p7-slice10c.mjs`: 10/10 killed.
 - 10(b) review notes applied in the same tree: the guarded runner now REFUSES a registry with no `configure()` at construction;
   the doc records that a never-settling tool blocks later guarded runs (the serial chain has no timeout) and that the redirect
   refusal reads `response.url`.
@@ -448,6 +448,21 @@ sentence that is not in the tree. Slices 10(a)-(d), each with its own gate and r
 - NOT proved: the ranking is the registry's lexical rule, not a relevance model; a description is untrusted text and nothing
   here checks that it is honest (it can no longer forge the block, which is a different claim); nothing in the page calls
   `planToolSubset` yet (wiring is 10(d)).
+## P7 slice 10(d) part 1 - the page wiring, no UI (tag p7-slice10d-part1)
+- `packages/tool-runtime/page-wiring.js`: `installToolRuntime` puts the guarded run path and the described-subset record on the
+  page, over the page's own registry. Flag `forge.toolruntime.enforce` is OFF by default, and with it off nothing is built and
+  the registry is exactly what V5 made. With it on: `Forge.toolRuntime` exposes `run` (through the guard), `attempts`,
+  `recordFor`, `plan`, `lastPlan`, `lines`, `mode` (read with `toolMode`, the same key the model path reads), and `uninstall`.
+  Installing twice returns the same object; no second guard is stacked.
+- Tests (`tests/tool-runtime/wiring.test.js`, 6): flag off installs nothing and leaves the registry byte-for-byte its own keys;
+  flag on installs and reads the mode from `forge.model.mode`; a real tool in local-only is refused through the page path with
+  zero fetches and an attempt trail; the panel reads the plan record rather than a recomputation; a second install returns the
+  first; and this file draws nothing (no DOM, no panel, no rendered sentence).
+- 10(c) bookkeeping corrected in the same tree: the retrieval tests are 8 (not 6) and that table is 11/11 (not 6/6), including
+  two rows for the Unicode hardening the reviewer asked about - C1 controls, U+2028/U+2029 line and paragraph separators, and
+  bidi overrides U+202A-202E and U+2066-2069 are normalised to a space like any other control character.
+- NOT proved: nothing in the shipped page calls `installToolRuntime` yet, so the flag is on for nobody; the UI half (tier, risk,
+  egress, enabled count, "what was sent") is not written, because its strings wait on the user's Arabic/English decision.
 
 ### Slice 9c review close (verbatim from the reviewer, relayed by main; supersedes the r3-1 paragraph)
 

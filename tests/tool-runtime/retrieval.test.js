@@ -114,4 +114,9 @@ test('r2: a description cannot forge the block - newlines, control characters an
   assert.equal(marker.endsWith('[net]'), true, 'the only [net] is the one the renderer appends');
   assert.equal(marker.includes('[run]'), false, 'and [run] from the text is neutralised');
   assert.equal(plain('  a\n\tb  '), 'a b');
+  // Unicode line separators and bidi overrides are not "newlines" to a regex that only knows \n, and both can make one line
+  // read as another: they go the same way as a control character.
+  const unicode = renderDescription({ id: 'u.u', args: {}, description: 'a\u2028b\u2029c\u202ed\u2066e', risk: 'read', egress: { needs: false, hosts: [] } });
+  assert.equal(/[\u2028\u2029\u202a-\u202e\u2066-\u2069]/.test(unicode), false, 'no separator or override survives');
+  assert.equal(plain('a\u2028b'), 'a b');
 });

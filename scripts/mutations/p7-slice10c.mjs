@@ -11,17 +11,18 @@ const restore = () => fs.writeFileSync(RET, orig);
 process.on('exit', restore);
 const TESTS = ['tests/tool-runtime/retrieval.test.js'];
 
+// Each row: a rule, the source it lives in, and the text that removes it.
 const M = [
-  ['the 12-tool cap is dropped', "Math.min(Number(i.max), MAX_DESCRIBED)", 'Number(i.max)'],
+  ['the 12-tool cap is dropped', 'Math.min(Number(i.max), MAX_DESCRIBED)', 'Number(i.max)'],
   ['the budget is ignored', 'if (used + tokens > room) {', 'if (false) {'],
   ['reserved tokens are not subtracted', 'const room = Math.max(0, budget - reserved);', 'const room = Math.max(0, budget);'],
   ['the network marker is dropped', "const net = r.egress && r.egress.needs ? ' [net]' : '';", "const net = '';"],
   ['a description is cut to fit instead of dropped', '      continue;\n    }', '      break;\n    }'],
   ['the describe record is not kept', '      last = planToolSubset(', '      planToolSubset('],
-  ['an unranked tool is unaccounted for', "const notRelevant = (i.records || []).filter((r) => !rankedIds.has(r.id)).map((r) => Object.freeze({ id: r.id, reason: 'not-relevant', tokens: 0 }));", 'const notRelevant = [];'],
-  ['a description can forge a row', "    .replace(/[\\u0000-\\u001f\\u007f]+/g, ' ')",
-    "    .replace(/x^/, 'x')"],
-  ['a description can claim a marker', ".replace(/\\[(net|read|write|run)\\]/gi, (m, word) => `(${word})`)", '.replace(/x^/, "x")'],
+  ['an unranked tool is unaccounted for', 'const notRelevant = (i.records || []).filter((r) => !rankedIds.has(r.id)).map((r) => Object.freeze({ id: r.id, reason: \'not-relevant\', tokens: 0 }));', 'const notRelevant = [];'],
+  ['control characters are not collapsed', "    .replace(/[\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]+/g, ' ')\n", ''],
+  ['unicode separators and bidi overrides pass through', '\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069', ''],
+  ['a description can claim a marker', '.replace(/\\[(net|read|write|run)\\]/gi, (m, word) => `(${word})`)', '.replace(/x^/, "x")'],
   ['the record re-renders from live objects', 'lines: () => (last ? last.lines.slice() : []),', 'lines: () => (last ? last.described.map(renderDescription) : []),'],
 ];
 
