@@ -105,12 +105,18 @@ only allowed with those numbers attached; otherwise the result is "not measured"
 - Every gate auto-discovers new files (test glob, syntax, lint/tsc, build/dist) and each gate is proven to fire with a
   deliberate failing probe.
 
-## Open questions for the user/reviewer
-1. Does the user want the multi-role benchmark to run on his own device with his local model (slow, but real numbers), or
-   is a stub-based harness result acceptable until P7?
-2. Should reviewer independence require a different model endpoint when only one local endpoint exists, or is
-   "different instance + fresh context" enough with the limitation stated?
-3. Is the user's preference for Arabic UI copy relevant to the role/handoff display surface in P4, or is that P3 UI work?
+## Decisions recorded (2026-12-01)
+These were product-scope calls made on the user's standing instruction to keep moving without asking him (payment,
+publishing and secrets are the exceptions). They are recorded here so the design and the ADRs match, and they are not
+attributed to the user as his own words.
+
+1. Benchmark: a stub-based harness NOW, with every result labelled "harness only, quality NOT measured". Real local-model
+   runs happen in the final qualification on his own device. So P4-06 ships the harness and the honesty label, not a
+   quality claim.
+2. Reviewer independence: "different instance + fresh context" is accepted, with the limitation stated in every review
+   result and in the docs. An independent model endpoint is never claimed; with one local endpoint it usually cannot
+   exist.
+3. Arabic copy: not a P4 concern. P4 UI stays minimal and language polish is deferred.
 
 ## Risks
 - Migration by adapter can silently drop a property; the checklist test is the only defence, so it must be per-property,

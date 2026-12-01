@@ -14,6 +14,11 @@ is available, and no shared mutable context. The reviewer receives the envelope,
 records `independence{instance, endpoint, context}`; when an axis cannot be established the review is labelled
 `self-review` and cannot satisfy a gate that requires independence.
 
+## Decision recorded (2026-12-01)
+"Different instance + fresh context" is the accepted standard, with the limitation stated in every review result and in
+the docs. An independent model endpoint is never claimed: with strict local-only there is usually one endpoint, so the
+endpoint axis is recorded as unavailable rather than asserted.
+
 ## Consequences
 - With one local endpoint (the strict local-only rule) the endpoint axis will often be unavailable; the honest outcome
   is a labelled limitation, not a claimed guarantee.
