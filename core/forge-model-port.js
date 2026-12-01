@@ -16,7 +16,9 @@
   var FLAG = 'forge.model.enforce';
   var KEY_NAME = 'forge.model.onlineKey';
   var MODEL_NAME = 'forge.model.onlineModel';
-  var state = { installed: false, reason: 'the flag is off', flag: FLAG, mode: 'local-only', onlineCount: 0 };
+  var WINDOW_NAME = 'forge.model.onlineWindow';
+  var OUTPUT_NAME = 'forge.model.onlineMaxOutput';
+  var state = { installed: false, reason: 'the flag is off', flag: FLAG, mode: 'local-only', onlineCount: 0, onlineFailures: 0, noticeSent: false };
 
   function store() {
     try { return root.localStorage || null; } catch (e) { return null; }
@@ -49,45 +51,66 @@
     if (!key) return null;
     var transport = bundle.createOnlineTransport({ fetchImpl: root.fetch.bind(root) });
     var model = readSetting(MODEL_NAME);
-    return bundle.createGeminiAdapter({ transport: transport, apiKey: key, model: model || undefined });
+    // The window the request is planned against. Without a value the adapter keeps the conservative profile (3,072 tokens
+    // after the output cap), which refuses almost any real turn; a value here is the model's declared or measured window,
+    // and it is the caller's claim, not something this file verifies.
+    var measured = {};
+    var windowTokens = Number(readSetting(WINDOW_NAME));
+    if (Number.isFinite(windowTokens) && windowTokens > 0) measured.contextWindow = windowTokens;
+    var outputTokens = Number(readSetting(OUTPUT_NAME));
+    if (Number.isFinite(outputTokens) && outputTokens > 0) measured.maxOutput = outputTokens;
+    return bundle.createGeminiAdapter({
+      transport: transport,
+      apiKey: key,
+      model: model || undefined,
+      measured: Object.keys(measured).length ? measured : undefined,
+    });
   }
 
   function install() {
     if (!enabled()) {
       try { delete Forge.modelInvoke; } catch (e) { Forge.modelInvoke = undefined; }
-      state = { installed: false, reason: 'the flag is off', flag: FLAG, mode: 'local-only', onlineCount: 0 };
+      state = { installed: false, reason: 'the flag is off', flag: FLAG, mode: 'local-only', onlineCount: 0, onlineFailures: 0, noticeSent: false };
       return state;
     }
     var bundle = root.ForgeV6Model;
     if (!bundle || typeof bundle.createGateway !== 'function' || typeof bundle.createBrowserTransport !== 'function') {
-      state = { installed: false, reason: 'core/forge-v6-model.bundle.js is not loaded', flag: FLAG, mode: 'local-only', onlineCount: 0 };
+      state = { installed: false, reason: 'core/forge-v6-model.bundle.js is not loaded', flag: FLAG, mode: 'local-only', onlineCount: 0, onlineFailures: 0, noticeSent: false };
       return state;
     }
     if (typeof root.fetch !== 'function') {
-      state = { installed: false, reason: 'this runtime has no fetch, so no local daemon can be reached', flag: FLAG, mode: 'local-only', onlineCount: 0 };
+      state = { installed: false, reason: 'this runtime has no fetch, so no local daemon can be reached', flag: FLAG, mode: 'local-only', onlineCount: 0, onlineFailures: 0, noticeSent: false };
       return state;
     }
     var gateway;
     try {
       gateway = bundle.createGateway({ transport: bundle.createBrowserTransport({ fetchImpl: root.fetch.bind(root) }) });
     } catch (e) {
-      state = { installed: false, reason: 'the gateway refused to build: ' + String((e && e.message) || e), flag: FLAG, mode: 'local-only', onlineCount: 0 };
+      state = { installed: false, reason: 'the gateway refused to build: ' + String((e && e.message) || e), flag: FLAG, mode: 'local-only', onlineCount: 0, onlineFailures: 0, noticeSent: false };
       return state;
     }
     // Slice 9c: the mode decides which path answers. local-only keeps the gateway alone and builds nothing online - no
     // factory, no key read, no transport - so the inertness of that mode is visible here too.
+    // The mode is read ONCE, at install: changing it takes a reload, which is also what makes the mode visible in status().
     var mode = 'local-only';
     try { mode = bundle.readMode(store()) || 'local-only'; } catch (e) { mode = 'local-only'; }
     var invoker = gateway;
-    if (mode !== 'local-only' && typeof bundle.createFallback === 'function') {
-      try {
-        invoker = bundle.createFallback({
-          gateway: gateway,
-          store: store(),
-          onlineFactory: function () { return buildOnline(bundle); },
-        });
-      } catch (e) {
-        invoker = gateway;
+    var downgrade = '';
+    if (mode !== 'local-only') {
+      if (typeof bundle.createFallback === 'function') {
+        try {
+          invoker = bundle.createFallback({
+            gateway: gateway,
+            store: store(),
+            onlineFactory: function () { return buildOnline(bundle); },
+          });
+        } catch (e) {
+          invoker = gateway;
+          downgrade = 'the fallback refused to build (' + String((e && e.message) || e) + '), so this session is local-only';
+          mode = 'local-only';
+        }
+      } else {
+        downgrade = 'the bundle has no fallback in it, so this session is local-only even though the mode says ' + mode;
         mode = 'local-only';
       }
     }
@@ -105,24 +128,38 @@
       return invoker.invoke({ messages: messages }).then(function (result) {
         try { Forge.events && Forge.events.emit && Forge.events.emit('model:invoke', { state: result && result.state, code: result && result.code }); } catch (e) { /* the event is not the answer */ }
         var via = result && result.via;
-        if (via && via.where === 'online') {
+        var cause = result && (result.localSkipped === 'online-only' ? 'online-only'
+          : (result.localStopped === 'local-down' ? 'local-down' : result.localStopped));
+        if (result && result.state === 'served' && via && via.where === 'online') {
+          // Counted answers, not attempts: this only runs when the online side actually served.
           state.onlineCount += 1;
-          // The badge and the first-fallback notice, from the strings the model package owns. The event carries them; the
-          // page decides where they appear.
           try {
-            if (Forge.events && Forge.events.emit && typeof bundle.buildFallbackNotice === 'function') {
-              var cause = result.localSkipped === 'online-only' ? 'online-only'
-                : (result.localStopped === 'local-down' ? 'local-down' : result.localStopped);
-              var notice = bundle.buildFallbackNotice({ cause: cause, provider: via.provider, model: via.model });
+            if (Forge.events && Forge.events.emit) {
               var badge = typeof bundle.badgeLabel === 'function' ? bundle.badgeLabel({ provider: via.provider, model: via.model }) : null;
-              Forge.events.emit('model:fallback', { notice: notice, badge: badge, cause: cause, provider: via.provider, model: via.model });
+              // The badge goes with every online answer; the NOTICE (the "what leaves your machine" paragraph) is
+              // first-per-session, so it is not repeated on every reply.
+              Forge.events.emit('model:served-online', { badge: badge, provider: via.provider, model: via.model, cause: cause });
+              if (!state.noticeSent && typeof bundle.buildFallbackNotice === 'function') {
+                var notice = bundle.buildFallbackNotice({ cause: cause, provider: via.provider, model: via.model });
+                state.noticeSent = true;
+                Forge.events.emit('model:fallback', { notice: notice, badge: badge, cause: cause, provider: via.provider, model: via.model });
+              }
             }
           } catch (e) { /* the notice is not the answer */ }
+        } else if (via && via.where === 'online') {
+          // An online attempt that did not serve: no badge, no "this reply comes from ..." claim. The page is told the
+          // attempt failed, with the code, and nothing else.
+          state.onlineFailures += 1;
+          try {
+            if (Forge.events && Forge.events.emit) {
+              Forge.events.emit('model:online-failed', { code: (result && result.code) || null, reason: (result && result.reason) || null, cause: cause });
+            }
+          } catch (e) { /* the event is not the answer */ }
         }
         return result;
       });
     };
-    state = { installed: true, reason: '', flag: FLAG, mode: mode, endpoints: gateway.endpoints.length, onlineCount: 0 };
+    state = { installed: true, reason: downgrade, flag: FLAG, mode: mode, endpoints: gateway.endpoints.length, onlineCount: 0, onlineFailures: 0, noticeSent: false };
     return state;
   }
 
@@ -134,5 +171,5 @@
   });
 
   // Built once at load, so the app reflects its own flag; a failure here leaves V5 untouched.
-  try { install(); } catch (e) { state = { installed: false, reason: String((e && e.message) || e), flag: FLAG, mode: 'local-only', onlineCount: 0 }; }
+  try { install(); } catch (e) { state = { installed: false, reason: String((e && e.message) || e), flag: FLAG, mode: 'local-only', onlineCount: 0, onlineFailures: 0, noticeSent: false }; }
 })(typeof window !== 'undefined' ? window : this);

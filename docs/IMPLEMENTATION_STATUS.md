@@ -331,6 +331,26 @@ unrecognised code falling back, the `via` marker dropped, and `online-only` stil
 Limits: no online transport yet, so every online answer in these tests comes from a stub; the gateway's own behaviour is
 unchanged; and the pins for the online path (fixed provider host set, deny-all, notice, `ONLINE_UNAVAILABLE`) are slice 9b.
 
+### Slice 9b review close (verbatim from the reviewer, relayed by main)
+
+P7 slice 9b closed. Verified tree: tarball forge-p7-slice9b-r1-full-2bfc6dc9.tgz (the builder's stated commit aced2e5, tag p7-slice9b-r1; the archive carries no git metadata, so the commit id is the builder's claim and not something I verified). Rebuilt and run: 706 tests across 93 files pass, syntax 256/256, lint no new findings, build and check:dist clean, V5 runtime gate PASS, threat gate exit 0, bundle fingerprint clean. The three required changes are fixed and pinned. An over-window conversation is refused E_CONTEXT_BUDGET before any body or request exists: the budget is the online profile's window minus its output cap, a 200,000-character conversation is refused with zero requests, and a 12,600-character conversation that would fit the raw 4,096 window is still refused, which is what proves the output cap is subtracted rather than ignored. System messages reach the provider as systemInstruction, contents carries the conversation turns only, and an assistant turn becomes a model turn. The notice's first line is a neutral frame naming where the reply came from, with the cause sentence inside it. Independent probes: 45/45 on the 9b probe (it was 42 passed and 3 findings before the fix) and 63/63 on the 9a probe, so nothing regressed. Mutation table 12 run, 12 killed: both system-message demotions, the removed budget check, the ignored output cap, a renamed refusal code, a request sent before the plan is checked, both notice-frame reversals, and four re-expressed 9a rules; the unmutated control passes 31/31. The 9a close paragraph in docs/IMPLEMENTATION_STATUS.md is byte-identical to what I sent (1,228 characters). Limits unchanged: nothing here has touched a real key or the real provider, the online path is proven against loopback stubs and an injected fetch, and the default online budget is the conservative 4k profile (3,072 tokens after the output cap) until a caller injects the model's real window.
+
+## P7 slice 9c r2 - corpus, event truth, window, pins (tag p7-slice9c-r2)
+- `model:fallback` (notice) is first-per-session and only for a SERVED online answer; `model:served-online` carries the
+  badge for every served online answer; `model:online-failed` carries the code when an online attempt did not serve, with no
+  badge and no "this reply comes from ..." claim. status().onlineCount counts answers; status().onlineFailures counts
+  attempts that did not serve.
+- The port passes a declared or measured online window (`forge.model.onlineWindow`, `forge.model.onlineMaxOutput`) to the
+  adapter as `measured`, so a real model is not refused at the conservative 3,072-token default; with no value the
+  conservative profile stays, never a guess.
+- The mode is read once at install; a downgrade (no fallback in the bundle, or it refuses to build) writes the reason into
+  status().reason instead of silently becoming local-only.
+- Tests: tests/model/port-corpus.test.js drives the REAL wrapper through the port with an injected fetch - served (notice
+  once, badge each time, key absent, counter moves), provider 500 (no notice, no badge, model:online-failed, counter does
+  not move), over-budget refusal (E_CONTEXT_BUDGET, nothing sent), local-only (no key read at all, pinned with a getItem
+  spy), and an unknown mode through the real readMode. tests/model/port-modes.test.js adds the window and P4 pin clauses.
+- The reviewer's probes and mutation scripts are committed under scripts/mutations/ so the counts can be re-run.
+
 ## P7 slice 9c part 1 - the port chooses the modes (tag p7-slice9c-part1)
 - `core/forge-model-port.js` reads `forge.model.mode` through the bundle's own `readMode` (anything unrecognised is
   `local-only`). `local-only` answers from the gateway alone and builds nothing online: no factory, no key read, no

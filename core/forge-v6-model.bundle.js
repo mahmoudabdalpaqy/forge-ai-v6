@@ -910,14 +910,14 @@ var ForgeV6Model = (() => {
         return unavailable(
           "E_ONLINE_UNAVAILABLE",
           `the online provider could not be set up (${name}); nothing was sent`,
-          { attempts: localTrail, localStopped: cause, via: { where: "online", provider: null, model: null } }
+          { attempts: localTrail, localStopped: cause, via: { where: "none", provider: null, model: null } }
         );
       }
       if (!provider || typeof provider.invoke !== "function") {
         return refused(
           "E_CLOUD_DISABLED",
           "online fallback is on but no online provider is configured, so nothing was sent; this is not a local failure",
-          { attempts: localTrail, localStopped: cause, via: { where: "online", provider: null, model: null } }
+          { attempts: localTrail, localStopped: cause, via: { where: "none", provider: null, model: null } }
         );
       }
       state.onlineCalls += 1;
@@ -992,7 +992,7 @@ var ForgeV6Model = (() => {
         return unavailable(
           "E_ONLINE_UNAVAILABLE",
           `the online provider could not be set up (${name}); nothing was sent`,
-          { attempts: localTrail, localStopped: verdict.cause, via: { where: "online", provider: null, model: null } }
+          { attempts: localTrail, localStopped: verdict.cause, via: { where: "none", provider: null, model: null } }
         );
       }
       if (!provider || typeof provider.invoke !== "function") {

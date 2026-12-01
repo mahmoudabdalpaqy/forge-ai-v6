@@ -37,4 +37,5 @@ voice note: keep the online models, "in case the local one is down we use online
 cloud adapters, key flows and cloud UI, and the phase record states that rather than closing it. The answer also conflicts
 with his own 2026-12-01 01:38 instruction (no paid API, no cloud model, no cloud fallback): an automatic cloud fallback is
 therefore NOT built, and whether he wants an automatic fallback or a manual choice is open with him. Step 1 is unaffected -
-the V6 path has no cloud branch at all.
+the V6 gateway has no cloud branch at all; the automatic online fallback the user later asked for (2026-12-01 15:36) lives
+in a wrapper around that gateway, in `fallback-online` / `online-only` mode, and never inside it (ADR-P7-09).

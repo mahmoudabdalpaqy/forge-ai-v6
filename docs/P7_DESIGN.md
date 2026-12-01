@@ -135,7 +135,7 @@ cannot-defend set (M7 only), and `PLANNED.P7` must be empty at the phase close, 
    size explicitly (Ollama `options.num_ctx`; output cap via `max_tokens`). Over budget is `E_CONTEXT_BUDGET`, refused
    before the request. Truncation is detected after the fact: the daemon's reported prompt-token count is compared with
    the estimate, and a shortfall beyond 25% is `E_TRUNCATED` (`unverified`), never `served`.
-5. Gateway. Strict local-only selection, no cloud branch, no consent flag, no fallback, no content policy or refusal template of any kind (ADR-P7-07), deterministic `E_NO_LOCAL_MODEL`,
+5. Gateway. Strict local-only selection, no cloud branch, no consent flag, no fallback, no content policy or refusal template of any kind (ADR-P7-07) - true of the GATEWAY, which is what makes the local-only proof a property of it; the online fallback is a wrapper around it, reached only in `fallback-online` or `online-only` mode (ADR-P7-09) - deterministic `E_NO_LOCAL_MODEL`,
    model-substitution refusal, and the V6 brain port's `invoke` wired to it behind `forge.model.enforce` (off by
    default; V5 behaviour unchanged when off).
 6. Offline and no-fallback proof. Capture transport and deny-all transport; the full V6 model path run with egress
@@ -172,7 +172,8 @@ the same rules plus proxy-variable refusal and DNS pinning are proven, and the c
 attempts on the V6 model path. Ollama and LM Studio adapters discover models and capabilities, health checks run per
 endpoint, profiles bound the context and a prompt over budget is refused, with truncation detected from the daemon's own
 reported prompt-token count when the shortfall against a labelled estimate exceeds 25% (a smaller truncation is not
-detected, and the wording says so). The V6 gateway has no cloud branch, no consent flag and no fallback, and the V6 brain port
+detected, and the wording says so). The V6 gateway has no cloud branch, no consent flag and no fallback - the online
+fallback lives in a wrapper around it and is reached only in `fallback-online` or `online-only` mode - and the V6 brain port
 is wired behind `forge.model.enforce`. Not claimed: the honesty of the local daemon (M7) or of any other page reaching
 it, model quality, multi-device use, and any model not run here. The shipped app still carries V5's cloud path until the
 slice 8 migration runs with the user's approval, so 'no cloud request' is met on the V6 model path only."

@@ -118,3 +118,19 @@ test('port modes: the mode alone turns nothing on - with the enforce flag off th
   assert.equal(record.fallbackBuilt, 0);
   assert.equal(record.adapterDeps, undefined);
 });
+
+test('port modes: a configured online window reaches the adapter as a measured value, and no value keeps the conservative profile', () => {
+  const record = { gatewayCalls: 0, fallbackBuilt: 0 };
+  const wide = loadPort({ 'forge.model.mode': 'fallback-online', 'forge.model.onlineKey': 'k', 'forge.model.onlineWindow': '1048576', 'forge.model.onlineMaxOutput': '8192' }, record);
+  wide.Forge.modelPort.install();
+  record.factory();
+  // The object was built inside the vm realm, so compare fields rather than prototypes.
+  assert.equal(record.adapterDeps.measured.contextWindow, 1048576, 'the declared window is what the plan uses');
+  assert.equal(record.adapterDeps.measured.maxOutput, 8192);
+
+  const record2 = { gatewayCalls: 0, fallbackBuilt: 0 };
+  const narrow = loadPort({ 'forge.model.mode': 'fallback-online', 'forge.model.onlineKey': 'k' }, record2);
+  narrow.Forge.modelPort.install();
+  record2.factory();
+  assert.equal(record2.adapterDeps.measured, undefined, 'no value means the conservative profile, never a guess');
+});

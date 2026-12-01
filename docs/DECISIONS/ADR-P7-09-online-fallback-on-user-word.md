@@ -149,3 +149,16 @@ The reviewer's 9a verdict found two behaviour defects and one note, all fixed he
   attempts and a reason naming only the failure class.
 - Note: the design note now states the probe timing (first call after the stop is probed immediately, then at most once per
   interval), and an online answer naming no served model is `E_NO_MODEL_ID`, so `via.model` never overstates.
+
+## Slice 9c decisions (port wiring)
+- The mode is read ONCE, at install: changing it takes a reload, which is also what makes status().mode the truth for the
+  session. A downgrade (no fallback in the bundle, or the fallback refusing to build) is recorded in status().reason instead
+  of being silent.
+- The key lives in settings (`forge.model.onlineKey`, plaintext in the browser's own localStorage, exactly like V5's own
+  provider keys). That is the storage decision for now: it is the user's own browser profile, it is never logged, never put
+  in a URL, and never sent anywhere but the provider header. A passphrase or OS keychain is a later decision, not something
+  this slice pretends to have.
+- The notice is first-per-session and the badge goes with every online answer; `model:fallback` carries the notice once,
+  `model:served-online` carries the badge each time, and `model:online-failed` is emitted (no badge, no notice) when an
+  online attempt did not serve. Nothing claims "answered online" unless the result is `served`.
+- status().onlineCount counts answers (served), status().onlineFailures counts online attempts that did not serve.
