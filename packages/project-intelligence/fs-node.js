@@ -1,5 +1,6 @@
 // @ts-nocheck - Node-only adapter; tsconfig has types:[] (no @types/node in the browser-targeted check).
 // Node adapter for the project-intelligence filesystem interface. This is the
+/* global TextDecoder */
 // only kind of file in the package allowed to import Node built-ins; the pure
 // modules take the adapter by injection (tests/architecture/project-intelligence-boundaries.test.js).
 import { readdirSync, readFileSync, lstatSync, realpathSync, statSync } from 'node:fs';
@@ -18,7 +19,10 @@ export function createNodeFs(options) {
     const abs = path.resolve(root, rel);
     if (containment) {
       const realRoot = realpathSync(root);
-      const realAbs = path.resolve(abs);
+      // realpath of the TARGET (follows symlinks anywhere in the path); fall back to the
+      // nearest existing parent when the target does not exist.
+      let realAbs;
+      try { realAbs = realpathSync(abs); } catch { realAbs = path.resolve(abs); }
       if (realAbs !== realRoot && !realAbs.startsWith(realRoot + path.sep)) {
         throw new Error(`path escapes the project root: ${rel}`);
       }
@@ -42,7 +46,10 @@ export function createNodeFs(options) {
     },
     /** @param {string} rel */
     async readText(rel) {
-      return readFileSync(resolve(rel), 'utf8');
+      const buf = readFileSync(resolve(rel));
+      // NUL bytes: return a lossy decode so discovery classifies the file as binary:nul
+      if (buf.subarray(0, 8192).includes(0)) return buf.toString('latin1');
+      return new TextDecoder('utf-8', { fatal: true }).decode(buf);
     },
     /** @param {string} rel */
     exists(rel) {

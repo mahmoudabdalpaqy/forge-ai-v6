@@ -1,0 +1,31 @@
+{
+  "note": "Targets are file paths in this repo. 'reviewer' = the independent reviewer's 12 paraphrases (seen by the builder before generic tuning: stop words, path boost, generated-bundle skip; so partly tuned-on). 'heldout' = 12 builder-written paraphrases written after tuning and run once, unseen. Neither set is independent of the builder except 'reviewer'.",
+  "reviewer": [
+    ["where do we skip secret files when indexing", "packages/project-intelligence/discovery.js"],
+    ["how are API keys scrubbed from search results", "packages/project-intelligence/redact.js"],
+    ["what language is the project written in", "packages/project-intelligence/detect.js"],
+    ["extract python functions", "packages/project-intelligence/parsers/py.js"],
+    ["rank search results", "packages/project-intelligence/index-builder.js"],
+    ["stop path traversal outside project", "packages/project-intelligence/fs-node.js"],
+    ["facade cancellation scope", "packages/core/facade.js"],
+    ["state ownership denied write", "packages/core/state-ownership.js"],
+    ["service registry dependency cycle", "packages/core/service-registry.js"],
+    ["windows npm cmd launcher", "scripts/cli.mjs"],
+    ["gate fails when a new type error appears", "scripts/lint-check.mjs"],
+    ["kill switch disable v6", "core/forge-v6-loader.js"]
+  ],
+  "heldout": [
+    ["publish and subscribe events between modules", "core/forge-bus.js"],
+    ["where is the editor diagnostics shown", "editor/diagnostics.js"],
+    ["adapter wrapping the monaco code editor", "editor/monaco-adapter.js"],
+    ["tools that control the pc desktop", "tools/pc-tools.js"],
+    ["templates for generating games", "tools/game-templates.js"],
+    ["talk to the local desktop helper process", "core/forge-helper-client.js"],
+    ["what shape must a tool call arguments have", "packages/contracts/tool-schemas.js"],
+    ["error codes and the error class", "packages/contracts/errors.js"],
+    ["persist data in the browser storage", "core/forge-storage.js"],
+    ["role definitions for the agents", "core/forge-roles.js"],
+    ["fetch web pages and search", "tools/web-tools.js"],
+    ["security hardening of the runtime", "core/forge-hardening.js"]
+  ]
+}

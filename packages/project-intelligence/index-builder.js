@@ -13,9 +13,24 @@ import { redact } from './redact.js';
 const PARSERS = [jsParser, pyParser];
 
 /** @param {string} text */
+function fnv(text) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i += 1) { h ^= text.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  return `${h.toString(16)}:${text.length}`;
+}
+
+const STOP = new Set(['the', 'is', 'are', 'was', 'be', 'to', 'of', 'and', 'or', 'in', 'on', 'at', 'for', 'with', 'we', 'do', 'does', 'how', 'what', 'where', 'when', 'which', 'who', 'why', 'an', 'it', 'this', 'that', 'from', 'by', 'as', 'can', 'if', 'not', 'are', 'our', 'my', 'me', 'all', 'any', 'get', 'use', 'used']);
+
+/** Query-side tokenizer: same as tokenize() minus English stop words (never applied to indexed text). @param {string} text */
+export function queryTokens(text) {
+  const t = tokenize(text).filter((w) => !STOP.has(w));
+  return t.length ? t : tokenize(text);
+}
+
+/** @param {string} text */
 export function tokenize(text) {
   const spaced = String(text).replace(/([a-z0-9])([A-Z])/g, '$1 $2');
-  return spaced.toLowerCase().split(/[^a-z0-9]+/).filter((t) => t.length > 1);
+  return spaced.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((t) => t.length > 1);
 }
 
 /**
@@ -31,7 +46,12 @@ function resolveImport(from, spec, known) {
     if (seg === '..') parts.pop(); else parts.push(seg);
   }
   const base = parts.join('/');
-  for (const cand of [base, `${base}.js`, `${base}.mjs`, `${base}.ts`, `${base}/index.js`, `${base}/index.ts`]) {
+  const stem = base.replace(/\.(?:m|c)?jsx?$/, '');
+  const cands = [base];
+  for (const e of ['.js', '.mjs', '.cjs', '.jsx', '.ts', '.tsx', '.json']) cands.push(`${base}${e}`);
+  if (stem !== base) for (const e of ['.ts', '.tsx', '.mts', '.cts']) cands.push(`${stem}${e}`); // TS ESM: './a.js' -> a.ts
+  for (const e of ['.js', '.mjs', '.jsx', '.ts', '.tsx']) cands.push(`${base}/index${e}`);
+  for (const cand of cands) {
     if (known.has(cand)) return cand;
   }
   return null;
@@ -57,11 +77,12 @@ export function buildIndex(files, options = {}) {
   const stats = { reparsed: 0, reused: 0, redactions: 0 };
 
   for (const file of files) {
-    const prev = cache && file.hash ? cache.get(file.path) : null;
+    const tag = file.hash || `fnv:${fnv(file.text)}`; // a null hash still gets a content tag, so reuse is never silently disabled
+    const prev = cache ? cache.get(file.path) : null;
     let entry;
-    if (prev && prev.hash === file.hash) { entry = prev; stats.reused += 1; } else {
+    if (prev && prev.tag === tag) { entry = prev; stats.reused += 1; } else {
     stats.reparsed += 1;
-    const red = redact(file.text);
+    const red = redact(file.text, { ext: extensionOf(file.path) });
     const text = red.text;
     const parser = PARSERS.find((p) => p.extensions.includes(extensionOf(file.path)));
     let parsed = { symbols: [], imports: [], exports: [] };
@@ -70,8 +91,8 @@ export function buildIndex(files, options = {}) {
     }
     const lines = text.split('\n');
     const tokens = tokenize(`${file.path}\n${text}`);
-    entry = { hash: file.hash, parsed, lines, tokens, redactions: red.redactions };
-    if (cache && file.hash) cache.set(file.path, entry);
+    entry = { hash: file.hash, tag, parsed, lines, tokens, redactions: red.redactions };
+    if (cache) cache.set(file.path, entry);
     }
     stats.redactions += entry.redactions;
     const { parsed, lines, tokens } = entry;
@@ -87,6 +108,7 @@ export function buildIndex(files, options = {}) {
       /** @type {Map<string, number>} */ (postings.get(t)).set(file.path, n);
     }
   }
+  if (cache) for (const k of [...cache.keys()]) if (!known.has(k)) cache.delete(k); // deleted/renamed files leave the cache
   const avgLen = totalLen / (docs.size || 1);
 
   /** @param {string} p */
@@ -102,7 +124,7 @@ export function buildIndex(files, options = {}) {
     const limit = opts.limit || 5;
     const budget = opts.budgetChars || 4000;
     const ctx = opts.contextLines === undefined ? 2 : opts.contextLines;
-    const qt = [...new Set(tokenize(query))];
+    const qt = [...new Set(queryTokens(query))];
     /** @type {Map<string, number>} */
     const scores = new Map();
     for (const t of qt) {
@@ -114,6 +136,12 @@ export function buildIndex(files, options = {}) {
         const score = idf * ((n * 2.2) / (n + 1.2 * (0.25 + 0.75 * (d.length / avgLen))));
         scores.set(p, (scores.get(p) || 0) + score);
       }
+    }
+    // path field boost: a query term that is a token of the file path (name or directory)
+    for (const [p] of docs) {
+      const pt = new Set(tokenize(p));
+      const n = qt.filter((t) => pt.has(t)).length;
+      if (n) scores.set(p, (scores.get(p) || 0) + 3 * n);
     }
     for (const s of symbols) {
       const st = tokenize(s.name);
@@ -152,5 +180,16 @@ export function buildIndex(files, options = {}) {
     search,
     /** @param {string} p */
     verify(p, hash) { const d = docs.get(p); return !!d && d.hash === hash; },
+    /**
+     * Disk freshness: re-read the file through the injected fs and compare with the indexed hash.
+     * @param {string} p
+     * @param {(path: string) => Promise<string>} readText
+     * @param {(text: string) => string} hashFn
+     */
+    async verifyOnDisk(p, readText, hashFn) {
+      const d = docs.get(p);
+      if (!d) return { fresh: false, reason: 'not-indexed' };
+      try { return hashFn(await readText(p)) === d.hash ? { fresh: true } : { fresh: false, reason: 'changed' }; } catch { return { fresh: false, reason: 'unreadable' }; }
+    },
   });
 }

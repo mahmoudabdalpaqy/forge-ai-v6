@@ -1,105 +1,119 @@
 {
   "repo": {
-    "root": "forge-ai",
-    "files": 219,
-    "skipped": 6,
+    "files": 217,
+    "excludedFromIndex": 5,
     "skippedByReason": {
       "secret": 1,
       "ignored-dir": 4,
-      "lockfile": 1
+      "lockfile": 1,
+      "generated": 1
     },
-    "discoverMs": 15,
-    "buildMs": 163.9,
+    "discoverMs": 30,
+    "buildMs": 759,
     "stats": {
-      "reparsed": 219,
+      "reparsed": 217,
       "reused": 0,
-      "redactions": 61,
-      "files": 219,
-      "symbols": 4791,
-      "edges": 254,
-      "resolvedEdges": 75,
-      "terms": 6140
+      "redactions": 529,
+      "files": 217,
+      "symbols": 4635,
+      "edges": 283,
+      "resolvedEdges": 80,
+      "terms": 7514
     },
-    "labeledQueries": 9,
-    "hitAt1": 7,
-    "hitAt3": 8,
-    "hitAt5": 8,
-    "rows": [
-      {
-        "q": "discovery policy ignore directories lockfiles secrets",
-        "want": "packages/project-intelligence/discovery.js",
-        "rank": 2
-      },
-      {
-        "q": "redact secret patterns private key token",
-        "want": "packages/project-intelligence/redact.js",
-        "rank": 1
-      },
-      {
-        "q": "detect project frameworks toolchain commands",
-        "want": "packages/project-intelligence/detect.js",
-        "rank": 1
-      },
-      {
-        "q": "python parser def class import",
-        "want": "packages/project-intelligence/parsers/py.js",
-        "rank": 1
-      },
-      {
-        "q": "inverted index bm25 search budget excerpt",
-        "want": "packages/project-intelligence/index-builder.js",
-        "rank": 1
-      },
-      {
-        "q": "node filesystem adapter containment realpath",
-        "want": "packages/project-intelligence/fs-node.js",
-        "rank": 1
-      },
-      {
-        "q": "syntax check every javascript file node --check",
-        "want": "scripts/check-syntax.mjs",
-        "rank": null
-      },
-      {
-        "q": "verify dist html refs runtime local deps",
-        "want": "scripts/check-dist.mjs",
-        "rank": 1
-      },
-      {
-        "q": "lint baseline tsc eslint new findings",
-        "want": "scripts/lint-check.mjs",
-        "rank": 1
-      }
-    ]
+    "note": "Targets are file paths in this repo. 'reviewer' = the independent reviewer's 12 paraphrases (seen by the builder before generic tuning: stop words, path boost, generated-bundle skip; so partly tuned-on). 'heldout' = 12 builder-written paraphrases written after tuning and run once, unseen. Neither set is independent of the builder except 'reviewer'.",
+    "reviewer": {
+      "n": 12,
+      "top1": 6,
+      "top3": 8,
+      "top5": 9,
+      "ranks": [
+        1,
+        "miss",
+        1,
+        1,
+        "miss",
+        "miss",
+        2,
+        1,
+        1,
+        2,
+        5,
+        1
+      ],
+      "misses": [
+        {
+          "q": "how are API keys scrubbed from search results",
+          "want": "packages/project-intelligence/redact.js",
+          "top": "editor/ide-shell.js"
+        },
+        {
+          "q": "rank search results",
+          "want": "packages/project-intelligence/index-builder.js",
+          "top": "editor/ide-shell.js"
+        },
+        {
+          "q": "stop path traversal outside project",
+          "want": "packages/project-intelligence/fs-node.js",
+          "top": "editor/editor-state.js"
+        }
+      ]
+    },
+    "heldout": {
+      "n": 12,
+      "top1": 3,
+      "top3": 9,
+      "top5": 12,
+      "ranks": [
+        4,
+        3,
+        1,
+        2,
+        2,
+        3,
+        1,
+        1,
+        5,
+        4,
+        2,
+        3
+      ],
+      "misses": []
+    }
   },
   "small": {
     "files": 50,
-    "buildMs": 0.6,
+    "vocabulary": "shared 20-word vocabulary + one rare term shared by ~4 files",
+    "buildMs": 2.1,
     "queries": 50,
-    "top1Correct": 50,
-    "avgQueryMs": 0.03,
-    "incrementalRebuildMs": 0.3,
+    "correctTop1": 47,
+    "correctInTop5": 50,
+    "avgQueryMs": 0.312,
+    "incrementalRebuildMs": 0.7,
     "incrementalReparsed": 1,
-    "incrementalReused": 50
+    "incrementalReused": 49
   },
   "medium": {
     "files": 1000,
-    "buildMs": 34.4,
+    "vocabulary": "shared 20-word vocabulary + one rare term shared by ~4 files",
+    "buildMs": 73.2,
     "queries": 200,
-    "top1Correct": 200,
-    "avgQueryMs": 0.464,
-    "incrementalRebuildMs": 11.8,
+    "correctTop1": 200,
+    "correctInTop5": 200,
+    "avgQueryMs": 1.918,
+    "incrementalRebuildMs": 9.8,
     "incrementalReparsed": 1,
-    "incrementalReused": 1000
+    "incrementalReused": 999
   },
   "large": {
     "files": 10000,
-    "buildMs": 134.7,
+    "vocabulary": "shared 20-word vocabulary + one rare term shared by ~4 files",
+    "buildMs": 536.5,
     "queries": 200,
-    "top1Correct": 200,
-    "avgQueryMs": 3.81,
-    "incrementalRebuildMs": 60.8,
+    "correctTop1": 200,
+    "correctInTop5": 200,
+    "avgQueryMs": 19.749,
+    "incrementalRebuildMs": 107.4,
     "incrementalReparsed": 1,
-    "incrementalReused": 10000
+    "incrementalReused": 9999
   }
 }

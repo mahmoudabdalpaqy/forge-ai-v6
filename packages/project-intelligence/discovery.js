@@ -1,4 +1,5 @@
 // @ts-check
+/* global TextEncoder */
 // Forge V6 project intelligence - file discovery (P2).
 //
 // Spec P2: "file discovery with ignore/secret/size/symlink policy". The rules
@@ -23,14 +24,20 @@ const BINARY_EXT = [...IMAGE_EXT, ...MEDIA_EXT, ...ARCHIVE_EXT,
 export const DEFAULT_POLICY = Object.freeze({
   maxFileBytes: 512 * 1024,
   maxFiles: 20000,
-  ignoreDirs: Object.freeze(['.git', '.hg', '.svn', 'node_modules', 'bower_components', 'dist', 'build', 'out',
-    'vendor', '.next', '.nuxt', 'coverage', '.cache', '__pycache__', '.venv', 'venv', 'env', 'target', 'obj',
+  ignoreDirs: Object.freeze(['.git', '.hg', '.svn', 'node_modules', 'bower_components', 'dist',
+    '.next', '.nuxt', 'coverage', '.cache', '__pycache__', '.venv', 'venv',
     '.idea', '.vscode', '.gradle', '.mypy_cache', '.pytest_cache', '.tox']),
   ignoreFiles: Object.freeze(['package-lock.json', 'yarn.lock', 'pnpm-lock.yaml', 'poetry.lock', 'Pipfile.lock',
     'Cargo.lock', 'composer.lock', 'Gemfile.lock', 'go.sum']),
+  // compared lowercase
   secretNames: Object.freeze(['.env', '.env.local', '.env.development', '.env.production', '.env.test',
-    'id_rsa', 'id_dsa', 'id_ecdsa', 'id_ed25519', '.npmrc', '.pypirc', '.netrc', 'credentials.json',
-    'secrets.json', 'secrets.yaml', 'secrets.yml', 'service-account.json', '.git-credentials']),
+    'id_rsa', 'id_dsa', 'id_ecdsa', 'id_ed25519', '.npmrc', '.pypirc', '.netrc', 'credentials.json', 'credentials',
+    'secrets.json', 'secrets.yaml', 'secrets.yml', 'service-account.json', '.git-credentials', '.htpasswd',
+    'kubeconfig', '.dockerconfigjson', 'terraform.tfstate', 'terraform.tfstate.backup', '.boto', '.s3cfg']),
+  secretPatterns: Object.freeze([/^firebase-adminsdk.*\.json$/, /\.tfstate(\.backup)?$/, /^\.env(\..+)?$/, /^kubeconfig/, /service[-_]?account.*\.json$/]),
+  secretDirs: Object.freeze(['.aws', '.ssh', '.gnupg', '.kube']),
+  // directories skipped only at the project root (src/build, src/env, lib/vendor are real source)
+  rootOnlyIgnoreDirs: Object.freeze(['build', 'out', 'vendor', 'env', 'target', 'obj']),
   secretExtensions: Object.freeze(['.pem', '.key', '.p12', '.pfx', '.jks', '.keystore', '.asc', '.gpg']),
   binaryExtensions: Object.freeze(BINARY_EXT),
   followSymlinks: false,
@@ -63,13 +70,18 @@ export function classifyPath(path, policy = DEFAULT_POLICY) {
   const posix = toPosix(path);
   const segments = posix.split('/');
   const base = segments[segments.length - 1] || '';
-  for (const segment of segments.slice(0, -1)) {
-    if (policy.ignoreDirs.includes(segment)) return { action: 'skip', reason: `ignored-dir:${segment}` };
+  const lowerSegs = segments.map((x) => x.toLowerCase());
+  for (let i = 0; i < segments.length - 1; i += 1) {
+    if (policy.ignoreDirs.includes(segments[i])) return { action: 'skip', reason: `ignored-dir:${segments[i]}` };
+    if (i === 0 && policy.rootOnlyIgnoreDirs.includes(segments[i])) return { action: 'skip', reason: `ignored-dir:${segments[i]}` };
+    if (policy.secretDirs.includes(lowerSegs[i])) return { action: 'skip', reason: `secret-dir:${segments[i]}` };
   }
-  if (policy.ignoreDirs.includes(base)) return { action: 'skip', reason: `ignored-dir:${base}` };
+  if (policy.ignoreDirs.includes(base) || (segments.length === 1 && policy.rootOnlyIgnoreDirs.includes(base))) return { action: 'skip', reason: `ignored-dir:${base}` };
+  if (/\.(?:min|bundle)\.(?:js|css|mjs)$/i.test(base)) return { action: 'skip', reason: `generated:${base}` };
   if (policy.ignoreFiles.includes(base)) return { action: 'skip', reason: `lockfile:${base}` };
-  if (policy.secretNames.includes(base) || base.startsWith('.env.')) return { action: 'skip', reason: `secret:${base}` };
-  const ext = extensionOf(posix);
+  const lbase = base.toLowerCase();
+  if (policy.secretNames.includes(lbase) || policy.secretPatterns.some((re) => re.test(lbase))) return { action: 'skip', reason: `secret:${base}` };
+  const ext = extensionOf(posix); // lowercased
   if (policy.secretExtensions.includes(ext)) return { action: 'skip', reason: `secret-ext:${ext}` };
   if (policy.binaryExtensions.includes(ext)) return { action: 'skip', reason: `binary:${ext}` };
   return { action: 'read' };
@@ -130,7 +142,8 @@ export async function discover(options) {
         skipped.push({ path: posix, reason: `unreadable:${/** @type {Error} */ (err).message}` });
         continue;
       }
-      files.push({ path: posix, size: text.length, hash: hash ? hash(text) : null, ext: extensionOf(posix), text });
+      if (text.slice(0, 8192).includes('\u0000')) { skipped.push({ path: posix, reason: 'binary:nul' }); continue; }
+      files.push({ path: posix, size: new TextEncoder().encode(text).length, hash: hash ? hash(text) : null, ext: extensionOf(posix), text });
     }
   }
 
