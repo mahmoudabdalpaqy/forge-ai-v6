@@ -17,6 +17,10 @@ const SEP = '(?:[ \\t]*[:=：](?![=>])[ \\t]*|\\t+)';
 const KEY_VALUE = new RegExp(`(["'\`]?${KEYCH}*${NAME}${KEYCH}*["'\`]?${SEP})("(?:[^"\\\\]|\\\\.)+"|'(?:[^'\\\\]|\\\\.)+'|\`[^\`]+\`|[^\\s,;}"'\`]+)`, 'giu');
 // a line that is only a secret-named key (value on a following line), optionally with a YAML block-scalar indicator
 const KEY_ONLY = new RegExp(`^(\\s*(?:-\\s+)?["'\`]?${KEYCH}*${NAME}${KEYCH}*["'\`]?\\s*)(?:[:=：]\\s*(\\|[+-]?\\d?|>[+-]?\\d?)?)?\\s*$`, 'iu');
+const CLI_USER_EQ = /(\s(?:--user|--password|--passwd)=)[^\s"']+/g;
+const MYSQL_P = /(\b(?:mysql|mysqldump|mysqladmin|mariadb)\b[^\n]*?\s-p)[^\s-][^\s]*/g;
+const XML_SECRET = new RegExp(`(<(${KEYCH}*${NAME}${KEYCH}*)(?:\\s[^>]*)?>)[^<]+(</\\2>)`, 'giu');
+const KEY_TPL = new RegExp(`(${KEYCH}*${NAME}${KEYCH}*[ \\t]*[:=][ \\t]*\`)[^\`]*$`, 'iu');
 const CLI_USER = /(\s(?:-u|--user)\s+["']?[^\s:"']+:)[^\s"']+/g;
 const BARE_TOKEN = /(?<![A-Za-z0-9+/=_-])[A-Za-z0-9+/_-]{32,}={0,2}(?![A-Za-z0-9+/=_-])/g;
 const IDENT_VALUE = /^[A-Za-z_$][\w$.]*(?:\([^)]*\))?$/;
@@ -66,6 +70,9 @@ function redactLine(line, code) {
   let n = 0;
   let out = line;
   const hit = (/** @type {string} */ prefix) => { n += 1; return `${prefix}${REDACTED}`; };
+  out = out.replace(CLI_USER_EQ, (m, a) => { n += 1; return `${a}${REDACTED}`; });
+  out = out.replace(MYSQL_P, (m, a) => { n += 1; return `${a}${REDACTED}`; });
+  out = out.replace(XML_SECRET, (m, a, k, c) => { n += 1; return `${a}${REDACTED}${c}`; });
   out = out.replace(CLI_USER, (m, a) => { n += 1; return `${a}${REDACTED}`; });
   for (const re of [KEY_VALUE]) {
     out = out.replace(re, (m, key, val) => {
@@ -107,7 +114,7 @@ export function redact(text, options = {}) {
     }
     if (idxs.length > 1 && looksLikeSecretString(joined)) for (const k of idxs) concat.add(k);
   }
-  /** @type {null | { mode: 'next' | 'block' | 'cont', indent: number }} */
+  /** @type {null | { mode: 'next' | 'block' | 'cont' | 'tpl', indent: number }} */
   let pending = null;
   const out = lines.map((raw, li) => {
     const cr = raw.endsWith('\r') ? '\r' : '';
@@ -127,6 +134,12 @@ export function redact(text, options = {}) {
     if (pending) {
       const p = pending;
       if (!line.trim()) return raw; // blank lines keep the pending state
+      if (p.mode === 'tpl') {
+        total += 1;
+        const bt = line.indexOf('`');
+        if (bt < 0) { pending = p; return line.slice(0, indent) + REDACTED + cr; }
+        return REDACTED + line.slice(bt) + cr;
+      }
       if (p.mode === 'block') {
         if (indent > p.indent) { total += 1; return line.slice(0, indent) + REDACTED + cr; }
         pending = null;
@@ -137,6 +150,8 @@ export function redact(text, options = {}) {
         return line.slice(0, indent) + REDACTED + cr;
       }
     }
+    const kt = KEY_TPL.exec(line);
+    if (kt) { total += 1; pending = { mode: 'tpl', indent }; return line.slice(0, kt.index + kt[1].length) + REDACTED + cr; }
     const ko = KEY_ONLY.exec(line);
     if (ko) { pending = { mode: ko[2] ? 'block' : 'next', indent }; return raw; }
     const r = redactLine(line, code);

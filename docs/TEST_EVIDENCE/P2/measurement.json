@@ -1,24 +1,24 @@
 {
   "repo": {
-    "files": 217,
-    "excludedFromIndex": 7,
+    "files": 218,
+    "excludedFromIndex": 9,
     "skippedByReason": {
       "secret": 1,
       "ignored-dir": 4,
       "lockfile": 1,
       "generated": 1
     },
-    "discoverMs": 71,
-    "buildMs": 707.4,
+    "discoverMs": 18,
+    "buildMs": 755.4,
     "stats": {
-      "reparsed": 217,
+      "reparsed": 218,
       "reused": 0,
-      "redactions": 608,
-      "files": 217,
-      "symbols": 4650,
-      "edges": 283,
-      "resolvedEdges": 80,
-      "terms": 7531
+      "redactions": 644,
+      "files": 218,
+      "symbols": 4662,
+      "edges": 287,
+      "resolvedEdges": 82,
+      "terms": 7562
     },
     "note": "Targets are file paths in this repo. 'reviewer' = the independent reviewer's 12 paraphrases (seen by the builder before generic tuning: stop words, path boost, generated-bundle skip; so partly tuned-on). 'heldout' = 12 builder-written paraphrases written after tuning and run once, unseen. Neither set is independent of the builder except 'reviewer'.",
     "reviewer": {
@@ -83,11 +83,11 @@
   "small": {
     "files": 50,
     "vocabulary": "shared 20-word vocabulary + one rare term shared by ~4 files",
-    "buildMs": 1.8,
+    "buildMs": 1.9,
     "queries": 50,
     "correctTop1": 47,
     "correctInTop5": 50,
-    "avgQueryMs": 0.229,
+    "avgQueryMs": 0.258,
     "incrementalRebuildMs": 0.5,
     "incrementalReparsed": 1,
     "incrementalReused": 49
@@ -95,24 +95,24 @@
   "medium": {
     "files": 1000,
     "vocabulary": "shared 20-word vocabulary + one rare term shared by ~4 files",
-    "buildMs": 69.5,
+    "buildMs": 61.1,
     "queries": 200,
     "correctTop1": 200,
     "correctInTop5": 200,
-    "avgQueryMs": 1.715,
-    "incrementalRebuildMs": 19.6,
+    "avgQueryMs": 1.802,
+    "incrementalRebuildMs": 4.7,
     "incrementalReparsed": 1,
     "incrementalReused": 999
   },
   "large": {
     "files": 10000,
     "vocabulary": "shared 20-word vocabulary + one rare term shared by ~4 files",
-    "buildMs": 455.4,
+    "buildMs": 434.7,
     "queries": 200,
     "correctTop1": 200,
     "correctInTop5": 200,
-    "avgQueryMs": 18.611,
-    "incrementalRebuildMs": 69,
+    "avgQueryMs": 18.004,
+    "incrementalRebuildMs": 77.5,
     "incrementalReparsed": 1,
     "incrementalReused": 9999
   }

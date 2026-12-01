@@ -1,0 +1,9 @@
+variants 20 leaks 0 []
+FP redactions 2 lines same true
+[
+  '11:   passwordRegex = [REDACTED],}$/;',
+  '17: const colors = { token: [REDACTED] };'
+]
+symbols password@2,token@3,validatePassword@4,secretKey@6,tokenizer@9,PasswordService@10,sessionToken@14,colors@17,computeTotal@18
+computeTotal real 18
+repo js files 29 redactions 29 files changed 9 linecount mismatches 0

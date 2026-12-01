@@ -6,1617 +6,1629 @@ TAP version 13
 # Subtest: contracts: no DOM or browser globals
 ok 1 - contracts: no DOM or browser globals
   ---
-  duration_ms: 0.744621
+  duration_ms: 0.710311
   type: 'test'
   ...
 # Subtest: contracts: no imports outside the package (barrel discipline)
 ok 2 - contracts: no imports outside the package (barrel discipline)
   ---
-  duration_ms: 0.3209
+  duration_ms: 0.29258
   type: 'test'
   ...
 # Subtest: contracts: no V5 script imports and no Node-only APIs
 ok 3 - contracts: no V5 script imports and no Node-only APIs
   ---
-  duration_ms: 0.96146
+  duration_ms: 0.80689
   type: 'test'
   ...
 # Subtest: core: no DOM, browser or ambient globals
 ok 4 - core: no DOM, browser or ambient globals
   ---
-  duration_ms: 0.75413
+  duration_ms: 0.75468
   type: 'test'
   ...
 # Subtest: core: imports stay inside packages and use the contracts barrel
 ok 5 - core: imports stay inside packages and use the contracts barrel
   ---
-  duration_ms: 1.081991
+  duration_ms: 1.005371
   type: 'test'
   ...
 # Subtest: core: no Node built-ins (the package must run in the renderer too)
 ok 6 - core: no Node built-ins (the package must run in the renderer too)
   ---
-  duration_ms: 0.1824
+  duration_ms: 0.17958
   type: 'test'
   ...
 # Subtest: core: the barrel exports every module surface
 ok 7 - core: the barrel exports every module surface
   ---
-  duration_ms: 0.13465
+  duration_ms: 0.14669
   type: 'test'
   ...
 # Subtest: all core and feature modules register cleanly with layer and exports metadata
 ok 8 - all core and feature modules register cleanly with layer and exports metadata
   ---
-  duration_ms: 35.960754
+  duration_ms: 34.287673
   type: 'test'
   ...
 # Subtest: Forge.events handles on/once/off/emit and isolates listener exceptions
 ok 9 - Forge.events handles on/once/off/emit and isolates listener exceptions
   ---
-  duration_ms: 6.588013
+  duration_ms: 6.240733
   type: 'test'
   ...
 # Subtest: Forge.errors normalizes errors, caps ring buffer at 50, and redacts API keys
 ok 10 - Forge.errors normalizes errors, caps ring buffer at 50, and redacts API keys
   ---
-  duration_ms: 5.560302
+  duration_ms: 5.868632
   type: 'test'
   ...
 # Subtest: Forge.storage, idbPut/idbGet, and Forge.dom.downloadBlob work reliably and safely
 ok 11 - Forge.storage, idbPut/idbGet, and Forge.dom.downloadBlob work reliably and safely
   ---
-  duration_ms: 4.662822
+  duration_ms: 4.536172
   type: 'test'
   ...
 # Subtest: Forge.state synchronizes mutations and emits state events
 ok 12 - Forge.state synchronizes mutations and emits state events
   ---
-  duration_ms: 5.171022
+  duration_ms: 5.102502
   type: 'test'
   ...
 # Subtest: Forge.ui settings panels render in deterministic order without duplication across re-renders
 ok 13 - Forge.ui settings panels render in deterministic order without duplication across re-renders
   ---
-  duration_ms: 18.298067
+  duration_ms: 20.590228
   type: 'test'
   ...
 # Subtest: project-intelligence: only *-node.js adapters import Node built-ins
 ok 14 - project-intelligence: only *-node.js adapters import Node built-ins
   ---
-  duration_ms: 0.63816
+  duration_ms: 0.60448
   type: 'test'
   ...
 # Subtest: project-intelligence: no DOM globals and no V5 imports
 ok 15 - project-intelligence: no DOM globals and no V5 imports
   ---
-  duration_ms: 1.10092
+  duration_ms: 1.08829
   type: 'test'
   ...
 # Subtest: no new direct state writes outside the documented baseline
 ok 16 - no new direct state writes outside the documented baseline
   ---
-  duration_ms: 0.74991
+  duration_ms: 0.759921
   type: 'test'
   ...
 # Subtest: the baseline has no stale entries (a fixed write must update the docs)
 ok 17 - the baseline has no stale entries (a fixed write must update the docs)
   ---
-  duration_ms: 0.14531
+  duration_ms: 0.16503
   type: 'test'
   ...
 # Subtest: the migrated call sites use the shim with a declared owner
 ok 18 - the migrated call sites use the shim with a declared owner
   ---
-  duration_ms: 2.797311
+  duration_ms: 2.840981
   type: 'test'
   ...
 # Subtest: Brain Contract Validator accepts valid contracts and strictly rejects invalid, insecure, or misaligned contracts
 ok 19 - Brain Contract Validator accepts valid contracts and strictly rejects invalid, insecure, or misaligned contracts
   ---
-  duration_ms: 36.454694
+  duration_ms: 36.192044
   type: 'test'
   ...
 # Subtest: Brain Registry enforces multi-versioning, duplicate prevention, search queries, soft-disable, and storage persistence/recovery
 ok 20 - Brain Registry enforces multi-versioning, duplicate prevention, search queries, soft-disable, and storage persistence/recovery
   ---
-  duration_ms: 18.871157
+  duration_ms: 18.262077
   type: 'test'
   ...
 # Subtest: Open Architecture: registering an arbitrary new brainType and new programming language (Zig) works cleanly without core code edits
 ok 21 - Open Architecture: registering an arbitrary new brainType and new programming language (Zig) works cleanly without core code edits
   ---
-  duration_ms: 4.861682
+  duration_ms: 4.637922
   type: 'test'
   ...
 # Subtest: Brain Lifecycle enforces explicit state transitions, refuses READY on missing runtime/model, and supports pause/resume/recover/dispose
 ok 22 - Brain Lifecycle enforces explicit state transitions, refuses READY on missing runtime/model, and supports pause/resume/recover/dispose
   ---
-  duration_ms: 51.43936
+  duration_ms: 50.87935
   type: 'test'
   ...
 # Subtest: Capability System cleanly separates Declared, Verified, and Available capabilities
 ok 23 - Capability System cleanly separates Declared, Verified, and Available capabilities
   ---
-  duration_ms: 7.136313
+  duration_ms: 6.420732
   type: 'test'
   ...
 # Subtest: Model Gateway prioritizes local providers, blocks silent local->cloud fallback, handles timeout/malformed/offline failures, and never leaks secrets
 ok 24 - Model Gateway prioritizes local providers, blocks silent local->cloud fallback, handles timeout/malformed/offline failures, and never leaks secrets
   ---
-  duration_ms: 37.358765
+  duration_ms: 37.620614
   type: 'test'
   ...
 # Subtest: Model Gateway blocks automatic fallback from failed local providers to cloud/paid adapters and exposes timeout failure cleanly
 ok 25 - Model Gateway blocks automatic fallback from failed local providers to cloud/paid adapters and exposes timeout failure cleanly
   ---
-  duration_ms: 26.30649
+  duration_ms: 27.280161
   type: 'test'
   ...
 # Subtest: Brain Diagnostics, Event Bus isolation, and Authorized Project/IDE Bridge integrate cleanly without duplicate file stores
 ok 26 - Brain Diagnostics, Event Bus isolation, and Authorized Project/IDE Bridge integrate cleanly without duplicate file stores
   ---
-  duration_ms: 10.606914
+  duration_ms: 10.347164
   type: 'test'
   ...
 # Subtest: Phase 4 Concurrency: bounded FIFO task queue, cancellation, timeout deadlock prevention, and clean recovery
 ok 27 - Phase 4 Concurrency: bounded FIFO task queue, cancellation, timeout deadlock prevention, and clean recovery
   ---
-  duration_ms: 157.46712
+  duration_ms: 155.9911
   type: 'test'
   ...
 # Subtest: Phase 4 Model Gateway: real HTTP/TCP loopback server integration, capacity pooling, timeouts, and zero cloud fallback
 ok 28 - Phase 4 Model Gateway: real HTTP/TCP loopback server integration, capacity pooling, timeouts, and zero cloud fallback
   ---
-  duration_ms: 156.935951
+  duration_ms: 147.671037
   type: 'test'
   ...
 # Subtest: Phase 4 Reference Brains register cleanly with distinct identities, default-deny, and honest capability readiness
 ok 29 - Phase 4 Reference Brains register cleanly with distinct identities, default-deny, and honest capability readiness
   ---
-  duration_ms: 39.728845
+  duration_ms: 40.244595
   type: 'test'
   ...
 # Subtest: Phase 4 Isolation: blocks self/cross-brain privilege escalation, enforces pathScopes/read-only, and prevents cross-brain memory leakage
 ok 30 - Phase 4 Isolation: blocks self/cross-brain privilege escalation, enforces pathScopes/read-only, and prevents cross-brain memory leakage
   ---
-  duration_ms: 9.185344
+  duration_ms: 9.901224
   type: 'test'
   ...
 # Subtest: Phase 4 Security Resilience: prompt-injection neutralization, schema validation, malformed JSON, and brain suspension
 ok 31 - Phase 4 Security Resilience: prompt-injection neutralization, schema validation, malformed JSON, and brain suspension
   ---
-  duration_ms: 7.961683
+  duration_ms: 8.468084
   type: 'test'
   ...
 # Subtest: Phase 4 Multi-Brain Collaboration: Architect -> Frontend -> Security -> QA handoff requires user confirmation before mutating files
 ok 32 - Phase 4 Multi-Brain Collaboration: Architect -> Frontend -> Security -> QA handoff requires user confirmation before mutating files
   ---
-  duration_ms: 51.13815
+  duration_ms: 51.99511
   type: 'test'
   ...
 # Subtest: Phase 4 Integrated Brains UI: renders safely without innerHTML, reflects offline models/capabilities, requires confirms, and preserves IDE/Preview
 ok 33 - Phase 4 Integrated Brains UI: renders safely without innerHTML, reflects offline models/capabilities, requires confirms, and preserves IDE/Preview
   ---
-  duration_ms: 43.929296
+  duration_ms: 56.294231
   type: 'test'
   ...
 # Subtest: Phase 5 Factory: creates dynamic NL/manual/template brains for arbitrary unseen specialties without closed lists
 ok 34 - Phase 5 Factory: creates dynamic NL/manual/template brains for arbitrary unseen specialties without closed lists
   ---
-  duration_ms: 45.157077
+  duration_ms: 47.510859
   type: 'test'
   ...
 # Subtest: Phase 5 Factory Security: blocks invalid contracts, forbidden permissions, executable properties, prototype pollution, and secret leaks
 ok 35 - Phase 5 Factory Security: blocks invalid contracts, forbidden permissions, executable properties, prototype pollution, and secret leaks
   ---
-  duration_ms: 7.194222
+  duration_ms: 7.517613
   type: 'test'
   ...
 # Subtest: Phase 5 Model Gateway & Offline Fallback: enriches safely from real local HTTP model while blocking untrusted permissions, and falls back to manual offline
 ok 36 - Phase 5 Model Gateway & Offline Fallback: enriches safely from real local HTTP model while blocking untrusted permissions, and falls back to manual offline
   ---
-  duration_ms: 38.418955
+  duration_ms: 37.601754
   type: 'test'
   ...
 # Subtest: Phase 5 Factory UI: full safe-DOM creation, edit, cancel, approve, registry sync, templates, and IDE non-regression
 ok 37 - Phase 5 Factory UI: full safe-DOM creation, edit, cancel, approve, registry sync, templates, and IDE non-regression
   ---
-  duration_ms: 109.641113
+  duration_ms: 102.126929
   type: 'test'
   ...
 # Subtest: Phase 5 Versioning & Rollback: creates SemVer versions, compares diffs, detects sensitive changes, locks busy tasks, and rolls back cleanly
 ok 38 - Phase 5 Versioning & Rollback: creates SemVer versions, compares diffs, detects sensitive changes, locks busy tasks, and rolls back cleanly
   ---
-  duration_ms: 137.048682
+  duration_ms: 136.178113
   type: 'test'
   ...
 # Subtest: Phase 5 Import/Export & Conflicts: safely exports/imports JSON without auto-registering, blocks prototype pollution & oversized payloads
 ok 39 - Phase 5 Import/Export & Conflicts: safely exports/imports JSON without auto-registering, blocks prototype pollution & oversized payloads
   ---
-  duration_ms: 13.284195
+  duration_ms: 15.115286
   type: 'test'
   ...
 # Subtest: Phase 6: a new language and skill can be added at runtime, linked to a brain, evaluated, and used for matching without touching core
 ok 40 - Phase 6: a new language and skill can be added at runtime, linked to a brain, evaluated, and used for matching without touching core
   ---
-  duration_ms: 39.842706
+  duration_ms: 41.390386
   type: 'test'
   ...
 # Subtest: Phase 6: circular dependencies, bad ids, bad versions and unsafe packages are rejected
 ok 41 - Phase 6: circular dependencies, bad ids, bad versions and unsafe packages are rejected
   ---
-  duration_ms: 6.632262
+  duration_ms: 7.399673
   type: 'test'
   ...
 # Subtest: Phase 6: skills and evidence persist and restore; export then import round-trips
 ok 42 - Phase 6: skills and evidence persist and restore; export then import round-trips
   ---
-  duration_ms: 5.564943
+  duration_ms: 6.044243
   type: 'test'
   ...
 # Subtest: Permission Guard enforces default-deny, blocks self/cross-brain escalation, blocks path traversal, blocks OS exec, and requires delete confirmation
 ok 43 - Permission Guard enforces default-deny, blocks self/cross-brain escalation, blocks path traversal, blocks OS exec, and requires delete confirmation
   ---
-  duration_ms: 38.032525
+  duration_ms: 34.839024
   type: 'test'
   ...
 # Subtest: Brain Memory enforces 5 isolated scopes, cross-brain leakage prevention, opt-in authorized sharing, retention eviction, integrity checks, and secret redaction
 ok 44 - Brain Memory enforces 5 isolated scopes, cross-brain leakage prevention, opt-in authorized sharing, retention eviction, integrity checks, and secret redaction
   ---
-  duration_ms: 8.252033
+  duration_ms: 7.516613
   type: 'test'
   ...
 # Subtest: Brain Memory detects storage integrity tampering and resets safely without crashing
 ok 45 - Brain Memory detects storage integrity tampering and resets safely without crashing
   ---
-  duration_ms: 5.957142
+  duration_ms: 5.587752
   type: 'test'
   ...
 # Subtest: Skills UI: browse, register (cancel + confirm), detail, no innerHTML
 ok 46 - Skills UI: browse, register (cancel + confirm), detail, no innerHTML
   ---
-  duration_ms: 50.965009
+  duration_ms: 42.838917
   type: 'test'
   ...
 # Subtest: Skills UI: dependency cycle is refused in the UI
 ok 47 - Skills UI: dependency cycle is refused in the UI
   ---
-  duration_ms: 10.865254
+  duration_ms: 12.450765
   type: 'test'
   ...
 # Subtest: Skills UI: lab test runs against a connected adapter and counts evidence
 ok 48 - Skills UI: lab test runs against a connected adapter and counts evidence
   ---
-  duration_ms: 308.587118
+  duration_ms: 307.489938
   type: 'test'
   ...
 # Subtest: Skills UI: lab refuses to run without a connected model and records nothing
 ok 49 - Skills UI: lab refuses to run without a connected model and records nothing
   ---
-  duration_ms: 207.10542
+  duration_ms: 208.96243
   type: 'test'
   ...
 # Subtest: Skills UI: export then import review then confirm; kill switch hides the tab
 ok 50 - Skills UI: export then import review then confirm; kill switch hides the tab
   ---
-  duration_ms: 12.634835
+  duration_ms: 15.218616
   type: 'test'
   ...
 # Subtest: parseTasks: parses "- [ ] T<n>:" checklist lines only
 ok 51 - parseTasks: parses "- [ ] T<n>:" checklist lines only
   ---
-  duration_ms: 3.826311
+  duration_ms: 4.222522
   type: 'test'
   ...
 # Subtest: words: lowercase unicode tokens of 3+ chars
 ok 52 - words: lowercase unicode tokens of 3+ chars
   ---
-  duration_ms: 1.622891
+  duration_ms: 1.661071
   type: 'test'
   ...
 # Subtest: relevance: path > symbol > content weighting, entry bonus, empty query
 ok 53 - relevance: path > symbol > content weighting, entry bonus, empty query
   ---
-  duration_ms: 0.91493
+  duration_ms: 1.05157
   type: 'test'
   ...
 # Subtest: repoMap: respects MAP_BUDGET, omits zero-relevance files, marks truncation
 ok 54 - repoMap: respects MAP_BUDGET, omits zero-relevance files, marks truncation
   ---
-  duration_ms: 1.958331
+  duration_ms: 2.416631
   type: 'test'
   ...
 # Subtest: repoMap: no relevant file still includes best candidate truncated
 ok 55 - repoMap: no relevant file still includes best candidate truncated
   ---
-  duration_ms: 0.70696
+  duration_ms: 0.72875
   type: 'test'
   ...
 # Subtest: cheapFirst: local models (ollama/lmstudio) sort before cloud, then weaker first
 ok 56 - cheapFirst: local models (ollama/lmstudio) sort before cloud, then weaker first
   ---
-  duration_ms: 0.909471
+  duration_ms: 0.942971
   type: 'test'
   ...
 # Subtest: strength: size/name heuristics score big models higher
 ok 57 - strength: size/name heuristics score big models higher
   ---
-  duration_ms: 0.59567
+  duration_ms: 0.6264
   type: 'test'
   ...
 # Subtest: recentlyBad: 3+ streak within 30min is bad, old or low streak is not
 ok 58 - recentlyBad: 3+ streak within 30min is bad, old or low streak is not
   ---
-  duration_ms: 0.66566
+  duration_ms: 0.73727
   type: 'test'
   ...
 # Subtest: bus: creates Forge namespace with version and contracts
 ok 59 - bus: creates Forge namespace with version and contracts
   ---
-  duration_ms: 1.19848
+  duration_ms: 1.308431
   type: 'test'
   ...
 # Subtest: bus: events on/emit/once/off contract
 ok 60 - bus: events on/emit/once/off contract
   ---
-  duration_ms: 1.47791
+  duration_ms: 1.6434
   type: 'test'
   ...
 # Subtest: bus: normalizeError wraps plain errors with fallback code and cause
 ok 61 - bus: normalizeError wraps plain errors with fallback code and cause
   ---
-  duration_ms: 0.46863
+  duration_ms: 0.502731
   type: 'test'
   ...
 # Subtest: bus: normalizeError preserves ForgeError instances unchanged
 ok 62 - bus: normalizeError preserves ForgeError instances unchanged
   ---
-  duration_ms: 0.45737
+  duration_ms: 0.46444
   type: 'test'
   ...
 # Subtest: bus: normalizeError copies status/retryAfter/text dynamically (guarded)
 ok 63 - bus: normalizeError copies status/retryAfter/text dynamically (guarded)
   ---
-  duration_ms: 0.415611
+  duration_ms: 0.44607
   type: 'test'
   ...
 # Subtest: bus: AbortError maps to code ABORTED
 ok 64 - bus: AbortError maps to code ABORTED
   ---
-  duration_ms: 0.39267
+  duration_ms: 0.40799
   type: 'test'
   ...
 # Subtest: storage: readJson/writeJson round trip and corrupt fallback
 ok 65 - storage: readJson/writeJson round trip and corrupt fallback
   ---
-  duration_ms: 1.16521
+  duration_ms: 1.273671
   type: 'test'
   ...
 # Subtest: storage: readText/writeText round trip with default
 ok 66 - storage: readText/writeText round trip with default
   ---
-  duration_ms: 0.58484
+  duration_ms: 0.58338
   type: 'test'
   ...
 # Subtest: facade installs on the live V5 namespace and satisfies the whole contract
 ok 67 - facade installs on the live V5 namespace and satisfies the whole contract
   ---
-  duration_ms: 27.691861
+  duration_ms: 28.012781
   type: 'test'
   ...
 # Subtest: facade state namespace is read-only: the only write path is ownedState
 ok 68 - facade state namespace is read-only: the only write path is ownedState
   ---
-  duration_ms: 6.641342
+  duration_ms: 8.191323
   type: 'test'
   ...
 # Subtest: facade delegates: events, modules, state and security match V5 directly
 ok 69 - facade delegates: events, modules, state and security match V5 directly
   ---
-  duration_ms: 5.172122
+  duration_ms: 5.672322
   type: 'test'
   ...
 # Subtest: facade normalizes a real V5 sync failure into ForgeError, message and cause kept
 ok 70 - facade normalizes a real V5 sync failure into ForgeError, message and cause kept
   ---
-  duration_ms: 4.152352
+  duration_ms: 4.415802
   type: 'test'
   ...
 # Subtest: facade normalizes a real V5 async rejection into ForgeError
 ok 71 - facade normalizes a real V5 async rejection into ForgeError
   ---
-  duration_ms: 5.088452
+  duration_ms: 5.684742
   type: 'test'
   ...
 # Subtest: facade namespace fallback codes: ai -> MODEL_FAILED, storage -> STORAGE_FAILED
 ok 72 - facade namespace fallback codes: ai -> MODEL_FAILED, storage -> STORAGE_FAILED
   ---
-  duration_ms: 0.37912
+  duration_ms: 0.37352
   type: 'test'
   ...
 # Subtest: facade keeps a V6 code thrown by V5 code instead of the namespace fallback
 ok 73 - facade keeps a V6 code thrown by V5 code instead of the namespace fallback
   ---
-  duration_ms: 0.16291
+  duration_ms: 0.18004
   type: 'test'
   ...
 # Subtest: facade preserves `this` binding of the V5 namespace object
 ok 74 - facade preserves `this` binding of the V5 namespace object
   ---
-  duration_ms: 0.20825
+  duration_ms: 0.207071
   type: 'test'
   ...
 # Subtest: cancellation is boundary-only: an aborted view never calls V5
 ok 75 - cancellation is boundary-only: an aborted view never calls V5
   ---
-  duration_ms: 0.497221
+  duration_ms: 0.47748
   type: 'test'
   ...
 # Subtest: scopes are views: overlapping async runs keep their own correlation id and signal
 ok 76 - scopes are views: overlapping async runs keep their own correlation id and signal
   ---
-  duration_ms: 30.627771
+  duration_ms: 31.280072
   type: 'test'
   ...
 # Subtest: a root-view call still runs inside a cancelled scope
 ok 77 - a root-view call still runs inside a cancelled scope
   ---
-  duration_ms: 0.570711
+  duration_ms: 0.62124
   type: 'test'
   ...
 # Subtest: child views inherit the correlation id but never the signal
 ok 78 - child views inherit the correlation id but never the signal
   ---
-  duration_ms: 0.30156
+  duration_ms: 0.25518
   type: 'test'
   ...
 # Subtest: facade redefinition guard: a replaced V5 function is reported and blocks assertIntact
 ok 79 - facade redefinition guard: a replaced V5 function is reported and blocks assertIntact
   ---
-  duration_ms: 6.385392
+  duration_ms: 6.487253
   type: 'test'
   ...
 # Subtest: facade install fails closed on a missing V5 method and on double install
 ok 80 - facade install fails closed on a missing V5 method and on double install
   ---
-  duration_ms: 0.28694
+  duration_ms: 0.28054
   type: 'test'
   ...
 # Subtest: the boundary cannot be replaced or deleted once installed
 ok 81 - the boundary cannot be replaced or deleted once installed
   ---
-  duration_ms: 0.22496
+  duration_ms: 0.23459
   type: 'test'
   ...
 # Subtest: facade.call dispatches contract paths only
 ok 82 - facade.call dispatches contract paths only
   ---
-  duration_ms: 6.611933
+  duration_ms: 5.918522
   type: 'test'
   ...
 # Subtest: facade registry: services resolve to the facade groups and can be sealed
 ok 83 - facade registry: services resolve to the facade groups and can be sealed
   ---
-  duration_ms: 8.908683
+  duration_ms: 8.726194
   type: 'test'
   ...
 # Subtest: facade logs every call with outcome and duration
 ok 84 - facade logs every call with outcome and duration
   ---
-  duration_ms: 0.241351
+  duration_ms: 0.27837
   type: 'test'
   ...
 # Subtest: per-module owned handles: each owner writes only the keys it may write
 ok 85 - per-module owned handles: each owner writes only the keys it may write
   ---
-  duration_ms: 0.5853
+  duration_ms: 0.63797
   type: 'test'
   ...
 # Subtest: relKey: POSIX absolute path in a forge-ai folder
 ok 86 - relKey: POSIX absolute path in a forge-ai folder
   ---
-  duration_ms: 0.609861
+  duration_ms: 0.57792
   type: 'test'
   ...
 # Subtest: relKey: arbitrary folder name (NOT forge-ai)
 ok 87 - relKey: arbitrary folder name (NOT forge-ai)
   ---
-  duration_ms: 0.1352
+  duration_ms: 0.127811
   type: 'test'
   ...
 # Subtest: relKey: Windows absolute path with backslashes
 ok 88 - relKey: Windows absolute path with backslashes
   ---
-  duration_ms: 0.07313
+  duration_ms: 0.08311
   type: 'test'
   ...
 # Subtest: relKey: Windows cwd, forward-slash file path (ESLint mixed output)
 ok 89 - relKey: Windows cwd, forward-slash file path (ESLint mixed output)
   ---
-  duration_ms: 0.06727
+  duration_ms: 0.06759
   type: 'test'
   ...
 # Subtest: findingKey: stable, forward-slashed, first line only
 ok 90 - findingKey: stable, forward-slashed, first line only
   ---
-  duration_ms: 0.16613
+  duration_ms: 0.14757
   type: 'test'
   ...
 # Subtest: state: setFiles sanitizes and emits files:changed
 ok 91 - state: setFiles sanitizes and emits files:changed
   ---
-  duration_ms: 2.541861
+  duration_ms: 2.184011
   type: 'test'
   ...
 # Subtest: state: setMem redacts secrets before storing
 ok 92 - state: setMem redacts secrets before storing
   ---
-  duration_ms: 1.01126
+  duration_ms: 0.95994
   type: 'test'
   ...
 # Subtest: state: setBusy coerces boolean and emits ui:busy
 ok 93 - state: setBusy coerces boolean and emits ui:busy
   ---
-  duration_ms: 0.939391
+  duration_ms: 0.87878
   type: 'test'
   ...
 # Subtest: state: getSummary counts collections
 ok 94 - state: getSummary counts collections
   ---
-  duration_ms: 0.65637
+  duration_ms: 0.583431
   type: 'test'
   ...
 # Subtest: gate: staticErrs flags invalid JSON and broken JS, passes clean files
 ok 95 - gate: staticErrs flags invalid JSON and broken JS, passes clean files
   ---
-  duration_ms: 1.102911
+  duration_ms: 1.02606
   type: 'test'
   ...
 # Subtest: gate: buildGateSnapshot merges over base and drops UNSAFE_KEYS paths
 ok 96 - gate: buildGateSnapshot merges over base and drops UNSAFE_KEYS paths
   ---
-  duration_ms: 1.40969
+  duration_ms: 1.264411
   type: 'test'
   ...
 # Subtest: the shipped app installs forge.v6 at startup
 ok 97 - the shipped app installs forge.v6 at startup
   ---
-  duration_ms: 37.199594
+  duration_ms: 34.550393
   type: 'test'
   ...
 # Subtest: the committed bundle matches the ESM core (no stale build)
 ok 98 - the committed bundle matches the ESM core (no stale build)
   ---
-  duration_ms: 7.339512
+  duration_ms: 5.931073
   type: 'test'
   ...
 # Subtest: every real V5 state key has exactly one declared owner
 ok 99 - every real V5 state key has exactly one declared owner
   ---
-  duration_ms: 6.085553
+  duration_ms: 4.971742
   type: 'test'
   ...
 # Subtest: a real IDE file save goes through the gated owned-state path
 ok 100 - a real IDE file save goes through the gated owned-state path
   ---
-  duration_ms: 8.946373
+  duration_ms: 7.544283
   type: 'test'
   ...
 # Subtest: a write the facade owner does not own is refused and never reaches V5
 ok 101 - a write the facade owner does not own is refused and never reaches V5
   ---
-  duration_ms: 4.794522
+  duration_ms: 4.126731
   type: 'test'
   ...
 # Subtest: the shipped shim writes busy and mem through the gated handles
 ok 102 - the shipped shim writes busy and mem through the gated handles
   ---
-  duration_ms: 6.087582
+  duration_ms: 5.161422
   type: 'test'
   ...
 # Subtest: kill switch: FORGE_V6_DISABLE keeps the facade out and V5 running
 ok 103 - kill switch: FORGE_V6_DISABLE keeps the facade out and V5 running
   ---
-  duration_ms: 5.390073
+  duration_ms: 4.874112
   type: 'test'
   ...
 # Subtest: Compatibility: Discuss, Architect, Build, and Spec modes work without console/runtime errors
 ok 104 - Compatibility: Discuss, Architect, Build, and Spec modes work without console/runtime errors
   ---
-  duration_ms: 59.945403
+  duration_ms: 56.554412
   type: 'test'
   ...
 # Subtest: Compatibility: runPy writes only passed fileMap without mutating global files, and Ollama works without an API key
 ok 105 - Compatibility: runPy writes only passed fileMap without mutating global files, and Ollama works without an API key
   ---
-  duration_ms: 5.618753
+  duration_ms: 5.079702
   type: 'test'
   ...
 # Subtest: API_CONTRACTS.md documents every error code
 ok 106 - API_CONTRACTS.md documents every error code
   ---
-  duration_ms: 0.53372
+  duration_ms: 0.47623
   type: 'test'
   ...
 # Subtest: API_CONTRACTS.md documents every event name
 ok 107 - API_CONTRACTS.md documents every event name
   ---
-  duration_ms: 0.10088
+  duration_ms: 0.1094
   type: 'test'
   ...
 # Subtest: API_CONTRACTS.md documents every facade namespace and method
 ok 108 - API_CONTRACTS.md documents every facade namespace and method
   ---
-  duration_ms: 0.32159
+  duration_ms: 0.30658
   type: 'test'
   ...
 # Subtest: API_CONTRACTS.md documents every owned state key
 ok 109 - API_CONTRACTS.md documents every owned state key
   ---
-  duration_ms: 0.10687
+  duration_ms: 0.10216
   type: 'test'
   ...
 # Subtest: API_CONTRACTS.md DTO field lists match the factories
 ok 110 - API_CONTRACTS.md DTO field lists match the factories
   ---
-  duration_ms: 0.62353
+  duration_ms: 0.592101
   type: 'test'
   ...
 # Subtest: API_CONTRACTS.md states the dispatch gating signature and the arg-validation requirement
 ok 111 - API_CONTRACTS.md states the dispatch gating signature and the arg-validation requirement
   ---
-  duration_ms: 0.11825
+  duration_ms: 0.13598
   type: 'test'
   ...
 # Subtest: errors: ForgeError keeps code/message/correlationId
 ok 112 - errors: ForgeError keeps code/message/correlationId
   ---
-  duration_ms: 0.99042
+  duration_ms: 0.90319
   type: 'test'
   ...
 # Subtest: errors: plain Error and non-Error normalize without throwing
 ok 113 - errors: plain Error and non-Error normalize without throwing
   ---
-  duration_ms: 0.1395
+  duration_ms: 0.14453
   type: 'test'
   ...
 # Subtest: errors: isErrorCode
 ok 114 - errors: isErrorCode
   ---
-  duration_ms: 0.08601
+  duration_ms: 0.06298
   type: 'test'
   ...
 # Subtest: project DTO: valid, invalid id, missing fields
 ok 115 - project DTO: valid, invalid id, missing fields
   ---
-  duration_ms: 0.31425
+  duration_ms: 0.29324
   type: 'test'
   ...
 # Subtest: spec DTO: requires non-empty acceptance strings
 ok 116 - spec DTO: requires non-empty acceptance strings
   ---
-  duration_ms: 0.15413
+  duration_ms: 0.14114
   type: 'test'
   ...
 # Subtest: plan DTO: acyclic plan passes
 ok 117 - plan DTO: acyclic plan passes
   ---
-  duration_ms: 0.21057
+  duration_ms: 0.20052
   type: 'test'
   ...
 # Subtest: plan DTO: cycles and missing deps are rejected (ADR-004 DAG)
 ok 118 - plan DTO: cycles and missing deps are rejected (ADR-004 DAG)
   ---
-  duration_ms: 0.14992
+  duration_ms: 0.16233
   type: 'test'
   ...
 # Subtest: plan DTO: duplicate task ids rejected
 ok 119 - plan DTO: duplicate task ids rejected
   ---
-  duration_ms: 0.13166
+  duration_ms: 0.10725
   type: 'test'
   ...
 # Subtest: task DTO: state must be a known state
 ok 120 - task DTO: state must be a known state
   ---
-  duration_ms: 0.23126
+  duration_ms: 0.22177
   type: 'test'
   ...
 # Subtest: events: known event with valid payload passes, unknown fails
 ok 121 - events: known event with valid payload passes, unknown fails
   ---
-  duration_ms: 0.26219
+  duration_ms: 0.2569
   type: 'test'
   ...
 # Subtest: tool schema: shape and arg validation
 ok 122 - tool schema: shape and arg validation
   ---
-  duration_ms: 0.17413
+  duration_ms: 0.16745
   type: 'test'
   ...
 # Subtest: tool dispatch gating (ADR-002/006): exec needs isolation, network blocked, write needs approval
 ok 123 - tool dispatch gating (ADR-002/006): exec needs isolation, network blocked, write needs approval
   ---
-  duration_ms: 0.09024
+  duration_ms: 0.09798
   type: 'test'
   ...
 # Subtest: plan and task ids are validated like project and spec ids
 ok 124 - plan and task ids are validated like project and spec ids
   ---
-  duration_ms: 0.08104
+  duration_ms: 0.0733
   type: 'test'
   ...
 # Subtest: dispatchBlockers gates by risk class only; arguments must be validated separately
 ok 125 - dispatchBlockers gates by risk class only; arguments must be validated separately
   ---
-  duration_ms: 0.06276
+  duration_ms: 0.05155
   type: 'test'
   ...
 # Subtest: registry: lazy singleton, resolved once, deps resolved first
 ok 126 - registry: lazy singleton, resolved once, deps resolved first
   ---
-  duration_ms: 1.112281
+  duration_ms: 1.20839
   type: 'test'
   ...
 # Subtest: registry: singleton:false re-invokes the factory each resolve
 ok 127 - registry: singleton:false re-invokes the factory each resolve
   ---
-  duration_ms: 0.15661
+  duration_ms: 0.20098
   type: 'test'
   ...
 # Subtest: registry: unknown token -> E_NOT_FOUND, duplicate -> E_CONFLICT
 ok 128 - registry: unknown token -> E_NOT_FOUND, duplicate -> E_CONFLICT
   ---
-  duration_ms: 0.16015
+  duration_ms: 0.17276
   type: 'test'
   ...
 # Subtest: registry: dependency cycle is refused with the cycle path
 ok 129 - registry: dependency cycle is refused with the cycle path
   ---
-  duration_ms: 0.10399
+  duration_ms: 0.11809
   type: 'test'
   ...
 # Subtest: registry: invalid tokens and non-function factories -> E_CONTRACT_INVALID
 ok 130 - registry: invalid tokens and non-function factories -> E_CONTRACT_INVALID
   ---
-  duration_ms: 0.1019
+  duration_ms: 0.10992
   type: 'test'
   ...
 # Subtest: registry: seal freezes the service set but not resolution
 ok 131 - registry: seal freezes the service set but not resolution
   ---
-  duration_ms: 0.18421
+  duration_ms: 0.20848
   type: 'test'
   ...
 # Subtest: registry: a failing factory marks FAILED and rethrows the original
 ok 132 - registry: a failing factory marks FAILED and rethrows the original
   ---
-  duration_ms: 0.27472
+  duration_ms: 0.274511
   type: 'test'
   ...
 # Subtest: registry: reset drops singletons but keeps registrations
 ok 133 - registry: reset drops singletons but keeps registrations
   ---
-  duration_ms: 0.17102
+  duration_ms: 0.16724
   type: 'test'
   ...
 # Subtest: registry: describe() is a frozen snapshot
 ok 134 - registry: describe() is a frozen snapshot
   ---
-  duration_ms: 0.21687
+  duration_ms: 0.24097
   type: 'test'
   ...
 # Subtest: ownership: declares one owner per key and refuses double declaration
 ok 135 - ownership: declares one owner per key and refuses double declaration
   ---
-  duration_ms: 1.02753
+  duration_ms: 1.06878
   type: 'test'
   ...
 # Subtest: ownership: a foreign write is E_POLICY_DENIED with the real owner
 ok 136 - ownership: a foreign write is E_POLICY_DENIED with the real owner
   ---
-  duration_ms: 0.16575
+  duration_ms: 0.1545
   type: 'test'
   ...
 # Subtest: ownership: an unowned key is denied, not silently accepted
 ok 137 - ownership: an unowned key is denied, not silently accepted
   ---
-  duration_ms: 0.08623
+  duration_ms: 0.06992
   type: 'test'
   ...
 # Subtest: owned state: reads pass through, writes are gated on the V5 namespace
 ok 138 - owned state: reads pass through, writes are gated on the V5 namespace
   ---
-  duration_ms: 0.24611
+  duration_ms: 0.23122
   type: 'test'
   ...
 # Subtest: owned state: missing V5 methods fail closed at construction
 ok 139 - owned state: missing V5 methods fail closed at construction
   ---
-  duration_ms: 0.1685
+  duration_ms: 0.17346
   type: 'test'
   ...
 # Subtest: ownership: an explicit writer allowlist admits a declared module and refuses others
 ok 140 - ownership: an explicit writer allowlist admits a declared module and refuses others
   ---
-  duration_ms: 0.16675
+  duration_ms: 0.159111
   type: 'test'
   ...
 # Subtest: ownership: a writer allowlist for an unknown key is a contract error
 ok 141 - ownership: a writer allowlist for an unknown key is a contract error
   ---
-  duration_ms: 0.077161
+  duration_ms: 0.08016
   type: 'test'
   ...
 # Subtest: owned state: setBusy is gated on the ui key it actually writes
 ok 142 - owned state: setBusy is gated on the ui key it actually writes
   ---
-  duration_ms: 0.12635
+  duration_ms: 0.12268
   type: 'test'
   ...
 # Subtest: IDE modules register cleanly and detect all 7 required languages
 ok 143 - IDE modules register cleanly and detect all 7 required languages
   ---
-  duration_ms: 35.483514
+  duration_ms: 40.348005
   type: 'test'
   ...
 # Subtest: IDE opens files, switches tabs, preserves cursor/viewState, tracks unsaved changes, prevents data loss, and saves
 ok 144 - IDE opens files, switches tabs, preserves cursor/viewState, tracks unsaved changes, prevents data loss, and saves
   ---
-  duration_ms: 8.997414
+  duration_ms: 10.957924
   type: 'test'
   ...
 # Subtest: File Explorer CRUD: create file/folder, rename file/folder, reject unsafe paths, and delete only after confirmation
 ok 145 - File Explorer CRUD: create file/folder, rename file/folder, reject unsafe paths, and delete only after confirmation
   ---
-  duration_ms: 7.020572
+  duration_ms: 8.533304
   type: 'test'
   ...
 # Subtest: Project Search & Replace finds file/line matches and replaces all only after user confirmation
 ok 146 - Project Search & Replace finds file/line matches and replaces all only after user confirmation
   ---
-  duration_ms: 6.745363
+  duration_ms: 8.217183
   type: 'test'
   ...
 # Subtest: Diagnostics engine aggregates real static, Monaco, and runtime errors, navigates to line, and syncs Preview securely
 ok 147 - Diagnostics engine aggregates real static, Monaco, and runtime errors, navigates to line, and syncs Preview securely
   ---
-  duration_ms: 8.458353
+  duration_ms: 9.676304
   type: 'test'
   ...
 # Subtest: mode: planning stays planning
 ok 148 - mode: planning stays planning
   ---
-  duration_ms: 2.807501
+  duration_ms: 3.075371
   type: 'test'
   ...
 # Subtest: mode: start writing code switches to build (English + Arabic)
 ok 149 - mode: start writing code switches to build (English + Arabic)
   ---
-  duration_ms: 0.15813
+  duration_ms: 0.18574
   type: 'test'
   ...
 # Subtest: mode: do not write code yet wins over build words
 ok 150 - mode: do not write code yet wins over build words
   ---
-  duration_ms: 0.11012
+  duration_ms: 0.11216
   type: 'test'
   ...
 # Subtest: mode: yes after "want to start building?" builds; yes alone does not
 ok 151 - mode: yes after "want to start building?" builds; yes alone does not
   ---
-  duration_ms: 0.26512
+  duration_ms: 0.26077
   type: 'test'
   ...
 # Subtest: mode: after files exist, a fix request stays in build; architect asked by name
 ok 152 - mode: after files exist, a fix request stays in build; architect asked by name
   ---
-  duration_ms: 0.25282
+  duration_ms: 0.12915
   type: 'test'
   ...
 # Subtest: mode: manual spec mode is never changed
 ok 153 - mode: manual spec mode is never changed
   ---
-  duration_ms: 0.05766
+  duration_ms: 0.05472
   type: 'test'
   ...
 # Subtest: reply: proper file block stays
 ok 154 - reply: proper file block stays
   ---
-  duration_ms: 0.785981
+  duration_ms: 0.8136
   type: 'test'
   ...
 # Subtest: reply: plain code box with file name in a comment or above becomes a file
 ok 155 - reply: plain code box with file name in a comment or above becomes a file
   ---
-  duration_ms: 0.6007
+  duration_ms: 0.631391
   type: 'test'
   ...
 # Subtest: reply: plain code box with no name is reported, not guessed into the project
 ok 156 - reply: plain code box with no name is reported, not guessed into the project
   ---
-  duration_ms: 0.50833
+  duration_ms: 0.48834
   type: 'test'
   ...
 # Subtest: reply: cut-off last file is closed and flagged, earlier files kept
 ok 157 - reply: cut-off last file is closed and flagged, earlier files kept
   ---
-  duration_ms: 0.38198
+  duration_ms: 0.37284
   type: 'test'
   ...
 # Subtest: reply: normalizing twice changes nothing more
 ok 158 - reply: normalizing twice changes nothing more
   ---
-  duration_ms: 0.16469
+  duration_ms: 0.16695
   type: 'test'
   ...
 # Subtest: four templates exist and every file is non-empty, no stock images or downloads inside
 ok 159 - four templates exist and every file is non-empty, no stock images or downloads inside
   ---
-  duration_ms: 3.426131
+  duration_ms: 3.735781
   type: 'test'
   ...
 # Subtest: web-canvas: game.js parses and index.html loads it
 ok 160 - web-canvas: game.js parses and index.html loads it
   ---
-  duration_ms: 15.275066
+  duration_ms: 19.515968
   type: 'test'
   ...
 # Subtest: godot-2d: project file, scene reference and script are consistent; scripts use tabs only
 ok 161 - godot-2d: project file, scene reference and script are consistent; scripts use tabs only
   ---
-  duration_ms: 1.160891
+  duration_ms: 1.51188
   type: 'test'
   ...
 # Subtest: pygame: compiles, and the game logic passes its own tests (with a small stand-in for pygame)
 ok 162 - pygame: compiles, and the game logic passes its own tests (with a small stand-in for pygame)
   ---
-  duration_ms: 55.621021
+  duration_ms: 56.493462
   type: 'test'
   ...
 # Subtest: cpp-cmake: configures, builds with warnings on, test passes, game plays from piped input
 ok 163 - cpp-cmake: configures, builds with warnings on, test passes, game plays from piped input
   ---
-  duration_ms: 709.093303
+  duration_ms: 615.901297
   type: 'test'
   ...
 # Subtest: sprites and palettes: deterministic, valid, no scripts, bad input refused
 ok 164 - sprites and palettes: deterministic, valid, no scripts, bad input refused
   ---
-  duration_ms: 2.305941
+  duration_ms: 1.905511
   type: 'test'
   ...
 # Subtest: scaffold writes every file through the helper, refuses bad names and unknown templates
 ok 165 - scaffold writes every file through the helper, refuses bad names and unknown templates
   ---
-  duration_ms: 1.70465
+  duration_ms: 1.42238
   type: 'test'
   ...
 # Subtest: verify picks real checks for the folder and reports the real output
 ok 166 - verify picks real checks for the folder and reports the real output
   ---
-  duration_ms: 0.914801
+  duration_ms: 0.852721
   type: 'test'
   ...
 # Subtest: \#4 unsafe file paths are removed, safe ones stay
 ok 167 - \#4 unsafe file paths are removed, safe ones stay
   ---
-  duration_ms: 1.109461
+  duration_ms: 1.08603
   type: 'test'
   ...
 # Subtest: \#2 only real localhost counts as local
 ok 168 - \#2 only real localhost counts as local
   ---
-  duration_ms: 0.29157
+  duration_ms: 0.37688
   type: 'test'
   ...
 # Subtest: \#5 Gemini key moves out of the URL
 ok 169 - \#5 Gemini key moves out of the URL
   ---
-  duration_ms: 0.24617
+  duration_ms: 0.23067
   type: 'test'
   ...
 # Subtest: \#6 CSP meta goes in once, at the top of head
 ok 170 - \#6 CSP meta goes in once, at the top of head
   ---
-  duration_ms: 0.26693
+  duration_ms: 0.2685
   type: 'test'
   ...
 # Subtest: \#7 limits skip big or too many files; diff reports changes
 ok 171 - \#7 limits skip big or too many files; diff reports changes
   ---
-  duration_ms: 0.69712
+  duration_ms: 0.709161
   type: 'test'
   ...
 # Subtest: \#3 vendored JSZip is the exact file jsDelivr publishes for 3.10.1
 ok 172 - \#3 vendored JSZip is the exact file jsDelivr publishes for 3.10.1
   ---
-  duration_ms: 1.817271
+  duration_ms: 0.51452
   type: 'test'
   ...
 # Subtest: registry: bad tools are rejected, kill switches work at all three levels
 ok 173 - registry: bad tools are rejected, kill switches work at all three levels
   ---
-  duration_ms: 3.295211
+  duration_ms: 3.084911
   type: 'test'
   ...
 # Subtest: registry: tools that need the helper do not run without it
 ok 174 - registry: tools that need the helper do not run without it
   ---
-  duration_ms: 1.720551
+  duration_ms: 1.63751
   type: 'test'
   ...
 # Subtest: registry: counts, tiers, every tool has a group/risk and a unique id
 ok 175 - registry: counts, tiers, every tool has a group/risk and a unique id
   ---
-  duration_ms: 1.76533
+  duration_ms: 1.606711
   type: 'test'
   ...
 # Subtest: select: plain rules pick relevant tools, no helper tools when not connected
 ok 176 - select: plain rules pick relevant tools, no helper tools when not connected
   ---
-  duration_ms: 1.171601
+  duration_ms: 1.14936
   type: 'test'
   ...
 # Subtest: agent: parse tool blocks, cap calls, bad JSON becomes an error, results are labelled as data
 ok 177 - agent: parse tool blocks, cap calls, bad JSON becomes an error, results are labelled as data
   ---
-  duration_ms: 1.07876
+  duration_ms: 1.037671
   type: 'test'
   ...
 # Subtest: agent: ask mode blocks write and run tools, act mode allows them
 ok 178 - agent: ask mode blocks write and run tools, act mode allows them
   ---
-  duration_ms: 6.570023
+  duration_ms: 5.736612
   type: 'test'
   ...
 # Subtest: web tools: util.hash, json, diff, regex, base64 work; bad input is rejected
 ok 179 - web tools: util.hash, json, diff, regex, base64 work; bad input is rejected
   ---
-  duration_ms: 3.546281
+  duration_ms: 3.809691
   type: 'test'
   ...
 # Subtest: web tools: network tools only call the expected hosts and refuse unsafe input
 ok 180 - web tools: network tools only call the expected hosts and refuse unsafe input
   ---
-  duration_ms: 1.844311
+  duration_ms: 1.773031
   type: 'test'
   ...
 # Subtest: helper tools: arguments are checked, dash-leading values are refused, commands go to the helper
 ok 181 - helper tools: arguments are checked, dash-leading values are refused, commands go to the helper
   ---
-  duration_ms: 1.659491
+  duration_ms: 1.564731
   type: 'test'
   ...
 # Subtest: helper client: only localhost or your ts.net address is accepted
 ok 182 - helper client: only localhost or your ts.net address is accepted
   ---
-  duration_ms: 1.9752
+  duration_ms: 1.76874
   type: 'test'
   ...
 # Subtest: roles: plan picks the right specialists and real checks; kill switches remove roles
 ok 183 - roles: plan picks the right specialists and real checks; kill switches remove roles
   ---
-  duration_ms: 1.972071
+  duration_ms: 1.897791
   type: 'test'
   ...
 # Subtest: roles: orchestrator runs steps in order, uses real tool output as review evidence, stops tool loops
 ok 184 - roles: orchestrator runs steps in order, uses real tool output as review evidence, stops tool loops
   ---
-  duration_ms: 1.359481
+  duration_ms: 1.287691
   type: 'test'
   ...
 # Subtest: a file whose name starts with two dots is readable (it is not a parent-folder escape)
 ok 185 - a file whose name starts with two dots is readable (it is not a parent-folder escape)
   ---
-  duration_ms: 47.618779
+  duration_ms: 43.761806
   type: 'test'
   ...
 # Subtest: writing inside .git is blocked; ordinary writes still work
 ok 186 - writing inside .git is blocked; ordinary writes still work
   ---
-  duration_ms: 27.64391
+  duration_ms: 20.913258
   type: 'test'
   ...
 # Subtest: command arguments: backslash/UNC paths and --option=/path values outside the folder are refused
 ok 187 - command arguments: backslash/UNC paths and --option=/path values outside the folder are refused
   ---
-  duration_ms: 226.499008
+  duration_ms: 241.231822
   type: 'test'
   ...
 # Subtest: log: a secret-looking field never makes the whole log line disappear
 ok 188 - log: a secret-looking field never makes the whole log line disappear
   ---
-  duration_ms: 4.680111
+  duration_ms: 3.585812
   type: 'test'
   ...
 # Subtest: Windows: npm and npx run through node.exe and npm-cli.js; other programs and other systems are unchanged
 ok 189 - Windows: npm and npx run through node.exe and npm-cli.js; other programs and other systems are unchanged
   ---
-  duration_ms: 0.883611
+  duration_ms: 0.75107
   type: 'test'
   ...
 # Subtest: tools that execute project code are not labelled read-only (cargo check/clippy run build.rs; npm audit uses the network)
 ok 190 - tools that execute project code are not labelled read-only (cargo check/clippy run build.rs; npm audit uses the network)
   ---
-  duration_ms: 1.34054
+  duration_ms: 2.839871
   type: 'test'
   ...
 # Subtest: approval defaults to terminal: page cannot approve, terminal callback can
 ok 191 - approval defaults to terminal: page cannot approve, terminal callback can
   ---
-  duration_ms: 164.799223
+  duration_ms: 162.724102
   type: 'test'
   ...
 # Subtest: explicit ui mode still works, and it is a choice the caller makes
 ok 192 - explicit ui mode still works, and it is a choice the caller makes
   ---
-  duration_ms: 14.527906
+  duration_ms: 13.462565
   type: 'test'
   ...
 # Subtest: wrong tokens never lock the helper; wrong pairing codes still do
 ok 193 - wrong tokens never lock the helper; wrong pairing codes still do
   ---
-  duration_ms: 19.395047
+  duration_ms: 16.731037
   type: 'test'
   ...
 # Subtest: hostile repo configs are refused before any git process starts
 ok 194 - hostile repo configs are refused before any git process starts
   ---
-  duration_ms: 18.119887
+  duration_ms: 16.313096
   type: 'test'
   ...
 # Subtest: git inline-config and trust-changing options are refused even in a clean repo
 ok 195 - git inline-config and trust-changing options are refused even in a clean repo
   ---
-  duration_ms: 18.702508
+  duration_ms: 14.926386
   type: 'test'
   ...
 # Subtest: active hooks are surfaced as an approval warning, not hidden
 ok 196 - active hooks are surfaced as an approval warning, not hidden
   ---
-  duration_ms: 9.108663
+  duration_ms: 9.446654
   type: 'test'
   ...
 # Subtest: terminal mode admits one pending command at a time; the next is accepted after an answer
 ok 197 - terminal mode admits one pending command at a time; the next is accepted after an answer
   ---
-  duration_ms: 817.788945
+  duration_ms: 814.248673
   type: 'test'
   ...
 # Subtest: deny: a no answer marks the command denied and frees the queue
 ok 198 - deny: a no answer marks the command denied and frees the queue
   ---
-  duration_ms: 208.42955
+  duration_ms: 208.92124
   type: 'test'
   ...
 # Subtest: cancel: a killed command cannot be executed by a stale terminal answer
 ok 199 - cancel: a killed command cannot be executed by a stale terminal answer
   ---
-  duration_ms: 413.819889
+  duration_ms: 416.62593
   type: 'test'
   ...
 # Subtest: expiry: an unanswered approval expires and a late answer cannot execute it
 ok 200 - expiry: an unanswered approval expires and a late answer cannot execute it
   ---
-  duration_ms: 1509.17619
+  duration_ms: 1509.33112
   type: 'test'
   ...
 # Subtest: ui mode: simultaneous approve requests run exactly one command
 ok 201 - ui mode: simultaneous approve requests run exactly one command
   ---
-  duration_ms: 1522.178345
+  duration_ms: 1522.405766
   type: 'test'
   ...
 # Subtest: project-script runners are flagged, plain commands are not, and --allow cannot skip the warning
 ok 202 - project-script runners are flagged, plain commands are not, and --allow cannot skip the warning
   ---
-  duration_ms: 868.101274
+  duration_ms: 869.764714
   type: 'test'
   ...
 # Subtest: real helper window: one typed y can never approve two commands
 ok 203 - real helper window: one typed y can never approve two commands
   ---
-  duration_ms: 4018.250575
+  duration_ms: 4015.093084
   type: 'test'
   ...
 # Subtest: health works without a token, everything else needs one
 ok 204 - health works without a token, everything else needs one
   ---
-  duration_ms: 28.744381
+  duration_ms: 24.3421
   type: 'test'
   ...
 # Subtest: pairing: wrong code fails, right code works once, 5 wrong codes lock
 ok 205 - pairing: wrong code fails, right code works once, 5 wrong codes lock
   ---
-  duration_ms: 48.800259
+  duration_ms: 45.106267
   type: 'test'
   ...
 # Subtest: bad tokens never lock the helper (only pairing failures lock)
 ok 206 - bad tokens never lock the helper (only pairing failures lock)
   ---
-  duration_ms: 19.256108
+  duration_ms: 20.262317
   type: 'test'
   ...
 # Subtest: origin and host checks (a bad origin or DNS-rebinding host is rejected, even with a valid token)
 ok 207 - origin and host checks (a bad origin or DNS-rebinding host is rejected, even with a valid token)
   ---
-  duration_ms: 13.229525
+  duration_ms: 12.136975
   type: 'test'
   ...
 # Subtest: preflight answers Private Network Access for the allowed origin only
 ok 208 - preflight answers Private Network Access for the allowed origin only
   ---
-  duration_ms: 3.047531
+  duration_ms: 2.844331
   type: 'test'
   ...
 # Subtest: files: read inside works; ../, absolute outside, UNC, protected names are blocked
 ok 209 - files: read inside works; ../, absolute outside, UNC, protected names are blocked
   ---
-  duration_ms: 25.90509
+  duration_ms: 22.106439
   type: 'test'
   ...
 # Subtest: write makes a backup and undo restores it; writing outside is blocked
 ok 210 - write makes a backup and undo restores it; writing outside is blocked
   ---
-  duration_ms: 11.559244
+  duration_ms: 11.569164
   type: 'test'
   ...
 # Subtest: search finds text and skips protected files
 ok 211 - search finds text and skips protected files
   ---
-  duration_ms: 4.818432
+  duration_ms: 7.260483
   type: 'test'
   ...
 # Subtest: commands: blocked programs, paths, bad cwd, and nothing runs without approval
 ok 212 - commands: blocked programs, paths, bad cwd, and nothing runs without approval
   ---
-  duration_ms: 323.332665
+  duration_ms: 324.141045
   type: 'test'
   ...
 # Subtest: commands: approve runs it, deny does not, flags show inline code and installs
 ok 213 - commands: approve runs it, deny does not, flags show inline code and installs
   ---
-  duration_ms: 120.544696
+  duration_ms: 122.042867
   type: 'test'
   ...
 # Subtest: commands: timeout kills the process; output is capped; secrets are masked
 ok 214 - commands: timeout kills the process; output is capped; secrets are masked
   ---
-  duration_ms: 1268.222408
+  duration_ms: 1250.39543
   type: 'test'
   ...
 # Subtest: child programs do not receive secret environment variables
 ok 215 - child programs do not receive secret environment variables
   ---
-  duration_ms: 117.475055
+  duration_ms: 124.601668
   type: 'test'
   ...
 # Subtest: terminal approval mode: the web page cannot approve
 ok 216 - terminal approval mode: the web page cannot approve
   ---
-  duration_ms: 6.958542
+  duration_ms: 7.927363
   type: 'test'
   ...
 # Subtest: log records actions and never the token
 ok 217 - log records actions and never the token
   ---
-  duration_ms: 3.576782
+  duration_ms: 3.621422
   type: 'test'
   ...
 # Subtest: log endpoint returns recent entries and needs the token
 ok 218 - log endpoint returns recent entries and needs the token
   ---
-  duration_ms: 10.098624
+  duration_ms: 10.800334
   type: 'test'
   ...
 # Subtest: toolchains lists installed tools without running anything else
 ok 219 - toolchains lists installed tools without running anything else
   ---
-  duration_ms: 187.848242
+  duration_ms: 113.908264
   type: 'test'
   ...
 # Subtest: detects a JS/TS project with react, vite and its commands
 ok 220 - detects a JS/TS project with react, vite and its commands
   ---
-  duration_ms: 6.991773
+  duration_ms: 5.695332
   type: 'test'
   ...
 # Subtest: detects python with django and pytest from requirements.txt
 ok 221 - detects python with django and pytest from requirements.txt
   ---
-  duration_ms: 0.35448
+  duration_ms: 0.2557
   type: 'test'
   ...
 # Subtest: detects a dotnet project and its build/test commands
 ok 222 - detects a dotnet project and its build/test commands
   ---
-  duration_ms: 0.36903
+  duration_ms: 0.276
   type: 'test'
   ...
 # Subtest: an invalid manifest is reported, not guessed around
 ok 223 - an invalid manifest is reported, not guessed around
   ---
-  duration_ms: 0.14365
+  duration_ms: 0.12169
   type: 'test'
   ...
 # Subtest: detection refuses a non-object input
 ok 224 - detection refuses a non-object input
   ---
-  duration_ms: 0.35215
+  duration_ms: 0.29399
   type: 'test'
   ...
 # Subtest: discovery reads text files and never reads secrets or binaries
 ok 225 - discovery reads text files and never reads secrets or binaries
   ---
-  duration_ms: 7.404403
+  duration_ms: 6.261772
   type: 'test'
   ...
 # Subtest: discovery skips ignored directories, lockfiles, oversized files and symlinks
 ok 226 - discovery skips ignored directories, lockfiles, oversized files and symlinks
   ---
-  duration_ms: 0.43254
+  duration_ms: 0.38303
   type: 'test'
   ...
 # Subtest: discovery honours the file cap and reports it
 ok 227 - discovery honours the file cap and reports it
   ---
-  duration_ms: 0.248541
+  duration_ms: 0.852071
   type: 'test'
   ...
 # Subtest: discovery fails closed on a missing adapter or root
 ok 228 - discovery fails closed on a missing adapter or root
   ---
-  duration_ms: 0.46521
+  duration_ms: 0.38914
   type: 'test'
   ...
 # Subtest: classifyPath is deterministic for the documented cases
 ok 229 - classifyPath is deterministic for the documented cases
   ---
-  duration_ms: 0.23714
+  duration_ms: 0.19577
   type: 'test'
   ...
 # Subtest: js parser extracts symbols, imports and exports with lines
 ok 230 - js parser extracts symbols, imports and exports with lines
   ---
-  duration_ms: 2.397881
+  duration_ms: 2.746911
   type: 'test'
   ...
 # Subtest: tokenize splits camelCase and punctuation
 ok 231 - tokenize splits camelCase and punctuation
   ---
-  duration_ms: 1.574551
+  duration_ms: 0.54332
   type: 'test'
   ...
 # Subtest: dependency graph resolves relative imports and ignores packages
 ok 232 - dependency graph resolves relative imports and ignores packages
   ---
-  duration_ms: 3.141481
+  duration_ms: 3.639622
   type: 'test'
   ...
 # Subtest: search returns path/line/hash references within the context budget
 ok 233 - search returns path/line/hash references within the context budget
   ---
-  duration_ms: 0.741881
+  duration_ms: 0.63173
   type: 'test'
   ...
 # Subtest: B1: every probed secret shape is absent from every search hit and from the symbol table
 ok 234 - B1: every probed secret shape is absent from every search hit and from the symbol table
   ---
-  duration_ms: 9.174563
+  duration_ms: 12.763915
   type: 'test'
   ...
 # Subtest: B1: ordinary code is not mangled by redaction
 ok 235 - B1: ordinary code is not mangled by redaction
   ---
-  duration_ms: 0.299461
+  duration_ms: 1.865771
   type: 'test'
   ...
 # Subtest: B2: line numbers stay true after a multi-line PEM block (hit, symbol, hash agree)
 ok 236 - B2: line numbers stay true after a multi-line PEM block (hit, symbol, hash agree)
   ---
-  duration_ms: 0.29111
+  duration_ms: 0.32521
   type: 'test'
   ...
 # Subtest: B3: the P2 tests are in the npm test glob
 ok 237 - B3: the P2 tests are in the npm test glob
   ---
-  duration_ms: 0.33722
+  duration_ms: 0.23269
   type: 'test'
   ...
 # Subtest: S1: case-insensitive and extra secret files and dirs are never read
 ok 238 - S1: case-insensitive and extra secret files and dirs are never read
   ---
-  duration_ms: 0.67108
+  duration_ms: 2.323611
   type: 'test'
   ...
 # Subtest: S2: build/env/vendor/out/target are skipped only at the root, not inside real source
 ok 239 - S2: build/env/vendor/out/target are skipped only at the root, not inside real source
   ---
-  duration_ms: 0.1507
+  duration_ms: 0.64021
   type: 'test'
   ...
 # Subtest: S3/S4: node fs refuses symlinked-dir escape; NUL files skipped; invalid utf8 skipped
 ok 240 - S3/S4: node fs refuses symlinked-dir escape; NUL files skipped; invalid utf8 skipped
   ---
-  duration_ms: 7.270613
+  duration_ms: 10.512814
   type: 'test'
   ...
 # Subtest: S5: Arabic identifiers and text are searchable
 ok 241 - S5: Arabic identifiers and text are searchable
   ---
-  duration_ms: 2.036961
+  duration_ms: 2.935661
   type: 'test'
   ...
 # Subtest: S6: JS scanner - imports/edges and declarations from the review
 ok 242 - S6: JS scanner - imports/edges and declarations from the review
   ---
-  duration_ms: 1.16112
+  duration_ms: 1.022991
   type: 'test'
   ...
 # Subtest: S7: Python scanner - triple-quoted strings, nested classes, multi-line from-import
 ok 243 - S7: Python scanner - triple-quoted strings, nested classes, multi-line from-import
   ---
-  duration_ms: 0.41577
+  duration_ms: 0.3435
   type: 'test'
   ...
 # Subtest: S8: import resolution covers jsx/tsx/cjs/json, index.jsx and TS-ESM ./a.js -> a.ts
 ok 244 - S8: import resolution covers jsx/tsx/cjs/json, index.jsx and TS-ESM ./a.js -> a.ts
   ---
-  duration_ms: 0.644061
+  duration_ms: 0.56067
   type: 'test'
   ...
 # Subtest: S9: incremental cache drops deleted files; null hash still reuses; verifyOnDisk reads the file
 ok 245 - S9: incremental cache drops deleted files; null hash still reuses; verifyOnDisk reads the file
   ---
-  duration_ms: 0.51604
+  duration_ms: 0.42747
   type: 'test'
   ...
 # Subtest: round 2: hostile secret shapes never survive redact() or search(); line count preserved
 ok 246 - round 2: hostile secret shapes never survive redact() or search(); line count preserved
   ---
-  duration_ms: 10.308703
+  duration_ms: 11.362784
   type: 'test'
   ...
 # Subtest: round 2: prose passwords are a disclosed limitation
 ok 247 - round 2: prose passwords are a disclosed limitation
   ---
-  duration_ms: 0.13677
+  duration_ms: 0.11486
   type: 'test'
   ...
 # Subtest: round 2: more secret files are never read (incl. backups of secret files)
 ok 248 - round 2: more secret files are never read (incl. backups of secret files)
   ---
-  duration_ms: 0.64739
+  duration_ms: 0.56206
   type: 'test'
   ...
 # Subtest: round 2: ordinary code and config keep their shape
 ok 249 - round 2: ordinary code and config keep their shape
   ---
-  duration_ms: 0.13435
+  duration_ms: 0.12225
+  type: 'test'
+  ...
+# Subtest: round 3: variant shapes (template literals, curl --user=, mysql -pSECRET, XML elements, lists, folded scalars...) never leak
+ok 250 - round 3: variant shapes (template literals, curl --user=, mysql -pSECRET, XML elements, lists, folded scalars...) never leak
+  ---
+  duration_ms: 10.132884
+  type: 'test'
+  ...
+# Subtest: round 3: documented over-redaction (harmless fields, regex literals) and line preservation
+ok 251 - round 3: documented over-redaction (harmless fields, regex literals) and line preservation
+  ---
+  duration_ms: 0.2447
   type: 'test'
   ...
 # Subtest: secret-leak: planted secrets never appear in the index, symbols or any hit
-ok 250 - secret-leak: planted secrets never appear in the index, symbols or any hit
+ok 252 - secret-leak: planted secrets never appear in the index, symbols or any hit
   ---
-  duration_ms: 13.366405
+  duration_ms: 12.797915
   type: 'test'
   ...
 # Subtest: redact reports a count and leaves ordinary code intact
-ok 251 - redact reports a count and leaves ordinary code intact
+ok 253 - redact reports a count and leaves ordinary code intact
   ---
-  duration_ms: 0.1931
+  duration_ms: 0.14943
   type: 'test'
   ...
 # Subtest: python parser: defs, classes, methods, imports
-ok 252 - python parser: defs, classes, methods, imports
+ok 254 - python parser: defs, classes, methods, imports
   ---
-  duration_ms: 0.78733
+  duration_ms: 0.67467
   type: 'test'
   ...
 # Subtest: incremental: only changed files are re-parsed, results match a full rebuild
-ok 253 - incremental: only changed files are re-parsed, results match a full rebuild
+ok 255 - incremental: only changed files are re-parsed, results match a full rebuild
   ---
-  duration_ms: 0.625441
+  duration_ms: 0.560831
   type: 'test'
   ...
 # Subtest: hash freshness: verify() detects a stale reference
-ok 254 - hash freshness: verify() detects a stale reference
+ok 256 - hash freshness: verify() detects a stale reference
   ---
-  duration_ms: 0.2263
+  duration_ms: 0.21685
   type: 'test'
   ...
 # Subtest: API keys are kept in memory only, never saved to localStorage/IndexedDB, and scrubbed on reload
-ok 255 - API keys are kept in memory only, never saved to localStorage/IndexedDB, and scrubbed on reload
+ok 257 - API keys are kept in memory only, never saved to localStorage/IndexedDB, and scrubbed on reload
   ---
-  duration_ms: 506.448344
+  duration_ms: 499.233292
   type: 'test'
   ...
 # Subtest: API keys are used in outbound provider requests and redacted from error messages and logs
-ok 256 - API keys are used in outbound provider requests and redacted from error messages and logs
+ok 258 - API keys are used in outbound provider requests and redacted from error messages and logs
   ---
-  duration_ms: 9.893544
+  duration_ms: 10.022944
   type: 'test'
   ...
 # Subtest: Safe Interaction Testing: destructive, submit, external, disabled, and hidden elements are NOT clicked; safe elements work and errors are isolated
-ok 257 - Safe Interaction Testing: destructive, submit, external, disabled, and hidden elements are NOT clicked; safe elements work and errors are isolated
+ok 259 - Safe Interaction Testing: destructive, submit, external, disabled, and hidden elements are NOT clicked; safe elements work and errors are isolated
   ---
-  duration_ms: 92.051636
+  duration_ms: 96.068867
   type: 'test'
   ...
 # Subtest: Safe Interaction Testing: enforces maxElements and maxDurationMs limits
-ok 258 - Safe Interaction Testing: enforces maxElements and maxDurationMs limits
+ok 260 - Safe Interaction Testing: enforces maxElements and maxDurationMs limits
   ---
-  duration_ms: 184.722361
+  duration_ms: 181.847
   type: 'test'
   ...
 # Subtest: gateCheck does NOT mutate global files before, during, or after failed/passing checks
-ok 259 - gateCheck does NOT mutate global files before, during, or after failed/passing checks
+ok 261 - gateCheck does NOT mutate global files before, during, or after failed/passing checks
   ---
-  duration_ms: 58.904832
+  duration_ms: 57.877083
   type: 'test'
   ...
 # Subtest: Concurrent gateCheck calls are completely isolated and never interfere with each other
-ok 260 - Concurrent gateCheck calls are completely isolated and never interfere with each other
+ok 262 - Concurrent gateCheck calls are completely isolated and never interfere with each other
   ---
-  duration_ms: 67.597386
+  duration_ms: 67.599916
   type: 'test'
   ...
 # Subtest: Gate flow: passing patch passes; failing patch becomes heldPatch without modifying files; Rollback restores state
-ok 261 - Gate flow: passing patch passes; failing patch becomes heldPatch without modifying files; Rollback restores state
+ok 263 - Gate flow: passing patch passes; failing patch becomes heldPatch without modifying files; Rollback restores state
   ---
-  duration_ms: 13.503545
+  duration_ms: 12.620445
   type: 'test'
   ...
 # Subtest: index.html iframe sandbox denies allow-same-origin and allow-popups
-ok 262 - index.html iframe sandbox denies allow-same-origin and allow-popups
+ok 264 - index.html iframe sandbox denies allow-same-origin and allow-popups
   ---
-  duration_ms: 0.80131
+  duration_ms: 0.71939
   type: 'test'
   ...
 # Subtest: sandboxTargetOrigin uses explicit parent origin instead of wildcard when non-null
-ok 263 - sandboxTargetOrigin uses explicit parent origin instead of wildcard when non-null
+ok 265 - sandboxTargetOrigin uses explicit parent origin instead of wildcard when non-null
   ---
-  duration_ms: 40.271806
+  duration_ms: 33.547963
   type: 'test'
   ...
 # Subtest: sandboxRun rejects invalid session IDs, wrong tokens, wrong source/origin, malformed schemas, and late messages, and cleans up
-ok 264 - sandboxRun rejects invalid session IDs, wrong tokens, wrong source/origin, malformed schemas, and late messages, and cleans up
+ok 266 - sandboxRun rejects invalid session IDs, wrong tokens, wrong source/origin, malformed schemas, and late messages, and cleans up
   ---
-  duration_ms: 90.416774
+  duration_ms: 87.230994
   type: 'test'
   ...
 # Subtest: Concurrent sandboxRun sessions remain isolated and resolve independently on done signal
-ok 265 - Concurrent sandboxRun sessions remain isolated and resolve independently on done signal
+ok 267 - Concurrent sandboxRun sessions remain isolated and resolve independently on done signal
   ---
-  duration_ms: 7.171173
+  duration_ms: 6.219252
   type: 'test'
   ...
 # Subtest: XSS payloads in AI responses and file blocks render strictly as text in chat cards while preserving Copy/Save
-ok 266 - XSS payloads in AI responses and file blocks render strictly as text in chat cards while preserving Copy/Save
+ok 268 - XSS payloads in AI responses and file blocks render strictly as text in chat cards while preserving Copy/Save
   ---
-  duration_ms: 37.409745
+  duration_ms: 34.199603
   type: 'test'
   ...
 # Subtest: XSS payloads in settings (provider label, why, url, model, and remote /models list) never inject HTML
-ok 267 - XSS payloads in settings (provider label, why, url, model, and remote /models list) never inject HTML
+ok 269 - XSS payloads in settings (provider label, why, url, model, and remote /models list) never inject HTML
   ---
-  duration_ms: 45.683727
+  duration_ms: 40.601586
   type: 'test'
   ...
 # Subtest: showCode and sanitizeProjectImport neutralize XSS and prototype pollution keys
-ok 268 - showCode and sanitizeProjectImport neutralize XSS and prototype pollution keys
+ok 270 - showCode and sanitizeProjectImport neutralize XSS and prototype pollution keys
   ---
-  duration_ms: 18.079527
+  duration_ms: 16.736906
   type: 'test'
   ...
-1..268
-# tests 268
+1..270
+# tests 270
 # suites 0
-# pass 268
+# pass 270
 # fail 0
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 22397.85046
+# duration_ms 22184.040898
