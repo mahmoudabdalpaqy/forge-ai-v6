@@ -156,3 +156,17 @@ test('P4 slice 2: scopeWithin is literal-file or dir/** containment, nothing els
   assert.equal(scopeWithin('**', 'src/a.js'), false);
   assert.equal(scopeWithin('../x', 'src/a.js'), false);
 });
+
+test('P4 slice 2 (review residuals 2, 4): a throwing reader is a typed refusal, and duplicate input refs are refused', () => {
+  const threwHash = validateEnvelope(base(), opts({ readInputHash: () => { throw new Error('disk gone'); } }));
+  assert.equal(threwHash.valid, false);
+  assert.ok(threwHash.errors.some((e) => e.code === 'reader-threw'));
+  const threwBrain = validateEnvelope(base(), opts({ resolveBrain: () => { throw new Error('registry down'); } }));
+  assert.ok(threwBrain.errors.some((e) => e.code === 'reader-threw'));
+  // capabilitiesOf is only consulted when the target brain does not resolve, so this one needs an unknown target.
+  const threwCaps = validateEnvelope(base(), opts({ resolveBrain: () => null, capabilitiesOf: () => { throw new Error('caps down'); } }));
+  assert.ok(threwCaps.errors.some((e) => e.code === 'reader-threw'));
+  assert.doesNotThrow(() => validateEnvelope(base(), opts({ resolveBrain: () => { throw new Error('x'); } })));
+  const dup = base(); dup.inputs = { refs: ['src/plan.json', 'src/plan.json'], hashes: { 'src/plan.json': 'h1' } };
+  assert.ok(codes(dup).includes('duplicate-input-ref'));
+});

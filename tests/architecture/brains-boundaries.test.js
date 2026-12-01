@@ -24,20 +24,20 @@ const BANNED = [
   [/\bDate\s*\.\s*now\b/, 'Date.now'],
   [/\bnew\s+Date\b/, 'new Date'],
   [/\bMath\s*\.\s*random\b/, 'Math.random'],
-  [/\bperformance\s*\./, 'performance'],
-  [/\bfetch\b/, 'fetch'],
-  [/\bXMLHttpRequest\b/, 'XMLHttpRequest'],
-  [/\bsetTimeout\b/, 'setTimeout'],
-  [/\bsetInterval\b/, 'setInterval'],
-  [/\bqueueMicrotask\b/, 'queueMicrotask'],
-  [/\bprocess\b/, 'process'],
-  [/\bglobalThis\b/, 'globalThis'],
-  [/\bwindow\b/, 'window'],
-  [/\bdocument\b/, 'document'],
-  [/\blocalStorage\b/, 'localStorage'],
-  [/\bsessionStorage\b/, 'sessionStorage'],
-  [/\brequire\s*\(/, 'require('],
-  [/\bimport\s*\(/, 'import('],
+  [/(?<![.\w$])performance\s*\./, 'performance'],
+  [/(?<![.\w$])fetch\s*\(/, 'fetch'],
+  [/(?<![.\w$])XMLHttpRequest\b/, 'XMLHttpRequest'],
+  [/(?<![.\w$])setTimeout\s*\(/, 'setTimeout'],
+  [/(?<![.\w$])setInterval\s*\(/, 'setInterval'],
+  [/(?<![.\w$])queueMicrotask\s*\(/, 'queueMicrotask'],
+  [/(?<![.\w$])process\b/, 'process'],
+  [/(?<![.\w$])globalThis\b/, 'globalThis'],
+  [/(?<![.\w$])window\b/, 'window'],
+  [/(?<![.\w$])document\b/, 'document'],
+  [/(?<![.\w$])localStorage\b/, 'localStorage'],
+  [/(?<![.\w$])sessionStorage\b/, 'sessionStorage'],
+  [/(?<![.\w$])require\s*\(/, 'require('],
+  [/(?<![.\w$])import\s*\(/, 'import('],
   [/\bnode:/, 'node: import'],
 ];
 
@@ -82,4 +82,7 @@ test('P4 slice 2 (review defect 9): the ambient-global gate fires on the constru
   }
   // And a comment or a string that merely mentions them does not trip the gate, so the gate reads code, not prose.
   assert.doesNotThrow(() => assertPure('probe.js', '// fetch is banned here\nconst note = "Math.random()";'));
+  // Review residual 3: a property NAMED fetch is not the global fetch. A method on an object is allowed.
+  assert.doesNotThrow(() => assertPure('probe.js', 'const r = obj.fetch(); const t = deps.setTimeout(1);'));
+  assert.throws(() => assertPure('probe.js', 'const r = fetch("https://x.test");'), /must not use fetch/);
 });

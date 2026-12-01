@@ -118,3 +118,21 @@ test('P4 slice 3 (review defects 1, 4, 5): malformed scopes, an unstated parent 
   assert.equal(r.allowed, false);
   assert.match(r.reason, /not a handoff envelope/);
 });
+
+test('P4 slice 3 (review residual 1): non-finite, negative and non-numeric budgets are refused, never read', () => {
+  const cases = [NaN, -5, true, '5', Infinity, null];
+  for (const bad of cases) {
+    const c = child({ constraints: { scopes: ['src/ui/a.js'], budget: { tokens: bad } } });
+    const r = canDelegate({ parent: parent(), child: c, action: 'write-file', broker: allow });
+    assert.equal(r.allowed, false, `child budget ${String(bad)} must be refused`);
+    assert.equal(r.checks.budget, 'refused');
+  }
+  const badParent = { constraints: { scopes: ['src/**'], budget: { tokens: NaN } } };
+  const r = canDelegate({ parent: badParent, child: child(), action: 'write-file', broker: allow });
+  assert.equal(r.allowed, false);
+  assert.match(r.reason, /parent budget tokens must be a finite number/);
+  const notObject = child({ constraints: { scopes: ['src/ui/a.js'], budget: 5 } });
+  const r2 = canDelegate({ parent: parent(), child: notObject, action: 'write-file', broker: allow });
+  assert.equal(r2.allowed, false);
+  assert.match(r2.reason, /child budget must be an object/);
+});

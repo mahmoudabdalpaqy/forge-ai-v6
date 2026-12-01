@@ -95,6 +95,18 @@ export function validateEnvelope(envelope, opts = {}) {
   const acceptedVersions = opts.acceptedVersions || [SCHEMA_VERSION];
   const resolveBrain = opts.resolveBrain || (() => null);
   const readInputHash = opts.readInputHash || (() => null);
+  // An injected reader that throws must not take the validator down with it (review residual 2): the throw becomes a
+  // typed error and the rest of the checks still run, because a validator that throws is a validator nobody can report with.
+  const readerThrew = [];
+  const safeResolve = (id, version) => {
+    try { return resolveBrain(id, version); } catch { readerThrew.push(`resolveBrain(${id})`); return null; }
+  };
+  const safeCapabilities = (role) => {
+    try { return opts.capabilitiesOf ? opts.capabilitiesOf(role) : null; } catch { readerThrew.push(`capabilitiesOf(${role})`); return null; }
+  };
+  const safeHash = (ref) => {
+    try { return readInputHash(ref); } catch { readerThrew.push(`readInputHash(${ref})`); return null; }
+  };
 
   if (!isObj(envelope)) {
     err(errors, 'bad-type', '', 'an envelope must be an object');
@@ -119,7 +131,7 @@ export function validateEnvelope(envelope, opts = {}) {
     if (!isText(envelope.from.version)) err(errors, 'empty-string', 'from.version', 'from.version must be a non-empty string');
     if (!isText(envelope.from.checksum)) err(errors, 'empty-string', 'from.checksum', 'from.checksum must be a non-empty string');
     else {
-      const known = resolveBrain(String(envelope.from.brainId), String(envelope.from.version));
+      const known = safeResolve(String(envelope.from.brainId), String(envelope.from.version));
       if (!known) err(errors, 'unknown-brain', 'from', `brain ${String(envelope.from.brainId)}@${String(envelope.from.version)} does not resolve`);
       else if (known.checksum !== envelope.from.checksum) err(errors, 'checksum-mismatch', 'from.checksum', `checksum for ${String(envelope.from.brainId)}@${String(envelope.from.version)} does not match the registry`);
     }
@@ -134,7 +146,7 @@ export function validateEnvelope(envelope, opts = {}) {
     if (envelope.to.brainId !== undefined) {
       if (!isText(envelope.to.brainId)) err(errors, 'empty-string', 'to.brainId', 'to.brainId must be a non-empty string when given');
       else {
-        targetBrain = resolveBrain(String(envelope.to.brainId), envelope.to.version === undefined ? undefined : String(envelope.to.version));
+        targetBrain = safeResolve(String(envelope.to.brainId), envelope.to.version === undefined ? undefined : String(envelope.to.version));
         if (!targetBrain) err(errors, 'unknown-brain', 'to', `brain ${String(envelope.to.brainId)} does not resolve`);
         else if (Array.isArray(targetBrain.roles) && !targetBrain.roles.includes(envelope.to.role)) err(errors, 'undeclared-role', 'to.role', `brain ${String(envelope.to.brainId)} does not declare role ${String(envelope.to.role)}`);
       }
@@ -148,6 +160,11 @@ export function validateEnvelope(envelope, opts = {}) {
     if (!Array.isArray(envelope.inputs.refs)) err(errors, 'bad-type', 'inputs.refs', 'inputs.refs must be an array');
     if (!isObj(envelope.inputs.hashes)) err(errors, 'bad-type', 'inputs.hashes', 'inputs.hashes must be an object');
     if (Array.isArray(envelope.inputs.refs) && isObj(envelope.inputs.hashes)) {
+      const seenRefs = new Set();
+      for (const ref of envelope.inputs.refs) {
+        if (seenRefs.has(ref)) err(errors, 'duplicate-input-ref', 'inputs.refs', `${ref} is listed more than once, so a caller cannot tell which copy was hashed`);
+        seenRefs.add(ref);
+      }
       for (const key of Object.keys(envelope.inputs.hashes)) {
         if (!envelope.inputs.refs.includes(key)) err(errors, 'unknown-input-hash', `inputs.hashes.${key}`, `a hash was given for ${key}, which is not in inputs.refs`);
       }
@@ -157,7 +174,7 @@ export function validateEnvelope(envelope, opts = {}) {
         if (!isText(declared)) { err(errors, 'missing-input-hash', `inputs.hashes.${ref}`, `input ${ref} has no hash`); continue; }
         // Fail closed: if the receiver cannot read the input, the handoff is refused. An unreadable input is not a pass
         // (review defect 2).
-        const actual = readInputHash(ref);
+        const actual = safeHash(ref);
         if (actual === null || actual === undefined) err(errors, 'input-hash-unavailable', `inputs.hashes.${ref}`, `input ${ref} cannot be read here, so its hash cannot be checked`);
         else if (actual !== declared) err(errors, 'input-hash-mismatch', `inputs.hashes.${ref}`, `input ${ref} changed since the handoff was written`);
       }
@@ -227,11 +244,13 @@ export function validateEnvelope(envelope, opts = {}) {
   if (isText(envelope.requestedAction)) {
     const caps = targetBrain && Array.isArray(targetBrain.capabilities)
       ? targetBrain.capabilities
-      : (opts.capabilitiesOf ? opts.capabilitiesOf(String(envelope.to?.role)) : null);
+      : (opts.capabilitiesOf ? safeCapabilities(String(envelope.to?.role)) : null);
     // Fail closed: if nobody can say what the target may do, the action is not authorised (review defect 3).
     if (!Array.isArray(caps)) err(errors, 'capability-unknown', 'requestedAction', `no capability list for the target, so ${envelope.requestedAction} cannot be authorised`);
     else if (!caps.includes(envelope.requestedAction)) err(errors, 'action-outside-capabilities', 'requestedAction', `requestedAction ${envelope.requestedAction} is not a declared capability of the target`);
   }
 
+  // A reader that threw is a refusal with its own code, reported with everything else rather than replacing it.
+  for (const what of readerThrew) err(errors, 'reader-threw', what, `${what} threw instead of answering, so the check it feeds cannot pass`);
   return { valid: errors.length === 0, errors };
 }

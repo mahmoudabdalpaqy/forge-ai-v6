@@ -73,8 +73,29 @@ export function canDelegate({ parent, child, action, broker, depth = 0, maxDepth
   checks.scopes = 'ok';
 
   // Budget: a delegate cannot be given more than the parent has left.
-  const parentBudget = parent.constraints?.budget && typeof parent.constraints.budget === 'object' ? parent.constraints.budget : {};
-  const childBudget = child.constraints?.budget && typeof child.constraints.budget === 'object' ? child.constraints.budget : {};
+  const parentBudget = parent.constraints?.budget && typeof parent.constraints.budget === 'object' && !Array.isArray(parent.constraints.budget) ? parent.constraints.budget : {};
+  const rawChildBudget = child.constraints?.budget;
+  if (rawChildBudget !== undefined && (typeof rawChildBudget !== 'object' || rawChildBudget === null || Array.isArray(rawChildBudget))) {
+    checks.budget = 'refused';
+    return refuse('child budget must be an object of finite numbers', checks);
+  }
+  const childBudget = rawChildBudget || {};
+  // Every value this function reads must be a finite number >= 0: NaN, -5, true and '5' are refusals, not arithmetic
+  // (review residual 1).
+  for (const key of Object.keys(childBudget)) {
+    const v = childBudget[key];
+    if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) {
+      checks.budget = 'refused';
+      return refuse(`child budget ${key} must be a finite number >= 0, not ${String(v)}`, checks);
+    }
+  }
+  for (const key of Object.keys(parentBudget)) {
+    const v = parentBudget[key];
+    if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) {
+      checks.budget = 'refused';
+      return refuse(`parent budget ${key} must be a finite number >= 0, not ${String(v)}`, checks);
+    }
+  }
   for (const key of Object.keys(childBudget)) {
     const limit = parentBudget[key];
     // Fail closed: a budget the parent never stated cannot be handed on (review defect 4).
