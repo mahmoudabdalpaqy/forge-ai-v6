@@ -373,6 +373,21 @@ markers plus the "what was sent" view. r2 corrects the token arithmetic from mea
 message id, and justifies default-deny from the user's own instruction plus our local-only proof rather than from a spec
 sentence that is not in the tree. Slices 10(a)-(d), each with its own gate and review.
 
+## P7 slice 10(a) - the declarative tool record (tag p7-slice10a)
+- `packages/tool-runtime/manifest.js`: the record shape (id, group, tier, risk, title, description, args, capabilities,
+  egress {needs, hosts}, provenance), the vocabulary (risk read/write/run; capabilities files/shell/network/browser; the
+  registry's arg types including `string[]`), a 240-character description cap, `recordFromDefinition` which derives a record
+  MECHANICALLY from a V5 definition (hosts read out of the tool's own source), `validateRecord` with a named code per
+  violation, and `validateManifest` which enforces the narrow-only rule: an imported record may raise risk, drop hosts, or
+  drop capabilities, and is refused for adding a host (E_TOOL_EGRESS_WIDENED), lowering a risk (E_TOOL_RISK_LOWERED),
+  adding a capability (E_TOOL_CAPABILITY_WIDENED) or repeating an id (E_TOOL_ID_DUPLICATE).
+- `scripts/generate-tool-records.mjs` loads the LIVE registry (core/forge-tools.js + tools/web-tools.js, pc-tools.js,
+  game-tools.js) in a sandbox with no network and writes `packages/tool-runtime/records.generated.js`: 82 records today.
+- `tests/tool-runtime/manifest.test.js` (5 tests): the committed table equals the live registry exactly, all 82 records
+  validate, hosts and capabilities match what each tool actually does (github.repo -> api.github.com; cargo.build -> no
+  egress, files+shell), every vocabulary violation has its code, and the narrow-only rule holds in both directions.
+- No behaviour change: nothing calls these records yet, no V5 file is edited, and no tool runs in any test.
+
 ## P7 slice 9c part 1 - the port chooses the modes (tag p7-slice9c-part1)
 - `core/forge-model-port.js` reads `forge.model.mode` through the bundle's own `readMode` (anything unrecognised is
   `local-only`). `local-only` answers from the gateway alone and builds nothing online: no factory, no key read, no
