@@ -759,11 +759,11 @@ var ForgeV6Tools = (() => {
       "preset.askAll": "\u064A\u0633\u0623\u0644\u0646\u064A \u0642\u0628\u0644 \u0623\u064A \u0634\u064A\u0621",
       "preset.safeAuto": "\u064A\u0639\u0645\u0644 \u0648\u062D\u062F\u0647 \u062F\u0627\u062E\u0644 \u0627\u0644\u0645\u0634\u0631\u0648\u0639",
       "preset.fullAuto": "\u0643\u0644 \u0645\u0627 \u064A\u0633\u062A\u0637\u064A\u0639\u0647 \u0627\u0644\u062A\u0637\u0628\u064A\u0642",
-      "preset.what.askAll": "\u0643\u0644 \u0643\u062A\u0627\u0628\u0629 \u0648\u0643\u0644 \u0623\u0645\u0631 \u064A\u0633\u0623\u0644. \u0627\u0644\u0642\u0631\u0627\u0621\u0629 \u0627\u0644\u0645\u062D\u0644\u064A\u0629 \u0641\u0642\u0637 \u062A\u0639\u0645\u0644 \u0648\u062D\u062F\u0647\u0627.",
-      "preset.what.safeAuto": "\u064A\u0639\u0645\u0644 \u0648\u062D\u062F\u0647 \u0641\u064A \u0642\u0631\u0627\u0621\u0629 \u0627\u0644\u0645\u0644\u0641\u0627\u062A \u0648\u0627\u0644\u0643\u062A\u0627\u0628\u0629 \u062F\u0627\u062E\u0644 \u0627\u0644\u0645\u0634\u0631\u0648\u0639. \u064A\u0633\u0623\u0644 \u0639\u0646 \u0627\u0644\u0634\u0628\u0643\u0629 \u0648\u0627\u0644\u0623\u0648\u0627\u0645\u0631 \u0648\u0623\u064A \u0645\u0633\u0627\u0631 \u062E\u0627\u0631\u062C \u0627\u0644\u0645\u0634\u0631\u0648\u0639\u060C \u0648\u0642\u0631\u0627\u0621\u0629 \u0645\u0644\u0641 \u0639\u0644\u0649 \u062C\u0647\u0627\u0632\u0643 \u062F\u0627\u062E\u0644 \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u062A\u0639\u0645\u0644 \u0648\u062D\u062F\u0647\u0627.",
-      "preset.what.fullAuto": "\u064A\u0639\u0645\u0644 \u0648\u062D\u062F\u0647 \u0641\u064A \u0643\u0644 \u0645\u0627 \u062A\u0633\u0645\u062D \u0628\u0647 \u0627\u0644\u0623\u062F\u0627\u0629 \u0646\u0641\u0633\u0647\u0627. \u064A\u0638\u0644 \u064A\u0645\u0646\u0639 \u0645\u0627 \u064A\u0635\u0631\u0641 \u0645\u0627\u0644\u064B\u0627\u060C \u0648\u0645\u0627 \u0644\u0645 \u062A\u0633\u0645\u062D \u0628\u0647 \u0627\u0644\u0623\u062F\u0627\u0629\u060C \u0648\u064A\u0638\u0644 \u064A\u0633\u0623\u0644 \u0639\u0646 \u0623\u0645\u0631 \u0639\u0644\u0649 \u062C\u0647\u0627\u0632\u0643 \u0644\u0627 \u064A\u062E\u0635 \u0627\u0644\u0645\u0634\u0631\u0648\u0639.",
-      "preset.helperLine": "\u0623\u0648\u0627\u0645\u0631 \u062C\u0647\u0627\u0632\u0643 \u062A\u064F\u0633\u0623\u0644 \u062F\u0627\u0626\u0645\u064B\u0627 \u0642\u0628\u0644 \u0627\u0644\u062A\u0646\u0641\u064A\u0630\u060C \u0625\u0644\u0627 \u0645\u0627 \u064A\u0639\u0645\u0644 \u0648\u062D\u062F\u0647 \u0639\u0644\u0649 \u062C\u0647\u0627\u0632\u0643 \u0641\u064A \u0627\u0644\u0625\u0630\u0646 \u0627\u0644\u0623\u062E\u064A\u0631.",
-      "preset.pendingTitle": "\u0641\u064A \u0627\u0646\u062A\u0638\u0627\u0631 \u0645\u0648\u0627\u0641\u0642\u062A\u0643",
+      "preset.what.askAll": "\u0643\u0644 \u0634\u064A\u0621 \u064A\u0633\u0623\u0644 \u0642\u0628\u0644 \u0623\u0646 \u064A\u0639\u0645\u0644\u060C \u0645\u0627 \u0639\u062F\u0627 \u0642\u0631\u0627\u0621\u0629 \u0645\u0644\u0641\u0627\u062A \u0627\u0644\u0645\u0634\u0631\u0648\u0639.",
+      "preset.what.safeAuto": "\u064A\u0639\u0645\u0644 \u0648\u062D\u062F\u0647 \u062F\u0627\u062E\u0644 \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0648\u0641\u064A \u0642\u0631\u0627\u0621\u062A\u0647\u060C \u0648\u064A\u0633\u0623\u0644 \u0642\u0628\u0644 \u0627\u0644\u0643\u062A\u0627\u0628\u0629 \u062E\u0627\u0631\u062C\u0647 \u0648\u0642\u0628\u0644 \u0623\u0648\u0627\u0645\u0631 \u062C\u0647\u0627\u0632\u0643.",
+      "preset.what.fullAuto": "\u064A\u0639\u0645\u0644 \u0648\u062D\u062F\u0647 \u0641\u064A \u0643\u0644 \u0634\u064A\u0621\u060C \u0648\u0644\u0627 \u064A\u0633\u0623\u0644 \u0625\u0644\u0627 \u0641\u064A\u0645\u0627 \u064A\u0635\u0631\u0641 \u0645\u0627\u0644\u064B\u0627.",
+      "preset.moneyLine": "\u0627\u0644\u0645\u0627\u0644 \u0644\u0627 \u064A\u0631\u0641\u0639 \u0639\u0646\u0647 \u0627\u0644\u0625\u0630\u0646 \u0623\u064A \u0627\u062E\u062A\u064A\u0627\u0631.",
+      "preset.pendingTitle": "\u0627\u0644\u0645\u0648\u0627\u0641\u0642\u0627\u062A",
       "preset.pendingNone": "\u0644\u0627 \u0634\u064A\u0621 \u0641\u064A \u0627\u0644\u0627\u0646\u062A\u0638\u0627\u0631",
       "preset.grant": "\u0648\u0627\u0641\u0642 \u0639\u0644\u0649 \u0647\u0630\u0647 \u0627\u0644\u0645\u0631\u0629",
       "preset.refuse": "\u0627\u0631\u0641\u0636",
@@ -771,7 +771,7 @@ var ForgeV6Tools = (() => {
       "preset.grantedFailed": "\u0646\u064F\u0641\u0650\u0651\u0630 \u0628\u0639\u062F \u0645\u0648\u0627\u0641\u0642\u062A\u0643\u060C \u0648\u0627\u0644\u0623\u062F\u0627\u0629 \u0623\u0628\u0644\u063A\u062A \u0639\u0646 \u062E\u0637\u0623",
       "preset.refusedByUser": "\u0644\u0645 \u064A\u064F\u0646\u0641\u064E\u0651\u0630: \u0631\u0641\u0636\u062A\u0647",
       "preset.denied": "\u0644\u0645 \u064A\u064F\u0634\u063A\u064E\u0651\u0644: {reason}",
-      "preset.pending": "\u064A\u062D\u062A\u0627\u062C \u0645\u0648\u0627\u0641\u0642\u062A\u0643: {reason}",
+      "preset.pending": "\u064A\u062D\u062A\u0627\u062C \u0645\u0648\u0627\u0641\u0642\u062A\u0643 \u2014 {reason}",
       "preset.why.spends": "\u0647\u0630\u0647 \u0627\u0644\u0623\u062F\u0627\u0629 \u062A\u0635\u0631\u0641 \u0645\u0627\u0644\u064B\u0627\u060C \u0641\u0644\u0646 \u062A\u064F\u0634\u063A\u064E\u0651\u0644",
       "preset.why.spends-host": "\u0647\u0630\u0627 \u0627\u0644\u0639\u0646\u0648\u0627\u0646 \u0645\u062F\u0641\u0648\u0639\u060C \u0641\u0644\u0646 \u064A\u064F\u0634\u063A\u064E\u0651\u0644",
       "preset.why.bad-hosts": "\u0642\u0627\u0626\u0645\u0629 \u0627\u0644\u0639\u0646\u0627\u0648\u064A\u0646 \u0641\u064A \u0647\u0630\u0627 \u0627\u0644\u0637\u0644\u0628 \u063A\u064A\u0631 \u0645\u0641\u0647\u0648\u0645\u0629",
@@ -784,7 +784,7 @@ var ForgeV6Tools = (() => {
       "preset.why.helper-asks": "\u0647\u0630\u0627 \u064A\u0639\u0645\u0644 \u0639\u0644\u0649 \u062C\u0647\u0627\u0632\u0643\u060C \u0641\u064A\u064F\u0633\u0623\u0644 \u0642\u0628\u0644 \u0627\u0644\u062A\u0646\u0641\u064A\u0630",
       "preset.why.helper-read": "\u0642\u0631\u0627\u0621\u0629 \u0645\u0644\u0641 \u0639\u0644\u0649 \u062C\u0647\u0627\u0632\u0643 \u062F\u0627\u062E\u0644 \u0627\u0644\u0645\u0634\u0631\u0648\u0639",
       "preset.why.helper-full-auto": "\u0627\u0644\u0625\u0630\u0646 \u0627\u0644\u062D\u0627\u0644\u064A: \u0643\u0644 \u0645\u0627 \u064A\u0633\u062A\u0637\u064A\u0639\u0647 \u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0639\u0644\u0649 \u062C\u0647\u0627\u0632\u0643",
-      "preset.why.ask-all": "\u0627\u0644\u0625\u0630\u0646 \u0627\u0644\u062D\u0627\u0644\u064A: \u064A\u0633\u0623\u0644\u0646\u064A \u0642\u0628\u0644 \u0623\u064A \u0634\u064A\u0621",
+      "preset.why.ask-all": "\u0627\u0644\u0625\u0630\u0646 \u0627\u0644\u062D\u0627\u0644\u064A: \xAB\u064A\u0633\u0623\u0644\u0646\u064A \u0642\u0628\u0644 \u0623\u064A \u0634\u064A\u0621\xBB",
       "preset.why.egress": "\u0647\u0630\u0647 \u0627\u0644\u0623\u062F\u0627\u0629 \u062A\u062A\u0635\u0644 \u0628\u0627\u0644\u0634\u0628\u0643\u0629",
       "preset.why.run": "\u0647\u0630\u0647 \u0627\u0644\u0623\u062F\u0627\u0629 \u062A\u0634\u063A\u0651\u0644 \u0623\u0645\u0631\u064B\u0627",
       "preset.why.read-local": "\u0642\u0631\u0627\u0621\u0629 \u0645\u062D\u0644\u064A\u0629",
@@ -877,11 +877,11 @@ var ForgeV6Tools = (() => {
       "preset.askAll": "Ask me before anything",
       "preset.safeAuto": "Work on its own inside the project",
       "preset.fullAuto": "Everything the app can do",
-      "preset.what.askAll": "Every write and every command asks. Only local reads run on their own.",
-      "preset.what.safeAuto": "Runs on its own for reads and for writes inside the project. Asks about the network, commands and any path outside the project; a file read on your computer inside the project runs on its own.",
-      "preset.what.fullAuto": "Runs on its own for anything the tool itself permits. It still refuses what spends money and what the tool does not allow, and it still asks about a command on your computer that is not about the project.",
-      "preset.helperLine": "Commands on your computer still ask first, except what the last permission runs on its own there.",
-      "preset.pendingTitle": "Waiting for you",
+      "preset.what.askAll": "Everything asks before it runs, except reading the project's files.",
+      "preset.what.safeAuto": "Works on its own inside the project and for reading it; asks before writing outside it and before commands on your computer.",
+      "preset.what.fullAuto": "Works on its own for everything, and asks only about what spends money.",
+      "preset.moneyLine": "No permission lifts the money rule.",
+      "preset.pendingTitle": "Approvals",
       "preset.pendingNone": "Nothing is waiting",
       "preset.grant": "Allow this once",
       "preset.refuse": "Refuse",
@@ -889,7 +889,7 @@ var ForgeV6Tools = (() => {
       "preset.grantedFailed": "ran after your approval, and the tool reported a failure",
       "preset.refusedByUser": "not run: you refused it",
       "preset.denied": "not run: {reason}",
-      "preset.pending": "needs your approval: {reason}",
+      "preset.pending": "needs your approval \u2014 {reason}",
       "preset.why.spends": "this tool spends money, so it will not run",
       "preset.why.spends-host": "that host costs money, so it will not run",
       "preset.why.bad-hosts": "the host list on this call cannot be read",
@@ -902,7 +902,7 @@ var ForgeV6Tools = (() => {
       "preset.why.helper-asks": "this runs on your computer, so it asks first",
       "preset.why.helper-read": "a file read on your computer, inside the project",
       "preset.why.helper-full-auto": "the current setting allows anything the app can do on your computer",
-      "preset.why.ask-all": "the current setting asks before anything",
+      "preset.why.ask-all": 'the current setting: "ask me before anything"',
       "preset.why.egress": "this tool uses the network",
       "preset.why.run": "this tool runs a command",
       "preset.why.read-local": "a local read",
@@ -1062,7 +1062,7 @@ var ForgeV6Tools = (() => {
       }
       box.appendChild(row);
       box.appendChild(el(doc, "p", t(lang, `preset.what.${keyOf(current).slice("preset.".length)}`)));
-      box.appendChild(el(doc, "p", t(lang, "preset.helperLine")));
+      box.appendChild(el(doc, "p", t(lang, "preset.moneyLine")));
       root2.appendChild(box);
     }
     const pending = i.pending || null;

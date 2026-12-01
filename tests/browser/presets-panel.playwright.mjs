@@ -111,11 +111,11 @@ try {
     assert.deepEqual(texts.buttons.filter((b) => b.current === '1').map((b) => b.preset), ['ask-all'], `${lang}: a fresh profile is at ask-all`);
     assert.equal(texts.stored, null, `${lang}: nothing is stored before a choice is made`);
     assert.ok(texts.text.includes(texts.title), `${lang}: the row carries its title`);
-    const helperLine = await page.evaluate(() => {
+    const standing = await page.evaluate(() => {
       const S = window.ForgeToolStrings;
-      return S.t(S.readLang(localStorage), 'preset.helperLine');
+      return { money: S.t(S.readLang(localStorage), 'preset.moneyLine'), heading: S.t(S.readLang(localStorage), 'preset.pendingTitle') };
     });
-    assert.ok(texts.text.includes(helperLine), `${lang}: the row says what a preset does not touch`);
+    assert.ok(texts.text.includes(standing.money), `${lang}: the row carries the standing money line`);
     await shot('ask-all');
 
     // Pick safe-auto: the surface writes the key and the row redraws with it marked.
@@ -148,11 +148,14 @@ try {
         items: box ? box.querySelectorAll('[data-pending-id]').length : 0,
         id: item ? item.getAttribute('data-pending-id') : null,
         text: box ? box.innerText : '',
+        heading: box ? box.querySelector('h3').textContent : null,
         grant: item && item.querySelector('[data-pending-grant]') ? item.querySelector('[data-pending-grant]').textContent : null,
         refuse: item && item.querySelector('[data-pending-refuse]') ? item.querySelector('[data-pending-refuse]').textContent : null,
       };
     });
     assert.equal(pendingState.items, 1, `${lang}: one held call is drawn`);
+    assert.equal(pendingState.heading, standing.heading, `${lang}: the block carries its neutral heading`);
+    assert.equal((pendingState.text.match(/:/g) || []).length <= 1, true, `${lang}: the held line has one colon, not two (${pendingState.text})`);
     assert.equal(pendingState.id, held.pendingId, `${lang}: the drawn entry is the call that was held`);
     assert.ok(pendingState.text.includes('project.write'), `${lang}: the held call names its tool`);
     assert.ok(pendingState.grant && pendingState.refuse, `${lang}: both answers are offered`);

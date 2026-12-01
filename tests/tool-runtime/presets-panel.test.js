@@ -39,8 +39,23 @@ test('presets panel: the row draws three presets, marks the one in force, and sa
   assert.deepEqual(buttons.filter((b) => b.attrs['data-current'] === '1').map((b) => b.attrs['data-preset']), ['safe-auto']);
   const text = panelText({ root: r }).join('\n');
   assert.ok(text.includes(t('ar', 'preset.what.safeAuto')), 'the row says what safe-auto still asks for');
-  assert.ok(text.includes(t('ar', 'preset.helperLine')), 'the row says what a preset does not touch');
+  assert.ok(text.includes(t('ar', 'preset.moneyLine')), 'the row carries the standing money line');
   assert.ok(text.includes(t('ar', 'preset.title')));
+});
+
+test('presets panel: each preset draws its own sentence and never another one\'s', () => {
+  const others = { askAll: ['safeAuto', 'fullAuto'], safeAuto: ['askAll', 'fullAuto'], fullAuto: ['askAll', 'safeAuto'] };
+  const camel = { 'ask-all': 'askAll', 'safe-auto': 'safeAuto', 'full-auto': 'fullAuto' };
+  for (const preset of ['ask-all', 'safe-auto', 'full-auto']) {
+    const r = root();
+    renderPanel({ doc: doc(), root: r, lang: 'ar', records: [], presets: { current: preset, onPick() {} } });
+    const text = panelText({ root: r }).join('\n');
+    assert.ok(text.includes(t('ar', `preset.what.${camel[preset]}`)), `ar/${preset}: its own sentence is drawn`);
+    for (const other of others[camel[preset]]) {
+      assert.equal(text.includes(t('ar', `preset.what.${other}`)), false, `ar/${preset}: ${other}'s sentence is not drawn`);
+    }
+    assert.ok(text.includes(t('ar', 'preset.moneyLine')), `ar/${preset}: the money line is drawn`);
+  }
 });
 
 test('presets panel: pressing a preset calls back with its name, and draws nothing itself', () => {

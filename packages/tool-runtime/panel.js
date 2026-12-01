@@ -135,7 +135,7 @@ export function renderPanel(input) {
     }
     box.appendChild(row);
     box.appendChild(el(doc, 'p', t(lang, `preset.what.${keyOf(current).slice('preset.'.length)}`)));
-    box.appendChild(el(doc, 'p', t(lang, 'preset.helperLine')));
+    box.appendChild(el(doc, 'p', t(lang, 'preset.moneyLine')));
     root.appendChild(box);
   }
 

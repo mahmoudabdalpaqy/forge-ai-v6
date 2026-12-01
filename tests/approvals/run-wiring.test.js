@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { createGuardedTools, PENDING_CAP } from '../../packages/tool-runtime/guarded-run.js';
 import { createPresetEngine, PRESETS, PAID_HOSTS } from '../../packages/approvals/preset.js';
 import { describeVerdict, REASONS } from '../../packages/approvals/words.js';
-import { LANGS } from '../../packages/tool-runtime/strings.js';
+import { LANGS, t } from '../../packages/tool-runtime/strings.js';
 
 const rec = (over = {}) => ({
   id: 'demo.tool',
@@ -155,7 +155,7 @@ test('run wiring: a denial never promises an approval it cannot give', () => {
     for (const why of REASONS) {
       const denied = describeVerdict(lang, { decision: 'deny', why });
       const held = describeVerdict(lang, { decision: 'ask', why });
-      assert.equal(denied.includes(held.split(':')[0]), false, `${lang}/${why}: the denial does not open with the held-call wording`);
+      assert.equal(denied.includes(t(lang, 'preset.pending').split('{reason}')[0].trim()), false, `${lang}/${why}: the denial does not carry the held-call wording`);
       assert.equal(/موافقتك|your approval/.test(denied), false, `${lang}/${why}: a denial offers no approval (${denied})`);
     }
   }

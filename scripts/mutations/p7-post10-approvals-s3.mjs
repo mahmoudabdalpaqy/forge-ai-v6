@@ -30,7 +30,8 @@ const M = [
   // ---- the permission row.
   ['the row marks no preset as the one in force', PANEL, "      if (name === current) button.setAttribute('data-current', '1');", '      void current;'],
   ['the row does not say what the preset still asks for', PANEL, "    box.appendChild(el(doc, 'p', t(lang, `preset.what.${keyOf(current).slice('preset.'.length)}`)));", '    void current;'],
-  ['the row does not say what a preset never touches', PANEL, "    box.appendChild(el(doc, 'p', t(lang, 'preset.helperLine')));", '    void presets;'],
+  ['the row drops the standing money line', PANEL, "    box.appendChild(el(doc, 'p', t(lang, 'preset.moneyLine')));", '    void presets;'],
+  ['the row draws a different preset\'s sentence', PANEL, "    box.appendChild(el(doc, 'p', t(lang, `preset.what.${keyOf(current).slice('preset.'.length)}`)));", "    box.appendChild(el(doc, 'p', t(lang, 'preset.what.askAll')));"],
   ['pressing a preset does nothing', PANEL, "        button.addEventListener('click', () => { presets.onPick(name); });", "        button.addEventListener('click', () => { void name; });"],
 
   // ---- the held calls.
