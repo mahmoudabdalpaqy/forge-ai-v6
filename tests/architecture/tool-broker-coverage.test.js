@@ -116,3 +116,38 @@ test('P4 slice 5: the manager workspace bridge is a second file path, and its gu
   assert.match(del, /Forge\.brain\.permissions\.authorize\(/, 'the bridge deleteFile must ask the guard');
   // A text match is not proof the guard sits on the only path through; it is a tripwire that fires if the call is removed.
 });
+
+test('P4 slice 6: the bypasses are closed - get(id).run, a captured run reference and run all hit the guard when on', async () => {
+  const rt = createForgeRuntime();
+  try {
+    const F = rt.ctx.Forge;
+    const capturedRun = F.tools.run; // a reference taken before the flag is turned on
+    let ran = 0;
+    F.tools.register({ id: 'probe.direct', group: 'test', tier: 'browser', risk: 'write', run: () => { ran += 1; return 'x'; } });
+    // Off: V5 behaviour, every route works.
+    assert.equal(F.tools.get('probe.direct').run({}), 'x');
+    assert.equal(ran, 1);
+    assert.equal(F.broker.enable(), true);
+    // On, nothing granted: the direct implementation reference refuses and does not run.
+    assert.throws(() => F.tools.get('probe.direct').run({}), /blocked by the policy broker/);
+    assert.equal(ran, 1);
+    const viaCaptured = await capturedRun('probe.direct', {});
+    assert.equal(viaCaptured.ok, false);
+    assert.equal(viaCaptured.code, 'E_BROKER_DENIED');
+    assert.equal(ran, 1);
+    // Real registered V5 tools are covered the same way: a direct run of a real read tool refuses.
+    const real = F.tools.all().find((t) => t.risk === 'read');
+    assert.throws(() => real.run({}), /blocked by the policy broker/);
+    // Granting the matching permission opens exactly that risk class, through every route.
+    assert.equal(F.broker.grant('file.write').ok, true);
+    assert.equal(F.tools.get('probe.direct').run({}), 'x');
+    assert.equal(ran, 2);
+    assert.throws(() => real.run({}), /blocked by the policy broker/, 'a write grant does not open read tools');
+    assert.equal(F.broker.grant('network.access').ok, false, 'only the three tool permissions can be granted');
+    const st = F.broker.status();
+    assert.equal(st.enforcing, true);
+    assert.ok(st.allowed >= 1 && st.allowed < st.tools);
+    assert.equal(F.broker.disable(), true);
+    assert.equal(F.tools.get('probe.direct').run({}), 'x');
+  } finally { rt.destroy(); }
+});

@@ -57,22 +57,66 @@
   }
 
   var originalRun = Forge.tools.run;
+  var originalRegister = Forge.tools.register;
   var installed = false;
+
+  function refusal(id, d) {
+    try { Forge.events && Forge.events.emit && Forge.events.emit('broker:tool-denied', { tool: id, code: d.code, reason: d.reason }); } catch (e) {}
+    return { ok: false, tool: id, error: 'blocked by the policy broker: ' + d.reason, code: d.code };
+  }
+
+  // Slice 6: the decision lives INSIDE each tool's own run, wrapped at registration time. This file loads before every
+  // tool module (index.html order), so every tool registers through here, and Forge.tools.get(id).run, a reference
+  // captured earlier from Forge.tools.run, and Forge.tools.run itself all reach the same guarded function.
+  function guardedRun(id, innerRun) {
+    return function guarded() {
+      if (enforcing()) {
+        var d = decide(id, arguments[0]);
+        if (!d.allowed) throw new Error(refusal(id, d).error);
+      }
+      return innerRun.apply(this, arguments);
+    };
+  }
 
   function install() {
     if (installed) return Forge.tools.run;
     installed = true;
-    Forge.tools.run = async function (id, args) {
-      if (enforcing()) {
-        var d = decide(id, args);
-        if (!d.allowed) {
-          try { Forge.events && Forge.events.emit && Forge.events.emit('broker:tool-denied', { tool: id, code: d.code, reason: d.reason }); } catch (e) {}
-          return { ok: false, tool: id, error: 'blocked by the policy broker: ' + d.reason, code: d.code };
-        }
+    Forge.tools.register = function (def) {
+      if (def && typeof def === 'object' && typeof def.run === 'function' && typeof def.id === 'string') {
+        def = Object.assign({}, def, { run: guardedRun(def.id, def.run) });
       }
-      return originalRun.call(Forge.tools, id, args);
+      return originalRegister.call(Forge.tools, def);
+    };
+    // Forge.tools.run keeps one job: an unknown tool is refused with a code, and a refusal comes back as the structured
+    // result the app already understands (the guarded run throws, and the registry turns a throw into ok:false).
+    Forge.tools.run = async function (id, args) {
+      if (enforcing() && !Forge.tools.get(id)) return refusal(id, decide(id, args));
+      var res = await originalRun.call(Forge.tools, id, args);
+      if (res && res.ok === false && typeof res.error === 'string' && res.error.indexOf('blocked by the policy broker') === 0) {
+        res.code = 'E_BROKER_DENIED';
+      }
+      return res;
     };
     return Forge.tools.run;
+  }
+
+  // Documented on/off and a minimal grants path, so on-mode is usable (docs/BROKER.md).
+  function setEnforce(on) {
+    try { root.localStorage.setItem(FLAG, on ? 'on' : 'off'); return enforcing() === !!on; } catch (e) { return false; }
+  }
+  function guardApi() { var g = Forge.brain && Forge.brain.permissions; return g && typeof g.grantPermission === 'function' ? g : null; }
+  function grant(permission) {
+    var g = guardApi();
+    if (!g) return { ok: false, error: 'no policy guard in this runtime' };
+    if (Object.keys(RISK_PERMISSION).map(function (k) { return RISK_PERMISSION[k]; }).indexOf(permission) < 0) {
+      return { ok: false, error: 'only ' + Object.keys(RISK_PERMISSION).map(function (k) { return RISK_PERMISSION[k]; }).join(', ') + ' can be granted to tools' };
+    }
+    return g.grantPermission(DECIDER, permission, { actor: 'system' });
+  }
+  function status() {
+    var ids = Forge.tools.all().map(function (t) { return t.id; });
+    var allowed = ids.filter(function (id) { return decide(id).allowed; });
+    return { enforcing: enforcing(), tools: ids.length, allowed: allowed.length, flag: FLAG };
   }
 
   install();
@@ -84,8 +128,12 @@
     decide: decide,
     permissionFor: permissionFor,
     install: install,
-    // Stated limit: a caller that captured Forge.tools.run before this file loaded, or that calls a tool's own run
-    // through Forge.tools.get(id).run, is not routed through here.
+    enable: function () { return setEnforce(true); },
+    disable: function () { return setEnforce(false); },
+    grant: grant,
+    status: status,
+    // Stated limit: a tool registered BEFORE this file loads (none today: index.html loads it first) is not wrapped,
+    // and a script that captured the unwrapped Forge.tools.register before this file loaded could register around it.
     wrapped: function () { return installed; },
   });
 })(typeof window !== 'undefined' ? window : this);
