@@ -9,6 +9,7 @@ const steps = [
   ['unit-tests',   ['test']],
   ['build',        ['run', 'build']],
   ['check:dist',   ['run', 'check:dist']],
+  ['check:v5',     ['run', 'check:v5']],
 ];
 for (const [name, args] of steps) {
   const t0 = Date.now();

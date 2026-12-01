@@ -42,8 +42,7 @@ test('P6 doc gate bites: planned and cannot-defend claims must be in the explici
   assert.ok(has(good.replace('Q1 zero-evidence: exit 0 with zero executed tests', 'nothing like any title at all'), /Q1.*matches no real test title/), 'phantom test');
 });
 
-test('P6 close precondition is visible: the planned set is explicit (slice 7 asserts it is empty at phase close)', () => {
-  assert.ok(Object.keys(PLANNED.P6).length > 0, 'slice 1: defences are still planned');
-  for (const [id, slice] of Object.entries(PLANNED.P6)) assert.ok(Number.isInteger(slice) && slice >= 2 && slice <= 7, `${id} names a real later slice`);
+test('P6 close precondition: the planned set is empty (slice 7 is the last slice, so no defence may still be planned)', () => {
+  assert.deepEqual(Object.keys(PLANNED.P6), [], 'every Q row is defended, defended-when-invoked, or cannot-defend');
   assert.deepEqual(PLANNED.P5, {});
 });

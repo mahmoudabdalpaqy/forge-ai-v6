@@ -20,7 +20,8 @@
   "check:syntax": "node scripts/check-syntax.mjs",
   "check:dist": "node scripts/check-dist.mjs",
   "test:brains": "node --test tests/brains/*.test.js",
-  "test:collab": "node --test tests/collab/*.test.js"
+  "test:collab": "node --test tests/collab/*.test.js",
+  "check:v5": "node scripts/v5-runtime-gate.mjs"
  },
  "dependencies": {
   "@google/genai": "^2.4.0",

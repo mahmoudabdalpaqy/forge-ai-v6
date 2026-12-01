@@ -1,6 +1,7 @@
 # V5 Feature Inventory (P0) — mechanical first pass, evidence-derived
 
 Status: INITIAL mechanical pass (script structure, globals, storage, events). Module-by-module functional review continues before P0 exit.
+Machine-checked floor: this prose inventory is still a first pass and is NOT the gate. `packages/quality/data/v5-manifest.json` (P6 slice 7) is the enforced list - one entry per script here and per global group, each either mapped to a real test or marked unmapped with an owner and a reason.
 
 ## Load architecture (evidence: index.html, 48 script tags)
 - Script-loader app, no bundler for app code; vendor assets under vendor/ (Monaco).
