@@ -60,3 +60,21 @@ with headless Chrome at 1180x1500. They show the panel inside the real app chrom
   loses it. Project-file persistence is P8.
 - The timeline is the panel's own journal, not a log of real work.
 - Windows untested: DEFERRED BY USER (EXCEPTION-001), user WhatsApp 2026-12-01 07:49:27.
+
+## Whole-slice review findings (abdabfb) and what changed
+The reviewer ran the tree itself and passed P3 as core + UI console with no hard blocker, listing six UI defects. All six
+are fixed with regressions (tests/planning-ui/panel.test.js, 9 tests):
+- UI-1: ids derive from what is stored (`nextId`), so the first add after a reload is not a duplicate; the input is only
+  cleared when the add actually landed.
+- UI-2: `addTask` validates the draft it is adding, so an unknown dependency is refused at add time instead of sitting in
+  storage; drafts are listed before a plan exists; Remove (per draft) and Clear drafts exist, both refused while a run
+  exists.
+- UI-3: `sanitizeStored` shape-checks the stored entry; an unreadable one falls back to a clean plan with a notice, so the
+  panel cannot be killed by `{"spec":null}`.
+- UI-4: `save()` catches a full/blocked storage, the journal append no longer throws out of a click, and the panel says
+  the change is memory-only and lost on reload.
+- UI-5: a half-typed clarification answer survives a refresh (the panel keeps a draft per clarification id).
+- UI-6: stated as a limit - the console records Done with EMPTY outputs, so output-hash stale detection is core-only and
+  is not exercised by the UI. Not claimed for the console.
+- Minor: the Plan nav button and its tab are removed when `FORGE_V6_DISABLE` is set, and the button's padding is compact
+  so the eighth nav button fits at 420/390.

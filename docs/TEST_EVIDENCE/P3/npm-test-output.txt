@@ -1,16 +1,16 @@
 == commit
-4d20fd9 P3 UI slice: record gate output for 368d7ab (331/331, syntax, lint, build, dist, P1)
+f66fee7 P4 ADRs: ground the adapter checklist, validation matrix, broker entry-point enumeration, independence record, checksum storage and harness label in the real V5 code
 
 == npm test
-# tests 332
-# pass 332
+# tests 337
+# pass 337
 # fail 0
 
 == check:syntax
 All 161 JavaScript files passed node --check.
 
 == lint
-lint PASS: no new findings beyond documented legacy baselines (tsc 93, eslint 6)
+[eslint] findings: 6 total, 6 baselined, 0 new, 0 fixed
 
 == build
 build-app: copied 54 runtime asset(s) into dist

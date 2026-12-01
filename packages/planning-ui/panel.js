@@ -87,9 +87,20 @@ export function createPlanningPanel({ doc, controller }) {
   const taskList = list('plan-tasks');
   const timeline = list('plan-timeline');
 
-  let reqSeq = 0;
-  let asmSeq = 0;
-  let clarSeq = 0;
+  // Ids are derived from what already exists, never from a counter: after a reload the counter would restart at 1 and
+  // the first add would be refused as a duplicate (review UI-1).
+  /** @param {string} prefix @param {string[]} ids */
+  const nextId = (prefix, ids) => {
+    let max = 0;
+    for (const id of ids) {
+      const m = /^([a-z]+)(\d+)$/.exec(String(id));
+      if (m && m[1] === prefix) max = Math.max(max, Number(m[2]));
+    }
+    return `${prefix}${max + 1}`;
+  };
+  // Half-typed clarification answers survive a refresh, because the list is rebuilt on every render (review UI-5).
+  /** @type {Map<string, string>} */
+  const answerDrafts = new Map();
 
   const node = el('div');
   block(node, 'h3', 'Plan (V6 P3)', [
@@ -102,9 +113,10 @@ export function createPlanningPanel({ doc, controller }) {
     button('plan-add-req', 'Add requirement', () => {
       const text = String(reqInput.value || '').trim();
       if (!text) return;
-      reqSeq += 1;
-      controller.addRequirement({ id: `r${reqSeq}`, text });
-      reqInput.value = '';
+      const before = controller.view().spec.requirements.length;
+      controller.addRequirement({ id: nextId('r', controller.view().spec.requirements.map((/** @type {any} */ r) => r.id)), text });
+      // Only clear the box when the requirement actually landed, so a refusal never eats what was typed.
+      if (controller.view().spec.requirements.length > before) reqInput.value = '';
     }),
     reqList,
     el('div', { className: 'row' }, 'Assumptions'),
@@ -112,9 +124,9 @@ export function createPlanningPanel({ doc, controller }) {
     button('plan-add-asm', 'Add assumption', () => {
       const text = String(asmInput.value || '').trim();
       if (!text) return;
-      asmSeq += 1;
-      controller.addAssumption({ id: `a${asmSeq}`, text });
-      asmInput.value = '';
+      const before = controller.view().spec.assumptions.length;
+      controller.addAssumption({ id: nextId('a', controller.view().spec.assumptions.map((/** @type {any} */ a) => a.id)), text });
+      if (controller.view().spec.assumptions.length > before) asmInput.value = '';
     }),
     asmList,
     el('div', { className: 'row' }, 'Clarifications'),
@@ -122,9 +134,9 @@ export function createPlanningPanel({ doc, controller }) {
     button('plan-ask-clar', 'Ask question', () => {
       const q = String(clarInput.value || '').trim();
       if (!q) return;
-      clarSeq += 1;
-      controller.askClarification({ id: `c${clarSeq}`, question: q });
-      clarInput.value = '';
+      const before = controller.view().spec.clarifications.length;
+      controller.askClarification({ id: nextId('c', controller.view().spec.clarifications.map((/** @type {any} */ c) => c.id)), question: q });
+      if (controller.view().spec.clarifications.length > before) clarInput.value = '';
     }),
     clarList,
     button('plan-commit', 'Commit spec version', () => controller.commitSpecVersion()),
@@ -144,6 +156,7 @@ export function createPlanningPanel({ doc, controller }) {
       taskWritesInput.value = '';
     }),
     taskList,
+    button('plan-clear-drafts', 'Clear drafts', () => controller.clearDrafts()),
     button('plan-build', 'Build plan', () => controller.buildPlan()),
     el('div', { className: 'row' }, 'Run'),
     button('plan-start', 'Start run', () => controller.startRun()),
@@ -162,7 +175,7 @@ export function createPlanningPanel({ doc, controller }) {
 
   function refresh() {
     const v = controller.view();
-    notice.textContent = v.notice ? String(v.notice) : '';
+    notice.textContent = [v.notice, v.storageWarning].filter(Boolean).map(String).join(' - ');
     // The title field is built once so typing survives a refresh; follow the spec when it changes elsewhere (a
     // reload from storage, or a caller driving the controller) unless the field is the one being typed in.
     if (doc.activeElement !== titleInput && titleInput.value !== String(v.spec.title)) titleInput.value = String(v.spec.title);
@@ -186,23 +199,35 @@ export function createPlanningPanel({ doc, controller }) {
       const li = el('li', null, `${c.id}: ${c.question} - ${c.status}${c.answer ? `: ${c.answer}` : ''}`);
       if (c.status === 'open') {
         const answer = el('input', { id: `plan-answer-${c.id}`, placeholder: 'answer' });
+        answer.value = answerDrafts.get(c.id) || '';
+        answer.addEventListener('input', () => answerDrafts.set(c.id, String(answer.value || '')));
         li.appendChild(answer);
-        li.appendChild(button(`plan-send-answer-${c.id}`, 'Answer', () => controller.answerClarification(c.id, String(answer.value || ''))));
+        li.appendChild(button(`plan-send-answer-${c.id}`, 'Answer', () => {
+          const text = String(answer.value || '').trim();
+          if (!text) return;
+          answerDrafts.delete(c.id);
+          controller.answerClarification(c.id, text);
+          refresh();
+        }));
       }
       clarList.appendChild(li);
     }
 
     clear(taskList);
-    for (const t of v.tasks) {
+    // Drafts are shown before a plan exists, so a bad draft is visible and removable instead of invisible (review UI-2).
+    const rows = v.tasks.length ? v.tasks : v.drafts.map((/** @type {any} */ d) => ({ id: d.id, title: d.title, status: 'draft', attempts: 0, lastError: undefined }));
+    for (const t of rows) {
       const li = el('li', null, `${t.id} ${t.title} - ${t.status}${t.attempts ? ` (attempts ${t.attempts})` : ''}${t.lastError ? ` - ${t.lastError}` : ''}`);
       if (t.status === 'running') {
         li.appendChild(button(`plan-done-${t.id}`, 'Done', () => controller.complete(t.id)));
         li.appendChild(button(`plan-fail-${t.id}`, 'Fail', () => controller.fail(t.id)));
       }
       if (t.status === 'conflict') li.appendChild(button(`plan-resolve-${t.id}`, 'Resolve conflict', () => controller.resolveConflict(t.id)));
+      // While there is no run, a draft can always be taken back out: a bad draft must never be a dead end (review UI-2).
+      if (!v.hasRun) li.appendChild(button(`plan-remove-${t.id}`, 'Remove', () => controller.removeDraft(t.id)));
       taskList.appendChild(li);
     }
-    if (!v.tasks.length) taskList.appendChild(el('li', null, v.validation.valid ? 'plan valid, not built' : 'no tasks yet'));
+    if (!rows.length) taskList.appendChild(el('li', null, v.validation.valid ? 'plan valid, not built' : 'no tasks yet'));
 
     runState.textContent = `${v.hasRun ? 'run open' : 'no run'}${v.cancelled ? ', cancelled' : ''}${v.finished ? ', finished' : ''}; journal ${v.journalOk ? 'verified' : 'CORRUPT'}`;
 

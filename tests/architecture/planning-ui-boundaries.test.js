@@ -43,7 +43,7 @@ test('planning-ui: the shipped bundle is generated, loadable, and wired after th
   const bundleAt = order.indexOf(bundlePath);
   const loaderAt = order.indexOf('core/forge-v6-planning-ui.js');
   assert.ok(core >= 0 && bundleAt > core && loaderAt > bundleAt, `script order wrong: core=${core} bundle=${bundleAt} loader=${loaderAt}`);
-  assert.match(html, /<button data-t="plan">/);
+  assert.match(html, /<button data-t="plan"[^>]*>Plan<\/button>/);
   assert.match(html, /id="t-plan"/);
   assert.match(html, /id="plan-host"/);
 

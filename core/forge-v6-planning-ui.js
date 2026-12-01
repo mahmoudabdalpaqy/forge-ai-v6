@@ -9,7 +9,17 @@
   var Forge = root.Forge;
   if (!Forge) return;
 
-  if (root.FORGE_V6_DISABLE === true) { Forge.v6PlanningDisabled = true; return; }
+  // Kill switch: keep the panel out AND take its own nav button and section away, so nobody can open an empty tab.
+  if (root.FORGE_V6_DISABLE === true) {
+    Forge.v6PlanningDisabled = true;
+    try {
+      var navBtn = root.document && root.document.querySelector ? root.document.querySelector('#nav button[data-t="plan"]') : null;
+      if (navBtn && navBtn.parentNode) navBtn.parentNode.removeChild(navBtn);
+      var section = root.document && root.document.querySelector ? root.document.querySelector('#t-plan') : null;
+      if (section && section.parentNode) section.parentNode.removeChild(section);
+    } catch (e) { /* the panel stays out either way */ }
+    return;
+  }
 
   var mod = root.ForgeV6Planning;
   if (!mod || typeof mod.mountPlanningPanel !== 'function') { Forge.v6PlanningError = 'V6 planning bundle not loaded'; return; }

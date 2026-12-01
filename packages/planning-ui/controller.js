@@ -11,16 +11,52 @@ const KEY = 'forge.v6.planning';
 /**
  * @param {{ storage: { getItem: (k: string) => string | null, setItem: (k: string, v: string) => void }, hash: (t: string) => string, hashOf?: (path: string) => string | null }} deps
  */
+const defaults = () => ({ spec: P.spec.createSpec({ id: 'project', title: 'Untitled project' }), drafts: /** @type {any[]} */ ([]), journal: /** @type {string[]} */ ([]), planId: /** @type {string | null} */ (null) });
+
+/**
+ * Shape-check what was stored before using it. A hand-edited or half-written entry (`{"spec":null}`, a string where a
+ * list belongs, a journal that is not a list of strings) must never take the panel down: it falls back to defaults and
+ * says so in the notice.
+ * @param {string} raw
+ */
+function sanitizeStored(raw) {
+  const parsed = JSON.parse(raw);
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('stored plan state is not an object');
+  const spec = parsed.spec;
+  if (!spec || typeof spec !== 'object' || Array.isArray(spec)) throw new Error('stored spec is missing or not an object');
+  for (const key of ['requirements', 'assumptions', 'clarifications']) {
+    if (!Array.isArray(spec[key])) throw new Error(`stored spec has no ${key} list`);
+  }
+  if (typeof spec.title !== 'string') throw new Error('stored spec has no title');
+  const drafts = parsed.drafts === undefined ? [] : parsed.drafts;
+  if (!Array.isArray(drafts)) throw new Error('stored task drafts are not a list');
+  const journal = parsed.journal === undefined ? [] : parsed.journal;
+  if (!Array.isArray(journal) || journal.some((/** @type {any} */ l) => typeof l !== 'string')) throw new Error('stored journal is not a list of records');
+  return { spec, drafts, journal, planId: typeof parsed.planId === 'string' ? parsed.planId : null };
+}
+
 export function createPlanningController({ storage, hash, hashOf = () => null }) {
   /** @type {{ spec: any, drafts: any[], journal: string[], planId: string | null }} */
-  let data = { spec: P.spec.createSpec({ id: 'project', title: 'Untitled project' }), drafts: [], journal: [], planId: null };
-  try { const raw = storage.getItem(KEY); if (raw) data = { ...data, ...JSON.parse(raw) }; } catch { /* corrupt saved state: start clean, never crash the app */ }
+  let data = defaults();
+  let notice = '';
+  /** @type {string} */
+  let storageWarning = '';
+  try {
+    const raw = storage.getItem(KEY);
+    if (raw) data = sanitizeStored(raw);
+  } catch (err) {
+    // Corrupt or unusable stored state: start clean, keep the panel alive, and say what happened.
+    notice = `stored plan state was unreadable (${String((err && /** @type {any} */ (err).message) || err)}); started a clean plan`;
+  }
   /** @type {ReturnType<typeof P.openRun> | null} */
   let run = null;
   /** @type {ReturnType<typeof P.createPlan> | null} */
   let plan = null;
-  let notice = '';
-  const save = () => { storage.setItem(KEY, JSON.stringify(data)); };
+  // A full or blocked storage must not throw out of a click handler: the change stays in memory and the panel says so.
+  const save = () => {
+    try { storage.setItem(KEY, JSON.stringify(data)); storageWarning = ''; }
+    catch (err) { storageWarning = `storage is not accepting writes (${String((err && /** @type {any} */ (err).message) || err)}); this change is in memory only and is lost on reload`; }
+  };
   const journalStorage = { append: (/** @type {string} */ l) => { data.journal.push(l); save(); }, readAll: () => data.journal.slice() };
   /** @template T @param {() => T} fn @returns {T | undefined} */
   const guard = (fn) => { try { notice = ''; const r = fn(); save(); return r; } catch (e) { notice = e instanceof ForgeError ? `${e.code}: ${e.message}` : String(e && /** @type {any} */ (e).message || e); return undefined; } };
@@ -32,7 +68,10 @@ export function createPlanningController({ storage, hash, hashOf = () => null })
     plan = P.createPlan(data.drafts);
     if (data.journal.length) { run = P.openRun({ plan, storage: journalStorage, hash, hashOf }); }
   };
+  const loadNotice = notice;
   guard(tryOpen);
+  // guard() clears the notice before it runs, so a message about the stored state has to be put back afterwards.
+  if (loadNotice) notice = loadNotice;
 
   return {
     getNotice: () => notice,
@@ -45,7 +84,7 @@ export function createPlanningController({ storage, hash, hashOf = () => null })
         tasks: (plan ? plan.tasks : []).map((t) => ({ ...t, status: snap ? snap.tasks[t.id].status : 'pending', attempts: snap ? snap.tasks[t.id].attempts : 0, lastError: snap ? snap.tasks[t.id].lastError : undefined })),
         levels: plan ? plan.levels : [], cancelled: !!(snap && snap.cancelled), finished: !!(run && run.isFinished()),
         timeline: run ? run.journal.records().map((/** @type {any} */ r) => ({ seq: r.seq, type: r.type, summary: summarize(r) })) : [],
-        hasRun: !!run, journalOk: run ? run.journal.verify().ok : true, notice,
+        hasRun: !!run, journalOk: run ? run.journal.verify().ok : true, notice, storageWarning,
       };
     },
     /** @param {string} title */
@@ -67,7 +106,30 @@ export function createPlanningController({ storage, hash, hashOf = () => null })
         if (data.journal.length) throw new ForgeError(ERROR_CODES.CONFLICT, 'a run already exists for this plan; reset the run before changing tasks', {});
         if (!t || !t.id) throw new ForgeError(ERROR_CODES.CONTRACT_INVALID, 'task id required', {});
         if (data.drafts.some((d) => d.id === t.id)) throw new ForgeError(ERROR_CODES.CONFLICT, `task ${t.id} already exists`, {});
-        data.drafts = [...data.drafts, { id: t.id, title: t.title || t.id, deps: t.deps || [], reads: t.reads || [], writes: t.writes || [], ...(t.retryLimit === undefined ? {} : { retryLimit: t.retryLimit }) }];
+        const draft = { id: t.id, title: t.title || t.id, deps: t.deps || [], reads: t.reads || [], writes: t.writes || [], ...(t.retryLimit === undefined ? {} : { retryLimit: t.retryLimit }) };
+        const next = [...data.drafts, draft];
+        // A draft is validated as it is added, so a typo cannot sit in storage and brick Build plan with no way back.
+        const v = P.validatePlan(next);
+        if (!v.valid) {
+          const first = /** @type {any} */ (v.errors[0]) || { message: 'invalid task' };
+          throw new ForgeError(ERROR_CODES.CONTRACT_INVALID, `draft ${t.id} refused: ${first.message}`, {});
+        }
+        data.drafts = next;
+      });
+    },
+    /** @param {string} id */
+    removeDraft(id) {
+      guard(() => {
+        if (data.journal.length) throw new ForgeError(ERROR_CODES.CONFLICT, 'a run already exists for this plan; reset the run before changing tasks', {});
+        const next = data.drafts.filter((d) => d.id !== id);
+        if (next.length === data.drafts.length) throw new ForgeError(ERROR_CODES.CONFLICT, `no task draft ${id}`, {});
+        data.drafts = next;
+      });
+    },
+    clearDrafts() {
+      guard(() => {
+        if (data.journal.length) throw new ForgeError(ERROR_CODES.CONFLICT, 'a run already exists for this plan; reset the run before changing tasks', {});
+        data.drafts = [];
       });
     },
     /** Validate drafts and, if the spec is ready, build the plan. */

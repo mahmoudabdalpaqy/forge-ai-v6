@@ -1055,18 +1055,52 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
 
   // packages/planning-ui/controller.js
   var KEY = "forge.v6.planning";
+  var defaults = () => ({ spec: spec_exports.createSpec({ id: "project", title: "Untitled project" }), drafts: (
+    /** @type {any[]} */
+    []
+  ), journal: (
+    /** @type {string[]} */
+    []
+  ), planId: (
+    /** @type {string | null} */
+    null
+  ) });
+  function sanitizeStored(raw) {
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("stored plan state is not an object");
+    const spec = parsed.spec;
+    if (!spec || typeof spec !== "object" || Array.isArray(spec)) throw new Error("stored spec is missing or not an object");
+    for (const key of ["requirements", "assumptions", "clarifications"]) {
+      if (!Array.isArray(spec[key])) throw new Error(`stored spec has no ${key} list`);
+    }
+    if (typeof spec.title !== "string") throw new Error("stored spec has no title");
+    const drafts = parsed.drafts === void 0 ? [] : parsed.drafts;
+    if (!Array.isArray(drafts)) throw new Error("stored task drafts are not a list");
+    const journal = parsed.journal === void 0 ? [] : parsed.journal;
+    if (!Array.isArray(journal) || journal.some((l) => typeof l !== "string")) throw new Error("stored journal is not a list of records");
+    return { spec, drafts, journal, planId: typeof parsed.planId === "string" ? parsed.planId : null };
+  }
   function createPlanningController({ storage, hash, hashOf = () => null }) {
-    let data = { spec: spec_exports.createSpec({ id: "project", title: "Untitled project" }), drafts: [], journal: [], planId: null };
+    let data = defaults();
+    let notice = "";
+    let storageWarning = "";
     try {
       const raw = storage.getItem(KEY);
-      if (raw) data = { ...data, ...JSON.parse(raw) };
-    } catch {
+      if (raw) data = sanitizeStored(raw);
+    } catch (err2) {
+      notice = `stored plan state was unreadable (${String(err2 && /** @type {any} */
+      err2.message || err2)}); started a clean plan`;
     }
     let run = null;
     let plan = null;
-    let notice = "";
     const save = () => {
-      storage.setItem(KEY, JSON.stringify(data));
+      try {
+        storage.setItem(KEY, JSON.stringify(data));
+        storageWarning = "";
+      } catch (err2) {
+        storageWarning = `storage is not accepting writes (${String(err2 && /** @type {any} */
+        err2.message || err2)}); this change is in memory only and is lost on reload`;
+      }
     };
     const journalStorage = { append: (l) => {
       data.journal.push(l);
@@ -1097,7 +1131,9 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
         run = openRun({ plan, storage: journalStorage, hash, hashOf });
       }
     };
+    const loadNotice = notice;
     guard(tryOpen);
+    if (loadNotice) notice = loadNotice;
     return {
       getNotice: () => notice,
       view() {
@@ -1116,7 +1152,8 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
           timeline: run ? run.journal.records().map((r) => ({ seq: r.seq, type: r.type, summary: summarize(r) })) : [],
           hasRun: !!run,
           journalOk: run ? run.journal.verify().ok : true,
-          notice
+          notice,
+          storageWarning
         };
       },
       /** @param {string} title */
@@ -1170,7 +1207,32 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
           if (data.journal.length) throw new ForgeError(ERROR_CODES.CONFLICT, "a run already exists for this plan; reset the run before changing tasks", {});
           if (!t || !t.id) throw new ForgeError(ERROR_CODES.CONTRACT_INVALID, "task id required", {});
           if (data.drafts.some((d) => d.id === t.id)) throw new ForgeError(ERROR_CODES.CONFLICT, `task ${t.id} already exists`, {});
-          data.drafts = [...data.drafts, { id: t.id, title: t.title || t.id, deps: t.deps || [], reads: t.reads || [], writes: t.writes || [], ...t.retryLimit === void 0 ? {} : { retryLimit: t.retryLimit } }];
+          const draft = { id: t.id, title: t.title || t.id, deps: t.deps || [], reads: t.reads || [], writes: t.writes || [], ...t.retryLimit === void 0 ? {} : { retryLimit: t.retryLimit } };
+          const next = [...data.drafts, draft];
+          const v = validatePlan2(next);
+          if (!v.valid) {
+            const first = (
+              /** @type {any} */
+              v.errors[0] || { message: "invalid task" }
+            );
+            throw new ForgeError(ERROR_CODES.CONTRACT_INVALID, `draft ${t.id} refused: ${first.message}`, {});
+          }
+          data.drafts = next;
+        });
+      },
+      /** @param {string} id */
+      removeDraft(id) {
+        guard(() => {
+          if (data.journal.length) throw new ForgeError(ERROR_CODES.CONFLICT, "a run already exists for this plan; reset the run before changing tasks", {});
+          const next = data.drafts.filter((d) => d.id !== id);
+          if (next.length === data.drafts.length) throw new ForgeError(ERROR_CODES.CONFLICT, `no task draft ${id}`, {});
+          data.drafts = next;
+        });
+      },
+      clearDrafts() {
+        guard(() => {
+          if (data.journal.length) throw new ForgeError(ERROR_CODES.CONFLICT, "a run already exists for this plan; reset the run before changing tasks", {});
+          data.drafts = [];
         });
       },
       /** Validate drafts and, if the spec is ready, build the plan. */
@@ -1320,9 +1382,15 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     const clarList = list("plan-clarifications");
     const taskList = list("plan-tasks");
     const timeline = list("plan-timeline");
-    let reqSeq = 0;
-    let asmSeq = 0;
-    let clarSeq = 0;
+    const nextId = (prefix, ids) => {
+      let max = 0;
+      for (const id of ids) {
+        const m = /^([a-z]+)(\d+)$/.exec(String(id));
+        if (m && m[1] === prefix) max = Math.max(max, Number(m[2]));
+      }
+      return `${prefix}${max + 1}`;
+    };
+    const answerDrafts = /* @__PURE__ */ new Map();
     const node = el("div");
     block(node, "h3", "Plan (V6 P3)", [
       notice,
@@ -1334,9 +1402,9 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       button("plan-add-req", "Add requirement", () => {
         const text = String(reqInput.value || "").trim();
         if (!text) return;
-        reqSeq += 1;
-        controller.addRequirement({ id: `r${reqSeq}`, text });
-        reqInput.value = "";
+        const before = controller.view().spec.requirements.length;
+        controller.addRequirement({ id: nextId("r", controller.view().spec.requirements.map((r) => r.id)), text });
+        if (controller.view().spec.requirements.length > before) reqInput.value = "";
       }),
       reqList,
       el("div", { className: "row" }, "Assumptions"),
@@ -1344,9 +1412,9 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       button("plan-add-asm", "Add assumption", () => {
         const text = String(asmInput.value || "").trim();
         if (!text) return;
-        asmSeq += 1;
-        controller.addAssumption({ id: `a${asmSeq}`, text });
-        asmInput.value = "";
+        const before = controller.view().spec.assumptions.length;
+        controller.addAssumption({ id: nextId("a", controller.view().spec.assumptions.map((a) => a.id)), text });
+        if (controller.view().spec.assumptions.length > before) asmInput.value = "";
       }),
       asmList,
       el("div", { className: "row" }, "Clarifications"),
@@ -1354,9 +1422,9 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       button("plan-ask-clar", "Ask question", () => {
         const q = String(clarInput.value || "").trim();
         if (!q) return;
-        clarSeq += 1;
-        controller.askClarification({ id: `c${clarSeq}`, question: q });
-        clarInput.value = "";
+        const before = controller.view().spec.clarifications.length;
+        controller.askClarification({ id: nextId("c", controller.view().spec.clarifications.map((c) => c.id)), question: q });
+        if (controller.view().spec.clarifications.length > before) clarInput.value = "";
       }),
       clarList,
       button("plan-commit", "Commit spec version", () => controller.commitSpecVersion()),
@@ -1376,6 +1444,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
         taskWritesInput.value = "";
       }),
       taskList,
+      button("plan-clear-drafts", "Clear drafts", () => controller.clearDrafts()),
       button("plan-build", "Build plan", () => controller.buildPlan()),
       el("div", { className: "row" }, "Run"),
       button("plan-start", "Start run", () => controller.startRun()),
@@ -1393,7 +1462,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     };
     function refresh() {
       const v = controller.view();
-      notice.textContent = v.notice ? String(v.notice) : "";
+      notice.textContent = [v.notice, v.storageWarning].filter(Boolean).map(String).join(" - ");
       if (doc.activeElement !== titleInput && titleInput.value !== String(v.spec.title)) titleInput.value = String(v.spec.title);
       readiness2.textContent = v.readiness.ready ? "ready to plan" : `blocked: ${v.readiness.blockers.join("; ")}`;
       clear(reqList);
@@ -1412,22 +1481,32 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
         const li = el("li", null, `${c.id}: ${c.question} - ${c.status}${c.answer ? `: ${c.answer}` : ""}`);
         if (c.status === "open") {
           const answer = el("input", { id: `plan-answer-${c.id}`, placeholder: "answer" });
+          answer.value = answerDrafts.get(c.id) || "";
+          answer.addEventListener("input", () => answerDrafts.set(c.id, String(answer.value || "")));
           li.appendChild(answer);
-          li.appendChild(button(`plan-send-answer-${c.id}`, "Answer", () => controller.answerClarification(c.id, String(answer.value || ""))));
+          li.appendChild(button(`plan-send-answer-${c.id}`, "Answer", () => {
+            const text = String(answer.value || "").trim();
+            if (!text) return;
+            answerDrafts.delete(c.id);
+            controller.answerClarification(c.id, text);
+            refresh();
+          }));
         }
         clarList.appendChild(li);
       }
       clear(taskList);
-      for (const t of v.tasks) {
+      const rows = v.tasks.length ? v.tasks : v.drafts.map((d) => ({ id: d.id, title: d.title, status: "draft", attempts: 0, lastError: void 0 }));
+      for (const t of rows) {
         const li = el("li", null, `${t.id} ${t.title} - ${t.status}${t.attempts ? ` (attempts ${t.attempts})` : ""}${t.lastError ? ` - ${t.lastError}` : ""}`);
         if (t.status === "running") {
           li.appendChild(button(`plan-done-${t.id}`, "Done", () => controller.complete(t.id)));
           li.appendChild(button(`plan-fail-${t.id}`, "Fail", () => controller.fail(t.id)));
         }
         if (t.status === "conflict") li.appendChild(button(`plan-resolve-${t.id}`, "Resolve conflict", () => controller.resolveConflict(t.id)));
+        if (!v.hasRun) li.appendChild(button(`plan-remove-${t.id}`, "Remove", () => controller.removeDraft(t.id)));
         taskList.appendChild(li);
       }
-      if (!v.tasks.length) taskList.appendChild(el("li", null, v.validation.valid ? "plan valid, not built" : "no tasks yet"));
+      if (!rows.length) taskList.appendChild(el("li", null, v.validation.valid ? "plan valid, not built" : "no tasks yet"));
       runState.textContent = `${v.hasRun ? "run open" : "no run"}${v.cancelled ? ", cancelled" : ""}${v.finished ? ", finished" : ""}; journal ${v.journalOk ? "verified" : "CORRUPT"}`;
       clear(timeline);
       for (const r of v.timeline) timeline.appendChild(el("li", null, `${r.seq}. ${r.summary}`));

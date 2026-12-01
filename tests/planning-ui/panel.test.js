@@ -111,6 +111,9 @@ test('P3 planning panel: FORGE_V6_DISABLE keeps the panel out and leaves V5 runn
     assert.equal(rt.run('Forge.v6Planning'), undefined);
     assert.equal(rt.run('Forge.v6PlanningDisabled'), true);
     assert.equal(rt.document.querySelector('#plan-root'), null);
+    // The kill switch also takes the empty tab away: no nav button that opens a blank page (review minor).
+    assert.equal(rt.document.querySelector('#nav button[data-t="plan"]'), null);
+    assert.equal(rt.document.querySelector('#t-plan'), null);
     rt.run(`document.querySelector('nav button[data-t="code"]').click()`);
     assert.equal(rt.run('Forge.state.ui.activeTab'), 'code');
     assert.equal(rt.run('typeof Forge.ai.ask === "function"'), true);
@@ -156,6 +159,125 @@ test('P3 planning panel: its look is one scoped style, every selector rooted at 
     // Re-mounting does not stack a second copy.
     rt.run(`Forge.v6Planning.panel.mount(document.querySelector('#plan-host'))`);
     assert.equal(rt.document.head.children.filter((c) => c.id === 'plan-style').length, 1);
+  } finally {
+    rt.destroy();
+  }
+});
+
+
+test('P3 planning panel: ids come from stored state, so the first add after a reload is not a duplicate (review UI-1)', () => {
+  const rt = createForgeRuntime();
+  try {
+    rt.run(`document.querySelector('#plan-req').value = 'first requirement'`);
+    rt.run(`document.querySelector('#plan-add-req').click()`);
+    const saved = rt.localStorage._dump();
+    const rt2 = createForgeRuntime({ localStorage: saved });
+    try {
+      const c2 = rt2.run('Forge.v6Planning.controller');
+      rt2.run(`document.querySelector('#plan-req').value = 'second requirement'`);
+      rt2.run(`document.querySelector('#plan-add-req').click()`);
+      const v = c2.view();
+      assert.deepEqual(JSON.parse(JSON.stringify(v.spec.requirements.map((r) => r.id))), ['r1', 'r2']);
+      assert.equal(v.notice, '', 'no duplicate-id refusal after a reload');
+      assert.equal(rt2.document.querySelector('#plan-req').value, '', 'the box clears because the add landed');
+    } finally { rt2.destroy(); }
+  } finally {
+    rt.destroy();
+  }
+});
+
+test('P3 planning panel: a bad draft is refused as it is added and can always be removed or cleared (review UI-2)', () => {
+  const rt = createForgeRuntime();
+  try {
+    const c = rt.run('Forge.v6Planning.controller');
+    // An unknown dependency is refused at add time instead of sitting in storage and bricking Build plan.
+    rt.run(`document.querySelector('#plan-task-id').value = 't1'`);
+    rt.run(`document.querySelector('#plan-task-deps').value = 'nope'`);
+    rt.run(`document.querySelector('#plan-add-task').click()`);
+    assert.equal(c.view().drafts.length, 0);
+    assert.match(rt.document.querySelector('#plan-notice').textContent, /unknown task nope/);
+
+    rt.run(`document.querySelector('#plan-task-id').value = 't1'`);
+    rt.run(`document.querySelector('#plan-task-deps').value = ''`);
+    rt.run(`document.querySelector('#plan-add-task').click()`);
+    assert.equal(c.view().drafts.length, 1);
+
+    // Remove takes one draft back out; Clear drafts empties them all.
+    rt.run(`document.querySelector('#plan-remove-t1').click()`);
+    assert.equal(c.view().drafts.length, 0);
+    for (const id of ['t1', 't2']) {
+      rt.run(`document.querySelector('#plan-task-id').value = '${id}'`);
+      rt.run(`document.querySelector('#plan-add-task').click()`);
+    }
+    assert.equal(c.view().drafts.length, 2);
+    rt.run(`document.querySelector('#plan-clear-drafts').click()`);
+    assert.equal(c.view().drafts.length, 0);
+    assert.equal(rt.document.querySelector('#plan-remove-t1'), null, 'no remove control without a draft');
+  } finally {
+    rt.destroy();
+  }
+});
+
+test('P3 planning panel: an unreadable stored shape falls back to a clean plan instead of killing the panel (review UI-3)', () => {
+  const bad = [
+    '{"spec":null}',
+    '{"spec":[]}',
+    '{"spec":{"title":"x"}}',
+    '{"drafts":"nope"}',
+    '{"journal":{"a":1}}',
+    '"just a string"',
+  ];
+  for (const raw of bad) {
+    const rt = createForgeRuntime({ localStorage: { 'forge.v6.planning': raw } });
+    try {
+      assert.equal(rt.run('typeof Forge.v6Planning === "object"'), true, `panel mounts for ${raw}`);
+      assert.equal(rt.run('Forge.v6PlanningError === undefined'), true, `no mount error for ${raw}`);
+      const v = rt.run('Forge.v6Planning.controller').view();
+      assert.equal(v.spec.title, 'Untitled project');
+      assert.equal(v.drafts.length, 0);
+      assert.match(rt.document.querySelector('#plan-notice').textContent, /unreadable/);
+      // Still usable: a requirement can be added after the fallback.
+      rt.run(`document.querySelector('#plan-req').value = 'after fallback'`);
+      rt.run(`document.querySelector('#plan-add-req').click()`);
+      assert.equal(rt.run('Forge.v6Planning.controller').view().spec.requirements.length, 1);
+    } finally { rt.destroy(); }
+  }
+});
+
+test('P3 planning controller: a full storage never throws out of a click and says the change is memory-only (review UI-4)', async () => {
+  const { createPlanningController } = await import('../../packages/planning-ui/controller.js');
+  const { sha256 } = await import('../../packages/planning-ui/sha256.js');
+  const full = { getItem: () => null, setItem: () => { const e = new Error('QuotaExceededError: storage is full'); e.name = 'QuotaExceededError'; throw e; } };
+  const c = createPlanningController({ storage: full, hash: sha256 });
+  assert.doesNotThrow(() => c.addRequirement({ id: 'r1', text: 'kept in memory' }));
+  const v = c.view();
+  assert.equal(v.spec.requirements.length, 1);
+  assert.match(v.storageWarning, /not accepting writes/);
+  assert.match(v.storageWarning, /memory only/);
+  // The journal append path is the one that used to throw uncaught: start a run and step it under a full storage.
+  c.addTask({ id: 't1', writes: ['src/a.js'] });
+  c.buildPlan();
+  c.startRun();
+  assert.doesNotThrow(() => c.step());
+  assert.equal(c.view().tasks[0].status, 'running');
+  assert.match(c.view().storageWarning, /not accepting writes/);
+});
+
+test('P3 planning panel: a half-typed clarification answer survives a refresh (review UI-5)', () => {
+  const rt = createForgeRuntime();
+  try {
+    rt.run(`document.querySelector('#plan-clar').value = 'Which currency?'`);
+    rt.run(`document.querySelector('#plan-ask-clar').click()`);
+    const input = rt.document.querySelector('#plan-answer-c1');
+    input.value = 'half typed answer';
+    // What typing does in a real page: the input event is what the panel listens to.
+    input.listeners.get('input')[0]({ type: 'input' });
+    rt.run('Forge.v6Planning.panel.refresh()');
+    assert.equal(rt.document.querySelector('#plan-answer-c1').value, 'half typed answer');
+    // Answering consumes the draft, so a later refresh does not resurrect stale text.
+    rt.run(`document.querySelector('#plan-send-answer-c1').click()`);
+    assert.equal(rt.run('Forge.v6Planning.controller').view().spec.clarifications[0].status, 'answered');
+    assert.match(rt.document.querySelector('#plan-clarifications').textContent, /answered: half typed answer/);
   } finally {
     rt.destroy();
   }
