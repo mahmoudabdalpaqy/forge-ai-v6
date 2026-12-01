@@ -98,6 +98,16 @@ const ROOTS = [
     auth: ['register'],
     readonly: ['current', 'probe'],
   },
+  {
+    // P5 slice 4 (ADR-P5-04): the policy layer. enable/disable/setResources change enforcement and the knobs, so auth;
+    // the rest are reports and pure decisions. Its WRAPS (helper.run/call, bridge writes, window.fetch) are what
+    // refuse; those members were censused on their own roots above.
+    name: 'Forge.policy',
+    pick: (F) => F.policy,
+    effect: [],
+    auth: ['enable', 'disable', 'setResources'],
+    readonly: ['enforcing', 'capabilityReport', 'executionBoundary', 'checkEgress', 'egressHosts', 'resources'],
+  },
 ];
 
 /** Direct-call patterns: legacy call sites that reach an effect root without going through the tool registry. */

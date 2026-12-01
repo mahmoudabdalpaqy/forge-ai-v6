@@ -37,9 +37,10 @@ unbrokered: the stop button always works. Auth entries: pair, disconnect, setUrl
 setProviderMaxConcurrent, plus slice 3's helperTrust enable/disable/liftStop, execTokens issue/redeem, sandbox
 register; plus the tool registry owned by P4's gate. Call sites: 10 direct helper-call/run sites
 (tools/pc-tools.js, tools/game-tools.js), 4 model-invoke sites (brain-manager, brain-workflow, brain-factory,
-skills-ui), 1 bridge-write (brain-workflow). Network egress sites and resource knobs (timeout/output/concurrency) are
-recorded per file in the same baseline. Single source of decisions when the flag is on: met for the censused surface;
-as shipped (flag off): NOT met.
+skills-ui), 1 bridge-write (brain-workflow). Slice 4 added the policy root (Forge.policy: 3 auth + 6 readonly
+members, no effect members - its WRAPS refuse, and those members were already censused on their own roots). Network
+egress sites and resource knobs (timeout/output/concurrency) are recorded per file in the same baseline. Single
+source of decisions when the flag is on: met for the censused surface; as shipped (flag off): NOT met.
 
 ## Threats and their tests
 - T1 in-page flag flip or grant: page code calls Forge.broker.grant/enable/disable or writes the flag. CANNOT DEFEND
@@ -74,10 +75,17 @@ as shipped (flag off): NOT met.
   can forge it. Definitions in docs/P5_DESIGN.md; the initiator is treated as untrusted input in every P5 decision,
   not as a fact. No code defence is claimed in this phase.
 - T9 egress exfiltration: model calls and registry checks send data and keys off the page (sites in the census
-  baseline). P5 records and classifies them; a policy gate for egress is slice 4. The Gemini key moves to a header
-  (app15.js #5) but still leaves the machine on cloud providers - P7 removes cloud from the execution path.
-- T10 unbounded resources: timeouts, output caps and concurrency exist per-module (census resource rows) with no
-  unified policy; a runaway or huge output is bounded per call site, not per policy. Slice 4 policy + tests.
+  baseline). Landed (slice 4, flag forge.policy.enforce): a window.fetch wrapper refuses unknown hosts
+  (E_EGRESS_HOST) and key-bearing requests to no-keys hosts (E_EGRESS_KEYS), before the network; the host list is the
+  census's. Test: "the egress policy bounds which hosts the page may talk to, and which may receive keys". Limits,
+  stated: WebSocket/EventSource/script-src egress is recorded in the census but NOT wrapped this slice; the Gemini key
+  moves to a header (app15.js #5) but still leaves the machine on cloud providers - P7 removes cloud from the
+  execution path.
+- T10 unbounded resources: timeouts, output caps and concurrency existed per-module with no unified policy. Landed
+  (slice 4): Forge.policy.setResources unifies the knobs - helper-run timeout clamp, output cap (truncation marked +
+  emitted, never silent), helper-run concurrency (refuse, not queue), model-call concurrency mapped onto the gateway's
+  existing per-provider pool. Test: "the resource policy clamps timeouts, caps output loudly, and refuses excess
+  concurrency".
 - T11 project-state confusion through the bridge: writeFile/deleteFile mutate in-browser state under guard checks;
   a brain with a granted permission edits what the user sees. Integrity row: every bridge write is guard-checked and
   audited (existing); the OS is not involved (boundary 4).

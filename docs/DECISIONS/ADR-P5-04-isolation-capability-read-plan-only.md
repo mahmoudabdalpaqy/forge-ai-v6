@@ -1,6 +1,10 @@
 # ADR-P5-04: isolation capability is probed; autonomous execution fails closed to read/plan-only
 
-Status: DRAFT - proposed (builder's call, not the user's own words).
+Status: IMPLEMENTED app-side in P5 slice 4 (core/forge-policy.js, flag forge.policy.enforce off by default;
+docs/POLICY.md; tests/architecture/policy.test.js). Placement deviation, recorded: the ADR text says "the broker
+checks that report"; the live check landed in the policy layer's ASYNC wrapper instead, because the broker's decide
+path is synchronous and a live pairing check is not. The fail-closed semantics are the ADR's. (Design text below as
+accepted.)
 
 ## Context
 The spec orders autonomous execution to be disabled when no sandbox is available, leaving reading and planning. In a
