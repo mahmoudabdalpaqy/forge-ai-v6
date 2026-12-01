@@ -351,6 +351,15 @@ P7 slice 9b closed. Verified tree: tarball forge-p7-slice9b-r1-full-2bfc6dc9.tgz
   spy), and an unknown mode through the real readMode. tests/model/port-modes.test.js adds the window and P4 pin clauses.
 - The reviewer's probes and mutation scripts are committed under scripts/mutations/ so the counts can be re-run.
 
+## P7 slice 10 design (DRAFT r1, for review - nothing built)
+`docs/SLICE10_TOOL_RUNTIME_DESIGN.md`: a declarative per-tool record (risk, capability, egress with a fixed host set,
+bounded description, tier, provenance), the runtime table authoritative with imported manifests allowed to narrow only, tool
+egress denied by default in local-only (the V6 spec's own rule for execution tools) and never opened by the model being
+online, tool failures that can never classify as a model stop, lexical local retrieval with a token budget instead of a
+full description dump, descriptions treated as untrusted data and never promoted to a system instruction, and a UI that
+shows tier/risk/egress/enabled counts plus the descriptions actually sent. Slices 10(a)-(d), each with its own gate and
+review.
+
 ## P7 slice 9c part 1 - the port chooses the modes (tag p7-slice9c-part1)
 - `core/forge-model-port.js` reads `forge.model.mode` through the bundle's own `readMode` (anything unrecognised is
   `local-only`). `local-only` answers from the gateway alone and builds nothing online: no factory, no key read, no
