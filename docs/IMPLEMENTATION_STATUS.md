@@ -331,6 +331,28 @@ unrecognised code falling back, the `via` marker dropped, and `online-only` stil
 Limits: no online transport yet, so every online answer in these tests comes from a stub; the gateway's own behaviour is
 unchanged; and the pins for the online path (fixed provider host set, deny-all, notice, `ONLINE_UNAVAILABLE`) are slice 9b.
 
+## P7 slice 9c part 1 - the port chooses the modes (tag p7-slice9c-part1)
+- `core/forge-model-port.js` reads `forge.model.mode` through the bundle's own `readMode` (anything unrecognised is
+  `local-only`). `local-only` answers from the gateway alone and builds nothing online: no factory, no key read, no
+  transport. `fallback-online` and `online-only` wrap the gateway in `createFallback`, whose `onlineFactory` returns null
+  when no key is configured, so the wrapper returns the local result with the reason instead of failing.
+- The online side is the Gemini adapter over `createOnlineTransport` with the fixed provider host set and the page fetch.
+  The key is read from `forge.model.onlineKey` and passed only to the adapter: never logged, never in a URL, never in
+  `status()` and never in an event (asserted). The model comes from `forge.model.onlineModel`.
+- An online answer emits `model:fallback` with the notice and the badge from the model package, the cause named
+  (`online-only`, `local-down`, or the local code), and increments `status().onlineCount` for the session.
+- `packages/model/browser-entry.js` now exports `resolveOnlineProfile`, `planOnlineRequest`, `ONLINE_PROFILE_ID` and the
+  notice strings, so the classic-script page can reach them.
+- P4 pin clause: with `forge.model.enforce` off, a mode alone installs nothing and the P4 refusal message stays
+  byte-identical (pinned, including with a key and `fallback-online` set).
+- M1 in `docs/MODEL_RUNTIME.md` is now mode-scoped: local-only refuses, fallback-online answers only from the fixed
+  provider host set and says so, and the row cites the port-mode test as well.
+- Tests: `tests/model/port-modes.test.js`, 6 tests. Gates: npm test 0 (712/712), lint 0, check:syntax 0, build 0,
+  check:dist 0, check:v5 0, threat-gate 0, bundle-fingerprint 0.
+- NOT yet in 9c: a fallback-on corpus driven through the port end to end (the wrapper's own corpus is at package level),
+  the app-side rendering of the badge and the notice (the event and the strings are the contract; where they appear is the
+  page's business), and a sweep of any remaining "no cloud" sentences outside M1 and the sections already mode-scoped.
+
 ## P7 slice 9b
 The online path (ADR-P7-09): `packages/model/online-transport.js`, `packages/model/online-adapters.js`,
 `packages/model/notice.js`, and two new codes in the closed table - `E_ONLINE_HOST_REFUSED` (refused) and

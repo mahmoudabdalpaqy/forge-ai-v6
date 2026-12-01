@@ -94,3 +94,27 @@ test('port modes: an unknown mode falls back to local-only rather than guessing'
   assert.equal(Forge.modelPort.status().mode, 'local-only');
   assert.equal(record.fallbackBuilt, 0);
 });
+
+test('port modes: the mode alone turns nothing on - with the enforce flag off the P4 refusal stays byte-identical', async () => {
+  const V5_MESSAGE = 'brains port invoke is not wired to a model gateway yet (P4 slice 7 wires identity, checksums and the registry; model runs come with the measurement harness)';
+  const record = { gatewayCalls: 0, fallbackBuilt: 0 };
+  const events = [];
+  const Forge = { events: { emit: (name, payload) => events.push({ name, payload }) }, brainsPorts: { invoke: async () => { throw new Error(V5_MESSAGE); } } };
+  const map = { 'forge.model.mode': 'fallback-online', 'forge.model.onlineKey': 'k' };
+  const sandbox = {
+    Forge,
+    ForgeV6Model: makeBundle(record),
+    localStorage: { getItem: (k) => (k in map ? map[k] : null), setItem: () => {}, removeItem: () => {} },
+    fetch: async () => ({}),
+    console,
+  };
+  sandbox.window = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'core/forge-model-port.js'), 'utf8'), sandbox);
+  assert.equal(Forge.modelInvoke, undefined, 'no hook: the mode cannot install anything on its own');
+  assert.equal(Forge.modelPort.status().installed, false);
+  assert.match(Forge.modelPort.status().reason, /flag is off/);
+  await assert.rejects(() => Forge.brainsPorts.invoke({ intent: 'x' }), (err) => err.message === V5_MESSAGE, 'the P4 refusal is unchanged, character for character');
+  assert.equal(record.fallbackBuilt, 0);
+  assert.equal(record.adapterDeps, undefined);
+});

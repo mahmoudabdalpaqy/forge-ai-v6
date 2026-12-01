@@ -8,7 +8,7 @@ that slice, and undefended only when its id is in the explicit cannot-defend/car
 close asserts `PLANNED.P7` is empty.
 
 ## Rows
-- M1 cloud fallback on local failure: a local call fails and something answers from a cloud provider. The runtime refuses instead. Test: "gateway: a local failure is refused as E_NO_LOCAL_MODEL and nothing else is tried - no cloud adapter, no fallback"
+- M1 cloud fallback on local failure: a local call fails and something answers from a cloud provider. In `local-only` mode (the default) the runtime refuses instead, and the gateway itself has no cloud branch to reach; in `fallback-online` mode the fallback answers only from the fixed provider host set, the result carries both attempts and names the provider, and the first reply carries the notice. Test: "gateway: a local failure is refused as E_NO_LOCAL_MODEL and nothing else is tried - no cloud adapter, no fallback", "port modes: fallback-online wraps the gateway, and with no key the online side is not built"
 - M2 a key or a prompt reaching a non-loopback host: the request goes somewhere other than the local daemon. Test: "transport: a public host is refused as E_NON_LOOPBACK before any socket is opened"
 - M3 escape through a redirect, a DNS-rebinding name, a proxy variable or a non-literal host. Page: literal-IP rule and redirect refused; harness: proxy, DNS pinning, capture. Test: "transport: a 302 to a public URL is refused as E_REDIRECT and never followed", "transport: the node-harness profile refuses a proxy environment variable as E_PROXY"
 - M4 silent model substitution: a different model than the one requested answers and nothing says so. Test: "profiles: a different model than the one requested is refused as E_MODEL_MISMATCH unless the profile declares the alias"
