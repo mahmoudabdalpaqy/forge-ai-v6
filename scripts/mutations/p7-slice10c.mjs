@@ -18,6 +18,11 @@ const M = [
   ['the network marker is dropped', "const net = r.egress && r.egress.needs ? ' [net]' : '';", "const net = '';"],
   ['a description is cut to fit instead of dropped', '      continue;\n    }', '      break;\n    }'],
   ['the describe record is not kept', '      last = planToolSubset(', '      planToolSubset('],
+  ['an unranked tool is unaccounted for', "const notRelevant = (i.records || []).filter((r) => !rankedIds.has(r.id)).map((r) => Object.freeze({ id: r.id, reason: 'not-relevant', tokens: 0 }));", 'const notRelevant = [];'],
+  ['a description can forge a row', "    .replace(/[\\u0000-\\u001f\\u007f]+/g, ' ')",
+    "    .replace(/x^/, 'x')"],
+  ['a description can claim a marker', ".replace(/\\[(net|read|write|run)\\]/gi, (m, word) => `(${word})`)", '.replace(/x^/, "x")'],
+  ['the record re-renders from live objects', 'lines: () => (last ? last.lines.slice() : []),', 'lines: () => (last ? last.described.map(renderDescription) : []),'],
 ];
 
 const out = [];

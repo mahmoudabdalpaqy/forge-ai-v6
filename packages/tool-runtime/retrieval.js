@@ -38,7 +38,22 @@ export function renderDescription(record) {
   const args = r.args && typeof r.args === 'object' ? Object.keys(r.args).join(', ') : '';
   const risk = r.risk && r.risk !== 'read' ? ` [${r.risk}]` : '';
   const net = r.egress && r.egress.needs ? ' [net]' : '';
-  return `- ${r.id}(${args}): ${r.description}${risk}${net}`;
+  return `- ${r.id}(${args}): ${plain(r.description)}${risk}${net}`;
+}
+
+/**
+ * A description is data written by whoever wrote the tool, so it cannot be allowed to write the block: a newline would
+ * forge a second tool row, and a "[net]" or "[run]" inside it would claim a marker the renderer did not put there. Control
+ * characters and newlines become spaces, whitespace collapses, and a marker-shaped token in the text is shown as "(net)".
+ * @param {unknown} value @returns {string}
+ */
+export function plain(value) {
+  const raw = typeof value === 'string' ? value : String(value ?? '');
+  return raw
+    .replace(/[\u0000-\u001f\u007f]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/\[(net|read|write|run)\]/gi, (m, word) => `(${word})`);
 }
 
 /**
@@ -59,6 +74,10 @@ export function planToolSubset(input) {
 
   const candidates = ranked.slice(0, max);
   const dropped = ranked.slice(max).map((r) => Object.freeze({ id: r.id, reason: 'over-limit', tokens: estimate(renderDescription(r)) }));
+  // A tool the ranking never returned is still accounted for: "why was X not described" has an answer (not-relevant, no cost)
+  // instead of silence. described + dropped + not-relevant always equals the records handed in.
+  const rankedIds = new Set(ranked.map((r) => r.id));
+  const notRelevant = (i.records || []).filter((r) => !rankedIds.has(r.id)).map((r) => Object.freeze({ id: r.id, reason: 'not-relevant', tokens: 0 }));
   const described = [];
   let used = 0;
   for (const r of candidates) {
@@ -72,13 +91,18 @@ export function planToolSubset(input) {
     used += tokens;
     described.push(r);
   }
+  // The lines are snapshotted here, frozen, and never re-rendered: a description edited after the plan must not change what
+  // the record says was sent.
+  const lines = Object.freeze(described.map((r) => renderDescription(r)));
   return Object.freeze({
     described: Object.freeze(described),
-    dropped: Object.freeze(dropped),
+    lines,
+    dropped: Object.freeze([...dropped, ...notRelevant]),
     tokens: used,
     budget: room,
     max,
     ranked: ranked.length,
+    notRelevant: notRelevant.length,
     at: typeof i.now === 'function' ? i.now() : new Date().toISOString(),
   });
 }
@@ -97,6 +121,6 @@ export function createDescriber(input) {
       return last;
     },
     last: () => last,
-    lines: () => (last ? last.described.map(renderDescription) : []),
+    lines: () => (last ? last.lines.slice() : []),
   });
 }

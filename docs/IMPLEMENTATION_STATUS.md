@@ -439,8 +439,15 @@ sentence that is not in the tree. Slices 10(a)-(d), each with its own gate and r
 - 10(b) review notes applied in the same tree: the guarded runner now REFUSES a registry with no `configure()` at construction;
   the doc records that a never-settling tool blocks later guarded runs (the serial chain has no timeout) and that the redirect
   refusal reads `response.url`.
+- 10(c) r1 (reviewer's three findings): every input record is accounted for - a tool the ranking never returned is recorded as
+  `not-relevant` with cost 0, so described + dropped + not-relevant always equals the records handed in and "why was X not
+  described" has an answer. A description is data, so it cannot write the block: control characters and newlines become spaces,
+  whitespace collapses, and a marker-shaped token inside the text (`[net]`, `[read]`, `[write]`, `[run]`) is shown as `(net)`,
+  leaving the renderer's own markers as the only markers on the line. The lines are SNAPSHOTTED and frozen at plan time, so a
+  description edited afterwards cannot change what the record says was sent.
 - NOT proved: the ranking is the registry's lexical rule, not a relevance model; a description is untrusted text and nothing
-  here checks that it is honest; nothing in the page calls `planToolSubset` yet (wiring is 10(d)).
+  here checks that it is honest (it can no longer forge the block, which is a different claim); nothing in the page calls
+  `planToolSubset` yet (wiring is 10(d)).
 
 ### Slice 9c review close (verbatim from the reviewer, relayed by main; supersedes the r3-1 paragraph)
 
