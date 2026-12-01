@@ -182,7 +182,7 @@ and slice 2 (the counter and its strings) are built and closed. r2 answers the r
   second-opinion path pushes one before it writes (`app3.js:61`): `snaps.push(JSON.parse(JSON.stringify(files)))`, then write,
   `save()`, `render()`. Slice 3 follows that precedent exactly.
 - **The app's check is not a static scan.** `checkWeb` assembles the project into one page and RUNS it in a sandboxed iframe
-  (`sandbox='allow-scripts'`, `app2.js:64-66`) for 3000 ms, collecting `console.error` and window errors as `ERROR ...` lines
+  (`sandbox='allow-scripts'`, `app2.js:65-66`) for 3000 ms, collecting `console.error` and window errors as `ERROR ...` lines
   (`app2.js:81`); it returns `null` when there is no page at all. The Python path runs `main.py` in Pyodide (`runPy`,
   `app2.js:31`) and `runCheck` returns the whole output on failure (`app3.js:45`). So a loop run EXECUTES the model's code, up
   to three times.
@@ -198,9 +198,20 @@ and slice 2 (the counter and its strings) are built and closed. r2 answers the r
 **7.2.1 A page-local write tool, `project.write`.** Registered additively in `tools/web-tools.js` (the file
 `scripts/generate-tool-records.mjs` already scans, so the record is generated and the drift test keeps them in step): tier
 `browser`, risk `write`, args `{path: string, content: string}`, no network, and a `run` that writes into the map the check
-reads - `const m = Forge.state.getFiles(); m[path] = content; save(); render();` - refusing an empty path, an absolute path, a
-`..` segment, or content that is not a string. The loop's applier is `createFixApplier({runtime, toolId: 'project.write'})`, so
-a patch lands in `files`, the preview and the check all see it, and Undo restores it. `fs.write` is never used by the loop.
+reads: `const m = Forge.state.getFiles(); const had = Object.prototype.hasOwnProperty.call(m, path); const before = m[path];
+m[path] = content; try { save(); } catch { restore the entry exactly; return a refusal } render();`. The loop's applier is
+`createFixApplier({runtime, toolId: 'project.write'})`, so a patch lands in `files`, the preview and the check all see it, and
+Undo restores it. `fs.write` is never used by the loop.
+
+What `project.write` refuses, all as a refusal and never a partial write:
+- a path that is empty, absolute, carries a `..` segment, or is not a string;
+- a prototype-family key - `__proto__`, `constructor`, `prototype` - the same family `UNSAFE_KEYS` already names
+  (`core/forge-storage.js:7`) and `parseFiles` already drops (`app.js:50`);
+- content that is not a string, or longer than **2,000,000 characters** (the cap is named in the refusal: a single file that
+  large cannot be persisted by a `localStorage` that holds the whole project);
+- a write whose `save()` throws. `save()` (`app.js:23-31`) writes `localStorage` with no try/catch, so a large file can throw
+  AFTER the map was mutated. `project.write` puts the entry back exactly as it was - the previous content, or no key at all if
+  there was none - and refuses with `the file was not saved`. The map is never left holding a change that is not persisted.
 
 **7.2.2 `packages/fixloop/check-result.js`** - `checkResultFromV5(returned, {id, kind})` maps the app's own return shape and
 nothing else:
@@ -214,7 +225,12 @@ nothing else:
 **7.2.3 `packages/fixloop/propose.js`** - `createProposer({modelInvoke, parseFiles, files, maxChars = 70_000})`:
 - What it sends: the files the failing lines name (an `ERROR` line that contains a path present in the map), and when no line
   names a file, the whole project - in the `--- path ---` block convention the app already uses for its own model calls
-  (`app3.js:59`), capped at 70,000 characters in total. The cap is on what is sent, not on what is read.
+  (`ctx()`, `app.js:80`, called at `app3.js:55`), capped at 70,000 characters in total. The cap is on what is sent, not on what
+  is read.
+- **It refuses where `ctx()` omits, deliberately.** `ctx()` keeps its reply under its cap by replacing a file it cannot fit with
+  `--- path --- (omitted, too large)`; that is right for a conversation, where a model can still answer about the rest. The
+  proposer must WRITE those files, so a file it cannot send whole makes the proposal a refusal naming the file, its size and the
+  cap. A model that never saw the file would rewrite it from its own guess.
 - **A file that cannot be sent is a refusal, not a guess.** If the files the failures name do not fit the cap, or the project
   does not fit when no line names a file, `propose` refuses with a reason naming the size and the cap. It never sends a
   truncated file body: a model that rewrote half a file would "fix" it by deleting the rest.
@@ -259,11 +275,15 @@ the snapshot helper); if one is missing it exposes an object that says which one
   loop stops `refused` with `no model available to propose a fix`. No cloud model is added, nothing is spent, no key is read.
 - One network fact the loop inherits and does not add: a PYTHON project's check loads the Pyodide runtime from a CDN the first
   time (`app2.js:30`, V5's own behaviour). It fetches a runtime, never a model, and the offer says the project will be run.
-- Every write goes through the guarded runtime on a `write`-risk tool, so under ask-all the patch is prepared, recorded and waits
-  for the user.
+- Every write goes through the guarded runtime on a `write`-risk tool, so a patch is decided by the same guard as a tool call.
+  The approval presets are idea 4 and are NOT built: today the consent is the button press itself, and when the presets land
+  (idea 4) `ask-all` will make the loop prepare and wait instead of writing on that press.
 
 ### 7.5 Tests (named, each fails on the old code)
 - `project.write: it writes the map the check reads, and refuses a path it must not write`
+- `project.write: it refuses a prototype-family key (__proto__, constructor, prototype) and leaves the map untouched`
+- `project.write: a save() that throws puts the entry back exactly and refuses, so nothing unpersisted is left in the map`
+- `project.write: content above the named cap is refused with the cap in the reason`
 - `fixloop: the app's own check becomes a CheckResult, and a null check is never a pass`
 - `fixloop: an all-empty Python output is inconclusive, not a pass and not a failure`
 - `fixloop: a check that returns something unexpected is inconclusive, not a pass`
@@ -282,12 +302,13 @@ the snapshot helper); if one is missing it exposes an object that says which one
 The app's `null` treated as a pass; an all-empty array treated as a pass; an unexpected shape treated as a pass; the proposer
 called twice per attempt; the proposer sending a truncated file instead of refusing; a no-model code treated as an error; a
 project refusal unwrapped; `offer()` calling `run()`; the mount offering after a pass; the snapshot taken per attempt instead of
-per run; the snapshot taken after the first write; `project.write` writing the real disk tool instead of the map; the guarded
+per run; the snapshot taken after the first write; `project.write` writing the real disk tool instead of the map; `project.write` accepting a prototype-family key; a `save()`
+failure leaving the mutated entry in the map; the content cap removed; the guarded
 applier replaced by a direct write.
 
 ### 7.7 What this does NOT prove
 - **A loop run executes the model's code.** `checkWeb` runs the assembled project in a sandboxed iframe for up to 3 seconds
-  (`app2.js:64-66,81`), and the Python path runs `main.py` in Pyodide (`app2.js:31`, which loads Pyodide from a CDN on first
+  (`app2.js:65-66,81`), and the Python path runs `main.py` in Pyodide (`app2.js:31`, which loads Pyodide from a CDN on first
   use). A pass means "it ran 3 seconds in the sandbox with no `ERROR` lines", and nothing more: not a test suite, not a proof the
   app does what it says.
 - V5's HTML check keeps only lines matching `/^ERROR/`, so ordinary console output is dropped: a project that logs an error with
