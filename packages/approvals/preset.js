@@ -170,19 +170,21 @@ export function decide(input) {
   const leavesMachine = egressNeeds || callHosts.length > 0;
   const tier = typeof record.tier === 'string' ? record.tier : '';
 
-  // A plain local read is what V5 already runs without asking, under every preset.
-  const localRead = risk === 'read' && !egressNeeds && callHosts.length === 0;
-
-  // A write's destination, resolved once, for every preset that has to care about it. A path that cannot be read is refused
-  // under all three: guessing at a path is how a restore lands somewhere nobody asked for.
-  // A helper call names a real path even when it only reads, so its path is resolved too.
-  const wantsPath = risk === 'write' || risk === 'run' || HELPER_TIERS.includes(tier);
+  // A path, when the call names one, is resolved once for every preset that has to care about it: a write's destination, a
+  // command's working path, a helper call's path - and a read that names one too, because "the project's files" is a place, and
+  // a read of /etc/passwd is not in it. A path that cannot be read is refused under all three: guessing at a path is how a
+  // restore lands somewhere nobody asked for.
   const rawPath = call.path !== undefined ? call.path : (call.args && (call.args.path || call.args.file));
   let resolved = null;
-  if (wantsPath && rawPath !== undefined) {
+  if (rawPath !== undefined) {
     resolved = resolveProjectPath(rawPath);
     if (!resolved.ok && resolved.why === 'unresolvable') return verdict('deny', 'unresolvable', preset);
   }
+
+  // A plain local read is what V5 already runs without asking, under every preset: the app's own files, no egress, and - when
+  // the call names a path at all - a path inside the project. A read that names a path outside it asks, and the sentence for
+  // ask-all says so.
+  const localRead = risk === 'read' && !egressNeeds && callHosts.length === 0 && (rawPath === undefined || !!(resolved && resolved.ok));
 
   // 3. The desktop helper. It runs on the user's own computer, so its calls are judged by where they point: inside the project or
   //    outside it. The project folder is the sandbox: under safe-auto, reads AND writes inside it run on their own - a coding
@@ -224,6 +226,8 @@ export function decide(input) {
       return verdict('ask', 'ask-all', preset);
     }
     if (risk === 'run') return verdict('ask', 'run', preset);
+    // A read that is not a local read names a path outside the project: that is not "the project's files".
+    if (risk === 'read') return verdict('ask', 'outside-project', preset);
     return verdict('ask', 'ask-all', preset);
   }
 

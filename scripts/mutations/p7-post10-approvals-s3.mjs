@@ -51,10 +51,10 @@ const M = [
   ['a grant re-checks without the call, so the enabled flag and the hosts are not read', GUARD, "    const recheck = decide({ record, call, preset: 'full-auto' });", "    const recheck = decide({ record, call: {}, preset: 'full-auto' });"],
 
   // ---- the sentence and the rule it describes: one clause per claim, and every claim decided.
-  ['a preset sentence promises a run the engine asks about', STRINGS, "      { behs: ['writeOutside'], expect: 'ask', text: 'ويسأل قبل الكتابة خارجه،' },", "      { behs: ['writeOutside'], expect: 'run', text: 'ويسأل قبل الكتابة خارجه،' },"],
+  ['a preset sentence promises a run the engine asks about', STRINGS, "      { behs: ['writeOutside', 'readOutside'], expect: 'ask', text: 'ويسأل قبل القراءة أو الكتابة خارجه،' },", "      { behs: ['writeOutside', 'readOutside'], expect: 'run', text: 'ويسأل قبل القراءة أو الكتابة خارجه،' },"],
   ['a preset sentence promises an ask the engine does not make', STRINGS, "      { behs: ['readLocal', 'readInside', 'writeInside', 'writeInsideHelper'], expect: 'run', text: 'يعمل وحده داخل المشروع في القراءة والكتابة،' },", "      { behs: ['readLocal', 'readInside', 'writeInside', 'writeInsideHelper'], expect: 'ask', text: 'يعمل وحده داخل المشروع في القراءة والكتابة،' },"],
   ['the drawn sentence is not the clauses the test checks', STRINGS, "      { behs: ['readLocal'], expect: 'run', text: 'ما عدا قراءة ملفات المشروع داخل التطبيق.' },", "      { behs: ['readLocal'], expect: 'run', text: 'ما عدا قراءة ملفات المشروع.' },"],
-  ['the helper\'s own ask is written as the app\'s ask', STRINGS, "      { behs: ['run'], expect: 'run', by: 'helper', text: 'ونافذة المساعد على جهازك تسأل هي قبل تنفيذ أي أمر.' },", "      { behs: ['run'], expect: 'ask', by: 'helper', text: 'ونافذة المساعد على جهازك تسأل هي قبل تنفيذ أي أمر.' },"],
+  ['the full-auto sentence promises an ask the engine does not make', STRINGS, "      { behs: ['run'], expect: 'run', text: 'ولا يعمل أي أمر على جهازك دون موافقة.' },", "      { behs: ['run'], expect: 'ask', text: 'ولا يعمل أي أمر على جهازك دون موافقة.' },"],
 ];
 
 try {

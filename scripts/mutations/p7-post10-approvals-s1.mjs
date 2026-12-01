@@ -35,6 +35,8 @@ const M = [
   ['a switched-off tool still runs', PRESET, "  if (record.enabled === false || call.enabled === false) return verdict('deny', 'switched-off', preset);", '  void record.enabled;'],
   ['an unrecorded tool is allowed', PRESET, "  if (!record) return verdict('deny', 'no-record', preset);", "  if (!record) return verdict('allow', 'no-record', preset);"],
   ['a plain local read asks under every preset', PRESET, "  if (localRead) return verdict('allow', 'read-local', preset);", "  if (localRead) return verdict('ask', 'read-local', preset);"],
+  ['an app read of a path outside the project runs on its own', PRESET, "  const localRead = risk === 'read' && !egressNeeds && callHosts.length === 0 && (rawPath === undefined || !!(resolved && resolved.ok));", "  const localRead = risk === 'read' && !egressNeeds && callHosts.length === 0;"],
+  ['a read that names a path is not judged by it', PRESET, '  if (rawPath !== undefined) {', "  if (rawPath !== undefined && risk !== 'read') {"],
   ['an unknown preset name runs as full-auto', PRESET, '  const preset = PRESETS.includes(i.preset) ? i.preset : DEFAULT_PRESET;', "  const preset = PRESETS.includes(i.preset) ? i.preset : 'full-auto';"],
 
   // ---- the presets themselves: safe-auto may only turn asks into allows inside the project, and never a deny.

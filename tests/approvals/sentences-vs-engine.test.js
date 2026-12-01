@@ -3,8 +3,9 @@
 // each of those calls exactly that way under that preset - so a sentence that promises an ask the engine does not make, or a run
 // the engine does not allow, fails here instead of misleading the user. It also proves the drawn sentence is exactly its clauses,
 // that the three sentences are not each other, and that the standing money line is shown with every preset while money is refused
-// under all of them. What this does NOT prove: that the desktop helper's own window asks before it runs a command (that ask is the
-// helper's, and the clause that says so is marked `by: 'helper'`); the app's decision for that call is the allow this test checks.
+// under all of them. What this does NOT prove: that an approval actually happens before a command on the user's computer runs -
+// in --approve ui mode the app asks, otherwise the helper window does, and the full-auto clause says only that no command runs
+// without one. The app's decision for that call is the allow this test checks.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -16,9 +17,6 @@ import { t, LANGS, PRESET_SENTENCES } from '../../packages/tool-runtime/strings.
 const KEY = { 'ask-all': 'askAll', 'safe-auto': 'safeAuto', 'full-auto': 'fullAuto' };
 /** What a clause's promise is called in the engine's vocabulary. */
 const WANT = { run: 'allow', ask: 'ask', refuse: 'deny' };
-/** The asks that are not the app's. */
-const HELPER_ASKS = Object.freeze(['readInside', 'writeInsideHelper', 'run']);
-
 const rec = (over = {}) => ({
   id: 'demo.tool',
   risk: 'read',
@@ -42,6 +40,8 @@ export const CALLS = Object.freeze({
   writeInsideHelper: { record: rec({ tier: 'pc', risk: 'write' }), call: { path: 'src/a.js' } },
   // a write that lands outside the project
   writeOutside: { record: rec({ risk: 'write' }), call: { path: '../outside.js' } },
+  // a read that names a path outside the project: not "the project's files", whatever tier makes it
+  readOutside: { record: rec({ risk: 'read' }), call: { path: '../outside.js' } },
   // a command
   run: { record: rec({ risk: 'run' }), call: { path: 'src/build.sh' } },
   // a read that leaves the machine for a host the record names
@@ -93,19 +93,13 @@ test('sentences: each preset draws its own sentence and never another preset\'s'
   }
 });
 
-test('sentences: an ask the engine does not make must say the helper is the one asking', () => {
+test('sentences: a clause that says something asks must be a promise the engine keeps', () => {
   const asks = { ar: /(يسأل|تسأل)/, en: /\basks?\b/i };
   for (const lang of LANGS) {
     for (const preset of PRESETS) {
       for (const clause of PRESET_SENTENCES[lang][preset]) {
-        if (clause.by === 'helper') {
-          // A helper clause describes the helper window, so the app's own decision is still an allow, and it is about a helper call.
-          assert.equal(clause.expect, 'run', `${lang}/${preset}: "${clause.text}" is the helper's ask, so the app allows the call`);
-          for (const beh of clause.behs) assert.ok(HELPER_ASKS.includes(beh), `${lang}/${preset}: "${clause.text}" is about a helper call, not ${beh}`);
-          continue;
-        }
-        // Any other clause that talks about asking must be a promise the engine keeps: expect 'ask' is checked above.
-        if (asks[lang].test(clause.text)) assert.equal(clause.expect, 'ask', `${lang}/${preset}: "${clause.text}" says something asks, so the engine must ask`);
+        if (!asks[lang].test(clause.text)) continue;
+        assert.equal(clause.expect, 'ask', `${lang}/${preset}: "${clause.text}" says something asks, so the engine must ask`);
       }
     }
   }

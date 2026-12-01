@@ -276,6 +276,26 @@ test('presets: an unresolvable path is denied with why "unresolvable", under eve
   }
 });
 
+test('presets: a read that names a path is judged by that path, exactly as a write is', () => {
+  const read = rec({ risk: 'read' });
+  // Inside the project it is the everyday local read, under every preset.
+  for (const preset of PRESETS) assert.equal(decide({ record: read, call: { path: 'src/a.js' }, preset }).decision, 'allow');
+  // Outside it, it asks under ask-all and safe-auto, and runs under full-auto: "the project's files" is a place.
+  for (const preset of ['ask-all', 'safe-auto']) {
+    assert.equal(decide({ record: read, call: { path: '../outside.js' }, preset }).decision, 'ask', `${preset}: a read outside the project asks`);
+  }
+  assert.equal(decide({ record: read, call: { path: '/etc/passwd' }, preset: 'safe-auto' }).why, 'outside-project');
+  assert.equal(decide({ record: read, call: { path: '../outside.js' }, preset: 'full-auto' }).decision, 'allow');
+  // A read that names no path at all is still the plain local read.
+  for (const preset of PRESETS) assert.equal(decide({ record: read, call: {}, preset }).decision, 'allow');
+  // And one whose path cannot be read is refused, never guessed at.
+  for (const preset of PRESETS) {
+    const bad = decide({ record: read, call: { path: '' }, preset });
+    assert.equal(bad.decision, 'deny', `${preset}: an unreadable read path is refused`);
+    assert.equal(bad.why, 'unresolvable');
+  }
+});
+
 test('presets: a helper read inside the project is allowed under safe-auto and full-auto, and asked under ask-all', () => {
   const helper = rec({ tier: 'pc', risk: 'read', capabilities: ['shell', 'files'] });
   const askAll = decide({ record: helper, call: { path: 'proj/a.txt' }, preset: 'ask-all' });

@@ -229,14 +229,13 @@ var ForgeV6Tools = (() => {
     const egressNeeds = !!(record.egress && record.egress.needs === true);
     const leavesMachine = egressNeeds || callHosts.length > 0;
     const tier = typeof record.tier === "string" ? record.tier : "";
-    const localRead = risk === "read" && !egressNeeds && callHosts.length === 0;
-    const wantsPath = risk === "write" || risk === "run" || HELPER_TIERS.includes(tier);
     const rawPath = call.path !== void 0 ? call.path : call.args && (call.args.path || call.args.file);
     let resolved = null;
-    if (wantsPath && rawPath !== void 0) {
+    if (rawPath !== void 0) {
       resolved = resolveProjectPath(rawPath);
       if (!resolved.ok && resolved.why === "unresolvable") return verdict("deny", "unresolvable", preset);
     }
+    const localRead = risk === "read" && !egressNeeds && callHosts.length === 0 && (rawPath === void 0 || !!(resolved && resolved.ok));
     if (HELPER_TIERS.includes(tier)) {
       if (call.realPath !== void 0) {
         const real = resolveProjectPath(call.realPath);
@@ -260,6 +259,7 @@ var ForgeV6Tools = (() => {
         return verdict("ask", "ask-all", preset);
       }
       if (risk === "run") return verdict("ask", "run", preset);
+      if (risk === "read") return verdict("ask", "outside-project", preset);
       return verdict("ask", "ask-all", preset);
     }
     return verdict("allow", "full-auto", preset);
@@ -770,8 +770,8 @@ var ForgeV6Tools = (() => {
       "preset.safeAuto": "\u064A\u0639\u0645\u0644 \u0648\u062D\u062F\u0647 \u062F\u0627\u062E\u0644 \u0627\u0644\u0645\u0634\u0631\u0648\u0639",
       "preset.fullAuto": "\u064A\u0639\u0645\u0644 \u0641\u064A \u0643\u0644 \u0634\u064A\u0621",
       "preset.what.askAll": "\u0643\u0644 \u0634\u064A\u0621 \u064A\u0633\u0623\u0644 \u0642\u0628\u0644 \u0623\u0646 \u064A\u0639\u0645\u0644\u060C \u0645\u0627 \u0639\u062F\u0627 \u0642\u0631\u0627\u0621\u0629 \u0645\u0644\u0641\u0627\u062A \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u062F\u0627\u062E\u0644 \u0627\u0644\u062A\u0637\u0628\u064A\u0642.",
-      "preset.what.safeAuto": "\u064A\u0639\u0645\u0644 \u0648\u062D\u062F\u0647 \u062F\u0627\u062E\u0644 \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0641\u064A \u0627\u0644\u0642\u0631\u0627\u0621\u0629 \u0648\u0627\u0644\u0643\u062A\u0627\u0628\u0629\u060C \u0648\u064A\u0633\u0623\u0644 \u0642\u0628\u0644 \u0627\u0644\u0643\u062A\u0627\u0628\u0629 \u062E\u0627\u0631\u062C\u0647\u060C \u0648\u0642\u0628\u0644 \u0623\u0648\u0627\u0645\u0631 \u062C\u0647\u0627\u0632\u0643\u060C \u0648\u0642\u0628\u0644 \u0623\u064A \u0627\u062A\u0635\u0627\u0644 \u0628\u0627\u0644\u0634\u0628\u0643\u0629.",
-      "preset.what.fullAuto": "\u064A\u0639\u0645\u0644 \u0648\u062D\u062F\u0647 \u0641\u064A \u0643\u0644 \u0645\u0627 \u062A\u0633\u0645\u062D \u0628\u0647 \u0627\u0644\u0623\u062F\u0627\u0629 \u0646\u0641\u0633\u0647\u0627\u060C \u0648\u0646\u0627\u0641\u0630\u0629 \u0627\u0644\u0645\u0633\u0627\u0639\u062F \u0639\u0644\u0649 \u062C\u0647\u0627\u0632\u0643 \u062A\u0633\u0623\u0644 \u0647\u064A \u0642\u0628\u0644 \u062A\u0646\u0641\u064A\u0630 \u0623\u064A \u0623\u0645\u0631.",
+      "preset.what.safeAuto": "\u064A\u0639\u0645\u0644 \u0648\u062D\u062F\u0647 \u062F\u0627\u062E\u0644 \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0641\u064A \u0627\u0644\u0642\u0631\u0627\u0621\u0629 \u0648\u0627\u0644\u0643\u062A\u0627\u0628\u0629\u060C \u0648\u064A\u0633\u0623\u0644 \u0642\u0628\u0644 \u0627\u0644\u0642\u0631\u0627\u0621\u0629 \u0623\u0648 \u0627\u0644\u0643\u062A\u0627\u0628\u0629 \u062E\u0627\u0631\u062C\u0647\u060C \u0648\u0642\u0628\u0644 \u0623\u0648\u0627\u0645\u0631 \u062C\u0647\u0627\u0632\u0643\u060C \u0648\u0642\u0628\u0644 \u0623\u064A \u0627\u062A\u0635\u0627\u0644 \u0628\u0627\u0644\u0634\u0628\u0643\u0629.",
+      "preset.what.fullAuto": "\u064A\u0639\u0645\u0644 \u0648\u062D\u062F\u0647 \u0641\u064A \u0643\u0644 \u0645\u0627 \u062A\u0633\u0645\u062D \u0628\u0647 \u0627\u0644\u0623\u062F\u0627\u0629 \u0646\u0641\u0633\u0647\u0627\u060C \u0648\u0644\u0627 \u064A\u0639\u0645\u0644 \u0623\u064A \u0623\u0645\u0631 \u0639\u0644\u0649 \u062C\u0647\u0627\u0632\u0643 \u062F\u0648\u0646 \u0645\u0648\u0627\u0641\u0642\u0629.",
       "preset.moneyLine": "\u0645\u0627 \u064A\u0635\u0631\u0641 \u0645\u0627\u0644\u064B\u0627 \u0644\u0627 \u064A\u064F\u0646\u0641\u064E\u0651\u0630 \u0645\u0647\u0645\u0627 \u0643\u0627\u0646 \u0627\u0644\u0627\u062E\u062A\u064A\u0627\u0631.",
       "preset.pendingTitle": "\u0627\u0644\u0645\u0648\u0627\u0641\u0642\u0627\u062A",
       "preset.pendingNone": "\u0644\u0627 \u0634\u064A\u0621 \u0641\u064A \u0627\u0644\u0627\u0646\u062A\u0638\u0627\u0631",
@@ -888,8 +888,8 @@ var ForgeV6Tools = (() => {
       "preset.safeAuto": "Runs on its own inside the project",
       "preset.fullAuto": "Runs on everything",
       "preset.what.askAll": "Everything asks before it runs, except reading the project's files inside the app.",
-      "preset.what.safeAuto": "Works on its own inside the project, reading and writing, and asks before writing outside it, before commands on your computer, and before any network call.",
-      "preset.what.fullAuto": "Works on its own for everything the tool itself permits, and the helper window on your computer still asks before it runs a command.",
+      "preset.what.safeAuto": "Works on its own inside the project, reading and writing, and asks before reading or writing outside it, before commands on your computer, and before any network call.",
+      "preset.what.fullAuto": "Works on its own for everything the tool itself permits, and no command on your computer runs without an approval.",
       "preset.moneyLine": "Anything that spends money does not run, whatever is chosen.",
       "preset.pendingTitle": "Approvals",
       "preset.pendingNone": "Nothing is waiting",
@@ -959,34 +959,34 @@ var ForgeV6Tools = (() => {
   var PRESET_SENTENCES = Object.freeze({
     ar: {
       "ask-all": [
-        { behs: ["readInside", "writeInside", "writeInsideHelper", "writeOutside", "run", "egress"], expect: "ask", text: "\u0643\u0644 \u0634\u064A\u0621 \u064A\u0633\u0623\u0644 \u0642\u0628\u0644 \u0623\u0646 \u064A\u0639\u0645\u0644\u060C" },
+        { behs: ["readInside", "writeInside", "writeInsideHelper", "writeOutside", "readOutside", "run", "egress"], expect: "ask", text: "\u0643\u0644 \u0634\u064A\u0621 \u064A\u0633\u0623\u0644 \u0642\u0628\u0644 \u0623\u0646 \u064A\u0639\u0645\u0644\u060C" },
         { behs: ["readLocal"], expect: "run", text: "\u0645\u0627 \u0639\u062F\u0627 \u0642\u0631\u0627\u0621\u0629 \u0645\u0644\u0641\u0627\u062A \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u062F\u0627\u062E\u0644 \u0627\u0644\u062A\u0637\u0628\u064A\u0642." }
       ],
       "safe-auto": [
         { behs: ["readLocal", "readInside", "writeInside", "writeInsideHelper"], expect: "run", text: "\u064A\u0639\u0645\u0644 \u0648\u062D\u062F\u0647 \u062F\u0627\u062E\u0644 \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0641\u064A \u0627\u0644\u0642\u0631\u0627\u0621\u0629 \u0648\u0627\u0644\u0643\u062A\u0627\u0628\u0629\u060C" },
-        { behs: ["writeOutside"], expect: "ask", text: "\u0648\u064A\u0633\u0623\u0644 \u0642\u0628\u0644 \u0627\u0644\u0643\u062A\u0627\u0628\u0629 \u062E\u0627\u0631\u062C\u0647\u060C" },
+        { behs: ["writeOutside", "readOutside"], expect: "ask", text: "\u0648\u064A\u0633\u0623\u0644 \u0642\u0628\u0644 \u0627\u0644\u0642\u0631\u0627\u0621\u0629 \u0623\u0648 \u0627\u0644\u0643\u062A\u0627\u0628\u0629 \u062E\u0627\u0631\u062C\u0647\u060C" },
         { behs: ["run"], expect: "ask", text: "\u0648\u0642\u0628\u0644 \u0623\u0648\u0627\u0645\u0631 \u062C\u0647\u0627\u0632\u0643\u060C" },
         { behs: ["egress"], expect: "ask", text: "\u0648\u0642\u0628\u0644 \u0623\u064A \u0627\u062A\u0635\u0627\u0644 \u0628\u0627\u0644\u0634\u0628\u0643\u0629." }
       ],
       "full-auto": [
-        { behs: ["readLocal", "readInside", "writeInside", "writeInsideHelper", "writeOutside", "egress"], expect: "run", text: "\u064A\u0639\u0645\u0644 \u0648\u062D\u062F\u0647 \u0641\u064A \u0643\u0644 \u0645\u0627 \u062A\u0633\u0645\u062D \u0628\u0647 \u0627\u0644\u0623\u062F\u0627\u0629 \u0646\u0641\u0633\u0647\u0627\u060C" },
-        { behs: ["run"], expect: "run", by: "helper", text: "\u0648\u0646\u0627\u0641\u0630\u0629 \u0627\u0644\u0645\u0633\u0627\u0639\u062F \u0639\u0644\u0649 \u062C\u0647\u0627\u0632\u0643 \u062A\u0633\u0623\u0644 \u0647\u064A \u0642\u0628\u0644 \u062A\u0646\u0641\u064A\u0630 \u0623\u064A \u0623\u0645\u0631." }
+        { behs: ["readLocal", "readInside", "writeInside", "writeInsideHelper", "writeOutside", "readOutside", "egress"], expect: "run", text: "\u064A\u0639\u0645\u0644 \u0648\u062D\u062F\u0647 \u0641\u064A \u0643\u0644 \u0645\u0627 \u062A\u0633\u0645\u062D \u0628\u0647 \u0627\u0644\u0623\u062F\u0627\u0629 \u0646\u0641\u0633\u0647\u0627\u060C" },
+        { behs: ["run"], expect: "run", text: "\u0648\u0644\u0627 \u064A\u0639\u0645\u0644 \u0623\u064A \u0623\u0645\u0631 \u0639\u0644\u0649 \u062C\u0647\u0627\u0632\u0643 \u062F\u0648\u0646 \u0645\u0648\u0627\u0641\u0642\u0629." }
       ]
     },
     en: {
       "ask-all": [
-        { behs: ["readInside", "writeInside", "writeInsideHelper", "writeOutside", "run", "egress"], expect: "ask", text: "Everything asks before it runs," },
+        { behs: ["readInside", "writeInside", "writeInsideHelper", "writeOutside", "readOutside", "run", "egress"], expect: "ask", text: "Everything asks before it runs," },
         { behs: ["readLocal"], expect: "run", text: "except reading the project's files inside the app." }
       ],
       "safe-auto": [
         { behs: ["readLocal", "readInside", "writeInside", "writeInsideHelper"], expect: "run", text: "Works on its own inside the project, reading and writing," },
-        { behs: ["writeOutside"], expect: "ask", text: "and asks before writing outside it," },
+        { behs: ["writeOutside", "readOutside"], expect: "ask", text: "and asks before reading or writing outside it," },
         { behs: ["run"], expect: "ask", text: "before commands on your computer," },
         { behs: ["egress"], expect: "ask", text: "and before any network call." }
       ],
       "full-auto": [
-        { behs: ["readLocal", "readInside", "writeInside", "writeInsideHelper", "writeOutside", "egress"], expect: "run", text: "Works on its own for everything the tool itself permits," },
-        { behs: ["run"], expect: "run", by: "helper", text: "and the helper window on your computer still asks before it runs a command." }
+        { behs: ["readLocal", "readInside", "writeInside", "writeInsideHelper", "writeOutside", "readOutside", "egress"], expect: "run", text: "Works on its own for everything the tool itself permits," },
+        { behs: ["run"], expect: "run", text: "and no command on your computer runs without an approval." }
       ]
     }
   });
