@@ -8,6 +8,8 @@ import { createPresetEngine } from '../approvals/preset.js';
 const NETWORK_MODES = Object.freeze(['fallback-online', 'online-only']);
 /** How long one guarded run may hold the chain before it is reported as timed out. A frozen page is worse than an error. */
 export const DEFAULT_RUN_TIMEOUT_MS = 120000;
+/** How many unanswered calls the guard keeps. A page left open must not grow this list without bound. */
+export const PENDING_CAP = 50;
 
 /**
  * @param {{tools: {run: Function, configure: Function}, records?: any[], mode?: string, fetchImpl: Function,
@@ -32,7 +34,11 @@ export function createGuardedTools(input) {
   const approval = i.approval && typeof i.approval.evaluate === 'function' ? i.approval : createPresetEngine({ preset: i.preset });
   const now = typeof i.now === 'function' ? i.now : () => Date.now();
   // Calls the preset asked about and nobody has answered. Each is one call, not a standing permission: slice 3 surfaces these.
+  // Ids come from a counter, never from the list's length: an entry that is granted or refused leaves the list, and a reused id
+  // would let an answer land on the wrong call. The list is capped so a page left open cannot grow it without bound; the oldest
+  // entry is dropped, and it is dropped as a whole entry rather than silently renumbered.
   const pending = [];
+  let pendingSeq = 0;
   // The fetch the registry had BEFORE any guarded run: the one thing every run restores to. Restoring a per-run "previous" is
   // not ordering-proof - two calls that both start before the first times out hand each other a dead fetch - so the baseline is
   // captured once, here, and the registry is exactly what V5 made whenever nothing is running.
@@ -89,8 +95,10 @@ export function createGuardedTools(input) {
       if (decision.decision === 'deny') {
         return Object.freeze({ ok: false, code: 'E_TOOL_DENIED', toolId: id, why: decision.why, preset: decision.preset, error: `tool ${id} was not run: ${decision.why}` });
       }
-      const entry = Object.freeze({ id: `pending-${pending.length + 1}`, at: now(), toolId: id, why: decision.why, preset: decision.preset, args: { ...a } });
+      pendingSeq += 1;
+      const entry = Object.freeze({ id: `pending-${pendingSeq}`, at: now(), toolId: id, why: decision.why, preset: decision.preset, args: { ...a } });
       pending.push(entry);
+      while (pending.length > PENDING_CAP) pending.shift();
       return Object.freeze({ ok: false, code: 'E_TOOL_PENDING_APPROVAL', toolId: id, why: decision.why, preset: decision.preset, pendingId: entry.id, error: `tool ${id} is waiting for your approval: ${decision.why}` });
     }
     const toolFetch = createToolFetch({ record, mode, fetchImpl: i.fetchImpl, log });

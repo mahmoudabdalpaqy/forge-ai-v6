@@ -308,6 +308,7 @@ var ForgeV6Tools = (() => {
   // packages/tool-runtime/guarded-run.js
   var NETWORK_MODES = Object.freeze(["fallback-online", "online-only"]);
   var DEFAULT_RUN_TIMEOUT_MS = 12e4;
+  var PENDING_CAP = 50;
   function createGuardedTools(input) {
     const i = (
       /** @type {any} */
@@ -325,6 +326,7 @@ var ForgeV6Tools = (() => {
     const approval = i.approval && typeof i.approval.evaluate === "function" ? i.approval : createPresetEngine({ preset: i.preset });
     const now = typeof i.now === "function" ? i.now : () => Date.now();
     const pending = [];
+    let pendingSeq = 0;
     const configured = typeof tools.configure === "function";
     const baselineFetch = configured ? (tools.configure({}) || {}).fetch : void 0;
     let depth = 0;
@@ -371,8 +373,10 @@ var ForgeV6Tools = (() => {
         if (decision.decision === "deny") {
           return Object.freeze({ ok: false, code: "E_TOOL_DENIED", toolId: id, why: decision.why, preset: decision.preset, error: `tool ${id} was not run: ${decision.why}` });
         }
-        const entry = Object.freeze({ id: `pending-${pending.length + 1}`, at: now(), toolId: id, why: decision.why, preset: decision.preset, args: { ...a } });
+        pendingSeq += 1;
+        const entry = Object.freeze({ id: `pending-${pendingSeq}`, at: now(), toolId: id, why: decision.why, preset: decision.preset, args: { ...a } });
         pending.push(entry);
+        while (pending.length > PENDING_CAP) pending.shift();
         return Object.freeze({ ok: false, code: "E_TOOL_PENDING_APPROVAL", toolId: id, why: decision.why, preset: decision.preset, pendingId: entry.id, error: `tool ${id} is waiting for your approval: ${decision.why}` });
       }
       const toolFetch = createToolFetch({ record, mode, fetchImpl: i.fetchImpl, log });
@@ -732,8 +736,8 @@ var ForgeV6Tools = (() => {
       "snap.refused.notRecorded": "\u0644\u0645 \u062A\u064F\u0633\u062C\u064E\u0651\u0644 \u0645\u0644\u0641\u0627\u062A \u0647\u0630\u0647 \u0627\u0644\u062E\u0637\u0648\u0629\u060C \u0641\u0644\u0646 \u0646\u0644\u0645\u0633 \u0634\u064A\u0626\u064B\u0627",
       "preset.denied": "\u0644\u0645 \u064A\u064F\u0634\u063A\u064E\u0651\u0644: {reason}",
       "preset.pending": "\u064A\u062D\u062A\u0627\u062C \u0645\u0648\u0627\u0641\u0642\u062A\u0643: {reason}",
-      "preset.why.spends": "\u0647\u0630\u0647 \u0627\u0644\u0623\u062F\u0627\u0629 \u062A\u0635\u0631\u0641 \u0645\u0627\u0644\u064B\u0627\u060C \u0648\u0644\u0627 \u0628\u062F \u0645\u0646 \u0645\u0648\u0627\u0641\u0642\u062A\u0643 \u0641\u064A \u0643\u0644 \u0645\u0631\u0629",
-      "preset.why.spends-host": "\u0647\u0630\u0627 \u0627\u0644\u0639\u0646\u0648\u0627\u0646 \u0645\u062F\u0641\u0648\u0639\u060C \u0648\u0644\u0627 \u0628\u062F \u0645\u0646 \u0645\u0648\u0627\u0641\u0642\u062A\u0643 \u0641\u064A \u0643\u0644 \u0645\u0631\u0629",
+      "preset.why.spends": "\u0647\u0630\u0647 \u0627\u0644\u0623\u062F\u0627\u0629 \u062A\u0635\u0631\u0641 \u0645\u0627\u0644\u064B\u0627\u060C \u0641\u0644\u0646 \u062A\u064F\u0634\u063A\u064E\u0651\u0644",
+      "preset.why.spends-host": "\u0647\u0630\u0627 \u0627\u0644\u0639\u0646\u0648\u0627\u0646 \u0645\u062F\u0641\u0648\u0639\u060C \u0641\u0644\u0646 \u064A\u064F\u0634\u063A\u064E\u0651\u0644",
       "preset.why.bad-hosts": "\u0642\u0627\u0626\u0645\u0629 \u0627\u0644\u0639\u0646\u0627\u0648\u064A\u0646 \u0641\u064A \u0647\u0630\u0627 \u0627\u0644\u0637\u0644\u0628 \u063A\u064A\u0631 \u0645\u0641\u0647\u0648\u0645\u0629",
       "preset.why.host-not-in-record": "\u0647\u0630\u0647 \u0627\u0644\u0623\u062F\u0627\u0629 \u063A\u064A\u0631 \u0645\u0633\u0645\u0648\u062D \u0644\u0647\u0627 \u0628\u0647\u0630\u0627 \u0627\u0644\u0639\u0646\u0648\u0627\u0646",
       "preset.why.switched-off": "\u0647\u0630\u0647 \u0627\u0644\u0623\u062F\u0627\u0629 \u0645\u062A\u0648\u0642\u0641\u0629",
@@ -832,8 +836,8 @@ var ForgeV6Tools = (() => {
       "snap.refused.notRecorded": "what this step wrote was never recorded, so nothing is touched",
       "preset.denied": "not run: {reason}",
       "preset.pending": "needs your approval: {reason}",
-      "preset.why.spends": "this tool spends money, so it needs your approval every time",
-      "preset.why.spends-host": "that host costs money, so it needs your approval every time",
+      "preset.why.spends": "this tool spends money, so it will not run",
+      "preset.why.spends-host": "that host costs money, so it will not run",
       "preset.why.bad-hosts": "the host list on this call cannot be read",
       "preset.why.host-not-in-record": "this tool is not allowed to reach that host",
       "preset.why.switched-off": "this tool is switched off",

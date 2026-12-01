@@ -23,6 +23,8 @@ const M = [
   ['a held call is not recorded as pending, so nothing can grant it', GUARD, '      pending.push(entry);', '      void entry;'],
   ['the refusal does not name the pending approval it created', GUARD, 'pendingId: entry.id,', 'pendingId: undefined,'],
   ['the decision judges the call with no hosts, so a paid host in the record is not seen', GUARD, "        hosts: record.egress && Array.isArray(record.egress.hosts) ? record.egress.hosts : [],", '        hosts: [],'],
+  ['pending ids come from the list length again, so a granted call frees its id for reuse', GUARD, '      pendingSeq += 1;\n      const entry = Object.freeze({ id: `pending-${pendingSeq}`', '      const entry = Object.freeze({ id: `pending-${pending.length + 1}`'],
+  ['the pending list is never capped', GUARD, '      while (pending.length > PENDING_CAP) pending.shift();', '      void PENDING_CAP;'],
   ['the page path installs no approval engine', WIRING, 'timeoutMs: i.timeoutMs, approval: i.approval });', 'timeoutMs: i.timeoutMs });'],
 ];
 

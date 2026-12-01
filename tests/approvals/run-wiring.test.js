@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { createGuardedTools } from '../../packages/tool-runtime/guarded-run.js';
+import { createGuardedTools, PENDING_CAP } from '../../packages/tool-runtime/guarded-run.js';
 import { createPresetEngine, PRESETS, PAID_HOSTS } from '../../packages/approvals/preset.js';
 import { describeVerdict, REASONS } from '../../packages/approvals/words.js';
 import { LANGS } from '../../packages/tool-runtime/strings.js';
@@ -124,6 +124,31 @@ test('run wiring: every reason the engine can give has a plain sentence in both 
   }
   // The two decisions read differently, or a person cannot tell "not run" from "waiting for you".
   assert.notEqual(describeVerdict('en', { decision: 'deny', why: 'spends' }), describeVerdict('en', { decision: 'ask', why: 'spends' }));
+});
+
+test('run wiring: a denial never promises an approval it cannot give', () => {
+  for (const lang of LANGS) {
+    for (const why of REASONS) {
+      const denied = describeVerdict(lang, { decision: 'deny', why });
+      const held = describeVerdict(lang, { decision: 'ask', why });
+      assert.equal(denied.includes(held.split(':')[0]), false, `${lang}/${why}: the denial does not open with the held-call wording`);
+      assert.equal(/موافقتك|your approval/.test(denied), false, `${lang}/${why}: a denial offers no approval (${denied})`);
+    }
+  }
+  // The held call is the one that asks for a decision, and it says so.
+  assert.match(describeVerdict('en', { decision: 'ask', why: 'ask-all' }), /your approval/);
+});
+
+test('run wiring: pending ids are stable and the list is capped', async () => {
+  const { g } = guarded('ask-all', [rec({ id: 'b.write', risk: 'write' })]);
+  const ids = [];
+  for (let n = 0; n < PENDING_CAP + 3; n += 1) {
+    const result = await g.run('b.write', { path: 'src/a.js' });
+    ids.push(result.pendingId);
+  }
+  assert.equal(new Set(ids).size, ids.length, 'no id is reused, so an answer cannot land on the wrong call');
+  assert.equal(g.pending().length, PENDING_CAP, 'the list is capped');
+  assert.equal(g.pending()[g.pending().length - 1].id, ids[ids.length - 1], 'the newest call is kept');
 });
 
 test('run wiring: an unknown reason is refused loudly rather than printed as a code', () => {
