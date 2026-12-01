@@ -8,6 +8,12 @@ export const KINDS = Object.freeze(['test', 'typecheck', 'lint', 'build', 'e2e',
 export const EVIDENCE_SOURCES = Object.freeze(['declared', 'convention']);
 export const ERROR_CAUSES = Object.freeze(['timeout', 'killed', 'spawn-failure', 'unattributable-exit']);
 export const NOT_RUN_CAUSES = Object.freeze(['no-command-detected', 'policy-refusal', 'estop', 'tool-missing', 'gate-not-invoked']);
+export const PARSER_EVIDENCE = Object.freeze(['real-output', 'unverified-against-real-tool', 'none']);
+// Adapters (slice 2): which parser reads a command's output. `unverified-*` parsers were written from documented output only
+// (the tool is not installed on the builder) and can never produce a pass; `unrecognised` has no parser and is inconclusive.
+export const ADAPTERS = Object.freeze(['node-tap', 'go-json', 'py-unittest', 'tsc', 'eslint-json', 'exit-only', 'unverified-pytest', 'unverified-cargo', 'unverified-dotnet', 'unrecognised']);
+// A result may be LOWERED from a clean pass to inconclusive only for a named reason (never raised).
+export const RESULT_CAPS = Object.freeze(['unverified-parser', 'artifact-missing']);
 export const PACK_SCHEMA_VERSION = 1;
 export const DECISIONS = Object.freeze(['pass', 'fail', 'incomplete']);
 
@@ -86,6 +92,7 @@ export function isInsideRoot(root, cwd) {
   const r = normalizePath(root);
   const c = normalizePath(cwd);
   if (!r || !c || r.style !== c.style || r.prefix !== c.prefix) return false;
+  if (r.parts.length === 0) return false; // a degenerate root ('/' or 'C:\\') is never a run tree
   if (c.parts.length < r.parts.length) return false;
   return r.parts.every((seg, i) => c.parts[i] === seg);
 }
@@ -103,6 +110,13 @@ export function validateCheckSpec(spec) {
     if (!EVIDENCE_SOURCES.includes(spec.source)) p.push('source must be declared or convention');
     if (!isStr(spec.evidencePath)) p.push('evidencePath missing (the manifest the command came from)');
     if (!isStr(spec.root)) p.push('resolved root missing (Q4)');
+    else { const nr = normalizePath(spec.root); if (nr && nr.parts.length === 0) p.push('root is degenerate: a run tree is a real subtree, not a drive or filesystem root (Q4)'); }
+    if (!ADAPTERS.includes(spec.adapter)) p.push(`adapter "${spec.adapter}" is not a known adapter`);
+    if (spec.declaredArtifacts !== undefined) {
+      if (!Array.isArray(spec.declaredArtifacts) || !spec.declaredArtifacts.every(isStr)) p.push('declaredArtifacts must be an array of relative paths');
+      else if (spec.kind !== 'build') p.push('declaredArtifacts belongs to a build check');
+      else if (spec.declaredArtifacts.some((a) => !isInsideRoot('/r', '/r/' + a.replace(/\\/g, '/')) || /^([A-Za-z]:|\/|\\)/.test(a))) p.push('a declared artifact must be a relative path inside the tree');
+    }
     if (!isStr(spec.cwd)) p.push('resolved cwd missing (Q4)');
     else if (isStr(spec.root) && !isInsideRoot(spec.root, spec.cwd)) p.push('cwd is outside the root, or a path is not absolute/normalisable (Q4)');
   }
@@ -117,6 +131,10 @@ export function validateCheckResult(r) {
   if (!KINDS.includes(r.kind)) p.push(`kind "${r.kind}" is not a known kind`);
   if (!STATES.includes(r.state)) { p.push(`state "${r.state}" is not in the closed vocabulary`); return p; }
   if (!isStr(r.reason)) p.push('reason missing (every state carries its reason)');
+  if (r.source !== undefined && !EVIDENCE_SOURCES.includes(r.source)) p.push('source must be declared or convention');
+  if (r.adapter !== undefined && !ADAPTERS.includes(r.adapter)) p.push('adapter is not a known adapter');
+  if (r.parserEvidence !== undefined && !PARSER_EVIDENCE.includes(r.parserEvidence)) p.push('parserEvidence is not in the published list');
+  if (r.parserEvidence === 'unverified-against-real-tool' && r.state === 'pass') p.push('a parser unverified against the real tool can never produce a pass');
   if (r.state === 'not-run') {
     if (!NOT_RUN_CAUSES.includes(r.cause)) p.push('not-run needs a cause from the published list');
     if (r.exitCode !== undefined && r.exitCode !== null) p.push('not-run means nothing started: no exit code');
@@ -128,7 +146,9 @@ export function validateCheckResult(r) {
     const j = judgeCounts({ exitCode: r.exitCode, counts: r.counts, truncated: r.truncated, verdictSurvivedTruncation: r.verdictSurvivedTruncation });
     if (r.state === 'pass' && j.state !== 'pass') p.push(`pass is not supported by the evidence: ${j.reason}`);
     if (r.state === 'fail' && j.state !== 'fail') p.push(`fail is not supported by the evidence: ${j.reason}`);
-    if (r.state === 'inconclusive' && j.state === 'pass') p.push('inconclusive claimed but the evidence is a clean pass: use pass');
+    if (r.cap !== undefined && !RESULT_CAPS.includes(r.cap)) p.push('cap is not in the published list');
+    if (r.state === 'inconclusive' && j.state === 'pass' && r.cap === undefined) p.push('inconclusive claimed but the evidence is a clean pass: use pass, or name the cap that lowers it');
+    if (r.cap !== undefined && r.state !== 'inconclusive') p.push('a cap only lowers a result to inconclusive');
   }
   return p;
 }
@@ -170,12 +190,20 @@ export function validateEvidencePack(pack) {
   if (!pack.toolchains || typeof pack.toolchains !== 'object' || arr(pack.toolchains)) p.push('toolchains must be an object of name to version');
   const g = pack.p5Gates;
   if (!g || ['brokerEnforce', 'helperTrust', 'policyEnforce'].some((k) => typeof g[k] !== 'boolean')) p.push('p5Gates needs booleans brokerEnforce, helperTrust, policyEnforce');
+  if (!arr(pack.requiredKinds) || !pack.requiredKinds.every((k) => KINDS.includes(k))) p.push('requiredKinds must be an array of known kinds');
   if (!DECISIONS.includes(pack.decision)) p.push(`decision must be one of ${DECISIONS.join(', ')}`);
   if (typeof pack.unverified !== 'boolean') p.push('unverified must be a boolean (Q13)');
   if (pack.decision === 'pass') {
     if (pack.gate && pack.gate.status !== 'ran') p.push('decision pass is invalid when the gate did not run (Q13)');
     if (pack.unverified === true) p.push('decision pass is invalid on an unverified run (Q13)');
-    if (arr(pack.results) && pack.results.length === 0) p.push('decision pass is invalid with zero results (Q12)');
+    if (arr(pack.results) && arr(pack.requiredKinds) && arr(pack.waivers)) {
+      const waived = (r) => pack.waivers.some((w) => w && w.checkId === r.id && w.treeHash === pack.treeHash);
+      const req = pack.results.filter((r) => r && pack.requiredKinds.includes(r.kind));
+      for (const k of pack.requiredKinds) if (!req.some((r) => r.kind === k)) p.push(`decision pass is invalid: required kind ${k} has no result`);
+      for (const r of req) if (r.state !== 'pass' && !waived(r)) p.push(`decision pass contradicts result ${r.id}: ${r.state} with no waiver bound to this tree`);
+      const hasPass = pack.results.some((r) => r && r.state === 'pass');
+      if (!hasPass && !(pack.requiredKinds.length > 0 && req.length > 0 && req.every(waived))) p.push('decision pass needs at least one pass result, or a valid waiver covering every required kind (Q12)');
+    }
   }
   if (arr(pack.results) && arr(pack.commands)) {
     const ran = new Set(pack.commands.map((c) => c && c.id));

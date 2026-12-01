@@ -34,13 +34,13 @@ Version 1 requires V6 section 13 now: request, spec and plan version, model prof
 The Q4 cwd-inside-root check compares normalised paths (separators, `.`, `..`, Windows case and drive). It is string logic and does not see symlinks or junctions; the real-path check belongs to the adapter and the helper's own path rules (slice 2). Windows paths are accepted by the model; Windows behaviour is not tested (deferred by the user's WhatsApp of 2026-12-01 07:49:27).
 
 ## False-success rows
-- Q1 zero-evidence pass: exit 0 but no test executed. Defended at the JUDGE only (zero parsed tests is inconclusive). Limit: counting executed tests from the TAP nesting (node prints the same summary for an empty file and a real one) is the parser's job, slice 2, and is not yet built. Test: "Q1 zero-evidence: exit 0 with zero executed tests is inconclusive"
+- Q1 zero-evidence pass: exit 0 but no test executed. Defended at the judge AND, for node --test, go test -json, python unittest, eslint and the exit-only kinds, in the parsers (slice 2, proven against real output: node prints "# tests 1 | # pass 1" for an empty file and the parser counts it as nothing). Limit: pytest, cargo and dotnet parsers are UNVERIFIED-AGAINST-REAL-TOOL and can never produce a pass. Test: "Q1 zero-evidence: exit 0 with zero executed tests is inconclusive" Test: "Q1 node --test: a file that registers no test is counted as NOTHING"
 - Q2 hidden skip: skipped or todo counted as passes. Test: "Q2 hidden skip: all-skipped or all-todo is inconclusive"
 - Q3 stale evidence: a check passed on an earlier tree, or a runner cache replayed a result. PLANNED slice 6, tree hash compared in the gate.
-- Q4 wrong target: the command ran in a different cwd, project or script than the plan named. PLANNED slice 2, the adapter refuses a cwd outside the tree. Only the spec SHAPE (resolved root and cwd, cwd inside root) exists today.
-- Q5 truncated or lost output: judged inconclusive unless the verdict lines survived. Defended at the JUDGE only; the capture limits and the flag come from the runner adapter (slice 2). Test: "Q5 truncated output: an unwhole verdict is inconclusive"
-- Q6 missing tool reported as pass or dropped. PLANNED slice 2, the adapter reports not-run with cause tool-missing. The not-run/error split is validated today.
-- Q7 convention guess used as the only evidence for a required kind. PLANNED slice 6, a gate rule.
+- Q4 wrong target: the command ran in a different cwd, project or script than the plan named. runCheck validates the spec first and refuses an out-of-tree cwd or a degenerate root before anything starts. Limit: string-level path logic, symlinks are not seen (the helper's own path rules own the real-path check). Test: "Q4: a spec whose cwd leaves the tree, or whose root is degenerate, is refused"
+- Q5 truncated or lost output: judged inconclusive unless the verdict lines survived. Judge rule plus the runner path: the V5 helper keeps only the HEAD of 200 KB and merges stdout and stderr, so a cut loses the summary and reads as inconclusive. Limit: the helper's own flag is trusted. Test: "Q5 truncated output: an unwhole verdict is inconclusive" Test: "Q5: truncated output is inconclusive unless the verdict survived"
+- Q6 missing tool reported as pass or dropped: not-run with cause tool-missing (ENOENT, EACCES, a shell exit 127), proven with a real missing program. Limit: a tool that exists but fails for another reason reads as an error. Test: "not-run vs error: a gap, a policy refusal, estop, a missing tool" Test: "LIVE missing tool"
+- Q7 convention guess used as the only evidence for a required kind. PLANNED slice 6, a gate rule. (Slice 2 already records `source: convention` on every spec and result, and the resolver never lets a convention beat a declared command.)
 - Q8 flaky pass: the `repeatRuns` knob, default off. PLANNED slice 6.
 - Q9 forged evidence: page code, or hostile project code running in the page, can write a passing result, edit a saved pack, or make the gate return pass. CANNOT DEFEND in-page. Same actor as P5 T1, different asset. The pack hash is computed by the same code, so it is tamper-evident against accidents only.
 - Q10 waived without a record, including an agent-written waiver. PLANNED slice 6, helper approval endpoint only.
@@ -48,6 +48,15 @@ The Q4 cwd-inside-root check compares normalised paths (separators, `.`, `..`, W
 - Q12 vacuous plan: no recognised type means no required kinds, and "every required kind passed" is satisfied by nothing. PLANNED slice 3. The pack shape already requires the detected type with its evidence.
 - Q13 gate not invoked: a run finishes with no gate verdict (V5 gate off, "Apply anyway"). PLANNED slice 6. The pack shape already requires gate ran or not-run with a reason.
 - Q14 exit/parse disagreement: exit code and counts must agree. Test: "Q14 exit/parse disagreement: exit 0 with failures"
+
+## Slice 2: what the resolver, adapters and runner prove, and do not
+- Resolver (`resolver.js`): every candidate per name is kept; declared beats convention in either file order; ties are listed and the plan asks. detect.js is not used or edited.
+- Parsers (`parsers.js`) proven against REAL output recorded on this builder (`tests/quality/fixtures/real-output.json`, regenerated by `fixtures/generate.mjs`, versions recorded there): node --test TAP, go test -json, python3 unittest, tsc, eslint json, make/gcc/cmake exit codes. Live tests also run the real tools through the real runner shape and skip visibly when a tool is absent.
+- UNVERIFIED-AGAINST-REAL-TOOL: pytest, cargo test and dotnet test parsers were written from documented output; their fixtures are hand-written, not real. A pass from them is capped to inconclusive (`cap: unverified-parser`). mvn, dotnet build and cargo build are exit-only and were never run here. javac has no adapter.
+- Runner contract: `runCheck(spec, {run, hashFile})`; production passes `createHelperRunner(Forge.helper)` so every command goes through `Forge.helper.run`. Against a stub helper only: the real helper is not driven by these tests.
+- A build pass is exit-code only unless the spec declares artifacts; then it is tied to their hashes, and a missing artifact is inconclusive. An artifact that existed before the run and did not change is not proof this run produced it.
+- A node/go/python/tsc/eslint pass is a pass of that command on that tree, not proof the project works. An unrecognised script is run and judged inconclusive.
+- Windows paths are modelled; nothing is tested on Windows (deferred).
 
 ## What slice 1 proves, and does not
 Proves: the vocabulary is closed; a hand-written `pass` that the counts do not support is rejected; zero, all-skipped, truncated and disagreeing results never judge as pass; the document gate fails on a phantom test name, a self-declared cannot-defend row, a planned row that cites a test, and ids missing in either direction.

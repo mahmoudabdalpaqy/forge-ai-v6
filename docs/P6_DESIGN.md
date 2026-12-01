@@ -1,4 +1,4 @@
-# P6 - Quality Engine: design (DRAFT r2a, slice 1 in progress)
+# P6 - Quality Engine: design (DRAFT r2b, slice 2 in progress)
 
 Status: DRAFT for review, revised after two design reviews (p6-design -> r1: 15 changes; r1 -> r2: 9 text-level changes plus the
 builder's product decision on convention commands). Nothing here is implemented. P5 is closed (tag p5-closed); no P6 code

@@ -60,13 +60,14 @@ test('not-run means nothing started and error means it started: the causes and f
 });
 
 test('check spec: argv only, resolved root and cwd, declared or convention source, and a gap is explicit (Q4 shape)', () => {
-  const spec = { id: 'unit', kind: 'test', command: ['node', '--test'], source: 'declared', evidencePath: 'package.json', root: '/run/tree', cwd: '/run/tree/app' };
+  const spec = { id: 'unit', kind: 'test', command: ['node', '--test'], source: 'declared', evidencePath: 'package.json', root: '/run/tree', cwd: '/run/tree/app', adapter: 'node-tap' };
   assert.deepEqual(validateCheckSpec(spec), []);
   assert.ok(validateCheckSpec({ ...spec, command: 'npm test' }).some((p) => /argv array/.test(p)), 'a shell string is refused');
   assert.ok(validateCheckSpec({ ...spec, cwd: '/run/tree-evil' }).some((p) => /outside the root/.test(p)), 'a sibling-prefix cwd is outside');
   assert.ok(validateCheckSpec({ ...spec, cwd: '/elsewhere' }).some((p) => /outside the root/.test(p)));
   assert.ok(validateCheckSpec({ ...spec, source: 'guess' }).some((p) => /declared or convention/.test(p)));
   assert.ok(validateCheckSpec({ ...spec, evidencePath: '' }).some((p) => /evidencePath/.test(p)));
+  assert.ok(validateCheckSpec({ ...spec, adapter: 'made-up' }).some((p) => /not a known adapter/.test(p)), 'the adapter is from the published list');
   assert.deepEqual(validateCheckSpec({ id: 'unit', kind: 'test', command: null, gap: 'no-command-detected' }), [], 'an explicit gap is valid');
   assert.ok(validateCheckSpec({ id: 'unit', kind: 'test', command: null }).some((p) => /explicit gap/.test(p)), 'a silently missing command is not');
 });
@@ -92,7 +93,7 @@ test('B1: every kind has a published counted unit, so build/lint/typecheck/secre
 });
 
 test('B2: the cwd guard compares normalised paths (dot-dot, Windows separators and case), not string prefixes', () => {
-  const spec = (root, cwd) => ({ id: 'u', kind: 'test', command: ['x'], source: 'declared', evidencePath: 'package.json', root, cwd });
+  const spec = (root, cwd) => ({ id: 'u', kind: 'test', command: ['x'], source: 'declared', evidencePath: 'package.json', root, cwd, adapter: 'node-tap' });
   const outside = (root, cwd) => validateCheckSpec(spec(root, cwd)).some((p) => /outside the root/.test(p));
   assert.ok(outside('/run/tree', '/run/tree/../etc'), 'dot-dot escape');
   assert.ok(outside('/run/tree', '/run/tree/a/../../etc/passwd'), 'deeper dot-dot escape');
@@ -119,7 +120,7 @@ const goodPack = () => ({
   logs: [{ id: 'unit', sha256: H, redacted: true, redactionVersion: 'p2-1' }],
   artifacts: [], changedFiles: [{ path: 'a.js', sha256: H }], findings: [], openRisks: [], manualSteps: [], waivers: [],
   gaps: [], outsideTreeReads: [{ path: '/usr/lib/x', sha256: H }], toolchains: { node: '22.23.5' },
-  p5Gates: { brokerEnforce: false, helperTrust: false, policyEnforce: false }, decision: 'incomplete', unverified: true,
+  p5Gates: { brokerEnforce: false, helperTrust: false, policyEnforce: false }, requiredKinds: ['test'], decision: 'incomplete', unverified: true,
 });
 
 test('evidence pack shape (B5): the V6 section 13 fields are required, and a pack with none of them is invalid', () => {
@@ -134,6 +135,7 @@ test('evidence pack shape (B5): the V6 section 13 fields are required, and a pac
   }
   assert.ok(validateEvidencePack({ ...pack, toolchains: undefined }).some((p) => /toolchains/.test(p)));
   assert.ok(validateEvidencePack({ ...pack, p5Gates: { brokerEnforce: true } }).some((p) => /p5Gates/.test(p)));
+  assert.ok(validateEvidencePack({ ...pack, requiredKinds: undefined }).some((p) => /requiredKinds/.test(p)));
   assert.ok(validateEvidencePack({ ...pack, decision: 'maybe' }).some((p) => /decision must be/.test(p)));
 });
 
@@ -149,6 +151,59 @@ test('evidence pack consistency: tree hash, gate reason, outside-tree reads, red
   assert.ok(has({ commands: [...pack.commands, { ...pack.commands[0], id: 'ghost' }] }, /command ghost: no result/), 'a command with no result');
   assert.ok(has({ decision: 'pass' }, /unverified run/), 'pass on an unverified run');
   assert.ok(has({ decision: 'pass', unverified: false, gate: { status: 'not-run', reason: 'forge.gate off' } }, /gate did not run/), 'pass with the gate skipped');
-  assert.ok(has({ decision: 'pass', unverified: false, results: [], commands: [] }, /zero results/), 'pass over an empty plan');
+  assert.ok(has({ decision: 'pass', unverified: false, results: [], commands: [] }, /has no result/), 'pass over an empty plan');
   assert.deepEqual(validateEvidencePack({ ...pack, decision: 'pass', unverified: false }), [], 'control: a verified pass is shape-valid');
+});
+
+test('slice 2 shape note 1: a degenerate root (\'/\' or \'C:\\\') is refused - a run tree is a real subtree', () => {
+  const spec = (root, cwd) => ({ id: 'u', kind: 'test', command: ['x'], source: 'declared', evidencePath: 'package.json', root, cwd, adapter: 'node-tap' });
+  const degenerate = (root, cwd) => validateCheckSpec(spec(root, cwd)).some((p) => /degenerate|outside the root/.test(p));
+  assert.ok(degenerate('/', '/'), 'filesystem root');
+  assert.ok(degenerate('/', '/etc'), 'everything is inside "/", so the root itself must be refused');
+  assert.ok(degenerate('C:\\', 'C:\\Windows'), 'a drive root');
+  assert.ok(degenerate('/a/..', '/a/../etc'), 'a root that normalises to "/"');
+  assert.ok(validateCheckSpec(spec('/', '/')).some((p) => /degenerate/.test(p)), 'the message says why');
+  assert.equal(isInsideRoot('/', '/etc'), false);
+  assert.ok(!degenerate('/run/tree', '/run/tree'), 'control: a real subtree is fine');
+});
+
+test('slice 2 shape note 2: a pass decision cannot contradict its results (a failing required kind needs a tree-bound waiver; a pass needs a pass result or full waiver cover)', () => {
+  const base = { ...goodPack(), decision: 'pass', unverified: false };
+  const has = (mut, re) => validateEvidencePack({ ...base, ...mut }).some((p) => re.test(p));
+  const failing = { id: 'unit', kind: 'test', state: 'fail', reason: '1 failed', exitCode: 1, counts: c(3, 2, 1, 0) };
+  assert.deepEqual(validateEvidencePack(base), [], 'control: a pass result and a pass decision');
+  assert.ok(has({ results: [failing] }, /contradicts result unit: fail/), 'pass decision over a failed required result');
+  const w = { checkId: 'unit', actor: 'user', reason: 'known flaky', expiresAt: '2027-01-01T00:00:00Z', treeHash: H };
+  assert.deepEqual(validateEvidencePack({ ...base, results: [failing], waivers: [w] }), [], 'a waiver bound to this tree covers it');
+  assert.ok(has({ results: [failing], waivers: [{ ...w, treeHash: 'b'.repeat(64) }] }, /contradicts result unit/), 'a waiver bound to another tree does not');
+  assert.ok(has({ results: [failing], waivers: [{ ...w, checkId: 'other' }] }, /contradicts result unit/), 'a waiver for another check does not');
+  assert.ok(has({ requiredKinds: ['test', 'build'] }, /required kind build has no result/), 'a required kind with no result');
+  const inconclusive = { id: 'unit', kind: 'test', state: 'inconclusive', reason: 'zero tests executed (Q1)', exitCode: 0, counts: c(0, 0, 0, 0) };
+  assert.ok(has({ results: [inconclusive] }, /contradicts result unit: inconclusive/));
+  assert.ok(has({ requiredKinds: [], results: [{ id: 'unit', kind: 'test', state: 'fail', reason: 'x', exitCode: 1, counts: c(1, 0, 1, 0) }], commands: goodPack().commands }, /at least one pass result/), 'no pass result and nothing required is not a pass');
+  assert.deepEqual(validateEvidencePack({ ...base, requiredKinds: [] }), [], 'a pass result with nothing required is shape-valid (the gate decides Q12)');
+});
+
+test('result extras: source, adapter and parserEvidence are validated, and an unverified parser can never carry a pass', () => {
+  const ok = { id: 't', kind: 'test', state: 'pass', reason: 'r', exitCode: 0, counts: c(1, 1, 0, 0), source: 'declared', adapter: 'node-tap', parserEvidence: 'real-output' };
+  assert.deepEqual(validateCheckResult(ok), []);
+  assert.ok(validateCheckResult({ ...ok, parserEvidence: 'unverified-against-real-tool' }).some((p) => /can never produce a pass/.test(p)));
+  assert.ok(validateCheckResult({ ...ok, parserEvidence: 'vibes' }).some((p) => /parserEvidence/.test(p)));
+  assert.ok(validateCheckResult({ ...ok, adapter: 'nope' }).some((p) => /adapter/.test(p)));
+  assert.ok(validateCheckResult({ ...ok, source: 'guess' }).some((p) => /source/.test(p)));
+});
+
+test('declared artifacts: only a build check may declare them, as relative paths inside the tree', () => {
+  const spec = { id: 'build', kind: 'build', command: ['make'], source: 'convention', evidencePath: 'Makefile:convention', root: '/run/tree', cwd: '/run/tree', adapter: 'exit-only' };
+  assert.deepEqual(validateCheckSpec({ ...spec, declaredArtifacts: ['dist/app'] }), []);
+  for (const bad of ['/etc/passwd', '../x', 'a/../../x', 'C:\\x', '\\\\srv\\share']) assert.ok(validateCheckSpec({ ...spec, declaredArtifacts: [bad] }).some((p) => /relative path inside the tree/.test(p)), bad);
+  assert.ok(validateCheckSpec({ ...spec, kind: 'test', declaredArtifacts: ['x'] }).some((p) => /belongs to a build/.test(p)));
+});
+
+test('a result may be LOWERED from a clean pass only for a named cap, and a cap never raises a result', () => {
+  const ok = { id: 't', kind: 'test', state: 'inconclusive', reason: 'parser unverified', exitCode: 0, counts: c(1, 1, 0, 0) };
+  assert.ok(validateCheckResult(ok).some((p) => /name the cap/.test(p)), 'inconclusive over a clean pass with no cap');
+  assert.deepEqual(validateCheckResult({ ...ok, cap: 'unverified-parser' }), []);
+  assert.ok(validateCheckResult({ ...ok, cap: 'because' }).some((p) => /cap is not in the published list/.test(p)));
+  assert.ok(validateCheckResult({ id: 't', kind: 'test', state: 'pass', reason: 'r', exitCode: 0, counts: c(1, 1, 0, 0), cap: 'unverified-parser' }).some((p) => /only lowers/.test(p)));
 });
