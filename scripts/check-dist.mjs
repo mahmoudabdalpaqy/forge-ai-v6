@@ -1,6 +1,8 @@
-// Acceptance check for the packaged artifact (P0): every LOCAL asset that
-// dist/index.html references must exist in dist. Classic <script src> tags are
-// not bundled by vite, so this is what catches an incomplete dist.
+// Acceptance check for the packaged artifact (P0). Fails when:
+//  a) dist/index.html references a local asset that is missing from dist
+//  b) dist/index.html references an ABSOLUTE path ("/assets/..."), which breaks under file://
+//  c) a dist script names a local runtime dep (vendor/... etc.) that is missing from dist
+// This is a STATIC presence check, not a browser execution proof (see DIST-COMPLETENESS.md).
 import { readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 
@@ -12,14 +14,20 @@ let m;
 while ((m = re.exec(html))) {
   const u = m[1];
   if (/^(https?:)?\/\//.test(u) || u.startsWith('data:') || u.startsWith('#')) continue;
+  if (u.startsWith('/')) { console.error(`ABSOLUTE ref in dist/index.html (breaks file://): ${u}`); process.exitCode = 1; continue; }
   refs.add(u.replace(/^\.\//, ''));
 }
 const missing = [...refs].filter(r => !existsSync(path.join(dist, r)));
-console.log(`dist check: ${refs.size} local refs, ${refs.size - missing.length} present, ${missing.length} missing`);
-if (missing.length) {
-  console.error('MISSING from dist (artifact not runnable):');
-  missing.slice(0, 10).forEach(f => console.error('  ' + f));
-  if (missing.length > 10) console.error(`  ... and ${missing.length - 10} more`);
-  process.exit(1);
+const runtimeRefs = new Set();
+for (const r of refs) {
+  const p = path.join(dist, r);
+  if (!r.endsWith('.js') || !existsSync(p)) continue;
+  for (const mm of readFileSync(p, 'utf8').matchAll(/["'](\.?\/?(?:vendor|assets|lib)\/[^"']+\.(?:js|css|wasm|json))["']/g))
+    runtimeRefs.add(mm[1].replace(/^\.\//, '').replace(/^\//, ''));
 }
-console.log('dist check PASS: every local asset referenced by dist/index.html is present');
+const missingRuntime = [...runtimeRefs].filter(r => !existsSync(path.join(dist, r)));
+console.log(`dist check: ${refs.size} html refs (${refs.size - missing.length} present, ${missing.length} missing); ${runtimeRefs.size} runtime local deps (${missingRuntime.length} missing)`);
+if (missing.length) { console.error('MISSING from dist:'); missing.slice(0, 10).forEach(f => console.error('  ' + f)); }
+if (missingRuntime.length) { console.error('MISSING runtime local deps from dist:'); missingRuntime.slice(0, 10).forEach(f => console.error('  ' + f)); }
+if (missing.length || missingRuntime.length) { console.error('dist check FAIL'); process.exit(1); }
+console.log('dist check PASS: every local asset (html refs + runtime local deps) is present and paths are relative');

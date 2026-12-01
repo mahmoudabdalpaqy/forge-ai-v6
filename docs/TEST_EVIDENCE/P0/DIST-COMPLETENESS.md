@@ -20,3 +20,25 @@ Before fix (same tree, HEAD~1 build output): `dist check: 49 local refs, 1 prese
 After fix: `dist check: 49 local refs, 49 present, 0 missing` -> PASS; dist = 51 files, 888K.
 CI: all 6 steps PASS including check:dist; suite 158/158.
 Note: the check gates the defect class (missing referenced asset), not runtime behavior in a browser.
+
+## Round-4 follow-up: browser smoke (executed, not static)
+
+Built dist copied to a temp dir, a small error-collector probe injected into the COPY
+(not the artifact), loaded in headless Chrome (file://, 1400x900, 9s virtual time).
+Result: 1 resource error only - `vendor/monaco/vs/loader.js` (Monaco deliberately excluded
+from this package; the editor falls back to a plain textarea, no exception). 0 script errors,
+0 unhandled rejections, 3 stylesheets applied, 274 DOM elements, key ids present
+(app, ide-shell, nav, inp, send). Screenshot: dist-smoke.png (inspected: full Forge UI with
+CSS, Arabic/English onboarding modal, tabs Chat/Preview/Skills/Settings, composer, Send).
+
+Two artifact defects the smoke caught that the static check could not:
+1. vite emitted an ABSOLUTE `/assets/index-*.css` href -> under file:// it 404s. Fixed with
+   vite.config.mjs `base: './'`; check-dist now also FAILS on any absolute ref.
+2. vite marks the stylesheet `crossorigin`, which blocks it under file://. Fixed: build-app
+   strips crossorigin from dist/index.html.
+Also: `vendor/jszip-3.10.1.min.js` is loaded at runtime by a script string, not named in
+index.html, so the first copy missed it. build-app now also copies runtime-named local deps
+and check-dist asserts they exist.
+
+LIMITS: static presence check + one headless Chromium run. Not a cross-browser matrix, not
+user interaction flows, not offline app readiness (CDN deps below), not the Windows path.

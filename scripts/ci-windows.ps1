@@ -13,14 +13,18 @@ Log "OS: $([System.Environment]::OSVersion.VersionString)"
 Log "PowerShell: $($PSVersionTable.PSVersion)"
 try {
   $ErrorActionPreference = 'Continue'
-  Log "node: $(node --version)"
-  Log "npm: $(npm --version)"
+  $nv = & node --version 2>&1
+  if ($null -eq $nv -or $LASTEXITCODE -ne 0) { Log "FATAL: node not found or not runnable: $nv"; exit 1 }
+  Log "node: $nv"
+  $npmv = & npm --version 2>&1
+  if ($null -eq $npmv -or $LASTEXITCODE -ne 0) { Log "FATAL: npm not found or not runnable: $npmv"; exit 1 }
+  Log "npm: $npmv"
   # One install only: ci.mjs does the clean-install (npm ci) step itself and fails fast on it.
   Log '--- node scripts/ci.mjs (includes npm ci clean-install) ---'
   node scripts/ci.mjs 2>&1 | Tee-Object -FilePath $log -Append
   $code = $LASTEXITCODE
   $ErrorActionPreference = 'Stop'
-  if ($code -ne 0) { Log "CI FAILED (exit $code)"; exit $code }
+  if ($null -eq $code -or $code -ne 0) { Log "CI FAILED (exit $code)"; exit 1 }
   Log 'ALL STEPS PASSED'
   exit 0
 } catch {
