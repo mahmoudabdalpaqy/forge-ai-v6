@@ -1,6 +1,6 @@
 # ADR-P5-03: helper executions are bound to one-time, scope-bound tokens the HELPER issues
 
-Status: DRAFT - proposed, revised after design review round 1 (builder's call, not the user's own words).
+Status: IMPLEMENTED app-side in P5 slice 3 (core/forge-exec-token.js, core/forge-helper-trust.js, flag-gated off by default; docs/HELPER_TRUST.md carries the helper contract). The helper-side protocol remains a handoff requirement verified on the user's device. (Design text below as accepted.)
 
 ## Context
 The helper pairing token is long-lived and covers every helper path: possession equals authority. Worse, the page can

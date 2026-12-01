@@ -71,6 +71,33 @@ const ROOTS = [
     auth: ['registerAdapter', 'setProviderMaxConcurrent'],
     readonly: ['getAdapter', 'listAdapters', 'discoverLocalEndpoints', 'checkHealth', 'checkRequirementsAvailability', 'testConnection', 'getCapacityStatus'],
   },
+  {
+    // P5 slice 3 (ADR-P5-03). emergencyStop is an effect that must NEVER be brokered: the stop button always works,
+    // exactly like approve/kill on the helper. enable/disable/liftStop change enforcement state, so they are auth.
+    name: 'Forge.helperTrust',
+    pick: (F) => F.helperTrust,
+    effect: ['emergencyStop'],
+    auth: ['enable', 'disable', 'liftStop'],
+    readonly: ['enforcing', 'paired', 'pinnedOrigin', 'tokenProblem', 'stopped', 'runningIds', 'killFailures'],
+  },
+  {
+    // P5 slice 3 (ADR-P5-03): the app-side half of the execution-token protocol. issue/redeem create and consume
+    // authority, so auth; mint is a test seam that creates a VALUE with no authority until issue records it.
+    name: 'Forge.execTokens',
+    pick: (F) => F.execTokens,
+    effect: [],
+    auth: ['issue', 'redeem'],
+    readonly: ['mint', 'scopeKey', 'spentCount'],
+  },
+  {
+    // P5 slice 3 (ADR-P5-06): the sandbox adapter registry. register installs the adapter capability decisions read,
+    // so auth; probe/current are reports.
+    name: 'Forge.sandbox',
+    pick: (F) => F.sandbox,
+    effect: [],
+    auth: ['register'],
+    readonly: ['current', 'probe'],
+  },
 ];
 
 /** Direct-call patterns: legacy call sites that reach an effect root without going through the tool registry. */

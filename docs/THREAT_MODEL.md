@@ -29,33 +29,47 @@ caveat section - it is the boundary of every security claim in this repo.
    boundary, NOT an OS boundary.
 
 ## Entry points (from the census, tests/architecture/execution-surface-baseline.txt)
-18 effect entries across Forge.helper (call, run, approve, kill), Forge.brain.project (writeFile, deleteFile),
-Forge.brain.manager (lifecycle and task effects), Forge.models (invoke); 3 auth entries (pair, setUrl, registerAdapter);
-plus the tool registry owned by P4's gate. Routed through the broker today: the tool registry only, behind an off-by-default
-flag. Call sites: 10 direct helper-call/run sites (tools/pc-tools.js, tools/game-tools.js), 4 model-invoke sites
-(brain-manager, brain-workflow, brain-factory, skills-ui), 1 bridge-write (brain-workflow). Network egress sites and
-resource knobs (timeout/output/concurrency) are recorded per file in the same baseline. Single source of decisions:
-NOT met.
+16 effect entries (slice 2 reclassified helper approve/kill as the human's auth channel, not executions; slice 3 added
+helperTrust.emergencyStop) across Forge.helper (call, run), Forge.brain.project (writeFile, deleteFile),
+Forge.brain.manager (lifecycle and task effects), Forge.models (invoke), Forge.helperTrust (emergencyStop). All 16
+except emergencyStop are routed through the broker behind the off-by-default flag - emergencyStop is deliberately
+unbrokered: the stop button always works. Auth entries: pair, disconnect, setUrl, approve, kill, registerAdapter,
+setProviderMaxConcurrent, plus slice 3's helperTrust enable/disable/liftStop, execTokens issue/redeem, sandbox
+register; plus the tool registry owned by P4's gate. Call sites: 10 direct helper-call/run sites
+(tools/pc-tools.js, tools/game-tools.js), 4 model-invoke sites (brain-manager, brain-workflow, brain-factory,
+skills-ui), 1 bridge-write (brain-workflow). Network egress sites and resource knobs (timeout/output/concurrency) are
+recorded per file in the same baseline. Single source of decisions when the flag is on: met for the censused surface;
+as shipped (flag off): NOT met.
 
 ## Threats and their tests
 - T1 in-page flag flip or grant: page code calls Forge.broker.grant/enable/disable or writes the flag. CANNOT DEFEND
   in-page. Doc line, no test possible; stated in docs/BROKER.md and ADR-P4-03.
 - T2 page-driven approval: Forge.helper.approve(id, yes) is callable by page code with the same bearer token, so the
-  page can approve its own request. Fix: helper-issued execution token, granted only after a human approves in a channel
-  the page cannot drive (helper UI/OS prompt) - ADR-P5-03, slice 3. Test (slice 3): an approval that did not come from
-  the helper's own grant flow is refused by the stub helper.
+  page can approve its own request. STILL OPEN as a real defence: page-callable approve exists in V5 and stays
+  page-callable; the row is stated honestly. Landed (slice 3): the helper-issued one-time scope-bound execution token
+  protocol (core/forge-exec-token.js + Forge.helperTrust, flag-gated) and the contract for the helper
+  (docs/HELPER_TRUST.md). Test: "the stub helper refuses page-driven approvals and approval races" - the stub refuses
+  POST /approve carrying the page's bearer token; the real helper's refusal is verified on the user's device.
 - T3 helper URL redirect: Forge.helper.setUrl accepts any *.ts.net host and raw() then sends the Bearer token to it.
-  Fix: pin URL+token to the paired origin, client-side token expiry (ADR-P5-03, slice 3). Test (slice 3): a setUrl to a
-  host other than the paired origin refuses to send the token.
-- T4 hidden kill failure: helper.run swallows kill errors and reports "cancelled". Emergency stop must refuse all
-  risk:'run' and write calls and kill every running id, and a FAILED kill must surface loudly (slice 3). Test (slice 3):
-  a stub whose /run/kill fails produces a visible failure, never "cancelled". Note: page unload does not cancel a
-  running command - the helper outlives the page; stated as a limit.
+  Landed (slice 3, flag forge.helper.trust): pair() pins the origin; setUrl to another origin refuses while a token is
+  pinned; every token-carrying call re-checks the CURRENT url against the pin before the network; client-side token
+  expiry. Test: "origin pinning and client-side token expiry keep the token off the wrong host" - including direct
+  localStorage tampering, proven to send zero requests.
+- T4 hidden kill failure: helper.run swallows kill errors and reports "cancelled". Landed (slice 3):
+  Forge.helperTrust.emergencyStop() refuses run + helper writes (reads stay open), kills every seen running id, and a
+  FAILED kill rejects with E_HELPER_KILL_FAILED naming the ids, fires helper:estop-kill-failed, and is never reported
+  as "cancelled"; a kill failing inside run()'s timeout path replaces the quiet message when the flag is on. Tests:
+  "emergency stop refuses run+writes, keeps reads and the stop button open, and a failed kill is loud" and "a kill
+  that fails inside run()'s own timeout path replaces the quiet 'cancelled'". Limit, stated: page unload does not
+  cancel a running command - the helper outlives the page.
 - T5 path traversal past a scoped path. Existing: permission-guard validateScopedPath tests; escape cases added with
   the slice-5 suite.
-- T6 approval race: double-approve, approve-after-expiry, approve-wrong-id. Slice 3 token model + named tests.
-- T7 token replay outside the page: a copied execution token used again. Defence: one-time, scope-bound tokens
-  (ADR-P5-03). Claim is bounded: prevents OUTSIDE replay of a spent token; says nothing about page-driven approval (T2).
+- T6 approval race: double-approve, approve-after-expiry, approve-wrong-id. Landed (slice 3): one-time scope-bound
+  tokens + named tests in "the stub helper refuses page-driven approvals and approval races" and "the app-side
+  execution-token protocol".
+- T7 token replay outside the page: a copied execution token used again. Landed (slice 3): one-time, scope-bound
+  tokens; a spent token redeems for nothing (E_TOKEN_SPENT), proven app-side and against the stub. Claim stays
+  bounded: prevents OUTSIDE replay of a spent token; says nothing about page-driven approval (T2).
 - T8 forged initiator: "autonomous" vs "user-initiated" is caller-asserted today (fromContent and friends); page code
   can forge it. Definitions in docs/P5_DESIGN.md; the initiator is treated as untrusted input in every P5 decision,
   not as a fact. No code defence is claimed in this phase.
