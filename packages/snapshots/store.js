@@ -100,7 +100,7 @@ export function createSnapshotStore(input) {
      * Take the copy that a step's restore will come back to. Call it BEFORE the step writes.
      * `kind` marks the copy a restore takes to undo itself (`'before-restore'`); `conversation.messages` carries the messages
      * that restore removed, each with the position it held, so undoing it can put them back.
-     * @param {{stepId: string, files: Record<string, string>, kind?: string, boundary?: {messageId?: string|null}, conversation?: {messages: Array<{at: number, message: any}>}|null}} req
+     * @param {{stepId: string, files: Record<string, string>, kind?: string, boundary?: {messageId?: string|null}, conversation?: {messages: Array<{at: number, afterId?: string|null, message: any}>}|null}} req
      */
     async capture(req) {
       const r = /** @type {any} */ (req || {});
@@ -161,7 +161,7 @@ export function createSnapshotStore(input) {
         boundary: r.boundary && typeof r.boundary === 'object' ? { messageId: r.boundary.messageId ?? null } : null,
         // The messages a restore removed, in place, so undoing it can put them back where they were. Null on a step's own copy.
         conversation: r.conversation && Array.isArray(r.conversation.messages)
-          ? { messages: r.conversation.messages.map((m) => ({ at: Number.isInteger(m && m.at) ? m.at : 0, message: (m && m.message) || null })) }
+          ? { messages: r.conversation.messages.map((m) => ({ at: Number.isInteger(m && m.at) ? m.at : 0, afterId: typeof (m && m.afterId) === 'string' ? m.afterId : null, message: (m && m.message) || null })) }
           : null,
         status: incomplete ? 'incomplete' : 'complete',
       };
@@ -264,16 +264,32 @@ export function createSnapshotStore(input) {
         // The user's own messages survive the cut; the step's model output does not - and every message dropped is recorded with
         // the position it held, so this restore can itself be undone.
         const keep = after.filter((m) => m && m.role === 'user');
-        const drop = after.map((m, k) => ({ at: cut + 1 + k, message: m })).filter((x) => !(x.message && x.message.role === 'user'));
+        // Each dropped message is recorded with the position it held AND the message it followed: the position is only true of
+        // this transcript, while the neighbour is what still means something after the transcript has moved on.
+        const drop = after
+          .map((m, k) => ({ at: cut + 1 + k, afterId: (conv.hist[cut + k] && conv.hist[cut + k].id) || null, message: m }))
+          .filter((x) => !(x.message && x.message.role === 'user'));
         const next = conv.hist.slice(0, cut + 1).concat(keep);
-        // Messages this copy holds go back where they were, in order, and only if they are not already there.
+        // Messages this copy holds go back where they were, in order, and only if they are not already there. A message goes
+        // straight after the one it followed; the recorded position is the fallback for when that neighbour is gone, because a
+        // position counted in an older transcript can point between two messages that have since moved apart.
         const returned = [];
-        for (const entry of [...(held || [])].sort((a, b) => (a.at || 0) - (b.at || 0))) {
+        const place = new Map();
+        for (const entry of held || []) {
           const message = entry && entry.message;
           if (!message || !message.id) continue;
           if (next.some((m) => m && m.id === message.id)) continue;
-          const at = Math.max(0, Math.min(Number.isInteger(entry.at) ? entry.at : next.length, next.length));
+          const anchorId = entry.afterId || null;
+          const anchor = anchorId ? next.findIndex((m) => m && m.id === anchorId) : -1;
+          let at;
+          if (anchor >= 0) {
+            const from = place.has(anchorId) ? place.get(anchorId) : anchor;
+            at = Math.min(from + 1, next.length);
+          } else {
+            at = Math.max(0, Math.min(Number.isInteger(entry.at) ? entry.at : next.length, next.length));
+          }
           next.splice(at, 0, message);
+          if (anchorId) place.set(anchorId, at);
           returned.push(message.id);
         }
         conversationPlan = { hist: next, drop: drop.map((x) => x.message), dropAt: drop, returned };

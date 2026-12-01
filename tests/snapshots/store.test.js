@@ -306,6 +306,58 @@ test('snapshots: an undo does not add a second copy of a message that is already
   assert.equal(back.returned.count, 1);
 });
 
+test('snapshots: an undo after a later restore puts every message back in order, not at a stale position', async () => {
+  // The positions in a copy are counted in the transcript of its own moment. A second restore of the same step moves that
+  // transcript on, so splicing by the old numbers would return every message once, in the wrong order, and call it success.
+  const s = store();
+  const hist = [
+    { id: 'm0', role: 'user', content: 'start' },
+    { id: 'm1', role: 'assistant', content: 'step begins' },
+  ];
+  await s.capture({ stepId: 'st', files: { 'a.js': 'v1' }, boundary: { messageId: 'm1' } });
+  hist.push({ id: 'm2', role: 'assistant', content: 'output one' });
+  hist.push({ id: 'm3', role: 'user', content: 'mine' });
+  hist.push({ id: 'm4', role: 'assistant', content: 'output two' });
+  const snaps = [];
+  const r1 = await s.restore({ stepId: 'st', scope: 'conversation', conversation: { hist, snaps } });
+  assert.deepEqual(hist.map((m) => m.id), ['m0', 'm1', 'm3']);
+  assert.deepEqual([...r1.dropped.ids], ['m2', 'm4']);
+  // The model writes again, the user writes again, and the same step is restored a second time.
+  hist.push({ id: 'm5', role: 'assistant', content: 'output three' });
+  hist.push({ id: 'm6', role: 'user', content: 'mine too' });
+  const r2 = await s.restore({ stepId: 'st', scope: 'conversation', conversation: { hist, snaps } });
+  assert.deepEqual(hist.map((m) => m.id), ['m0', 'm1', 'm3', 'm6']);
+  assert.deepEqual([...r2.dropped.ids], ['m5']);
+  // Undoing it must return the transcript to exactly what it was: m2 and m4 where they were, m5 after them.
+  const back = await s.restore({ stepId: 'before-restore:st', scope: 'conversation', conversation: { hist, snaps } });
+  assert.equal(back.ok, true);
+  assert.deepEqual(hist.map((m) => m.id), ['m0', 'm1', 'm2', 'm3', 'm4', 'm5', 'm6'], 'every message once, in the order it was written');
+  assert.equal(back.returned.count, 3);
+  assert.deepEqual([...back.returned.ids], ['m2', 'm4', 'm5']);
+});
+
+test('snapshots: a message whose neighbour is gone falls back to its recorded position', async () => {
+  const s = store();
+  await s.capture({
+    stepId: 'before-restore:st',
+    kind: 'before-restore',
+    files: { 'a.js': 'v1' },
+    boundary: { messageId: 'm1' },
+    conversation: { messages: [{ at: 2, afterId: 'gone', message: { id: 'x1', role: 'assistant', content: 'one' } }] },
+  });
+  const hist = [
+    { id: 'm0', role: 'user', content: 'a' },
+    { id: 'm1', role: 'assistant', content: 'b' },
+    { id: 'm2', role: 'user', content: 'mine' },
+    { id: 'm3', role: 'assistant', content: 'c' },
+  ];
+  const back = await s.restore({ stepId: 'before-restore:st', scope: 'conversation', conversation: { hist, snaps: [] } });
+  assert.equal(back.ok, true);
+  // The neighbour is not in the transcript the restore leaves, so the message goes to the position it recorded - not to the end.
+  assert.deepEqual(hist.map((m) => m.id), ['m0', 'm1', 'x1', 'm2']);
+  assert.deepEqual([...back.returned.ids], ['x1']);
+});
+
 test('snapshots: a before-restore copy with no conversation is refused, never reported as a restore', async () => {
   // Two shapes of the same gap: a copy made by the version before this rule (no `kind`, no `conversation`, only the name), and
   // one that says it is an undo copy but holds nothing. Neither can undo a conversation, and neither may say ok.

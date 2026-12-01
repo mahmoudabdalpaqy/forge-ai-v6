@@ -35,8 +35,31 @@ const M = [
   ['a declared creation needs no content', STORE, "        if (!writtenPaths.has(String(c))) throw err('E_NO_HASH', `snapshots: a created path needs the content it was created with (${String(c)})`);", '        void c;'],
   ['a written path is recorded with no hash', STORE, "        if (typeof sha !== 'string' || !sha) throw err('E_NO_HASH', `snapshots: recordStep needs the content of every written path (${path})`);", '        void path;'],
   ['the messages a restore drops are not held by its copy', STORE, '        conversation: conversationPlan ? { messages: keptMessages } : null,', '        conversation: null,'],
-  ['the undo copy is not spliced back, so the undo reports success and returns nothing', STORE, `        for (const entry of [...(held || [])].sort((a, b) => (a.at || 0) - (b.at || 0))) {\n          const message = entry && entry.message;\n          if (!message || !message.id) continue;\n          if (next.some((m) => m && m.id === message.id)) continue;\n          const at = Math.max(0, Math.min(Number.isInteger(entry.at) ? entry.at : next.length, next.length));\n          next.splice(at, 0, message);\n          returned.push(message.id);\n        }\n`, ''],
-  ['the splice ignores the position a message held', STORE, '          const at = Math.max(0, Math.min(Number.isInteger(entry.at) ? entry.at : next.length, next.length));', '          const at = next.length;'],
+  ['the undo copy is not spliced back, so the undo reports success and returns nothing', STORE, `        const returned = [];
+        const place = new Map();
+        for (const entry of held || []) {
+          const message = entry && entry.message;
+          if (!message || !message.id) continue;
+          if (next.some((m) => m && m.id === message.id)) continue;
+          const anchorId = entry.afterId || null;
+          const anchor = anchorId ? next.findIndex((m) => m && m.id === anchorId) : -1;
+          let at;
+          if (anchor >= 0) {
+            const from = place.has(anchorId) ? place.get(anchorId) : anchor;
+            at = Math.min(from + 1, next.length);
+          } else {
+            at = Math.max(0, Math.min(Number.isInteger(entry.at) ? entry.at : next.length, next.length));
+          }
+          next.splice(at, 0, message);
+          if (anchorId) place.set(anchorId, at);
+          returned.push(message.id);
+        }
+`, ''],
+  ['the splice ignores the position a message held', STORE, '            at = Math.max(0, Math.min(Number.isInteger(entry.at) ? entry.at : next.length, next.length));', '            at = next.length;'],
+  ['a dropped message records no neighbour, only a position', STORE, '          .map((m, k) => ({ at: cut + 1 + k, afterId: (conv.hist[cut + k] && conv.hist[cut + k].id) || null, message: m }))', '          .map((m, k) => ({ at: cut + 1 + k, afterId: null, message: m }))'],
+  ['the neighbour is not carried by the copy', STORE, "afterId: typeof (m && m.afterId) === 'string' ? m.afterId : null, ", ''],
+  ['the splice ignores the neighbour a message followed', STORE, '          const anchor = anchorId ? next.findIndex((m) => m && m.id === anchorId) : -1;', '          const anchor = -1;'],
+  ['the place a message was put is forgotten, so its siblings go before it', STORE, '            const from = place.has(anchorId) ? place.get(anchorId) : anchor;', '            const from = anchor;'],
   ['the splice adds a message that is already back', STORE, '          if (next.some((m) => m && m.id === message.id)) continue;', '          void 0;'],
   ['a copy that cannot undo a conversation reports success', STORE, "        if (undoCopy && !held) return refuseAll('no-conversation');", "        if (false) return refuseAll('no-conversation');"],
   ['an older undo copy is recognised only by a marker it does not have', STORE, "        const undoCopy = snapshot.kind === 'before-restore' || String(snapshot.stepId || '').startsWith('before-restore:');", "        const undoCopy = snapshot.kind === 'before-restore';"],

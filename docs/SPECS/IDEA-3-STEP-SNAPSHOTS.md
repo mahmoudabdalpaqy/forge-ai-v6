@@ -76,11 +76,15 @@ the wrong one is undone the same way. A restore is written to the journal with t
 transcript both say what happened.
 
 That promise has to hold for the conversation too, and files alone do not carry it: the cut removes message objects, so the
-copy has to hold them. The copy of a restore that touched the conversation carries `conversation: { messages: [{ at, message }] }`
-- every message the restore dropped, with the position it held in the transcript.
-- Undoing it splices those messages back at their recorded positions, in order, and skips any id already present, so a message
-  that is somehow back is never duplicated. The undo reports what came back as `returned: { count, ids }`, and the journal
-  records the same, so the transcript can say how many messages returned.
+copy has to hold them. The copy of a restore that touched the conversation carries
+`conversation: { messages: [{ at, afterId, message }] }` - every message the restore dropped, with the position it held and the
+id of the message it followed.
+- Undoing it splices those messages back **after the message each one followed**, in order, and skips any id already present,
+  so a message that is somehow back is never duplicated. The recorded position is only the fallback, for when that neighbour is
+  gone: a position counted in an older transcript points between messages that may since have moved apart, and splicing by it
+  would return every message once, in the wrong order, and report success. Messages that share a neighbour keep their order
+  among themselves. The undo reports what came back as `returned: { count, ids }`, and the journal records the same, so the
+  transcript can say how many messages returned.
 - A conversation restore from a copy with no `conversation` field (a copy made before this rule, or one taken for a files-only
   restore) is **refused** with `no-conversation` and `ok: false` - never `ok: true` over a transcript that cannot come back.
   The copy is recognised as an undo copy by its `kind` or, for older ones, by the `before-restore:` name it is stored under.
@@ -144,6 +148,8 @@ New string keys in the existing table (plain words, both languages):
 - `snapshots: an undo does not add a second copy of a message that is already back in the transcript`
 - `snapshots: a before-restore copy with no conversation is refused, never reported as a restore`
 - `snapshots: a second restore of the same step does not throw away the messages the first one dropped`
+- `snapshots: an undo after a later restore puts every message back in order, not at a stale position`
+- `snapshots: a message whose neighbour is gone falls back to its recorded position`
 - `snapshots: restore both ...` asserts the CONTENT the undo puts back, not only that the restore ran
 
 ## 6. Mutations
@@ -158,7 +164,8 @@ flag; a written path recorded with no hash; a created path removed without check
 path overwritten instead of refused; a declared creation accepted with no content; the dropped messages not held by the restore's copy; the undo copy not spliced
 back; the splice ignoring the position a message held; the splice adding a message that is already back; a copy that cannot undo
 a conversation reporting success; an older undo copy recognised only by a marker it does not carry; a second restore of the same
-step wiping the undo copy; the messages an undo put back not reported; a refusal reporting a returned count instead of nothing.
+step wiping the undo copy; the messages an undo put back not reported; a refusal reporting a returned count instead of nothing; a dropped message recording
+no neighbour; the neighbour not carried by the copy; the splice ignoring the neighbour; the place a message was put forgotten.
 
 ## 7. Effort
 Two slices: (a) the store, capture and the three scopes with an in-memory IndexedDB double that can be made to fail a quota;
