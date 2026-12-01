@@ -9,6 +9,25 @@ export const EVIDENCE_SOURCES = Object.freeze(['declared', 'convention']);
 export const ERROR_CAUSES = Object.freeze(['timeout', 'killed', 'spawn-failure', 'unattributable-exit']);
 export const NOT_RUN_CAUSES = Object.freeze(['no-command-detected', 'policy-refusal', 'estop', 'tool-missing', 'gate-not-invoked']);
 export const PACK_SCHEMA_VERSION = 1;
+export const DECISIONS = Object.freeze(['pass', 'fail', 'incomplete']);
+
+/**
+ * The counted unit per kind (review P6-s1 B1). Every kind reports counts {total, passed, failed, skipped} in THIS unit, so
+ * one judge covers all nine kinds and an adapter cannot invent its own. A kind that examined zero units is inconclusive
+ * (the Q1 shape), whatever its exit code. A build or lint that exits 0 reports one passed unit per thing it examined; an
+ * exit-only tool (build) is exactly one unit, passed on exit 0 and failed on nonzero.
+ */
+export const UNITS = Object.freeze({
+  test: 'executed test',
+  typecheck: 'tsconfig project checked',
+  lint: 'file linted',
+  build: 'build invocation',
+  e2e: 'scenario executed',
+  'click-test': 'control exercised',
+  'secret-scan': 'rule evaluated (a rule with hits counts as failed)',
+  dependency: 'manifest examined',
+  'static-gate': 'gate rule evaluated',
+});
 
 const isInt = (n) => Number.isInteger(n) && n >= 0;
 const isStr = (s) => typeof s === 'string' && s.length > 0;
@@ -37,6 +56,40 @@ export function judgeCounts(input) {
   return { state: 'pass', reason: `${counts.passed} passed` };
 }
 
+/**
+ * Normalise a path to {style, prefix, parts} for containment checks: separators, `.`, `..`, and case for Windows paths.
+ * Pure string logic: it does NOT see symlinks (the adapter and the helper's own path rules own the real-path check, slice 2).
+ * Returns null for a relative path or one that climbs above its root.
+ */
+export function normalizePath(input) {
+  if (!isStr(input)) return null;
+  let style = 'posix';
+  let prefix = '';
+  let rest = input;
+  const drive = /^([A-Za-z]):[\\/]/.exec(input);
+  if (drive) { style = 'win'; prefix = drive[1].toLowerCase() + ':'; rest = input.slice(2); }
+  else if (/^\\\\[^\\/]/.test(input)) { style = 'win'; prefix = '//'; rest = input.slice(2); }
+  else if (input.startsWith('/')) rest = input;
+  else return null;
+  if (style === 'win') rest = rest.replace(/\\/g, '/');
+  const parts = [];
+  for (const seg of rest.split('/')) {
+    if (seg === '' || seg === '.') continue;
+    if (seg === '..') { if (parts.length === 0) return null; parts.pop(); continue; }
+    parts.push(style === 'win' ? seg.toLowerCase() : seg);
+  }
+  return { style, prefix, parts };
+}
+
+/** True only when both paths normalise, share style and prefix, and cwd is root or inside it by whole segments. */
+export function isInsideRoot(root, cwd) {
+  const r = normalizePath(root);
+  const c = normalizePath(cwd);
+  if (!r || !c || r.style !== c.style || r.prefix !== c.prefix) return false;
+  if (c.parts.length < r.parts.length) return false;
+  return r.parts.every((seg, i) => c.parts[i] === seg);
+}
+
 /** @returns {string[]} problems; empty means valid */
 export function validateCheckSpec(spec) {
   const p = [];
@@ -51,7 +104,7 @@ export function validateCheckSpec(spec) {
     if (!isStr(spec.evidencePath)) p.push('evidencePath missing (the manifest the command came from)');
     if (!isStr(spec.root)) p.push('resolved root missing (Q4)');
     if (!isStr(spec.cwd)) p.push('resolved cwd missing (Q4)');
-    else if (isStr(spec.root) && !(spec.cwd === spec.root || spec.cwd.startsWith(spec.root.replace(/\/+$/, '') + '/'))) p.push('cwd is outside the root (Q4)');
+    else if (isStr(spec.root) && !isInsideRoot(spec.root, spec.cwd)) p.push('cwd is outside the root, or a path is not absolute/normalisable (Q4)');
   }
   return p;
 }
@@ -71,6 +124,7 @@ export function validateCheckResult(r) {
   } else if (r.state === 'error') {
     if (!ERROR_CAUSES.includes(r.cause)) p.push('error needs a cause from the published list');
   } else {
+    if (r.counts && KINDS.includes(r.kind) && r.counts.unit !== UNITS[r.kind]) p.push(`counts.unit must be "${UNITS[r.kind]}" for kind ${r.kind} (the published unit)`);
     const j = judgeCounts({ exitCode: r.exitCode, counts: r.counts, truncated: r.truncated, verdictSurvivedTruncation: r.verdictSurvivedTruncation });
     if (r.state === 'pass' && j.state !== 'pass') p.push(`pass is not supported by the evidence: ${j.reason}`);
     if (r.state === 'fail' && j.state !== 'fail') p.push(`fail is not supported by the evidence: ${j.reason}`);
@@ -79,20 +133,55 @@ export function validateCheckResult(r) {
   return p;
 }
 
-/** @returns {string[]} problems; empty means valid. Slice 1 validates shape only; the gate (slice 6) judges it. */
+const HEX64 = /^[0-9a-f]{64}$/;
+const arr = (x) => Array.isArray(x);
+
+/**
+ * The Evidence Pack shape: V6 section 13 plus the design's additions (tree hash, project type, gaps, outside-tree reads,
+ * toolchains, P5 gate flags). Slice 1 validates SHAPE and internal consistency only; the gate (slice 6) judges the verdict.
+ * @returns {string[]} problems; empty means valid
+ */
 export function validateEvidencePack(pack) {
   const p = [];
   if (!pack || typeof pack !== 'object') return ['pack is not an object'];
   if (pack.schemaVersion !== PACK_SCHEMA_VERSION) p.push(`schemaVersion must be ${PACK_SCHEMA_VERSION}`);
-  if (!isStr(pack.runId)) p.push('runId missing');
-  if (!/^[0-9a-f]{64}$/.test(pack.treeHash || '')) p.push('treeHash must be a sha-256 hex digest');
-  if (!pack.projectType || !isStr(pack.projectType.type) || !Array.isArray(pack.projectType.evidence)) p.push('projectType needs {type, evidence[]} (Q12)');
+  for (const k of ['runId', 'requestVersion', 'specVersion', 'planVersion', 'modelProfile', 'diffSummary']) if (!isStr(pack[k])) p.push(`${k} missing (V6 section 13)`);
+  if (!HEX64.test(pack.treeHash || '')) p.push('treeHash must be a sha-256 hex digest');
+  if (!pack.projectType || !isStr(pack.projectType.type) || !arr(pack.projectType.evidence)) p.push('projectType needs {type, evidence[]} (Q12)');
   if (!pack.gate || !['ran', 'not-run'].includes(pack.gate.status)) p.push('gate.status must be ran or not-run (Q13)');
   else if (pack.gate.status === 'not-run' && !isStr(pack.gate.reason)) p.push('gate not-run needs a reason (Q13)');
-  if (!Array.isArray(pack.results)) p.push('results must be an array');
+  if (!arr(pack.results)) p.push('results must be an array');
   else pack.results.forEach((r, i) => validateCheckResult(r).forEach((x) => p.push(`results[${i}]: ${x}`)));
-  if (!Array.isArray(pack.gaps)) p.push('gaps must be an array (Test Plan gaps are recorded, not dropped)');
-  if (!Array.isArray(pack.outsideTreeReads)) p.push('outsideTreeReads must be an array of {path, sha256}: reads outside the tree are listed, not part of the tree hash');
-  else pack.outsideTreeReads.forEach((r, i) => { if (!isStr(r && r.path) || !/^[0-9a-f]{64}$/.test((r && r.sha256) || '')) p.push(`outsideTreeReads[${i}] needs path and sha256`); });
+  const each = (key, fn, why) => {
+    if (!arr(pack[key])) { p.push(`${key} must be an array${why ? ` (${why})` : ''}`); return; }
+    pack[key].forEach((x, i) => { const e = fn(x); if (e) p.push(`${key}[${i}]: ${e}`); });
+  };
+  const pathHash = (x) => (isStr(x && x.path) && HEX64.test((x && x.sha256) || '') ? '' : 'needs path and sha256');
+  each('gaps', (x) => (isStr(x && x.kind) && isStr(x.reason) ? '' : 'needs kind and reason'), 'Test Plan gaps are recorded, not dropped');
+  each('outsideTreeReads', pathHash, 'reads outside the tree are listed, not part of the tree hash');
+  each('changedFiles', pathHash);
+  each('artifacts', pathHash, 'artifact hashes');
+  each('logs', (x) => (isStr(x && x.id) && HEX64.test((x && x.sha256) || '') && x.redacted === true && isStr(x.redactionVersion) ? '' : 'needs id, sha256, redacted:true and redactionVersion (logs are stored redacted)'));
+  each('commands', (x) => (isStr(x && x.id) && arr(x.argv) && x.argv.length > 0 && x.argv.every(isStr) && isStr(x.cwd) && arr(x.envAllowlist) && Number.isInteger(x.exitCode) ? '' : 'needs id, argv[], cwd, envAllowlist[] and an integer exitCode'));
+  each('findings', (x) => (isStr(x && x.kind) && isStr(x.message) ? '' : 'needs kind and message'));
+  each('openRisks', (x) => (isStr(x) ? '' : 'must be a string'));
+  each('manualSteps', (x) => (isStr(x) ? '' : 'must be a string'));
+  each('waivers', (x) => (isStr(x && x.checkId) && isStr(x.actor) && isStr(x.reason) && isStr(x.expiresAt) && HEX64.test((x && x.treeHash) || '') ? '' : 'needs checkId, actor, reason, expiresAt and treeHash'));
+  if (!pack.toolchains || typeof pack.toolchains !== 'object' || arr(pack.toolchains)) p.push('toolchains must be an object of name to version');
+  const g = pack.p5Gates;
+  if (!g || ['brokerEnforce', 'helperTrust', 'policyEnforce'].some((k) => typeof g[k] !== 'boolean')) p.push('p5Gates needs booleans brokerEnforce, helperTrust, policyEnforce');
+  if (!DECISIONS.includes(pack.decision)) p.push(`decision must be one of ${DECISIONS.join(', ')}`);
+  if (typeof pack.unverified !== 'boolean') p.push('unverified must be a boolean (Q13)');
+  if (pack.decision === 'pass') {
+    if (pack.gate && pack.gate.status !== 'ran') p.push('decision pass is invalid when the gate did not run (Q13)');
+    if (pack.unverified === true) p.push('decision pass is invalid on an unverified run (Q13)');
+    if (arr(pack.results) && pack.results.length === 0) p.push('decision pass is invalid with zero results (Q12)');
+  }
+  if (arr(pack.results) && arr(pack.commands)) {
+    const ran = new Set(pack.commands.map((c) => c && c.id));
+    for (const r of pack.results) if (r && r.state !== 'not-run' && !ran.has(r.id)) p.push(`result ${r.id}: state ${r.state} means it started, but no command is recorded for it`);
+    const ids = new Set(pack.results.map((r) => r && r.id));
+    for (const c of pack.commands) if (c && !ids.has(c.id)) p.push(`command ${c.id}: no result for it`);
+  }
   return p;
 }

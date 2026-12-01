@@ -14,6 +14,10 @@ Five states: pass, fail, error, not-run, inconclusive, with the meaning and gate
 - Adding a state is an ADR change.
 - Q9 (in-page forgery of pack or verdict) is a stated boundary cross-referenced to P5 T1, not a tested claim.
 
+## Slice 1 review r1
+- One judge for all nine kinds: counts are in a published unit per kind (`UNITS`), validated; an exit-only build is one unit. The state table says "unit", not "test".
+- The cwd guard compares normalised paths; the doc gate requires the exact id set; the wrapper fails a file that registered no test; the pack requires the V6 section 13 fields now.
+
 ## r2a corrections
 - `npm test` is a wrapper (`scripts/run-tests.mjs`) that discovers test files, refuses zero, runs node's quoted glob, parses `# tests`, and exits non-zero on zero or on a count that disagrees with discovery; an empty-glob test proves it.
 - The tree hash covers every file in the materialised tree; reads outside it are listed by path and hash in the pack but not hashed (stated limit).

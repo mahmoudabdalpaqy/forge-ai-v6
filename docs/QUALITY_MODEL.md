@@ -12,6 +12,27 @@ command and checks no project. Nothing here is a claim about a real run yet.
 ## States (closed; adding one is an ADR change)
 pass, fail, error, not-run, inconclusive. error = the command STARTED and failed; not-run = NOTHING started. Warnings are findings, never a state. Full table: docs/P6_DESIGN.md.
 
+## Counted unit per kind (slice 1 review r1, B1)
+Every kind reports counts {total, passed, failed, skipped, unit} in ONE published unit, so a single judge covers all nine kinds and an adapter cannot invent its own. `counts.unit` must equal the table value (validated). Zero units examined is inconclusive for every kind (the Q1 shape), whatever the exit code. An exit-only tool is exactly one unit, passed on exit 0, failed on nonzero; a build that reports errors FAILED, it is not an `error`.
+| kind | unit |
+| --- | --- |
+| test | executed test |
+| typecheck | tsconfig project checked |
+| lint | file linted |
+| build | build invocation (exactly one) |
+| e2e | scenario executed |
+| click-test | control exercised |
+| secret-scan | rule evaluated (a rule with hits counts as failed) |
+| dependency | manifest examined |
+| static-gate | gate rule evaluated |
+The table lives in `packages/quality/index.js` (`UNITS`) and a test requires a unit for every kind and none extra.
+
+## Evidence Pack shape (review r1, B5)
+Version 1 requires V6 section 13 now: request, spec and plan version, model profile, changed files, diff summary, commands (argv, cwd, env allowlist, exit code), redacted logs, artifacts, findings, open risks, manual steps, plus the design additions (tree hash, project type with evidence, gaps, outside-tree reads, waivers, toolchains, P5 gate flags, decision, unverified). Internal consistency is checked (a started result has a command; a pass decision needs a ran gate, a verified run and at least one result). Slice 1 validates SHAPE only; the gate that judges the verdict is slice 6.
+
+## Path guard limit (review r1, B2)
+The Q4 cwd-inside-root check compares normalised paths (separators, `.`, `..`, Windows case and drive). It is string logic and does not see symlinks or junctions; the real-path check belongs to the adapter and the helper's own path rules (slice 2). Windows paths are accepted by the model; Windows behaviour is not tested (deferred by the user's WhatsApp of 2026-12-01 07:49:27).
+
 ## False-success rows
 - Q1 zero-evidence pass: exit 0 but no test executed. Defended at the JUDGE only (zero parsed tests is inconclusive). Limit: counting executed tests from the TAP nesting (node prints the same summary for an empty file and a real one) is the parser's job, slice 2, and is not yet built. Test: "Q1 zero-evidence: exit 0 with zero executed tests is inconclusive"
 - Q2 hidden skip: skipped or todo counted as passes. Test: "Q2 hidden skip: all-skipped or all-todo is inconclusive"

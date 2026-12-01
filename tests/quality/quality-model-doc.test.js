@@ -13,6 +13,19 @@ test('P6 doc gate: QUALITY_MODEL.md rows Q1..Q14 each cite a real test title, or
   assert.deepEqual(Object.keys(CANNOT_DEFEND.P6), ['Q9']);
   const rows = [...doc.matchAll(/^- (Q\d+) /gm)].map((m) => m[1]);
   assert.equal(rows.length, 14);
+  assert.deepEqual(rows, Array.from({ length: 14 }, (_, i) => `Q${i + 1}`), 'exactly Q1..Q14, once each, in order');
+});
+
+test('B3: the doc gate checks the exact id set - a renamed row cannot hide behind a duplicate, and an unknown or missing id fails', () => {
+  const titles = ['T-real title text here'];
+  const row = (id) => `- ${id} x. Test: "T-real title text here"\n`;
+  const mkdoc = (ids) => ids.map(row).join('');
+  const cfg = { idPattern: /^Q\d+/g, minRows: 3, requiredIds: ['Q1', 'Q2', 'Q3'], exact: true, cannotDefend: {} };
+  assert.deepEqual(checkRows(mkdoc(['Q1', 'Q2', 'Q3']), titles, cfg), [], 'control');
+  assert.ok(checkRows(mkdoc(['Q1', 'Q2', 'Q1']), titles, cfg).some((p) => /Q1: duplicate row id/.test(p)), 'Q3 renamed to Q1: duplicate');
+  assert.ok(checkRows(mkdoc(['Q1', 'Q2', 'Q1']), titles, cfg).some((p) => /Q3: required row is missing/.test(p)), '... and Q3 is missing');
+  assert.ok(checkRows(mkdoc(['Q1', 'Q2', 'Q3', 'Q4']), titles, cfg).some((p) => /Q4: not in the exact required id set/.test(p)), 'an unknown id in an exact set');
+  assert.ok(!checkRows(mkdoc(['Q1', 'Q2', 'Q3', 'Q4']), titles, { ...cfg, exact: false }).some((p) => /Q4/.test(p)), 'non-exact configs allow extras');
 });
 
 test('P6 doc gate bites: planned and cannot-defend claims must be in the explicit sets, and planned rows cite no test', () => {

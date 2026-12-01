@@ -54,7 +54,7 @@ export function collectAllTitles(root) {
 /**
  * @param {string} doc the document text
  * @param {string[]} titles real test titles
- * @param {{idPattern: RegExp, minRows: number, cannotDefend: Record<string,string>, planned?: Record<string, number>}} cfg idPattern has the g flag, one capture group = id
+ * @param {{idPattern: RegExp, minRows: number, cannotDefend: Record<string,string>, planned?: Record<string, number>, requiredIds?: string[], exact?: boolean}} cfg idPattern has the g flag, one capture group = id
  */
 export function checkRows(doc, titles, cfg) {
   const problems = [];
@@ -63,6 +63,12 @@ export function checkRows(doc, titles, cfg) {
   const rows = [...doc.matchAll(rowRe)].map((m) => [m[1], m[2].replace(/\s+/g, ' ')]);
   if (rows.length < cfg.minRows) problems.push(`expected at least ${cfg.minRows} rows, found ${rows.length}`);
   const ids = new Set(rows.map(([id]) => id));
+  if (ids.size !== rows.length) {
+    const seen = new Set();
+    for (const [id] of rows) { if (seen.has(id)) problems.push(`${id}: duplicate row id (a row can disappear behind a duplicate)`); seen.add(id); }
+  }
+  for (const id of cfg.requiredIds || []) if (!ids.has(id)) problems.push(`${id}: required row is missing`);
+  if (cfg.exact) for (const id of ids) if (!(cfg.requiredIds || []).includes(id)) problems.push(`${id}: not in the exact required id set`);
   for (const id of Object.keys(cfg.planned || {})) {
     if (!ids.has(id)) problems.push(`${id}: in the planned set but the document has no row for it`);
     if (Object.prototype.hasOwnProperty.call(cfg.cannotDefend, id)) problems.push(`${id}: cannot be both planned and cannot-defend`);
@@ -93,5 +99,6 @@ export function checkRows(doc, titles, cfg) {
   return problems;
 }
 
-export const P5_CONFIG = { idPattern: /^T\d+/g, minRows: 11, cannotDefend: CANNOT_DEFEND.P5 };
-export const P6_CONFIG = { idPattern: /^Q\d+/g, minRows: 14, cannotDefend: CANNOT_DEFEND.P6, planned: PLANNED.P6 };
+const range = (p, n) => Array.from({ length: n }, (_, i) => `${p}${i + 1}`);
+export const P5_CONFIG = { idPattern: /^T\d+/g, minRows: 11, requiredIds: range('T', 11), cannotDefend: CANNOT_DEFEND.P5 };
+export const P6_CONFIG = { idPattern: /^Q\d+/g, minRows: 14, requiredIds: range('Q', 14), exact: true, cannotDefend: CANNOT_DEFEND.P6, planned: PLANNED.P6 };

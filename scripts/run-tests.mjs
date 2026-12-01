@@ -33,8 +33,23 @@ export function cleanEnv(env = process.env) {
 }
 
 export function parseTestCount(output) {
-  const m = /^# tests (\d+)\s*$/m.exec(output);
-  return m ? Number(m[1]) : null;
+  // the LAST summary line wins: anything a child process wrote earlier cannot decide the count
+  const all = [...output.matchAll(/^# tests (\d+)\s*$/gm)];
+  return all.length ? Number(all[all.length - 1][1]) : null;
+}
+
+/**
+ * Discovered files that registered NO test. With the TAP reporter node lists a file as a top-level entry named by its
+ * path only when the file ran no test (or crashed); a file with tests contributes only its tests. A zero-test file is
+ * otherwise counted as one passing subtest (Q1 inside the gate), so this is checked on its own.
+ * Limit: tests are not attributed to files in the output, so "has at least one test" is inferred from the file not
+ * appearing as its own entry, and a file whose tests are all skipped still passes (node reports skips).
+ */
+export function filesWithoutTests(output, files) {
+  const set = new Set(files);
+  const bad = [];
+  for (const m of output.matchAll(/^(?:not )?ok \d+ - (\S+\.test\.js)\s*$/gm)) if (set.has(m[1])) bad.push(m[1]);
+  return [...new Set(bad)];
 }
 
 /**
@@ -57,6 +72,8 @@ export function runTests(opts = {}) {
   if (r.status !== 0) return { code: r.status || 1, reason: 'node --test failed', discovered: files.length, reported };
   if (reported === null) return { code: 3, reason: 'no "# tests" summary in the output - cannot prove anything ran', discovered: files.length, reported };
   if (reported === 0) return { code: 3, reason: 'node reported 0 tests', discovered: files.length, reported };
+  const empty = filesWithoutTests(r.stdout, files);
+  if (empty.length) return { code: 5, reason: `${empty.length} discovered file(s) registered no test: ${empty.slice(0, 5).join(', ')}`, discovered: files.length, reported };
   if (reported < files.length) return { code: 4, reason: `node reported ${reported} tests for ${files.length} discovered files`, discovered: files.length, reported };
   return { code: 0, reason: 'ok', discovered: files.length, reported };
 }

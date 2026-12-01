@@ -69,7 +69,7 @@ cwd outside the tree, and the hash covers every file in the tree (reads outside 
 ## The result states (published; the vocabulary is closed - adding one is an ADR change)
 | state | meaning | gate effect |
 | --- | --- | --- |
-| pass | the command ran to completion, exit code and parsed counts agree, at least one test/check executed, none failed | satisfies the kind (subject to the other gate rules) |
+| pass | the command ran to completion, exit code and parsed counts agree, at least one UNIT executed (the unit is published per kind in docs/QUALITY_MODEL.md: a test, a file linted, a build invocation, a rule evaluated, a manifest examined...), none failed | satisfies the kind (subject to the other gate rules) |
 | fail | the command ran and reported failures, or the parsed counts show failures | blocks the kind |
 | error | the command STARTED and the execution failed: timeout, kill, spawn failure, or a nonzero exit the parser cannot attribute | blocks the kind; the pack records the cause |
 | not-run | NOTHING started: no command detected (a Test Plan gap), policy/estop refusal (E_POLICY_NO_BOUNDARY), tool not installed (including a missing browser), or the gate not invoked | blocks a required kind unless it has a valid waiver; pack records the reason |

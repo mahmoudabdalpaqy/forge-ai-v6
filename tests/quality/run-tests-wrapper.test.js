@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { discoverTests, parseTestCount, runTests, cleanEnv } from '../../scripts/run-tests.mjs';
+import { discoverTests, parseTestCount, runTests, cleanEnv, filesWithoutTests } from '../../scripts/run-tests.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '../..');
 const mk = (files) => {
@@ -58,4 +58,25 @@ test('wrapper: the real repo is discovered by the wrapper, including every direc
   assert.ok(found.includes('tests/compatibility.test.js'));
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
   assert.equal(pkg.scripts.test, 'node scripts/run-tests.mjs', 'npm test is the wrapper, not a raw glob');
+});
+
+test('B4: a discovered test file that registers no test fails the wrapper, even though node counts it as one passing subtest', () => {
+  const EMPTY = "import test from 'node:test';\n";
+  const root = mk({ 'tests/a/one.test.js': PASS, 'tests/b/e1.test.js': EMPTY, 'tests/c/e2.test.js': EMPTY });
+  const r = runTests({ root, ...quiet });
+  assert.equal(r.reported, 3, 'premise: node reports 3 (the old file-count check passed this)');
+  assert.notEqual(r.code, 0);
+  assert.match(r.reason, /2 discovered file\(s\) registered no test.*e1\.test\.js/);
+  // a crashing file is reported by node as its own failing entry, so it fails too
+  const crash = mk({ 'tests/a/one.test.js': PASS, 'tests/b/boom.test.js': "throw new Error('boom');\n" });
+  assert.notEqual(runTests({ root: crash, ...quiet }).code, 0);
+  assert.deepEqual(filesWithoutTests('ok 1 - tests/a/x.test.js\n', ['tests/a/x.test.js']), ['tests/a/x.test.js']);
+  assert.deepEqual(filesWithoutTests('ok 1 - real test\n', ['tests/a/x.test.js']), [], 'a test that merely has a normal title is not a file entry');
+});
+
+test('minor: the LAST "# tests" summary decides the count; a forged earlier line does not', () => {
+  assert.equal(parseTestCount('# tests 9\n...\n# tests 2\n'), 2);
+  const root = mk({ 'tests/a/forge.test.js': "import test from 'node:test'; test('x', () => { process.stdout.write('# tests 9\\n'); });\n" });
+  const r = runTests({ root, ...quiet });
+  assert.equal(r.reported, 1);
 });
