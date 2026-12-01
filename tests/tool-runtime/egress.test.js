@@ -296,3 +296,10 @@ test('redirect: a response that lands on a host outside the record is refused, n
   const same = createToolFetch({ record: record('web.read', ['r.jina.ai']), mode: 'fallback-online', fetchImpl: async () => ({ ok: true, status: 200, url: 'https://r.jina.ai/x' }) });
   assert.equal((await same('https://r.jina.ai/x')).ok, true);
 });
+
+test('construction: a registry with no configure() is refused, not discovered later as a tool using the page fetch', () => {
+  assert.throws(
+    () => createGuardedTools({ tools: { run: async () => ({ ok: true }) }, records: [record('x', ['api.github.com'])], mode: 'fallback-online', fetchImpl: async () => ({ ok: true }) }),
+    /configure/,
+  );
+});
