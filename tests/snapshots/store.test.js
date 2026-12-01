@@ -4,6 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createSnapshotStore, LIMITS, bytesOf } from '../../packages/snapshots/store.js';
+import { sha256 as sha256Of } from '../../packages/planning-ui/sha256.js';
 
 /** The database interface the store needs, with a switch for a refused write. */
 function memoryDb() {
@@ -185,12 +186,59 @@ test('snapshots: restore both is one journaled action, and a restore is itself u
   assert.equal(out.before, 'before-restore:st');
   const before = await s.get('before-restore:st');
   assert.ok(before, 'the state the restore replaced was captured');
-  // Restoring THAT snapshot brings the pre-restore state back: the restore is undoable the same way.
-  const files2 = { 'a.js': 'v1' };
-  await s.recordStep({ stepId: 'before-restore:st', written: [{ path: 'a.js', content: 'v1' }] });
-  files2['a.js'] = 'v1';
-  const back = await s.restore({ stepId: 'before-restore:st', scope: 'files', files: files2 });
+  // The copy holds the state the restore REPLACED (v2), not the state it produced: a copy taken after the change would make the
+  // restore impossible to undo.
+  assert.equal(before.entries.find((e) => e.path === 'a.js').sha256, sha256Of('v2'));
+  // And restoring it puts the replaced content back.
+  const back = await s.restore({ stepId: 'before-restore:st', scope: 'files', files });
   assert.equal(back.ok, true);
+  assert.equal(files['a.js'], 'v2', 'the restore is undone by restoring the copy it took first');
+});
+
+test('snapshots: a file the step created is reported as created, not as an incomplete copy, and left alone', async () => {
+  const s = store();
+  const files = { 'a.js': 'v1' };
+  await s.capture({ stepId: 'st', files });
+  await s.recordStep({ stepId: 'st', written: [{ path: 'a.js', content: 'v2' }, { path: 'new.js', content: 'brand new' }] });
+  files['a.js'] = 'v2';
+  files['new.js'] = 'brand new';
+  const snap = await s.get('st');
+  assert.equal(snap.status, 'complete', 'the copy is complete; nothing about it is missing');
+  const out = await s.restore({ stepId: 'st', scope: 'files', files });
+  assert.deepEqual(out.refused.find((r) => r.path === 'new.js'), { path: 'new.js', why: 'created' });
+  assert.equal(files['new.js'], 'brand new', 'a file the step created is not deleted behind the user');
+  assert.equal(files['a.js'], 'v1');
+});
+
+test('snapshots: a file the step CREATED and declared is removed by a restore, and the undo puts it back', async () => {
+  const s = store();
+  const files = { 'a.js': 'v1' };
+  await s.capture({ stepId: 'st', files });
+  await s.recordStep({ stepId: 'st', written: [{ path: 'a.js', content: 'v1' }], created: ['new.js'] });
+  files['new.js'] = 'brand new';
+  const out = await s.restore({ stepId: 'st', scope: 'files', files });
+  assert.deepEqual([...out.removed], ['new.js']);
+  assert.equal('new.js' in files, false);
+  const back = await s.restore({ stepId: 'before-restore:st', scope: 'files', files });
+  assert.equal(back.ok, true);
+  assert.equal(files['new.js'], 'brand new', 'undoing the removal brings the file back');
+});
+
+test('snapshots: a capture whose write throws gives the in-flight flag back, so the next restore is not refused forever', async () => {
+  const flag = { v: false };
+  const db = memoryDb();
+  const s = createSnapshotStore({ db, inflight: { get: () => flag.v, set: (x) => { flag.v = x; } } });
+  db.state.failPuts = 1;
+  await s.capture({ stepId: 'st', files: { 'a.js': 'v1' } });
+  assert.equal(flag.v, false, 'the flag is given back even though a write was refused');
+  const out = await s.restore({ stepId: 'st', scope: 'files', files: { 'a.js': 'v1' } });
+  assert.equal(out.refused.some((r) => r.why === 'in-flight'), false);
+});
+
+test('snapshots: a written path recorded without its content is refused at record time, not at restore time', async () => {
+  const s = store();
+  await s.capture({ stepId: 'st', files: { 'a.js': 'v1' } });
+  await assert.rejects(() => s.recordStep({ stepId: 'st', written: ['a.js'] }), /needs the content of every written path/);
 });
 
 test('snapshots: nothing is captured or restored while a step is in flight', async () => {

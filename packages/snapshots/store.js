@@ -105,6 +105,7 @@ export function createSnapshotStore(input) {
       if (typeof r.stepId !== 'string' || !r.stepId) throw err('E_STEP_ID', 'snapshots: a step id is required');
       if (!r.files || typeof r.files !== 'object') throw err('E_FILES', 'snapshots: the project files are required');
       inflight.set(true);
+      try {
       const m = await meta();
       const order = (m.order || 0) + 1;
       const at = now();
@@ -159,7 +160,6 @@ export function createSnapshotStore(input) {
       await db.put('snapshots', snapshot);
       const after = await evict();
       await saveMeta({ bytes: after.total, order });
-      inflight.set(false);
       return Object.freeze({
         id: snapshot.id,
         stepId: snapshot.stepId,
@@ -169,6 +169,11 @@ export function createSnapshotStore(input) {
         totalBytes: snapshotBytes,
         dropped: Object.freeze(dropped.concat(after.dropped)),
       });
+      } finally {
+        // The flag is borrowed for the length of this capture and given back even when a write throws: a capture that failed
+        // must not leave every later restore refused as "in flight".
+        inflight.set(false);
+      }
     },
 
     /** What the step actually did, so a restore can tell the step's own change from a later one. */
@@ -178,14 +183,23 @@ export function createSnapshotStore(input) {
       if (!snapshot) throw err('E_NO_SNAPSHOT', `snapshots: no snapshot for ${r.stepId}`);
       const written = Array.isArray(r.written) ? r.written : [];
       const deleted = Array.isArray(r.deleted) ? r.deleted : [];
+      const created = Array.isArray(r.created) ? r.created : [];
+      const writtenEntries = written.map((w) => {
+        const path = String(w && w.path ? w.path : w);
+        const sha = typeof w === 'object' && w ? (typeof w.content === 'string' ? hash(w.content) : w.sha256) : null;
+        // Without the hash of what the step wrote, a restore could never tell the step's own change from the user's later edit,
+        // and would refuse the file as "changed" forever. Refuse the record instead, and say which path.
+        if (typeof sha !== 'string' || !sha) throw err('E_NO_HASH', `snapshots: recordStep needs the content of every written path (${path})`);
+        return { path, sha256: sha };
+      });
       const next = {
         ...snapshot,
-        written: written.map((w) => (typeof w === 'string' ? { path: w, sha256: null } : { path: String(w.path), sha256: typeof w.content === 'string' ? hash(w.content) : (w.sha256 || null) })),
+        written: writtenEntries,
         deleted: deleted.map((d) => String(d)),
+        created: created.map((c) => String(c)),
       };
       await db.put('snapshots', next);
-      inflight.set(false);
-      return Object.freeze({ stepId: next.stepId, written: Object.freeze(next.written.map((w) => w.path)), deleted: Object.freeze([...next.deleted]) });
+      return Object.freeze({ stepId: next.stepId, written: Object.freeze(next.written.map((w) => w.path)), deleted: Object.freeze([...next.deleted]), created: Object.freeze([...next.created]) });
     },
 
     async get(stepId) {
@@ -203,37 +217,28 @@ export function createSnapshotStore(input) {
     },
 
     /**
-     * Restore one step. `files` is the live project map (mutated only for the paths that are restored), `conversation` is
-     * `{hist, snaps}` - V5's own arrays, updated in the same action or not at all.
+     * Restore one step. `files` is the live project map, `conversation` is `{hist, snaps}` - V5's own arrays. Nothing is
+     * mutated until the state being replaced has been captured, so a restore is always undoable by restoring
+     * `before-restore:<stepId>`.
      * @param {{stepId: string, scope: string, files?: Record<string, string>, conversation?: {hist: any[], snaps: any[]}}} req
      */
     async restore(req) {
       const r = /** @type {any} */ (req || {});
+      const refuseAll = (why) => Object.freeze({ ok: false, scope: r.scope, restored: Object.freeze([]), removed: Object.freeze([]), refused: Object.freeze([{ path: null, why }]), dropped: null });
       if (!SCOPES.includes(r.scope)) throw err('E_SCOPE', `snapshots: ${JSON.stringify(r.scope)} is not a scope`);
-      if (inflight.get()) return Object.freeze({ ok: false, scope: r.scope, restored: Object.freeze([]), refused: Object.freeze([{ path: null, why: 'in-flight' }]), dropped: null });
+      if (inflight.get()) return refuseAll('in-flight');
       const snapshot = await db.get('snapshots', r.stepId);
-      if (!snapshot) return Object.freeze({ ok: false, scope: r.scope, restored: Object.freeze([]), refused: Object.freeze([{ path: null, why: 'no-snapshot' }]), dropped: null });
+      if (!snapshot) return refuseAll('no-snapshot');
 
-      const restored = [];
-      const refused = [];
-      let dropped = null;
-
-      // The conversation is checked FIRST: if it cannot be restored consistently, nothing is restored at all - a files-only
-      // half of a "both" restore would leave the project and the transcript describing different states.
+      // ---- the conversation plan is checked FIRST: if it cannot be restored consistently, nothing is restored at all.
       let conversationPlan = null;
       if (r.scope === 'conversation' || r.scope === 'both') {
         const conv = r.conversation;
-        if (!conv || !Array.isArray(conv.hist) || !Array.isArray(conv.snaps)) {
-          return Object.freeze({ ok: false, scope: r.scope, restored: Object.freeze([]), refused: Object.freeze([{ path: null, why: 'no-boundary' }]), dropped: null });
-        }
+        if (!conv || !Array.isArray(conv.hist) || !Array.isArray(conv.snaps)) return refuseAll('no-boundary');
         const boundaryId = snapshot.boundary && snapshot.boundary.messageId;
-        if (!boundaryId) {
-          return Object.freeze({ ok: false, scope: r.scope, restored: Object.freeze([]), refused: Object.freeze([{ path: null, why: 'no-boundary' }]), dropped: null });
-        }
+        if (!boundaryId) return refuseAll('no-boundary');
         const cut = conv.hist.findIndex((m) => m && m.id === boundaryId);
-        if (cut < 0) {
-          return Object.freeze({ ok: false, scope: r.scope, restored: Object.freeze([]), refused: Object.freeze([{ path: null, why: 'boundary-missing' }]), dropped: null });
-        }
+        if (cut < 0) return refuseAll('boundary-missing');
         const after = conv.hist.slice(cut + 1);
         // The user's own messages survive the cut; the step's model output does not.
         const keep = after.filter((m) => m && m.role === 'user');
@@ -241,70 +246,85 @@ export function createSnapshotStore(input) {
         conversationPlan = { hist: conv.hist.slice(0, cut + 1).concat(keep), drop };
       }
 
+      // ---- the files plan: computed, not applied. Every path is decided before a single byte of the project changes.
+      const files = r.files;
+      const actions = []; // {path, content} - content null means "remove it"
+      const refused = [];
       if (r.scope === 'files' || r.scope === 'both') {
-        const files = r.files;
-        if (!files || typeof files !== 'object') return Object.freeze({ ok: false, scope: r.scope, restored: Object.freeze([]), refused: Object.freeze([{ path: null, why: 'no-snapshot' }]), dropped: null });
-        const writtenPaths = new Set(((snapshot.written) || []).map((w) => w.path));
-        const writtenHashes = new Map(((snapshot.written) || []).map((w) => [w.path, w.sha256]));
-        const deletedPaths = new Set(snapshot.deleted || []);
-        // Every path the step wrote, plus every path it deleted: the ones a restore has to put back.
-        const targets = [...new Set([...writtenPaths, ...deletedPaths])].sort();
+        if (!files || typeof files !== 'object') return refuseAll('no-snapshot');
+        const writtenMap = new Map(((snapshot.written) || []).map((w) => [w.path, w.sha256]));
+        const deletedSet = new Set(snapshot.deleted || []);
+        const createdSet = new Set(snapshot.created || []);
+        // A file the step CREATED is removed by a restore: undoing a creation is deleting the file.
+        for (const path of createdSet) {
+          if (Object.prototype.hasOwnProperty.call(files, path)) actions.push({ path, content: null });
+        }
+        const targets = [...new Set([...writtenMap.keys(), ...deletedSet])].sort();
         for (const path of targets) {
+          if (createdSet.has(path)) continue;
           const entry = (snapshot.entries || []).find((e) => e.path === path);
           const present = Object.prototype.hasOwnProperty.call(files, path);
           const currentSha = present ? hash(typeof files[path] === 'string' ? files[path] : String(files[path] ?? '')) : null;
-          if (!entry || entry.status !== 'captured') {
-            refused.push({ path, why: 'not-captured' });
-            continue;
-          }
+          // A path the step wrote that the copy never held: the step created it. Left alone, and said plainly - not reported as
+          // an incomplete copy, which would point at the wrong problem.
+          if (!entry) { refused.push({ path, why: 'created' }); continue; }
+          if (entry.status !== 'captured') { refused.push({ path, why: 'not-captured' }); continue; }
           if (!present) {
             // A file the step deleted IS recreated; a file the user deleted afterwards is not brought back.
-            if (!deletedPaths.has(path)) {
-              refused.push({ path, why: 'deleted' });
-              continue;
-            }
+            if (!deletedSet.has(path)) { refused.push({ path, why: 'deleted' }); continue; }
             const blob = await db.get('blobs', entry.sha256);
-            if (!blob) {
-              refused.push({ path, why: 'not-captured' });
-              continue;
-            }
-            files[path] = blob.text;
-            restored.push(path);
+            if (!blob) { refused.push({ path, why: 'not-captured' }); continue; }
+            actions.push({ path, content: blob.text });
             continue;
           }
-          if (currentSha === entry.sha256) continue; // already where the snapshot is
-          const stepWrote = writtenHashes.get(path);
-          if (stepWrote && currentSha !== stepWrote) {
-            // Changed again after the step: the user's edit, not the step's change. Leave it, and say so.
-            refused.push({ path, why: 'changed' });
-            continue;
-          }
-          if (!stepWrote && !deletedPaths.has(path)) {
-            refused.push({ path, why: 'changed' });
-            continue;
-          }
+          if (currentSha === entry.sha256) continue; // already where the copy is
+          const stepWrote = writtenMap.get(path);
+          if (stepWrote && currentSha !== stepWrote) { refused.push({ path, why: 'changed' }); continue; }
+          if (!stepWrote && !deletedSet.has(path)) { refused.push({ path, why: 'changed' }); continue; }
           const blob = await db.get('blobs', entry.sha256);
-          if (!blob) {
-            refused.push({ path, why: 'not-captured' });
-            continue;
-          }
-          files[path] = blob.text;
-          restored.push(path);
+          if (!blob) { refused.push({ path, why: 'not-captured' }); continue; }
+          actions.push({ path, content: blob.text });
         }
-        // Every other path the copy holds that is gone now: the restore does not bring it back, and it says so rather than
-        // leaving a person to wonder why a file they deleted did not return.
+        // Every other path the copy holds that is gone now: not brought back, and reported rather than left to wonder about.
         for (const entry of snapshot.entries || []) {
-          if (targets.includes(entry.path)) continue;
+          if (targets.includes(entry.path) || createdSet.has(entry.path)) continue;
           if (Object.prototype.hasOwnProperty.call(files, entry.path)) continue;
           refused.push({ path: entry.path, why: 'deleted' });
         }
       }
 
-      // A restore is itself reversible: the state it replaced is captured under its own id before anything is committed.
+      // ---- capture the state this restore is about to replace, BEFORE anything is mutated, and record the restore itself as
+      // a step, so restoring `before-restore:<stepId>` puts the replaced state back exactly.
       const beforeId = `before-restore:${r.stepId}`;
-      const before = { ...(r.files || {}) };
-      await api.capture({ stepId: beforeId, files: before, boundary: snapshot.boundary });
+      const beforeFiles = {};
+      for (const key of Object.keys(files || {})) beforeFiles[key] = files[key];
+      await api.capture({ stepId: beforeId, files: beforeFiles, boundary: snapshot.boundary });
+      const writtenForBefore = [];
+      const deletedForBefore = [];
+      const createdForBefore = [];
+      for (const a of actions) {
+        const had = Object.prototype.hasOwnProperty.call(beforeFiles, a.path);
+        if (a.content === null) {
+          // The restore removes a file the step created: undoing that puts the file back.
+          writtenForBefore.push({ path: a.path, content: beforeFiles[a.path] });
+          deletedForBefore.push(a.path);
+        } else if (!had) {
+          // The restore recreates a file: undoing that removes it again.
+          createdForBefore.push(a.path);
+        } else {
+          // The restore writes a value: undoing that puts the value the restore left behind back.
+          writtenForBefore.push({ path: a.path, content: a.content });
+        }
+      }
+      await api.recordStep({ stepId: beforeId, written: writtenForBefore, deleted: deletedForBefore, created: createdForBefore });
 
+      // ---- apply
+      const restored = [];
+      const removed = [];
+      for (const a of actions) {
+        if (a.content === null) { delete files[a.path]; removed.push(a.path); } else { files[a.path] = a.content; restored.push(a.path); }
+      }
+      let dropped = null;
       if (conversationPlan && r.conversation) {
         const hist = r.conversation.hist;
         const snaps = r.conversation.snaps;
@@ -315,9 +335,9 @@ export function createSnapshotStore(input) {
         dropped = Object.freeze({ count: conversationPlan.drop.length, ids: Object.freeze(conversationPlan.drop.map((m) => (m && m.id) || null)) });
       }
 
-      const record = { id: `${r.stepId}:${now()}`, stepId: r.stepId, at: now(), scope: r.scope, restored: [...restored], refused: refused.map((x) => ({ ...x })), dropped, before: beforeId };
+      const record = { id: `${r.stepId}:${now()}`, stepId: r.stepId, at: now(), scope: r.scope, restored: [...restored], removed: [...removed], refused: refused.map((x) => ({ ...x })), dropped, before: beforeId };
       await db.put('journal', record);
-      return Object.freeze({ ok: true, scope: r.scope, restored: Object.freeze([...restored]), refused: Object.freeze(refused.map((x) => Object.freeze({ ...x }))), dropped, before: beforeId });
+      return Object.freeze({ ok: true, scope: r.scope, restored: Object.freeze([...restored]), removed: Object.freeze([...removed]), refused: Object.freeze(refused.map((x) => Object.freeze({ ...x }))), dropped, before: beforeId });
     },
   };
   return Object.freeze(api);
