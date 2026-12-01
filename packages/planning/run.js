@@ -15,7 +15,7 @@
 import { ERROR_CODES, ForgeError } from '../contracts/index.js';
 import { createJournal } from './journal.js';
 import { createScheduler, dependantsOf, initialState, reduce } from './scheduler.js';
-import { normalizeScope } from './dag.js';
+import { normalizeScope, scopeContains } from './dag.js';
 
 /**
  * @param {{ plan: import('./dag.js').Plan, storage: { append: (l: string) => void, readAll: () => string[], rewrite?: (l: string[]) => void }, hash: (t: string) => string, hashOf: (path: string) => string | null, maxParallel?: number }} deps
@@ -91,8 +91,25 @@ export function openRun({ plan, storage, hash, hashOf, maxParallel }) {
       }
       return go;
     },
-    /** @param {string} id @param {Record<string, string>} [outputs] */
-    complete: (id, outputs) => sched.complete(id, outputs),
+    /**
+     * Report a task done. Outputs are checked first (review R2): every key must be a path inside the task's
+     * declared write scopes and every value must be a string hash, so nothing unvalidated reaches hashOf.
+     * @param {string} id @param {Record<string, string>} [outputs]
+     */
+    complete(id, outputs) {
+      const task = plan.tasks.find((t) => t.id === id);
+      if (!task) throw new ForgeError(ERROR_CODES.NOT_FOUND, `unknown task ${id}`, {});
+      /** @type {string[]} */
+      const problems = [];
+      for (const [p, h] of Object.entries(outputs || {})) {
+        if (typeof h !== 'string') problems.push(`${p}: output hash must be a string`);
+        let inside = false;
+        try { inside = task.writes.some((w) => scopeContains(w, p)); } catch (e) { problems.push(`${p}: ${String(/** @type {any} */ (e).message || e)}`); continue; }
+        if (!inside) problems.push(`${p}: outside the task's declared writes`);
+      }
+      if (problems.length) throw new ForgeError(ERROR_CODES.CONTRACT_INVALID, `task ${id} reported invalid outputs: ${problems.join('; ')}`, { details: problems });
+      return sched.complete(id, outputs);
+    },
     /** @param {string} id @param {string} error */
     fail: (id, error) => sched.fail(id, error),
     cancel: () => sched.cancel(),

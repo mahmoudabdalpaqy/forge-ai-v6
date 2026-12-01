@@ -197,10 +197,18 @@ test('review S3: a non-object line ("null", "[]", "") is reported as corruption,
     assert.match(err.message, /journal is corrupt at seq 3/, `line ${JSON.stringify(bad)} reports the failing seq`);
   }
   // a trailing empty line is not a record and is not corruption
+  // review R4: a trailing blank line is not a record, and it is repaired on open so a later append cannot
+  // turn it into a middle blank line
   const trailing = build(); trailing.push('');
-  const j = createJournal({ storage: mem(trailing), hash: sha });
+  const st4 = mem(trailing);
+  const j = createJournal({ storage: st4, hash: sha });
   assert.equal(j.verify().ok, true);
-  assert.equal(j.verify().count, 4);
+  assert.equal(j.verify().count, 5, 'four records plus the tail-repair record that covers the blank line');
+  assert.equal(j.records()[4].type, 'tail-repair');
+  j.append('after', {});
+  assert.equal(createJournal({ storage: st4, hash: sha }).verify().ok, true, 'append after the repair still opens');
+  const again = createJournal({ storage: st4, hash: sha });
+  assert.equal(again.repairedTails(), 0, 'a second open needs no further repair (idempotent)');
 });
 
 test('review S7: a throwing hashOf fails what it started instead of leaving tasks running', () => {
@@ -237,4 +245,40 @@ test('review S2/S9: the chain documents what it does not detect, and canonical r
   assert.throws(() => canonical(circ), (e) => e.code === 'E_CONTRACT_INVALID');
   assert.equal(canonical({ a: undefined, b: 1 }), canonical({ b: 1 }), 'undefined members are dropped like JSON.stringify');
   assert.equal(canonical({ a: [undefined] }), canonical({ a: [null] }));
+});
+
+test('review R1: a crash DURING the repair append leaves two torn lines and still opens', () => {
+  const st = mem(); const j = createJournal({ storage: st, hash: sha }); j.append('a', 1); j.append('b', 2);
+  st.lines.push(st.lines[1].slice(0, 20), '{"seq":3,"ty');
+  const j2 = createJournal({ storage: st, hash: sha });
+  assert.equal(j2.verify().ok, true, 'the run of two torn lines is covered by one repair record');
+  assert.equal(j2.repairedTails(), 1);
+  assert.equal(j2.records()[2].type, 'tail-repair');
+  j2.append('c', 3);
+  assert.equal(createJournal({ storage: st, hash: sha }).verify().ok, true, 'append after the double repair still opens');
+});
+
+test('review R2: complete() refuses output paths outside the task writes and non-string hashes', () => {
+  const st = mem();
+  const plan = createPlan([T('a', [], { writes: ['out/'] }), T('b', [], { writes: ['out/b.txt'] })]);
+  const r = openRun({ plan, storage: st, hash: sha, hashOf: () => null });
+  r.next();
+  assert.throws(() => r.complete('a', { '../../../etc/shadow': sha('x') }), (e) => e.code === 'E_CONTRACT_INVALID');
+  assert.throws(() => r.complete('a', { 'out/a.txt': 123 }), (e) => e.code === 'E_CONTRACT_INVALID');
+  assert.throws(() => r.complete('a', { 'other/a.txt': sha('x') }), (e) => e.code === 'E_CONTRACT_INVALID');
+  assert.equal(r.status('a'), 'running', 'a refused report does not change the run');
+  r.complete('a', { 'out/a.txt': sha('x') });
+  assert.equal(r.status('a'), 'done');
+  r.next();
+  r.complete('b', { 'out/b.txt': sha('y') });
+  assert.equal(r.status('b'), 'done');
+});
+
+test('review R5: canonical refuses Map, Set, typed arrays, boxed values and symbol keys', () => {
+  for (const bad of [new Map(), new Set([1]), new Uint8Array([1, 2]), Object(Symbol('x')), Object(1), /re/]) {
+    assert.throws(() => canonical({ a: bad }), (e) => e.code === 'E_CONTRACT_INVALID', `${Object.prototype.toString.call(bad)} must be refused`);
+  }
+  const sym = { a: 1 }; sym[Symbol('hidden')] = 2;
+  assert.throws(() => canonical(sym), (e) => e.code === 'E_CONTRACT_INVALID');
+  assert.equal(canonical({ a: [1, { b: null }] }), '{"a":[1,{"b":null}]}', 'plain data still encodes');
 });

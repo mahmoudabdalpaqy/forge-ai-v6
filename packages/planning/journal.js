@@ -48,7 +48,9 @@ export function canonical(v) {
     }
     const obj = /** @type {any} */ (x);
     // structural check, not `instanceof Date`: the purity gate forbids referencing the Date global at all
-    if (Object.prototype.toString.call(obj) === '[object Date]') throw unsafe(path, 'Date');
+    const tag = Object.prototype.toString.call(obj);
+    if (tag !== '[object Object]' && tag !== '[object Array]') throw unsafe(path, tag.slice(8, -1));
+    if (Object.getOwnPropertySymbols(obj).length) throw unsafe(path, 'symbol key');
     if (seen.has(obj)) throw unsafe(path, 'circular reference');
     seen.add(obj);
     try {
@@ -70,12 +72,16 @@ export function createJournal({ storage, hash }) {
   if (!storage || typeof storage.append !== 'function' || typeof storage.readAll !== 'function') throw new ForgeError(ERROR_CODES.CONTRACT_INVALID, 'journal: storage with append() and readAll() required', {});
   if (typeof hash !== 'function') throw new ForgeError(ERROR_CODES.CONTRACT_INVALID, 'journal: hash function required', {});
 
-  /** Trailing blank lines carry no record (a file that ends with a newline is not a torn record). */
+  /**
+   * Trailing blank lines carry no record. They are still reported, because left in storage they become a
+   * middle blank line as soon as anything appends (review R4) - so the open repairs them too.
+   */
   const readLines = () => {
     const raw = storage.readAll();
     const lines = Array.isArray(raw) ? raw.map((l) => String(l)) : [];
-    while (lines.length && lines[lines.length - 1].trim() === '') lines.pop();
-    return lines;
+    let blankTail = 0;
+    while (lines.length && lines[lines.length - 1].trim() === '') { lines.pop(); blankTail += 1; }
+    return { lines, blankTail };
   };
 
   /** @param {number} seq @param {string} type @param {unknown} data @param {string} prev */
@@ -95,12 +101,19 @@ export function createJournal({ storage, hash }) {
       if (!rec || typeof rec !== 'object' || Array.isArray(rec)) {
         // A torn or garbage line is acceptable only when a tail-repair record immediately follows it and
         // continues this chain; anything else is corruption.
+        // The repair record covers a RUN of torn lines, not just one: a crash during the repair append
+        // itself leaves two of them (review R1).
+        let j = i;
         let next = null;
-        if (i + 1 < lines.length) { try { next = JSON.parse(lines[i + 1]); } catch { next = null; } }
-        if (next && typeof next === 'object' && !Array.isArray(next) && next.type === 'tail-repair' && next.seq === records.length + 1 && next.prevHash === prev && next.data && next.data.tornAt === next.seq) {
-          repaired += 1; i += 1; continue;
+        while (j < lines.length) {
+          try { next = JSON.parse(lines[j]); } catch { next = null; }
+          if (next && typeof next === 'object' && !Array.isArray(next)) break;
+          j += 1;
         }
-        if (i === lines.length - 1) return { ok: true, records, count: records.length, tornTail: true, repaired, error: null };
+        if (j === lines.length) return { ok: true, records, count: records.length, tornTail: true, repaired, error: null };
+        if (next.type === 'tail-repair' && next.seq === records.length + 1 && next.prevHash === prev && next.data && next.data.tornAt === next.seq) {
+          repaired += (j - i); i = j; continue;
+        }
         return fail(records.length + 1, 'unparseable line');
       }
       if (rec.seq !== records.length + 1) return fail(records.length + 1, `sequence gap (found ${String(rec.seq)})`);
@@ -115,15 +128,16 @@ export function createJournal({ storage, hash }) {
     return { ok: true, records, count: records.length, tornTail: false, repaired, error: null };
   }
 
-  const initial = verifyLines(readLines());
+  const firstRead = readLines();
+  const initial = verifyLines(firstRead.lines);
   if (!initial.ok) throw new ForgeError(ERROR_CODES.CONFLICT, `journal is corrupt at seq ${initial.error?.seq}: ${initial.error?.reason}`, { details: initial.error });
 
   let records = initial.records;
   let seq = records.length;
   let prevHash = records.length ? records[records.length - 1].hash : GENESIS;
-  let repairedTails = initial.repaired;
+  let repairedTails = 0; // repairs THIS instance performed (covered torn lines are reported by verify())
 
-  if (initial.tornTail) {
+  if (initial.tornTail || firstRead.blankTail > 0) {
     if (typeof storage.rewrite === 'function') {
       storage.rewrite(records.map((r) => JSON.stringify(r)));
     } else {
@@ -137,7 +151,7 @@ export function createJournal({ storage, hash }) {
   }
 
   return {
-    verify: () => verifyLines(readLines()),
+    verify: () => verifyLines(readLines().lines),
     /** How many torn tails this journal repaired (one on open, plus any seen later). */
     repairedTails: () => repairedTails,
     /** @param {string} type @param {unknown} data */
@@ -149,6 +163,6 @@ export function createJournal({ storage, hash }) {
       records = [...records, rec];
       return rec;
     },
-    records: () => verifyLines(readLines()).records,
+    records: () => verifyLines(readLines().lines).records,
   };
 }

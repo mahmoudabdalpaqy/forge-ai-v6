@@ -79,6 +79,21 @@ export function scopesOverlap(a, b) {
   return false;
 }
 
+/**
+ * True when `file` is inside the given write scope: the same literal path, or under a dir/** scope.
+ * Used to check a task's reported outputs (review R2): an output may not name a path the task did not declare.
+ * @param {string} scope @param {string} file
+ */
+export function scopeContains(scope, file) {
+  const w = normalizeScope(scope);
+  const f = normalizeScope(file);
+  if (f.dir) return false; // an output is a file, not a directory
+  if (w.path === '') return true;
+  const wp = scopeKey(w.path); const fp = scopeKey(f.path);
+  if (!w.dir) return wp === fp;
+  return fp === wp || fp.startsWith(`${wp}/`);
+}
+
 /** @param {unknown} v @returns {string[]} */
 const asList = (v) => (Array.isArray(v) ? v : []);
 

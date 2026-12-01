@@ -19,9 +19,8 @@ const BANNED_GLOBALS = new Set([
 ]);
 const ALLOWED_IMPORT = /^(?:\.\/|\.\.\/contracts\/)/;
 
-/** @param {string} file */
-function violations(file) {
-  const code = readFileSync(file, 'utf8');
+/** @param {string} code @param {string} file @returns {string[]} */
+function violations(code, file) {
   const ast = espree.parse(code, { ecmaVersion: 2022, sourceType: 'module', loc: true });
   /** @type {string[]} */
   const out = [];
@@ -46,7 +45,10 @@ function violations(file) {
   };
   walkNode(ast, null);
   for (const node of ast.body) {
-    if (node.type !== 'ImportDeclaration') continue;
+    // imports AND re-exports: `export ... from 'fs'` / `export * from 'node:os'` is a real hole in a guard
+    // that only looks at ImportDeclaration (review R8).
+    if (!['ImportDeclaration', 'ExportNamedDeclaration', 'ExportAllDeclaration'].includes(node.type)) continue;
+    if (!node.source) continue;
     const spec = node.source.value;
     if (/^(?:node:|fs$|path$|crypto$|child_process$|os$|http)/.test(spec)) out.push(`${file}: imports node built-in ${spec}`);
     else if (!ALLOWED_IMPORT.test(spec)) out.push(`${file}: imports ${spec} outside planning/contracts`);
@@ -56,10 +58,19 @@ function violations(file) {
   return out;
 }
 
+test('planning: the purity guard itself catches a re-export and an ambient global', () => {
+  // a self-check: the guard must flag a construct even though no real file has one
+  assert.deepEqual(violations("export * from 'node:os';\n", 'synthetic.js').length, 1);
+  assert.deepEqual(violations("export { readFile } from 'fs';\n", 'synthetic.js').length, 1);
+  assert.deepEqual(violations('const t = Date.now();\n', 'synthetic.js').length, 1);
+  assert.deepEqual(violations('const r = Math.random();\n', 'synthetic.js').length, 1);
+  assert.deepEqual(violations("import x from './local.js';\n", 'synthetic.js').length, 0);
+});
+
 test('planning: pure - no DOM/Node/clock/randomness/ambient globals, no V5 or project-intelligence imports', () => {
   assert.ok(files.length >= 6, `expected the planning package files, found ${files.length}`);
   /** @type {string[]} */
   const found = [];
-  for (const f of files) found.push(...violations(f));
+  for (const f of files) found.push(...violations(readFileSync(f, 'utf8'), f));
   assert.deepEqual(found, []);
 });
