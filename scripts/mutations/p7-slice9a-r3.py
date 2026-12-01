@@ -1,5 +1,6 @@
 import subprocess, sys, shutil, os
-root='/tmp/v6work/baseline-v5/forge-ai'
+import pathlib
+root=str(pathlib.Path(__file__).resolve().parents[2])
 def run(cmd):
     p=subprocess.run(cmd, shell=True, cwd=root, capture_output=True, text=True)
     return p.returncode, p.stdout+p.stderr

@@ -2,7 +2,9 @@
 import fs from 'node:fs';
 import vm from 'node:vm';
 
-const ROOT = '/tmp/p7s9cr1';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+const ROOT = path.dirname(path.dirname(path.dirname(fileURLToPath(import.meta.url))));
 const PORT = fs.readFileSync(ROOT + '/core/forge-model-port.js', 'utf8');
 const BUNDLE = fs.readFileSync(ROOT + '/core/forge-v6-model.bundle.js', 'utf8');
 const KEY = 'AIza-test-key-never-logged-9c';
@@ -145,6 +147,18 @@ const mode = (m) => ({ 'forge.model.mode': m });
   ck('H mode flip at runtime: the local failure is what comes back', r.code === 'E_NO_LOCAL_MODEL', JSON.stringify({ state: r.state, code: r.code }));
 }
 
+
+// V5 untouched, reported on its own line and never folded into the pass total: a tarball extract has no git history, so this
+// check can only answer "not checked" there, and a pass count must not silently include it.
+{
+  let v5 = 'not checked (no git history in this tree)';
+  try {
+    const { execFileSync } = await import('node:child_process');
+    const diff = execFileSync('git', ['diff', '--name-only', 'p7-slice9b-r1', '--', 'core', 'tools', 'brain'], { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    v5 = diff === '' ? 'unchanged since p7-slice9b-r1' : 'CHANGED: ' + diff;
+  } catch { v5 = 'not checked (git could not answer)'; }
+  console.log('V5 diff vs p7-slice9b-r1: ' + v5);
+}
 console.log(`probe: ${pass} passed, ${fails.length} failed`);
 for (const f of fails) console.log('  FAIL ' + f);
 

@@ -1,7 +1,11 @@
 import http from 'node:http';
-import { classifyOnlineUrl, createOnlineTransport, createOnlineDenyAll, ONLINE_PROVIDER_HOSTS } from '/tmp/p7s9b/packages/model/online-transport.js';
-import { createGeminiAdapter } from '/tmp/p7s9b/packages/model/online-adapters.js';
-import { buildFallbackNotice, badgeLabel, NOTICE_SENT, NOTICE_NOT_SENT, NOTICE_FREE_TIER } from '/tmp/p7s9b/packages/model/notice.js';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+// The repo this script lives in - no absolute sandbox path, so it runs on a fresh extract.
+const ROOT = path.dirname(path.dirname(path.dirname(fileURLToPath(import.meta.url))));
+const { classifyOnlineUrl, createOnlineTransport, createOnlineDenyAll, ONLINE_PROVIDER_HOSTS } = await import(path.join(ROOT, 'packages/model/online-transport.js'));
+const { createGeminiAdapter } = await import(path.join(ROOT, 'packages/model/online-adapters.js'));
+const { buildFallbackNotice, badgeLabel, NOTICE_SENT, NOTICE_NOT_SENT, NOTICE_FREE_TIER } = await import(path.join(ROOT, 'packages/model/notice.js'));
 
 let pass = 0; const fails = []; const notes = [];
 const check = (n, c, d) => { if (c) pass += 1; else fails.push(`${n} :: ${d === undefined ? '' : JSON.stringify(d)}`); };
@@ -172,6 +176,18 @@ const ANSWER = { status: 200, body: JSON.stringify({ candidates: [{ content: { p
   check('composed: a loopback base URL is refused by the default host set', r2.state === 'refused' && r2.code === 'E_ONLINE_HOST_REFUSED', { state: r2.state, code: r2.code });
 }
 
+
+// V5 untouched, reported on its own line and never folded into the pass total: a tarball extract has no git history, so this
+// check can only answer "not checked" there, and a pass count must not silently include it.
+{
+  let v5 = 'not checked (no git history in this tree)';
+  try {
+    const { execFileSync } = await import('node:child_process');
+    const diff = execFileSync('git', ['diff', '--name-only', 'p7-slice9a', '--', 'core', 'tools', 'brain'], { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    v5 = diff === '' ? 'unchanged since p7-slice9a' : 'CHANGED: ' + diff;
+  } catch { v5 = 'not checked (git could not answer)'; }
+  console.log('V5 diff vs p7-slice9a: ' + v5);
+}
 console.log(`probe: ${pass} passed, ${fails.length} failed`);
 for (const f of fails) console.log(`  FAIL ${f}`);
 for (const n of notes) console.log(`  note ${n}`);

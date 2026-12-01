@@ -2,10 +2,13 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 
-const ROOT = '/tmp/p7s9cr1';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+const ROOT = path.dirname(path.dirname(path.dirname(fileURLToPath(import.meta.url))));
 const PORT = ROOT + '/core/forge-model-port.js';
 const FALLBACK = ROOT + '/packages/model/fallback.js';
-const TESTS = ['tests/model/port-modes.test.js'];
+// The port's behaviour is covered across three files now; judging only port-modes made every survivor look like a gap.
+const TESTS = ['tests/model/port-modes.test.js', 'tests/model/port-corpus.test.js', 'tests/model/port-ui.test.js'];
 const origPort = fs.readFileSync(PORT, 'utf8');
 const origFallback = fs.readFileSync(FALLBACK, 'utf8');
 const restore = () => { fs.writeFileSync(PORT, origPort); fs.writeFileSync(FALLBACK, origFallback); };
@@ -14,13 +17,13 @@ process.on('exit', restore);
 // [name, file, find, replace]
 const M = [
   ['local-only builds the fallback anyway', 'port',
-    "if (mode !== 'local-only' && typeof bundle.createFallback === 'function') {",
-    "if (typeof bundle.createFallback === 'function') {"],
+    "    if (mode !== 'local-only') {",
+    "    if (true) {"],
   ['local-only reads the key', 'port',
     "    var mode = 'local-only';",
     "    readSetting(KEY_NAME);\n    var mode = 'local-only';"],
   ['the key lands in status()', 'port',
-    "state = { installed: true, reason: '', flag: FLAG, mode: mode, endpoints: gateway.endpoints.length, onlineCount: 0 };",
+    "state = { installed: true, reason: downgrade, flag: FLAG, mode: mode, endpoints: gateway.endpoints.length, onlineCount: 0, onlineFailures: 0, noticeSent: false };",
     "state = { installed: true, reason: '', flag: FLAG, mode: mode, endpoints: gateway.endpoints.length, onlineCount: 0, key: readSetting(KEY_NAME) };"],
   ['the key lands in the model:fallback payload', 'port',
     "Forge.events.emit('model:fallback', { notice: notice, badge: badge, cause: cause, provider: via.provider, model: via.model });",
@@ -29,8 +32,8 @@ const M = [
     "          state.onlineCount += 1;",
     "          /* removed */"],
   ['the model:fallback event is never emitted', 'port',
-    "        if (via && via.where === 'online') {",
-    "        if (false) {"],
+    "if (result && result.state === 'served' && via && via.where === 'online') {",
+    "if (false) {"],
   ['an unknown mode means fallback-online (real readMode)', 'fallback',
     "  return MODES.includes(value) ? /** @type {any} */ (value) : 'local-only';",
     "  return MODES.includes(value) ? /** @type {any} */ (value) : 'fallback-online';"],

@@ -1,5 +1,6 @@
 import subprocess, shutil, os
-root='/tmp/v6work/baseline-v5/forge-ai'
+import pathlib
+root=str(pathlib.Path(__file__).resolve().parents[2])
 def run(t): 
     p=subprocess.run(f'node --test {t}', shell=True, cwd=root, capture_output=True, text=True)
     return p.returncode, [l for l in (p.stdout+p.stderr).splitlines() if l.startswith('not ok')][:1]

@@ -1,6 +1,8 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
-const R = '/tmp/p7s9b';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+const R = path.dirname(path.dirname(path.dirname(fileURLToPath(import.meta.url))));
 const T = R + '/packages/model/online-transport.js';
 const A = R + '/packages/model/online-adapters.js';
 const N = R + '/packages/model/notice.js';
