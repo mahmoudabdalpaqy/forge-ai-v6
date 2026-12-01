@@ -45,12 +45,15 @@ user interaction flows, not offline app readiness (CDN deps below), not the Wind
 
 ## Round-5 follow-up: no-cloud smoke policy + copy containment
 
-SMOKE NO-NETWORK POLICY (recorded): the smoke runs headless Chrome with
-`--host-resolver-rules="MAP * ~NOTFOUND"` so no hostname resolves, and it injects a
+SMOKE DNS-BLOCK POLICY (recorded, precise scope): the smoke runs headless Chrome with
+`--host-resolver-rules="MAP * ~NOTFOUND"` (hostname resolution fails) and injects a
 PerformanceObserver that records any http(s) resource request. Latest run on the built dist:
-remoteRequests = [], 3 stylesheets, 274 elements, `#app` present, UI text rendered, and the
-only resource error is `vendor/monaco/vs/loader.js` (Monaco deliberately excluded).
-So the artifact boots with the network fully blocked; nothing in the smoke reaches the internet.
+observed remoteRequests = [] , 3 stylesheets, 274 elements, `#app` present, UI text rendered,
+and the only resource error is `vendor/monaco/vs/loader.js` (Monaco deliberately excluded).
+LIMIT: Chrome DNS resolver rules are NOT full internet isolation - IP literals, configured
+proxies or cached responses can bypass them. This records "no remote requests observed under
+DNS blocking", not "no egress possible". Actual no-egress proof needs an OS/network-level deny
+or verified interception at the connection boundary (not available on this box).
 
 LABEL (mandatory): this artifact is a V5 BASELINE DIAGNOSTIC. The V5 onboarding modal shown at
 startup still advertises cloud provider keys and CDN fallbacks. That is V5 behavior preserved
