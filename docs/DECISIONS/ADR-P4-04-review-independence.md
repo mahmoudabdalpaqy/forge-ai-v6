@@ -1,0 +1,25 @@
+# ADR-P4-04: review independence
+
+Status: DRAFT - proposed
+Phase: P4 (Agent/Brain Collaboration)
+Supersedes: none
+
+## Context
+The project already relies on independent review, and the practice has caught real defects in P1, P2 and P3. Inside the
+product, nothing prevents a writer from reviewing its own work.
+
+## Decision
+A review is admissible only with independence on three axes: different brain instance, different model endpoint where one
+is available, and no shared mutable context. The reviewer receives the envelope, not the writer's memory. The result
+records `independence{instance, endpoint, context}`; when an axis cannot be established the review is labelled
+`self-review` and cannot satisfy a gate that requires independence.
+
+## Consequences
+- With one local endpoint (the strict local-only rule) the endpoint axis will often be unavailable; the honest outcome
+  is a labelled limitation, not a claimed guarantee.
+- Reviews become comparable: the label says what kind of review produced the result.
+
+## Alternatives considered
+- Require a second endpoint: rejected for now - it conflicts with strict local-only on a single machine.
+- Ignore independence: rejected - it makes "reviewed" meaningless.
+
