@@ -45,49 +45,73 @@ runFixLoop({ check, propose, apply, maxAttempts = 3, now, log })
 1. `judgeCounts(final) === 'pass'` -> stop `pass`. Nothing else can produce a pass.
 2. `inconclusive`, `error` or `not-run` -> stop `inconclusive`. **A broken checker is not a failure to fix**: looping on it
    would spend the user's free quota fixing the measurement instead of the code.
-3. The digest of this attempt equals the previous attempt's -> stop `same-failure`, and say which failure repeated.
+3. The digest of this attempt appears ANYWHERE earlier in this run -> stop `repeated`, and say which failure came back.
+   Comparing only with the previous attempt misses A, B, A: the loop would spend attempt 3 undoing attempt 2 and call it
+   progress. The set of digests seen so far is the check.
 4. `propose` refuses -> stop `refused`, with its reason.
-5. `attempts === maxAttempts` (3) -> stop `max`, and report what is still failing, unchanged.
+5. The per-attempt or the total wall-clock cap is reached -> stop `budget`, naming which cap and how long it ran. A free
+   tier's quota is the user's, and a loop that can outlive a reasonable wait is a way to spend it.
+6. `attempts === maxAttempts` (3) -> stop `max`, and report what is still failing, unchanged.
 
 ### 3.3 The digest
 `digest(result)` = sorted list of failing unit ids plus each one's first normalised error line (paths, line numbers, hashes
 and timings stripped), hashed with the repo's existing sha256 helper. Two attempts with the same digest are the same
-failure, whatever the diff says. The digest, not the diff, is what the loop compares - a proposer that keeps rewriting the
-same broken line must not look like progress.
+failure, whatever the diff says. The digest, not the diff, is what the loop compares, and it is compared against every digest
+this run has already produced - a proposer that keeps rewriting the same broken line must not look like progress, and a
+proposer that alternates between two broken states must not either.
 
-### 3.4 The counter
+### 3.4 The apply path is the guarded write path
+`apply(patch)` is not a free write. It goes through the same guarded tool runtime every other write uses
+(`packages/tool-runtime/guarded-run.js`), so the same risk and egress decision is made for a patch as for a tool call, and a
+patch that would reach a host the record does not name is refused exactly as a tool call would be. Every applied patch lands
+in the ONE attempt trail with its attempt number, so "what did the loop change, and on which attempt" is readable in the panel
+rather than inferred from the files. Under `ask-all` (idea 4's default) no preset auto-applies a patch: the loop prepares it,
+records it, and waits for the user. A loop that could write under the strictest preset would make that preset meaningless.
+
+### 3.5 The counter
 New string keys, in the same table the panel already uses (plain words, both languages):
 - `fixloop.attempt`: `المحاولة {n} من {max}` / `Attempt {n} of {max}`
 - `fixloop.stopped.pass`: `نجح` / `passed`
 - `fixloop.stopped.max`: `وصلنا 3 محاولات والمشكلة لسه موجودة` / `stopped after 3 attempts, still failing`
-- `fixloop.stopped.sameFailure`: `نفس المشكلة رجعت، فوقفنا` / `the same failure came back, so we stopped`
+- `fixloop.stopped.repeated`: `نفس المشكلة رجعت، فوقفنا` / `the same failure came back, so we stopped`
+- `fixloop.stopped.budget`: `خلص الوقت المخصص للمحاولات` / `the time set aside for attempts ran out`
 - `fixloop.stopped.inconclusive`: `مش عارفين نقيس النتيجة، فوقفنا` / `the result could not be measured, so we stopped`
 Drawn through `textContent`, from the table, like every other panel string.
 
-### 3.5 Bounds and money
+### 3.6 Bounds and money
 - Max 3 attempts, hard-coded as the default and clamped to `1..3` whatever the caller passes: a loop that can run ten times
   is a quota drain on a free tier.
 - No attempt starts without a `check()` result; the loop never runs a check it did not judge.
+- Wall-clock caps: 90 seconds per attempt, 5 minutes for the whole loop, both configurable downward and clamped to those
+  maxima. Reaching either is stop reason `budget`, never a silent extra attempt.
 - The loop makes no network call of its own. If the proposer is the online port, the existing notice and badge apply
   unchanged, and the loop's record shows which attempts used which provider.
 
-## 4. What this spec does not decide
-- Whether the loop runs automatically after a build or waits for the user's word. Default in this spec: it starts only when
-  the user asked for a fix or the mode says build-and-fix, never on its own after a plain answer.
-- Whether a failed attempt's patch is kept or reverted before the next attempt. Recommendation: keep, and snapshot the state
-  first (idea 3), because reverting blindly hides what the proposer tried.
+## 4. Decisions taken (reviewer's recommendations, adopted)
+- Slice 1 runs the loop only on the user's request. After a failed check the app OFFERS it ("shall I try to fix it?") and
+  starts nothing on its own.
+- A failed attempt's patch is KEPT, and the state is snapshotted first (idea 3), because reverting blindly hides what the
+  proposer tried. The final state is labelled plainly: what still fails, and that the last attempt's changes are still in
+  place.
+- No preset auto-applies a patch; under ask-all the loop always waits (section 3.4).
 
 ## 5. Tests (named, each fails on the old code)
 - `fixloop: a pass stops the loop and only the judge can say pass`
 - `fixloop: an inconclusive check stops the loop and is not treated as a failure`
-- `fixloop: the same digest twice stops before attempt 3`
+- `fixloop: a digest that repeats any earlier attempt stops the loop (A, B, A)`
+- `fixloop: alternating digests A, B, A stop on the third attempt, not after it`
 - `fixloop: a refusing proposer stops with its reason`
 - `fixloop: three attempts, then stop, with what is still failing`
 - `fixloop: maxAttempts is clamped to 1..3`
+- `fixloop: the per-attempt cap stops with reason budget`
+- `fixloop: the total cap stops with reason budget even when each attempt was short`
+- `fixloop: apply goes through the guarded write path and cannot bypass it`
 - `fixloop: the counter says "attempt 2 of 3" in both languages, through the string table`
 ## 6. Mutations (each must be killed by the test above it)
-`judgeCounts` replaced by `exitCode === 0`; the digest compared on the diff instead of the failures; the inconclusive branch
-merged into fail; the clamp removed; the counter drawn from a literal instead of the table.
+`judgeCounts` replaced by `exitCode === 0`; the digest compared on the diff instead of the failures; the digest compared only
+with the previous attempt (A, B, A survives); the inconclusive branch merged into fail; the clamp removed; the per-attempt and
+total caps removed; `apply` called directly instead of through the guarded path; the trail write for a patch removed; the
+counter drawn from a literal instead of the table.
 
 ## 7. Effort
 Two slices, roughly the size of 9(c): (a) the loop and its digest with a fake checker and a fake proposer; (b) the counter in

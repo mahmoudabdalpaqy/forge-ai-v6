@@ -36,12 +36,41 @@ decide({ record, call, preset, scope }) -> { decision: 'allow'|'ask'|'deny', why
 - `safe-auto`: allows reads with no egress, and writes inside the project folder. Asks for: any write outside the project
   folder, any `run` (a command), any tool whose `egress.needs` is true. Denies nothing that `ask-all` would allow - it only
   replaces some ASKS with ALLOWS, it never removes an ask.
-- `full-auto`: allows everything the registry permits for that record. It still cannot: widen a record's host list, run a
-  tool whose kill switch is off, spend money, or reach a host the record does not name. Those stay `deny` whatever the preset.
+- `full-auto`: allows everything the registry permits for that record - the app's own tools, within each record's own limits.
+  It still cannot: widen a record's host list, run a tool whose kill switch is off, spend money, or reach a host the record
+  does not name. Those stay `deny` whatever the preset.
+  **It does not touch the helper.** The computer helper asks before every command on the user's computer, in the helper window
+  (or in the app only if the helper was started with `--approve ui`). No preset changes that, and the Settings row says so in
+  one plain line: `preset.fullAuto.helper`: `أوامر الجهاز لسه بتسأل` / `commands on your computer still ask`.
 
-### 3.2 What no preset can ever do
-- **Money.** A call that spends (a paid endpoint, a booking, a purchase) is `deny` under every preset. There is no preset
-  that authorises spending; that needs the user's word each time, as it does now.
+### 3.2 The spending marker - what the money rule actually reads
+A rule that says "no preset authorises spending" is only worth what it can read, so the record gets a field:
+
+- `record.spends: true|false` on every record, derived mechanically for the app's own tools (`recordFromDefinition` sets it
+  from the tool's declared cost: a paid endpoint, a purchase, a booking) and defaulting to `false` only when the tool has no
+  way to spend.
+- The manifest validator treats it as narrow-only in the one direction that matters: a manifest may SET `spends: true` on its
+  own record, and can never clear it on a built-in - an imported record that narrows `web.read` inherits `spends: true` if the
+  built-in has it, and a manifest that omits the field on a spending built-in keeps it true.
+- A second, independent net: a fixed deny-list of paid hosts (the provider endpoints and payment hosts the app knows about).
+  A call to one of them is `deny` even if a record forgot to mark itself.
+- `decide` reads both and returns `deny` with `why: 'spends'`. There is no preset, and no setting, that authorises spending:
+  that needs the user's word each time, as it does now.
+
+### 3.3 The project-write boundary, resolved
+`safe-auto` allows "writes inside the project". That phrase needs a rule, not a feeling, so `decide` takes a resolved path:
+
+- **Which filesystem.** Two, judged separately. V5's virtual files (`Forge.state.files`, keys that are already project-relative
+  paths) are judged by normalising the key: `a/../b` collapses to `b`, a leading `/` or a drive letter is refused, and a
+  resolved path outside the project root is refused. The helper's real paths on the user's computer are judged by the helper's
+  own roots, which the helper already enforces - the app passes the resolved absolute path and the helper re-checks it, so a
+  preset in the page cannot talk the helper into a path outside its root.
+- **Escapes.** `..` that climbs out, an absolute path outside the root, a Windows drive letter or UNC path, and a symlink
+  that resolves outside the root are each `ask` at best and `deny` when the resolution cannot be trusted.
+- **Unresolvable.** A path that cannot be normalised (empty, a NUL byte, a control character, a relative path with no root)
+  is `deny` with `why: 'unresolvable'`. Failing closed here costs nothing; guessing does.
+
+### 3.4 What no preset can ever do
 - **Widen.** `decide` reads the record and may only narrow. A `full-auto` allow is still bounded by `record.egress.hosts`,
   `record.capabilities` and the kill switches.
 - **Be set by anyone but the user.** The preset is a setting the user changes in Settings. A model reply, a tool call and an
@@ -51,38 +80,48 @@ decide({ record, call, preset, scope }) -> { decision: 'allow'|'ask'|'deny', why
   that matched, so the panel's "what happened" is complete. An auto-allow with no record is the failure this feature must not
   have.
 
-### 3.3 Changing the preset
+### 3.5 Changing the preset
 - A change is journaled: from, to, when.
 - Going from a looser preset to `ask-all` takes effect on the next call, not on reload.
 - `full-auto` cannot be selected as a default by the app, a manifest or a migration; it starts unselected on a fresh profile,
   and the settings row says in plain words what it will stop asking about.
 
-### 3.4 The words (string table, both languages)
+### 3.6 The words (string table, both languages)
 - `preset.title`: `إذن الأدوات` / `Tool permissions`
 - `preset.askAll`: `يسألني قبل أي حاجة` / `Ask me before anything`
 - `preset.safeAuto`: `يشتغل لوحده في المشروع بس` / `Work on its own inside the project only`
 - `preset.fullAuto`: `يشتغل لوحده في كل حاجة` / `Work on its own everywhere`
 - `preset.autoAllowed`: `اشتغل لوحده: {tool}` / `ran on its own: {tool}`
 - `preset.denied.money`: `ده بيصرف فلوس، فلازم موافقتك` / `this spends money, so it needs your approval`
+- `preset.denied.path`: `المسار ده برّه المشروع` / `that path is outside the project`
+- `preset.denied.unresolvable`: `المسار ده مش مفهوم` / `that path cannot be read`
 
-## 4. What this spec does not decide
-- Whether `safe-auto` should also allow `run` for commands on an allowlist (npm test, lint). Recommendation: not in the
-  first slice; a command allowlist is its own design.
-- Where the preset lives for the helper: the helper's own window approval stays exactly as it is. A preset governs the app's
-  tools, not the helper's approval of a shell command on the user's computer.
+## 4. Decisions taken (reviewer's recommendations, adopted)
+- No `run` allowlist in the first slice: a command allowlist is its own design and gets its own spec.
+- The helper's approval is unchanged by every preset, and the Settings row says so (section 3.1). A preset governs the app's
+  own tools within each record.
 
 ## 5. Tests (named)
 - `presets: ask-all asks for every write and every run`
 - `presets: safe-auto allows a project write and asks for a write outside the project`
 - `presets: safe-auto asks for anything with egress, and for every run`
 - `presets: full-auto still denies a host the record does not name`
-- `presets: no preset allows a money-spending call`
+- `presets: every record marked spends is denied under all three presets, and the manifest validator cannot clear the marker`
+- `presets: a paid host is denied even when the record forgot to mark itself`
 - `presets: a preset cannot be set by a manifest, a model reply or a tool call`
 - `presets: every auto-allow appears in the trail with its preset and rule`
 - `presets: switching to ask-all takes effect on the next call`
+- `presets: a path that climbs out with .. is asked at best and denied when it cannot be trusted`
+- `presets: an absolute path outside the project is denied under safe-auto`
+- `presets: a symlink resolving outside the project is denied`
+- `presets: an unresolvable path is denied with why 'unresolvable'`
+- `presets: a helper path outside the helper's root is denied even under full-auto`
+- `presets: the Settings row states that the helper still asks, in both languages`
 ## 6. Mutations
-`full-auto` bypassing the host list; the money rule removed; the trail write removed for auto-allows; the preset setter exposed
-on the tool runtime; `safe-auto` turning a deny into an allow.
+`full-auto` bypassing the host list; the money rule removed; the `spends` marker clearable by a manifest; the paid-host net
+removed; the path resolver skipping `..` normalisation; the unresolvable branch turned into an allow; the trail write removed
+for auto-allows; the preset setter exposed on the tool runtime; `safe-auto` turning a deny into an allow; the helper-still-asks
+line removed from the Settings row.
 
 ## 7. Effort
 Two slices: (a) `decide` as a pure function with the trail write, judged by a fake registry and the real records; (b) the
