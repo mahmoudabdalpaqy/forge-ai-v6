@@ -73,3 +73,7 @@ State ownership is an OWNER per key plus a WRITERS ALLOWLIST: each of the twelve
 
 ## P1 acceptance framing (as reviewed)
 P1 is offered as, in the reviewed wording: contracts + DI + compatibility facade + ownership with setter-mediated writes migrated. It is NOT offered as "state adoption complete" (property assignments above) or full P1-D (cancellation is boundary-only, logging is the in-memory call log plus an optional injected logger).
+
+## Phase P2 - IN_PROGRESS (not accepted, awaiting independent review)
+- Done with evidence: discovery policy, detection, JS/TS and Python parsers, symbol index + dependency graph, portable BM25-style retrieval with path/line/hash references and budget, hash-keyed incremental rebuild, secret redaction + leak tests (gate proven by disabling redaction: 2 tests fail), measurement on this repo and synthetic 50/1000/10000-file repos. See docs/PROJECT_INTELLIGENCE.md.
+- NOT done: FTS5 (needs P8), local embeddings, C#/C++ parsers, file watchers, Python relative-import resolution. Not an AST. One labeled query missed on the real repo. No P2 acceptance claim.

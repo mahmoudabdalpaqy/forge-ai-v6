@@ -1,0 +1,105 @@
+{
+  "repo": {
+    "root": "forge-ai",
+    "files": 219,
+    "skipped": 6,
+    "skippedByReason": {
+      "secret": 1,
+      "ignored-dir": 4,
+      "lockfile": 1
+    },
+    "discoverMs": 15,
+    "buildMs": 163.9,
+    "stats": {
+      "reparsed": 219,
+      "reused": 0,
+      "redactions": 61,
+      "files": 219,
+      "symbols": 4791,
+      "edges": 254,
+      "resolvedEdges": 75,
+      "terms": 6140
+    },
+    "labeledQueries": 9,
+    "hitAt1": 7,
+    "hitAt3": 8,
+    "hitAt5": 8,
+    "rows": [
+      {
+        "q": "discovery policy ignore directories lockfiles secrets",
+        "want": "packages/project-intelligence/discovery.js",
+        "rank": 2
+      },
+      {
+        "q": "redact secret patterns private key token",
+        "want": "packages/project-intelligence/redact.js",
+        "rank": 1
+      },
+      {
+        "q": "detect project frameworks toolchain commands",
+        "want": "packages/project-intelligence/detect.js",
+        "rank": 1
+      },
+      {
+        "q": "python parser def class import",
+        "want": "packages/project-intelligence/parsers/py.js",
+        "rank": 1
+      },
+      {
+        "q": "inverted index bm25 search budget excerpt",
+        "want": "packages/project-intelligence/index-builder.js",
+        "rank": 1
+      },
+      {
+        "q": "node filesystem adapter containment realpath",
+        "want": "packages/project-intelligence/fs-node.js",
+        "rank": 1
+      },
+      {
+        "q": "syntax check every javascript file node --check",
+        "want": "scripts/check-syntax.mjs",
+        "rank": null
+      },
+      {
+        "q": "verify dist html refs runtime local deps",
+        "want": "scripts/check-dist.mjs",
+        "rank": 1
+      },
+      {
+        "q": "lint baseline tsc eslint new findings",
+        "want": "scripts/lint-check.mjs",
+        "rank": 1
+      }
+    ]
+  },
+  "small": {
+    "files": 50,
+    "buildMs": 0.6,
+    "queries": 50,
+    "top1Correct": 50,
+    "avgQueryMs": 0.03,
+    "incrementalRebuildMs": 0.3,
+    "incrementalReparsed": 1,
+    "incrementalReused": 50
+  },
+  "medium": {
+    "files": 1000,
+    "buildMs": 34.4,
+    "queries": 200,
+    "top1Correct": 200,
+    "avgQueryMs": 0.464,
+    "incrementalRebuildMs": 11.8,
+    "incrementalReparsed": 1,
+    "incrementalReused": 1000
+  },
+  "large": {
+    "files": 10000,
+    "buildMs": 134.7,
+    "queries": 200,
+    "top1Correct": 200,
+    "avgQueryMs": 3.81,
+    "incrementalRebuildMs": 60.8,
+    "incrementalReparsed": 1,
+    "incrementalReused": 10000
+  }
+}

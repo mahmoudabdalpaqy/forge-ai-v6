@@ -18,7 +18,7 @@ Logical mapping of current V5 modules to the V6 target structure. This is a MAP,
 | tools/game-templates.js, game-tools.js | packages/templates | P2 | Templates need manifests + acceptance tests (V6 section 3) |
 | app.js..app14.js (UI + feature modes + REBIND CHAIN) | apps/renderer (React UI) calling Use Cases only | P1-P4 | 6-deep ask rebind chain = highest-risk migration; characterization pins behavior before any move; rebinds replaced by typed services |
 | app6.js (IndexedDB + CLOUD KINDS config) | packages/persistence + packages/model-runtime | P7/P8 | Cloud KINDS + key fields REMOVED at P7 (STRICT LOCAL-ONLY); preserved until then per ADR-005 |
-| app10.js (repo map/context budget) | packages/project-intelligence (Retrieval) | P2 | Regex-based map -> parser/symbol index; relevance scoring is a foundation to keep |
+| app10.js (repo map/context budget) | packages/project-intelligence (Retrieval) | P2 | DONE-IN-PARALLEL: new package built additively; app10.js NOT yet rewired to it (adoption pending) |
 | app12.js (free-model routing, cheapFirst local-first) | packages/model-runtime (local router) | P7 | Local-first ordering already present; cloud entries removed at P7 |
 | app9.js (gate: temp copy + staticErrs + runCheck) | packages/quality (gates) + packages/sandbox | P5/P6 | Temp-copy is NOT a sandbox (V6 12); OS isolation adapter at P5 |
 | app2.js (preview sandbox, Pyodide, runPy) | apps/renderer preview (separated sandbox) | P1/P9 | Pyodide CDN -> offline debt ADR-008 |
