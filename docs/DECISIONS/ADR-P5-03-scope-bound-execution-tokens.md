@@ -24,3 +24,5 @@ sends the Bearer token to it (threat-model T2, T3). The helper itself is the use
 - Approval becomes a human act in a channel the page cannot drive, instead of a same-origin function call.
 - A stolen or replayed approval authorises nothing beyond its one scope and its one use - for outside replay only.
 - The helper-side protocol is an explicit handoff requirement for the desktop component, verified there.
+
+Review round 1 note: the origin/expiry pin lives in the helper-trust module closure, not localStorage; the app-side token library (core/forge-exec-token.js) has no caller until the helper implements the contract. Accepted ADR is not an implemented guarantee.

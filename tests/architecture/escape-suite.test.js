@@ -140,27 +140,51 @@ test('escape T3: a setUrl token-leak attempt sends the token nowhere', async () 
   } finally { rt.destroy(); }
 });
 
-test('ADR-P5-05: the threat model is a maintained document - every row names its test or its cannot-defend status', () => {
-  const doc = fs.readFileSync(path.join(ROOT, 'docs/THREAT_MODEL.md'), 'utf8');
-  const testSources = fs.readdirSync(path.join(ROOT, 'tests/architecture'))
-    .filter((f) => f.endsWith('.test.js'))
-    .map((f) => fs.readFileSync(path.join(ROOT, 'tests/architecture', f), 'utf8'))
-    .join('\n');
-  const rows = [...doc.matchAll(/^- (T\d+) (.+?)(?=\n- T\d+ |\n\n## |\n$)/gms)]
-    .map((m) => [m[0], m[1], m[2].replace(/\s+/g, ' ')]); // unwrap doc line-folding so wrapped test names match
-  assert.ok(rows.length >= 11, `expected the T1..T11 rows, found ${rows.length}`);
-  for (const [, id, body] of rows) {
-    const undefended = /CANNOT DEFEND|No code defence|STILL OPEN|doc line/i.test(body);
-    const namesTests = [...body.matchAll(/"([^"]{12,})"/g)].map((m) => m[1]);
-    const found = namesTests.filter((n) => testSources.includes(n));
-    assert.ok(undefended || found.length > 0, `${id}: the row must name an existing test or carry its cannot-defend status. Quoted names checked: ${JSON.stringify(namesTests)}`);
-    for (const n of namesTests) {
-      if (/[Tt]est|escape|refuses|probe|suite/i.test(n)) {
-        assert.ok(testSources.includes(n), `${id}: the doc names "${n}" but no architecture test contains it - the doc and the suite must not drift`);
-      }
+// ---- the living-document gate (P5 review round 1: marker format, exact match against real test TITLES) -------------
+// A defended row cites its proof with the fixed marker  Test: "<text>"  where <text> is an exact substring of a real
+// test title (a test('...') call in tests/architecture). A quoted name without the marker counts for nothing, and a
+// marker whose text matches no title fails - the earlier keyword heuristic let a row name a nonexistent test.
+export function extractTestTitles(source) {
+  const titles = [];
+  const re = /\btest\(\s*(['"`])((?:\\.|(?!\1)[^\\])*)\1/g;
+  let m;
+  while ((m = re.exec(source))) titles.push(m[2].replace(/\\(['"`\\])/g, '$1'));
+  return titles;
+}
+export function checkThreatRows(doc, titles) {
+  const problems = [];
+  const rows = [...doc.matchAll(/^- (T\d+) (.+?)(?=\n- T\d+ |\n\n## |\n$)/gms)].map((m) => [m[1], m[2].replace(/\s+/g, ' ')]);
+  if (rows.length < 11) problems.push(`expected the T1..T11 rows, found ${rows.length}`);
+  for (const [id, body] of rows) {
+    const markers = [...body.matchAll(/Tests?: "([^"]{12,})"/g)].map((m) => m[1]);
+    const undefended = /CANNOT DEFEND|No code defence|doc line/.test(body);
+    if (!undefended && markers.length === 0) problems.push(`${id}: no Test: "..." marker and no cannot-defend status`);
+    for (const t of markers) {
+      if (!titles.some((title) => title.includes(t))) problems.push(`${id}: Test: "${t}" matches no real test title`);
     }
   }
-  // The cannot-defend list exists and names its rows.
+  return problems;
+}
+
+test('ADR-P5-05 gate bites: a row naming a nonexistent test, or naming one without the marker, fails', () => {
+  const titles = ['escape T5: path traversal is blocked', 'P5 review: a real test title here'];
+  const good = '- T1 x. CANNOT DEFEND in-page.\n- T2 x. Test: "a real test title here"\n';
+  const rowsPad = Array.from({ length: 9 }, (_, i) => `- T${i + 3} y. Test: "path traversal is blocked"`).join('\n');
+  assert.deepEqual(checkThreatRows(good + rowsPad + '\n', titles), [], 'a clean doc passes');
+  const phantom = good + rowsPad + '\n- T12 z. Test: "nonexistent escape test refuses everything"\n';
+  assert.ok(checkThreatRows(phantom, titles).some((p) => /T12.*matches no real test title/.test(p)), 'a phantom test name fails (the old keyword gate let this pass)');
+  const unmarked = good + rowsPad + '\n- T12 z. Covered by "a real test title here" in the suite.\n';
+  assert.ok(checkThreatRows(unmarked, titles).some((p) => /T12.*no Test:/.test(p)), 'a quoted name without the marker proves nothing');
+  assert.deepEqual(extractTestTitles("test('it\\'s a \"quoted\" title', () => {}); test(\"two\", () => {});"), ['it\'s a "quoted" title', 'two'], 'title extraction handles escapes and both quote styles');
+});
+
+test('ADR-P5-05: the threat model is a maintained document - every row names its test (exact marker) or its cannot-defend status', () => {
+  const doc = fs.readFileSync(path.join(ROOT, 'docs/THREAT_MODEL.md'), 'utf8');
+  const titles = fs.readdirSync(path.join(ROOT, 'tests/architecture'))
+    .filter((f) => f.endsWith('.test.js'))
+    .flatMap((f) => extractTestTitles(fs.readFileSync(path.join(ROOT, 'tests/architecture', f), 'utf8')));
+  assert.deepEqual(checkThreatRows(doc, titles), []);
   assert.ok(/## Cannot defend against/.test(doc), 'the cannot-defend list is present');
   assert.ok(/T1/.test(doc.split('## Cannot defend against')[1]), 'T1 stands in the cannot-defend list (no test is possible)');
+  assert.ok(/liftStop/.test(doc), 'the unauthenticated liftStop is stated in the threat model');
 });

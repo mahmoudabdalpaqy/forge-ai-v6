@@ -37,57 +37,10 @@ app6.js(22,1): error TS2630: Cannot assign to 'runSave' because it is a function
 app6.js(7,1): error TS2630: Cannot assign to 'listModels' because it is a function.
 app8.js(31,1): error TS2630: Cannot assign to 'ask' because it is a function.
 app9.js(44,1): error TS2630: Cannot assign to 'ask' because it is a function.
-core/forge-agent.js(49,105): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
-core/forge-agent.js(49,12): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
-core/forge-agent.js(49,26): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
-core/forge-agent.js(49,54): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
-core/forge-agent.js(49,76): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
 core/forge-bus.js(30,23): error TS2339: Property 'redactSecrets' does not exist on type 'typeof globalThis'.
 core/forge-bus.js(31,21): error TS2339: Property 'redactSecrets' does not exist on type 'typeof globalThis'.
 core/forge-bus.js(49,31): error TS2339: Property 'status' does not exist on type 'ForgeError'.
 core/forge-bus.js(50,35): error TS2339: Property 'retryAfter' does not exist on type 'ForgeError'.
 core/forge-bus.js(51,29): error TS2339: Property 'text' does not exist on type 'ForgeError'.
-core/forge-bus.js(6,22): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
-core/forge-bus.js(6,37): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
-core/forge-engine.js(166,12): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
-core/forge-engine.js(167,10): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
-core/forge-engine.js(168,14): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
-core/forge-engine.js(168,36): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
-core/forge-engine.js(169,12): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
-core/forge-hardening.js(92,12): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
-core/forge-hardening.js(93,10): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
-core/forge-hardening.js(94,14): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
-core/forge-hardening.js(94,36): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
-core/forge-hardening.js(94,65): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
 core/forge-helper-client.js(16,87): error TS2339: Property 'status' does not exist on type 'Error'.
-core/forge-helper-client.js(51,106): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
-core/forge-helper-client.js(51,12): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
-core/forge-helper-client.js(51,26): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
-core/forge-helper-client.js(51,55): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
-core/forge-helper-client.js(51,77): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
 core/forge-roles.js(36,86): error TS2339: Property 'test' does not exist on type 'string | RegExp'.
-core/forge-roles.js(92,105): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
-core/forge-roles.js(92,12): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
-core/forge-roles.js(92,26): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
-core/forge-roles.js(92,54): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
-core/forge-roles.js(92,76): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
-core/forge-state.js(6,22): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
-core/forge-storage.js(6,22): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
-core/forge-tools.js(6,46): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
-core/forge-tools.js(6,60): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
-core/forge-tools.js(91,105): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
-core/forge-tools.js(91,12): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
-core/forge-tools.js(91,26): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
-core/forge-tools.js(91,54): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
-core/forge-tools.js(91,76): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
-tools/game-templates.js(26,12): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
-tools/game-templates.js(26,24): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
-tools/game-tools.js(4,16): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
-tools/game-tools.js(4,30): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
-tools/game-tools.js(5,18): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
-tools/game-tools.js(6,30): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
-tools/pc-tools.js(5,16): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
-tools/pc-tools.js(5,30): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
-tools/pc-tools.js(6,30): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
-tools/web-tools.js(5,16): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.
-tools/web-tools.js(5,30): error TS2339: Property 'Forge' does not exist on type 'typeof globalThis'.

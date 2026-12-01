@@ -99,6 +99,15 @@ const ROOTS = [
     readonly: ['current', 'probe'],
   },
   {
+    // P5 review round 1 (P5-1): the shared helper-path classifier. Pure data + pure functions: no effects, no
+    // authority - everything readonly.
+    name: 'Forge.helperPaths',
+    pick: (F) => F.helperPaths,
+    effect: [],
+    auth: [],
+    readonly: ['classify', 'paths', 'isEffect'],
+  },
+  {
     // P5 slice 4 (ADR-P5-04): the policy layer. enable/disable/setResources change enforcement and the knobs, so auth;
     // the rest are reports and pure decisions. Its WRAPS (helper.run/call, bridge writes, window.fetch) are what
     // refuse; those members were censused on their own roots above.
@@ -125,10 +134,15 @@ const CALL_PATTERNS = [
 // until it is explained in the baseline and the threat model.
 const EGRESS_PATTERNS = [
   { id: 'fetch', re: /\bfetch\s*\(/g },
-  { id: 'script-src-remote', re: /\.src\s*=\s*'https?:\/\//g },
+  { id: 'script-src-remote', re: /\.src\s*=\s*['"]https?:\/\//g },
   { id: 'websocket', re: /new\s+WebSocket\s*\(/g },
   { id: 'eventsource', re: /new\s+EventSource\s*\(/g },
   { id: 'xhr', re: /new\s+XMLHttpRequest\s*\(/g },
+  // P5 review round 1: the census now also bites on these. sendBeacon and window.open are egress the policy layer
+  // does NOT wrap (docs/POLICY.md limits say so); a remote dynamic import is code loading off the page.
+  { id: 'sendbeacon', re: /navigator\.sendBeacon\s*\(/g },
+  { id: 'window-open', re: /\bwindow\.open\s*\(/g },
+  { id: 'dynamic-import-remote', re: /\bimport\s*\(\s*['"]https?:\/\//g },
 ];
 // Resource paths: the knobs that bound what an execution may consume. The census records WHERE limits live so a claim
 // about resource limits points at code, and their absence is visible in the same file.
@@ -179,15 +193,21 @@ export function censusResourceKnobs(file, src) {
 test('P5 slice 1: the census itself bites - an unclassified member or a new call pattern is flagged', () => {
   const fake = {
     helper: { call: () => {}, run: () => {}, approve: () => {}, kill: () => {}, pair: () => {}, disconnect: () => {}, setUrl: () => {}, configure: () => {}, connected: () => {}, ping: () => {}, onApproval: () => {}, onApprovalResolved: () => {}, exfiltrate: () => {} },
-    brain: null, models: null,
+    brain: { project: { writeFile: () => {}, deleteFile: () => {}, readFile: () => {}, listFiles: () => {}, uploadAsset: () => {} }, manager: null },
+    models: null,
   };
   const rows = censusRuntime(fake);
   assert.ok(rows.some((r) => r.surface === 'Forge.helper.exfiltrate' && r.kind === 'UNCLASSIFIED'), 'a new helper method is unclassified, and unclassified fails the census');
-  assert.ok(rows.some((r) => r.surface === 'Forge.brain.project' && r.member === '(root)' && r.kind === 'missing'), 'a missing root is reported, not skipped');
+  assert.ok(rows.some((r) => r.surface === 'Forge.brain.project.uploadAsset' && r.kind === 'UNCLASSIFIED'), 'a new bridge member is unclassified, and unclassified fails the census');
+  assert.ok(rows.some((r) => r.surface === 'Forge.models' && r.member === '(root)' && r.kind === 'missing'), 'a missing root is reported, not skipped');
   const hits = censusCallSites('probe.js', 'Forge\.helper.call("/fs/write", x);');
   assert.deepEqual(hits, [{ file: 'probe.js', pattern: 'helper-call', count: 1 }]);
   const egress = censusCallSites('probe.js', "const r = fetch('https://x.test/a'); const s = new WebSocket('wss://x.test');");
   assert.ok(egress.some((h) => h.pattern === 'fetch') && egress.some((h) => h.pattern === 'websocket'), 'a new egress path is discovered');
+  const egress2 = censusCallSites('probe2.js', 'navigator.sendBeacon("/log", d); window.open("https://x.test"); const m = await import("https://x.test/m.js"); el.src = "https://x.test/s.js";');
+  for (const p of ['sendbeacon', 'window-open', 'dynamic-import-remote', 'script-src-remote']) {
+    assert.ok(egress2.some((h) => h.pattern === p), `egress pattern ${p} is discovered`);
+  }
 });
 
 test('P5 slice 1: every effect path in the live app is classified and recorded, nothing unclassified', () => {

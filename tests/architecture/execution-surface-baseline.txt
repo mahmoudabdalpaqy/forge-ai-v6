@@ -55,6 +55,7 @@ surface Forge.helperTrust.enable auth routed:no
 surface Forge.helperTrust.disable auth routed:no
 surface Forge.helperTrust.paired readonly routed:no
 surface Forge.helperTrust.pinnedOrigin readonly routed:no
+surface Forge.helperTrust.tokenExpiresAt UNCLASSIFIED routed:no
 surface Forge.helperTrust.tokenProblem readonly routed:no
 surface Forge.helperTrust.stopped readonly routed:no
 surface Forge.helperTrust.emergencyStop effect routed:no
@@ -69,6 +70,9 @@ surface Forge.execTokens.spentCount readonly routed:no
 surface Forge.sandbox.register auth routed:no
 surface Forge.sandbox.current readonly routed:no
 surface Forge.sandbox.probe readonly routed:no
+surface Forge.helperPaths.classify readonly routed:no
+surface Forge.helperPaths.paths readonly routed:no
+surface Forge.helperPaths.isEffect readonly routed:no
 surface Forge.policy.enforcing readonly routed:no
 surface Forge.policy.enable auth routed:no
 surface Forge.policy.disable auth routed:no
@@ -80,6 +84,7 @@ surface Forge.policy.resources readonly routed:no
 surface Forge.policy.setResources auth routed:no
 callsite app.js fetch 3
 callsite app.js script-src-remote 1
+callsite app15.js script-src-remote 1
 callsite app2.js fetch 3
 callsite brain/brain-factory.js model-invoke 1
 callsite brain/brain-manager.js model-invoke 1
@@ -126,10 +131,12 @@ resource brain/skills-ui.js max-output 1
 resource core/forge-broker.js concurrency 1
 resource core/forge-bus.js max-output 1
 resource core/forge-helper-client.js timeout 5
-resource core/forge-helper-trust.js timeout 2
-resource core/forge-policy.js concurrency 14
+resource core/forge-helper-paths.js concurrency 1
+resource core/forge-helper-paths.js timeout 1
+resource core/forge-helper-trust.js timeout 1
+resource core/forge-policy.js concurrency 17
 resource core/forge-policy.js max-output 4
-resource core/forge-policy.js timeout 4
+resource core/forge-policy.js timeout 7
 resource core/forge-roles.js max-output 2
 resource core/forge-state.js concurrency 5
 resource core/forge-tools.js max-output 1

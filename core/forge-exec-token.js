@@ -8,6 +8,9 @@
 // never claims otherwise. The only claim this module supports is that a SPENT or expired or off-scope token redeems
 // for nothing; the helper-side refusal of page-driven approvals is proven against the stub helper in
 // tests/architecture/helper-trust.test.js and verified against the real helper on the user's device.
+// Status (P5 review round 1, finding P5-8): this is a LIBRARY WITH NO CALLER YET. V5's helper flow returns no
+// execution token, so run() has nothing to redeem; the module is wired when the desktop helper implements the
+// contract in docs/HELPER_TRUST.md. The tests exercise it directly.
 (function (root) {
   'use strict';
   var Forge = root.Forge;

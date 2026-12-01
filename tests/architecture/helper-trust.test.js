@@ -45,26 +45,70 @@ test('P5 slice 3 (T3): origin pinning and client-side token expiry keep the toke
     assert.throws(() => F.helper.setUrl('https://evil-device.ts.net'), (e) => e.code === 'E_HELPER_ORIGIN');
     assert.equal(F.helper.url(), 'http://127.0.0.1:8765', 'the URL did not move');
 
-    // Even direct localStorage tampering does not get the token sent: the check runs before the network.
+    // Direct localStorage tampering does not get the token sent: the check runs before the network.
     rt.ctx.localStorage.setItem('forge.helper.url', 'https://evil-device.ts.net');
     const before = stub.seen.length;
     await assert.rejects(() => F.helper.call('/info', {}), (e) => e.code === 'E_HELPER_ORIGIN');
     assert.equal(stub.seen.length, before, 'no request left the page, so the token cannot leak to the new host');
+
+    // P5-6: the pin is a CLOSURE value, not localStorage - rewriting storage meta AND url together changes nothing.
+    rt.ctx.localStorage.setItem('forge.helper.token.meta', JSON.stringify({ origin: 'https://evil-device.ts.net', expiresAt: Date.now() + 1e9 }));
+    await assert.rejects(() => F.helper.call('/info', {}), (e) => e.code === 'E_HELPER_ORIGIN');
+    assert.equal(stub.seen.length, before, 'meta+url tampered together: still zero requests (the pin is not in storage)');
     rt.ctx.localStorage.setItem('forge.helper.url', 'http://127.0.0.1:8765');
 
-    // Client-side expiry: an expired token is never sent.
-    rt.ctx.localStorage.setItem('forge.helper.token.meta', JSON.stringify({ origin: 'http://127.0.0.1:8765', expiresAt: Date.now() - 1000 }));
-    await assert.rejects(() => F.helper.call('/info', {}), (e) => e.code === 'E_HELPER_TOKEN_EXPIRED');
-    assert.equal(stub.seen.length, before, 'expired token: still no request');
+    // Client-side expiry: an expired token is never sent. (Fresh session whose helper says the token is already dead.)
+    const rt2 = createForgeRuntime();
+    try {
+      const F2 = rt2.ctx.Forge;
+      const stub2 = makeFetch({ '/pair': { body: { token: 'tok-2' } }, '/health': { body: { ok: true } }, '/info': { body: { name: 'stub-helper', expiresAt: Date.now() - 1000 } } });
+      F2.helper.configure({ fetch: stub2.fetch });
+      F2.helperTrust.enable();
+      await F2.helper.pair('1234');
+      const before2 = stub2.seen.length;
+      await assert.rejects(() => F2.helper.call('/health', {}), (e) => e.code === 'E_HELPER_TOKEN_EXPIRED');
+      assert.equal(stub2.seen.length, before2, 'expired token: no request leaves');
+    } finally { rt2.destroy(); }
 
-    // No pin record at all: fail closed.
-    rt.ctx.localStorage.removeItem('forge.helper.token.meta');
-    await assert.rejects(() => F.helper.call('/info', {}), (e) => e.code === 'E_HELPER_UNPINNED');
+    // No pin record in this session (a token from before the module loaded / a reload): fail closed.
+    const rt3 = createForgeRuntime();
+    try {
+      const F3 = rt3.ctx.Forge;
+      const stub3 = makeFetch(pairRoutes());
+      F3.helper.configure({ fetch: stub3.fetch });
+      F3.helperTrust.enable();
+      rt3.ctx.localStorage.setItem('forge.helper.token', 'leftover-token');
+      await assert.rejects(() => F3.helper.call('/info', {}), (e) => e.code === 'E_HELPER_UNPINNED');
+    } finally { rt3.destroy(); }
 
     // Flag off: V5 pass-through - the call reaches the network and answers for itself.
     assert.equal(F.helperTrust.disable(), true);
     await F.helper.call('/info', {});
     assert.ok(stub.seen.length > before, 'flag off: V5 behaviour, the call reaches the network');
+  } finally { rt.destroy(); }
+});
+
+test('P5 slice 3 (P5-7): a helper-issued expiry on /info beats the client-side default', async () => {
+  const rt = createForgeRuntime();
+  try {
+    const F = rt.ctx.Forge;
+    const stub = makeFetch({ '/pair': { body: { token: 'tok-1' } }, '/health': { body: { ok: true } }, '/info': { body: { name: 'stub-helper', expiresAt: Date.now() + 60000 } } });
+    F.helper.configure({ fetch: stub.fetch });
+    F.helperTrust.enable();
+    await F.helper.pair('1234');
+    const left = F.helperTrust.tokenExpiresAt() - Date.now();
+    assert.ok(left > 30000 && left < 120000, `the stored expiry follows the helper's ~60s, not the 12h default: ${(left / 1000).toFixed(1)}s`);
+    // An older helper exposes no expiry: the client-side default stands.
+    const rt2 = createForgeRuntime();
+    try {
+      const F2 = rt2.ctx.Forge;
+      const stub2 = makeFetch(pairRoutes());
+      F2.helper.configure({ fetch: stub2.fetch });
+      F2.helperTrust.enable();
+      await F2.helper.pair('1234');
+      const left2 = F2.helperTrust.tokenExpiresAt() - Date.now();
+      assert.ok(left2 > 11 * 3600000, `no helper expiry: the 12h client-side default stands (${(left2 / 3600000).toFixed(2)}h)`);
+    } finally { rt2.destroy(); }
   } finally { rt.destroy(); }
 });
 
@@ -84,6 +128,21 @@ test('P5 slice 3: paired() is a live health + token-accepting call, never !!toke
     down = true;
     assert.equal(F.helper.connected(), true, 'a token still sits in storage (V5 connected() is not pairing)');
     assert.equal(await F.helperTrust.paired(), false, 'helper down: not paired, token or no token');
+
+    // Mutation: a health ping alone must NOT pass paired() - the token-carrying /info call is load-bearing.
+    const rt2 = createForgeRuntime();
+    try {
+      const F2 = rt2.ctx.Forge;
+      const stub2 = makeFetch({
+        '/pair': { body: { token: 'tok-1' } },
+        '/health': { body: { ok: true } },
+        '/info': { status: 401, body: { error: 'bad token' } },
+      });
+      F2.helper.configure({ fetch: stub2.fetch });
+      await F2.helper.pair('1234');
+      assert.equal(await F2.helperTrust.paired(), false, 'health ok but the token is rejected on /info: not paired');
+      assert.ok(stub2.seen.some((r) => r.url.endsWith('/info') && r.authorization === 'Bearer tok-1'), 'the /info check really carried the token');
+    } finally { rt2.destroy(); }
   } finally { rt.destroy(); }
 });
 
@@ -268,6 +327,50 @@ test('P5 slice 3 (T4): a kill that fails inside run()\'s own timeout path replac
       await assert.rejects(() => F.helper.run('sleep', ['9'], null, -299), (e) => /no answer in time; command cancelled/.test(e.message) && e.code !== 'E_HELPER_KILL_FAILED');
     } finally { rt.destroy(); }
   }
+});
+
+test('P5 review (P5-1): estop refuses direct call("/run") and unknown paths - not only the run() wrapper', async () => {
+  const rt = createForgeRuntime();
+  try {
+    const F = rt.ctx.Forge;
+    const stub = makeFetch(pairRoutes({ '/run': { body: { id: 'r-1', command: 'x', approveMode: 'auto' } }, '/fs/read': { body: { content: 'x' } } }));
+    F.helper.configure({ fetch: stub.fetch });
+    F.helperTrust.enable();
+    await F.helper.pair('1234');
+    await F.helperTrust.emergencyStop();
+    await assert.rejects(() => F.helper.run('node', ['-v']), (e) => e.code === 'E_HELPER_ESTOP');
+    const before = stub.seen.length;
+    await assert.rejects(() => F.helper.call('/run', { program: 'node', args: ['-v'] }), (e) => e.code === 'E_HELPER_ESTOP', 'a DIRECT call("/run") is refused too');
+    await assert.rejects(() => F.helper.call('/fs/write', { path: 'a', content: 'b' }), (e) => e.code === 'E_HELPER_ESTOP');
+    await assert.rejects(() => F.helper.call('/new-helper-path', {}), (e) => e.code === 'E_HELPER_ESTOP', 'an unknown path refuses closed during the stop');
+    assert.equal(stub.seen.length, before, 'nothing reached the helper while stopped');
+    const read = await F.helper.call('/fs/read', { path: 'a' });
+    assert.ok(read, 'reads stay open');
+    await F.helper.kill('r-x').then(() => {}, () => {}); // the stop button is never refused
+  } finally { rt.destroy(); }
+});
+
+test('P5 review (P5-2): emergency stop kills commands started by DIRECT call("/run"), not only run()', async () => {
+  const rt = createForgeRuntime();
+  try {
+    const F = rt.ctx.Forge;
+    const killed = [];
+    const stub = makeFetch({
+      ...pairRoutes(),
+      '/run': { body: { id: 'r-direct', command: 'x', approveMode: 'auto' } },
+      '/run/kill': (opts) => { killed.push(JSON.parse(opts.body).id); return { body: { ok: true } }; },
+    });
+    F.helper.configure({ fetch: stub.fetch });
+    F.helperTrust.enable();
+    await F.helper.pair('1234');
+    await F.helper.call('/run', { program: 'x' }); // direct start, never through run()
+    assert.deepEqual(JSON.parse(JSON.stringify(F.helperTrust.runningIds())), ['r-direct'], 'the tracker learned the id from the /run response');
+    const report = JSON.parse(JSON.stringify(await F.helperTrust.emergencyStop()));
+    assert.deepEqual(report.killed, ['r-direct'], 'estop killed the directly-started command');
+    assert.deepEqual(killed, ['r-direct'], 'a kill request really reached the helper');
+    // Terminal status and successful kills drop ids from the tracker.
+    assert.deepEqual(JSON.parse(JSON.stringify(F.helperTrust.runningIds())), [], 'killed ids leave the tracked set');
+  } finally { rt.destroy(); }
 });
 
 test('P5 slice 3 (ADR-P5-06): the sandbox adapter contract - stub isolates nothing, malformed adapters fail closed', async () => {

@@ -1,78 +1,101 @@
 // core/forge-policy.js
-// Forge V6 P5 slice 4 - capability probe, read/plan-only fail-closed, network egress policy, resource policy
-// (ADR-P5-04; threat model T9/T10). Additive: wraps the helper client, the workspace bridge and window.fetch;
-// no V5 file is edited. Everything is behind localStorage flag forge.policy.enforce (off by default), so V5
-// behaviour is unchanged until it is on - the same tripwire pattern as the broker and helper trust (T1 stands).
+// Forge V6 P5 slice 4, revised in review round 1 (findings P5-1, P5-3, P5-4, P5-5) - capability probe, read/plan-only
+// fail-closed, network egress policy, resource policy (ADR-P5-04; threat model T9/T10). Additive: wraps the helper
+// client and window.fetch; no V5 file is edited. Everything is behind localStorage flag forge.policy.enforce (off by
+// default), so V5 behaviour is unchanged until it is on - the same tripwire pattern as broker and trust (T1 stands).
 //
-// Capability probe (ADR-P5-04): Forge.policy.capabilityReport() is LIVE state, re-checked on every call: the sandbox
-// adapter probe (the stub isolates nothing) and a live helper pairing check (paired() = live health/info, never
-// !!token). The word "isolation" is NOT claimed for this phase.
+// Fail closed to read/plan-only: with the flag on, every helper path the shared classifier (core/forge-helper-paths.js)
+// calls 'run' or 'write' - INCLUDING call('/run'), the bypass found in review - requires a live paired helper
+// (E_POLICY_NO_BOUNDARY before the network); an 'unknown' path refuses (E_POLICY_UNKNOWN_PATH); 'read' and the
+// human's 'auth' channel stay open. The workspace bridge is NOT wrapped (P5-5): writeFile has a synchronous contract
+// (brain-workflow reads res.ok synchronously); its boundary stays the V5 guard, proven behaviourally in slice 2.
+// executionBoundary('bridge-write') remains as the check function.
 //
-// Fail closed to read/plan-only: when the flag is on, risk:'run' (helper.run) and helper write paths require a live
-// paired helper (the only real boundary, ASSUMED here, verified on the user's device); a missing boundary refuses
-// with E_POLICY_NO_BOUNDARY while read and plan paths stay open. The check sits in this async wrapper rather than the
-// broker's synchronous decide path - recorded as a deliberate placement deviation in ADR-P5-04's status.
+// Egress policy (T9; P5-3/P5-4): strict URL parsing - http(s) only, no userinfo, exact hostname match, *.ts.net over
+// https only (the helper client itself demands https there); key detection covers plain objects (case-insensitive),
+// Headers instances and arrays of pairs; string, URL and Request-like ({url}) inputs.
 //
-// Egress policy (T9): which hosts the page may talk to, and which of them may receive KEYS (API keys, the helper
-// token). Unknown hosts are refused; key-bearing requests to a no-keys host are refused. The known hosts are the ones
-// the census recorded (tests/architecture/execution-surface-baseline.txt). This bounds where keys can go; it does not
-// remove cloud providers from the execution path (that is P7).
-//
-// Resource policy (T10): one place for the knobs the census found per call site: helper-run timeout clamp, helper-run
-// output cap (truncation is recorded, never silent), helper-run concurrency (fail closed, no queue), and the model
-// gateway's existing per-provider concurrency pool set in one place.
+// Resource policy (T10): helper-run timeout clamp (run() argument and call('/run') body alike), output cap (recorded,
+// never silent), concurrency cap over the LIVE tracked running set plus in-flight admissions (fail closed, no queue),
+// and the model gateway's existing per-provider pool set in one place.
 (function (root) {
   'use strict';
   var Forge = root.Forge;
   if (!Forge || !Forge.helper) throw new Error('Forge helper client must be loaded before core/forge-policy.js');
 
   var FLAG = 'forge.policy.enforce';
-  var HELPER_WRITE_PATHS = ['/fs/write', '/fs/undo'];
   // The egress policy: host -> may it receive keys? Built from the census baseline's recorded egress sites.
   var EGRESS = {
-    '127.0.0.1': { keys: true },   // the Desktop Helper (loopback): the pairing token travels here
-    'localhost': { keys: true },
-    'generativelanguage.googleapis.com': { keys: true },  // V5 cloud model providers receive API keys (P7 removes them)
-    'api.groq.com': { keys: true },
-    'openrouter.ai': { keys: true },
-    'api.cerebras.ai': { keys: true },
-    'api.mistral.ai': { keys: true },
-    'pypi.org': { keys: false },          // registry metadata checks only
-    'registry.npmjs.org': { keys: false },
-    'cdn.jsdelivr.net': { keys: false },  // static assets
+    '127.0.0.1': { keys: true, schemes: ['http', 'https'] }, // the Desktop Helper (loopback): the pairing token
+    'localhost': { keys: true, schemes: ['http', 'https'] },
+    'generativelanguage.googleapis.com': { keys: true, schemes: ['https'] }, // V5 cloud providers (P7 removes them)
+    'api.groq.com': { keys: true, schemes: ['https'] },
+    'openrouter.ai': { keys: true, schemes: ['https'] },
+    'api.cerebras.ai': { keys: true, schemes: ['https'] },
+    'api.mistral.ai': { keys: true, schemes: ['https'] },
+    'pypi.org': { keys: false, schemes: ['https'] },        // registry metadata checks only
+    'registry.npmjs.org': { keys: false, schemes: ['https'] },
+    'cdn.jsdelivr.net': { keys: false, schemes: ['https'] }, // static assets
   };
-  var TS_NET_SUFFIX = '.ts.net'; // the user's own helper over Tailscale: the pairing token travels here
+  var TS_NET_SUFFIX = '.ts.net'; // the user's helper over Tailscale: keys allowed, HTTPS ONLY (the client demands it)
   var KEY_HEADERS = ['authorization', 'x-goog-api-key', 'api-key', 'x-api-key'];
 
   var RES = { runTimeoutMs: 120000, maxOutputBytes: 1048576, maxConcurrentRuns: 2, maxConcurrentModelCalls: 2 };
-  var inFlightRuns = 0;
+  // Admissions whose /run response has not landed in the helper-trust tracker yet. Once it lands, the tracker's set
+  // carries the id, so a command is counted exactly once: liveRunCount() = tracked + preResponse.
+  var preResponse = 0;
 
   function ls() { try { return root.localStorage; } catch (e) { return null; } }
   function enforcing() { try { var s = ls(); return !!(s && s.getItem(FLAG) === 'on'); } catch (e) { return false; } }
   function emit(name, data) { try { Forge.events && Forge.events.emit && Forge.events.emit(name, data); } catch (e) { /* best-effort */ } }
   function deny(code, reason) {
-    var err = new Error(reason);
+    /** @type {any} */ var err = new Error(reason);
     err.code = code;
     emit('policy:denied', { code: code, reason: reason });
     return err;
   }
-  function hostOf(u) {
-    var m = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\/([^/?#:]+)(:\d+)?/.exec(String(u || ''));
-    return m ? m[1].toLowerCase() : null;
+  function classify(p) {
+    return Forge.helperPaths && typeof Forge.helperPaths.classify === 'function'
+      ? Forge.helperPaths.classify(String(p))
+      : { kind: 'unknown', permission: null };
+  }
+
+  // ---- strict URL parsing (P5-3): no regex hostnames; userinfo, non-http(s) and weird ports refuse ---------------
+  function parseHttpUrl(input) {
+    var raw = typeof input === 'string' ? input : (input && typeof input.url === 'string' ? input.url : String(input || ''));
+    var m = /^([a-zA-Z][a-zA-Z0-9+.-]*):\/\/([^/?#]*)([/?#]|$)/.exec(raw);
+    if (!m) return null; // protocol-relative, relative, or unparseable
+    var scheme = m[1].toLowerCase();
+    if (scheme !== 'http' && scheme !== 'https') return null;
+    var authority = m[2];
+    if (authority.indexOf('@') >= 0) return null; // userinfo: 127.0.0.1:1@evil.example is NOT loopback
+    var hp = authority.split(':');
+    if (hp.length > 2) return null; // IPv6 literals are not in the policy
+    var host = hp[0].toLowerCase();
+    if (!host || /[^a-z0-9.-]/.test(host)) return null;
+    if (hp.length === 2 && !/^\d+$/.test(hp[1])) return null;
+    return { scheme: scheme, host: host };
   }
 
   /** Pure egress decision, exported so the tests prove the decision apart from the wrapper. */
-  function checkEgress(url, headers) {
-    var host = hostOf(url);
-    if (!host) return { ok: false, code: 'E_EGRESS_HOST', reason: 'unparseable request url' };
-    var rule = EGRESS[host] || (host.slice(-TS_NET_SUFFIX.length) === TS_NET_SUFFIX ? { keys: true } : null);
-    if (!rule) return { ok: false, code: 'E_EGRESS_HOST', reason: 'host ' + host + ' is not in the egress policy' };
+  function checkEgress(input, headers) {
+    var u = parseHttpUrl(input);
+    if (!u) return { ok: false, code: 'E_EGRESS_HOST', reason: 'not a plain http(s) URL (scheme, userinfo, host or port refused)' };
+    var rule = EGRESS[u.host] || (u.host.slice(-TS_NET_SUFFIX.length) === TS_NET_SUFFIX ? { keys: true, schemes: ['https'] } : null);
+    if (!rule) return { ok: false, code: 'E_EGRESS_HOST', reason: 'host ' + u.host + ' is not in the egress policy' };
+    if (rule.schemes.indexOf(u.scheme) < 0) return { ok: false, code: 'E_EGRESS_HOST', reason: u.scheme + ' is not allowed to ' + u.host + ' (https only)' };
     var keyBearing = false;
-    if (headers && typeof headers === 'object') {
-      for (var k in headers) { if (KEY_HEADERS.indexOf(String(k).toLowerCase()) >= 0) { keyBearing = true; break; } }
+    if (headers) {
+      if (Array.isArray(headers)) { // arrays of [name, value] pairs first: arrays have forEach too
+        headers.forEach(function (pair) { if (pair && KEY_HEADERS.indexOf(String(pair[0]).toLowerCase()) >= 0) keyBearing = true; });
+      } else if (typeof headers.forEach === 'function') { // Headers (and Headers-like) instances
+        headers.forEach(function (v, k) { if (KEY_HEADERS.indexOf(String(k).toLowerCase()) >= 0) keyBearing = true; });
+      } else if (typeof headers === 'object') {
+        for (var k in headers) { if (KEY_HEADERS.indexOf(String(k).toLowerCase()) >= 0) { keyBearing = true; break; } }
+      }
     }
-    if (keyBearing && !rule.keys) return { ok: false, code: 'E_EGRESS_KEYS', reason: 'host ' + host + ' must not receive keys' };
-    return { ok: true, host: host, keys: keyBearing };
+    if (keyBearing && !rule.keys) return { ok: false, code: 'E_EGRESS_KEYS', reason: 'host ' + u.host + ' must not receive keys' };
+    return { ok: true, host: u.host, keys: keyBearing };
   }
 
   // window.fetch wrapper: refuse before the network when enforcing; pass through otherwise. Loads BEFORE app15.js
@@ -137,54 +160,69 @@
     return { ok: true, resources: JSON.parse(JSON.stringify(RES)) };
   }
 
+  function liveRunCount() {
+    var tracked = Forge.helperTrust && typeof Forge.helperTrust.runningIds === 'function' ? Forge.helperTrust.runningIds().length : 0;
+    return tracked + preResponse;
+  }
+  function concurrencyProblem() {
+    if (liveRunCount() >= RES.maxConcurrentRuns) {
+      return deny('E_POLICY_CONCURRENCY', 'too many commands in flight (' + liveRunCount() + ' of at most ' + RES.maxConcurrentRuns + '); refuse, not queue');
+    }
+    return null;
+  }
+  function clampSeconds(t) {
+    var maxS = RES.runTimeoutMs / 1000;
+    return typeof t === 'number' ? Math.min(t, maxS) : maxS;
+  }
+  function capOutput(result) {
+    if (result && typeof result.output === 'string' && result.output.length > RES.maxOutputBytes) {
+      result.output = result.output.slice(0, RES.maxOutputBytes);
+      result.outputTruncated = true;
+      emit('policy:output-truncated', { bytes: RES.maxOutputBytes });
+    }
+    return result;
+  }
+
   // ---- wraps (installed immediately, pass-through while the flag is off) ---------------------------------------
+  // run(): an early gate (boundary + concurrency + clamp + output cap). The REAL admission is the /run call inside
+  // it, which passes through the call() wrapper below - so a command is admitted and counted in exactly one place.
   var rawRun = Forge.helper.run;
   Forge.helper.run = function (program, args, cwd, timeout, meta) {
     if (!enforcing()) return rawRun.apply(Forge.helper, arguments);
     return (async function () {
       var b = await executionBoundary('run');
       if (!b.ok) throw deny(b.code, b.reason);
-      if (inFlightRuns >= RES.maxConcurrentRuns) throw deny('E_POLICY_CONCURRENCY', 'too many commands in flight (' + inFlightRuns + ' of at most ' + RES.maxConcurrentRuns + '); refuse, not queue');
-      var t = typeof timeout === 'number' ? timeout : null;
-      var clamped = t == null ? RES.runTimeoutMs / 1000 : Math.min(t, RES.runTimeoutMs / 1000);
-      inFlightRuns += 1;
-      try {
-        var result = await rawRun.call(Forge.helper, program, args, cwd, clamped, meta);
-        if (result && typeof result.output === 'string' && result.output.length > RES.maxOutputBytes) {
-          result.output = result.output.slice(0, RES.maxOutputBytes);
-          result.outputTruncated = true;
-          emit('policy:output-truncated', { bytes: RES.maxOutputBytes });
-        }
-        return result;
-      } finally { inFlightRuns -= 1; }
+      var c = concurrencyProblem();
+      if (c) throw c;
+      return capOutput(await rawRun.call(Forge.helper, program, args, cwd, clampSeconds(timeout), meta));
     })();
   };
 
   var rawCall = Forge.helper.call;
   Forge.helper.call = function (p) {
     var outerArgs = arguments; // an inner async function would shadow these
-    if (!enforcing() || HELPER_WRITE_PATHS.indexOf(String(p)) < 0) return rawCall.apply(Forge.helper, outerArgs);
+    if (!enforcing()) return rawCall.apply(Forge.helper, outerArgs);
+    var kind = classify(p).kind;
+    if (kind === 'read' || kind === 'auth') return rawCall.apply(Forge.helper, outerArgs); // reads + the human's channel stay open
+    if (kind === 'unknown') return Promise.reject(deny('E_POLICY_UNKNOWN_PATH', 'unknown helper path ' + String(p) + ': refused (fail closed)'));
     return (async function () {
-      var b = await executionBoundary('helper-write');
+      var b = await executionBoundary(kind === 'run' ? 'run' : 'helper-write');
       if (!b.ok) throw deny(b.code, b.reason);
+      if (kind === 'run') {
+        var c = concurrencyProblem();
+        if (c) throw c;
+        // Clamp the timeout in the /run body exactly like run()'s own argument (P5-1). preResponse covers the gap
+        // until the response lands the id in the helper-trust tracker, so nothing is counted twice.
+        var body = outerArgs.length > 1 && outerArgs[1] && typeof outerArgs[1] === 'object' ? outerArgs[1] : {};
+        body = Object.assign({}, body, { timeout: clampSeconds(typeof body.timeout === 'number' ? body.timeout : undefined) });
+        preResponse += 1;
+        try {
+          return await rawCall.call(Forge.helper, String(p), body);
+        } finally { preResponse -= 1; }
+      }
       return rawCall.apply(Forge.helper, outerArgs);
     })();
   };
-
-  var project = Forge.brain && Forge.brain.project;
-  if (project && typeof project.writeFile === 'function') {
-    var rawWrite = project.writeFile, rawDelete = project.deleteFile;
-    var guardWrite = function (inner, self, argsLike) {
-      if (!enforcing()) return inner.apply(self, argsLike);
-      return (async function () {
-        var b = await executionBoundary('bridge-write');
-        if (!b.ok) throw deny(b.code, b.reason);
-        return inner.apply(self, argsLike);
-      })();
-    };
-    project.writeFile = function () { return guardWrite(rawWrite, project, arguments); };
-    if (typeof rawDelete === 'function') project.deleteFile = function () { return guardWrite(rawDelete, project, arguments); };
-  }
 
   var api = Object.freeze({
     flag: FLAG,
@@ -194,7 +232,7 @@
     capabilityReport: capabilityReport,
     executionBoundary: executionBoundary,
     checkEgress: checkEgress,
-    egressHosts: function () { return Object.keys(EGRESS).concat(['*' + TS_NET_SUFFIX]); },
+    egressHosts: function () { return Object.keys(EGRESS).concat(['*' + TS_NET_SUFFIX + ' (https only)']); },
     resources: function () { return JSON.parse(JSON.stringify(RES)); },
     setResources: setResources,
   });

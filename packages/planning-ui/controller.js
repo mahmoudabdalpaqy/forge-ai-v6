@@ -9,7 +9,6 @@ import { ERROR_CODES, ForgeError } from '../contracts/index.js';
 const KEY = 'forge.v6.planning';
 
 /**
- * @param {{ storage: { getItem: (k: string) => string | null, setItem: (k: string, v: string) => void }, hash: (t: string) => string, hashOf?: (path: string) => string | null }} deps
  */
 const defaults = () => ({ spec: P.spec.createSpec({ id: 'project', title: 'Untitled project' }), drafts: /** @type {any[]} */ ([]), journal: /** @type {string[]} */ ([]), planId: /** @type {string | null} */ (null) });
 
@@ -35,7 +34,7 @@ function sanitizeStored(raw) {
   return { spec, drafts, journal, planId: typeof parsed.planId === 'string' ? parsed.planId : null };
 }
 
-export function createPlanningController({ storage, hash, hashOf = () => null }) {
+export function createPlanningController(/** @type {{ storage: { getItem: (k: string) => string | null, setItem: (k: string, v: string) => void }, hash: (t: string) => string, hashOf?: (path: string) => string | null }} */ { storage, hash, hashOf = () => null }) {
   /** @type {{ spec: any, drafts: any[], journal: string[], planId: string | null }} */
   let data = defaults();
   let notice = '';

@@ -108,15 +108,15 @@
 
   // ---- P5 slice 2: the rest of the execution surface goes through the same decision point -------------------------
   var LIFECYCLE_KEY = 'forge.broker.grant.lifecycle';
-  // Helper HTTP path -> permission. Anything not listed is refused when enforcing: fail closed on an unknown effect path.
-  var HELPER_PATH_PERMISSION = {
-    '/fs/read': 'file.read', '/fs/list': 'file.read', '/fs/search': 'file.read',
-    '/info': 'file.read', '/toolchains': 'file.read', '/approvals': 'file.read', '/log': 'file.read', '/health': 'file.read',
-    '/fs/write': 'file.write', '/fs/undo': 'file.write',
-    '/run': 'terminal.execute', '/run/kill': 'terminal.execute',
-  };
+  // P5 review round 1 (P5-1): the helper-path classification lives in ONE place, core/forge-helper-paths.js, shared
+  // by broker/trust/policy. Unknown path -> refuse (fail closed). 'auth' kind (approve/kill/pair/revoke) is the
+  // human's channel: it passes through unbrokered, exactly like the approve/kill methods.
   function permissionForHelperPath(p) {
-    return Object.prototype.hasOwnProperty.call(HELPER_PATH_PERMISSION, p) ? HELPER_PATH_PERMISSION[p] : null;
+    var c = Forge.helperPaths && typeof Forge.helperPaths.classify === 'function' ? Forge.helperPaths.classify(String(p)) : { kind: 'unknown', permission: null };
+    return c.permission;
+  }
+  function helperPathKind(p) {
+    return Forge.helperPaths && typeof Forge.helperPaths.classify === 'function' ? Forge.helperPaths.classify(String(p)).kind : 'unknown';
   }
   /** One guard decision for an arbitrary permission; never throws. */
   function decidePermission(permission, target) {
@@ -129,7 +129,7 @@
     return { allowed: true, permission: permission };
   }
   function helperBlocked(kind, detail) {
-    var err = new Error('blocked by the policy broker: ' + detail);
+    /** @type {any} */ var err = new Error('blocked by the policy broker: ' + detail);
     err.code = 'E_BROKER_DENIED';
     try { Forge.events && Forge.events.emit && Forge.events.emit('broker:tool-denied', { tool: 'helper:' + kind, reason: detail }); } catch (e) {}
     return Promise.reject(err);
@@ -141,10 +141,12 @@
     var call = h.call, run = h.run;
     h.call = function (p, body) {
       if (enforcing()) {
-        var perm = permissionForHelperPath(String(p));
-        if (!perm) return helperBlocked('call', 'unknown helper path ' + String(p));
-        var d = decidePermission(perm, String(p));
-        if (!d.allowed) return helperBlocked('call', d.reason);
+        var kind = helperPathKind(p);
+        if (kind === 'unknown') return helperBlocked('call', 'unknown helper path ' + String(p));
+        if (kind !== 'auth') { // the human's channel (approve/kill/pair/revoke) is never brokered
+          var d = decidePermission(permissionForHelperPath(p), String(p));
+          if (!d.allowed) return helperBlocked('call', d.reason);
+        }
       }
       return call.apply(h, arguments);
     };

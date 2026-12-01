@@ -210,7 +210,12 @@ var ForgeV6Brains = (() => {
     ]
   );
   function need(cond, code, message) {
-    if (!cond) throw new ForgeError(code, message, {});
+    if (!cond) throw new ForgeError(
+      /** @type {any} */
+      code,
+      message,
+      {}
+    );
   }
   function needString(v, field) {
     need(typeof v === "string" && v.trim().length > 0, ERROR_CODES.CONTRACT_INVALID, `brain definition: ${field} must be a non-empty string`);

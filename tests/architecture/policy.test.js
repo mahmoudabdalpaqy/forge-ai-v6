@@ -51,6 +51,11 @@ test('P5 slice 4: the capability report is live and honest about what is NOT iso
     down = false;
     const r2 = await F.policy.capabilityReport();
     assert.equal(r2.helperPaired, true, 'live re-check: the helper came up and the report changed');
+
+    // Mutation: a malformed adapter report must reach the report as unavailable, never trusted.
+    F.sandbox.register({ name: 'malformed-report', probe: async () => ({ available: 'yes' }) });
+    const r3 = await F.policy.capabilityReport();
+    assert.equal(r3.sandbox.available, false, 'a malformed adapter report is unavailable in the capability report');
   } finally { rt.destroy(); }
 });
 
@@ -117,6 +122,23 @@ test('P5 slice 4 (T9): the egress policy bounds which hosts the page may talk to
     assert.equal(F.policy.checkEgress('http://127.0.0.1:8765/run', { authorization: 'Bearer t' }).ok, true, 'the loopback helper may receive the pairing token');
     assert.equal(F.policy.checkEgress('not a url').code, 'E_EGRESS_HOST', 'unparseable refuses');
 
+    // P5-3: userinfo spoofing - 127.0.0.1:1@evil.example is NOT loopback; the real host is evil.example.
+    assert.equal(F.policy.checkEgress('http://127.0.0.1:1@evil.example/x', { authorization: 'Bearer k' }).code, 'E_EGRESS_HOST', 'userinfo spoof refuses');
+    assert.equal(F.policy.checkEgress('https://api.groq.com@evil.example/x', {}).code, 'E_EGRESS_HOST', 'userinfo spoof refuses on a provider name too');
+    assert.equal(F.policy.checkEgress('//evil.example/x', {}).code, 'E_EGRESS_HOST', 'protocol-relative refuses');
+    assert.equal(F.policy.checkEgress('ftp://pypi.org/x', {}).code, 'E_EGRESS_HOST', 'non-http(s) refuses');
+    assert.equal(F.policy.checkEgress('https://127.0.0.1.evil.example/x', {}).code, 'E_EGRESS_HOST', 'lookalike host refuses');
+    // P5-4: plain http to a ts.net host refuses (the helper client demands https there); keys over https stay allowed.
+    assert.equal(F.policy.checkEgress('http://my-device.ts.net/health', {}).code, 'E_EGRESS_HOST', 'plain http to ts.net refuses');
+    // P5-4: Headers instances and [name, value] pair arrays count in key detection.
+    const H = rt.ctx.Headers || globalThis.Headers;
+    if (H) assert.equal(F.policy.checkEgress('https://pypi.org/x', new H({ authorization: 'K' })).code, 'E_EGRESS_KEYS', 'a Headers instance is inspected');
+    assert.equal(F.policy.checkEgress('https://pypi.org/x', [['Authorization', 'K']]).code, 'E_EGRESS_KEYS', 'array-pair headers are inspected');
+    assert.equal(F.policy.checkEgress('https://pypi.org/x', { Authorization: 'K' }).code, 'E_EGRESS_KEYS', 'header names are case-insensitive');
+    // P5-4: URL and Request-like inputs are handled, not refused.
+    assert.equal(F.policy.checkEgress({ url: 'https://pypi.org/x' }).ok, true, 'a Request-like {url} input works');
+    if (typeof globalThis.URL === 'function') assert.equal(F.policy.checkEgress(new globalThis.URL('https://pypi.org/x')).ok, true, 'a URL object works');
+
     // The wrapper, flag on: an unknown host never reaches the network - the refusal IS the evidence.
     assert.equal(F.policy.enable(), true);
     await assert.rejects(() => rt.ctx.fetch('https://evil.example.com/x'), (e) => e.code === 'E_EGRESS_HOST');
@@ -180,5 +202,49 @@ test('P5 slice 4 (T10): the resource policy clamps timeouts, caps output loudly,
     await F.helper.run('node', ['-v'], null, 600);
     const runBody2 = JSON.parse(stub.seen.filter((s) => s.url.endsWith('/run')).pop().body);
     assert.equal(runBody2.timeout, 600, 'flag off: requested timeout passes through unclamped');
+  } finally { rt.destroy(); }
+});
+
+test('P5 review (P5-1): call("/run") is gated exactly like run() - boundary, concurrency, clamp; unknown paths refuse', async () => {
+  const rt = createForgeRuntime();
+  try {
+    const F = rt.ctx.Forge;
+    let down = true;
+    const stub = makeFetch({
+      '/pair': { body: { token: 'tok-1' } },
+      '/health': () => (down ? { throw: new Error('connection refused') } : { body: { ok: true } }),
+      '/info': () => (down ? { throw: new Error('connection refused') } : { body: { name: 'stub-helper' } }),
+      '/fs/read': { body: { content: 'x' } },
+      '/run': (() => { let n = 0; return () => { n += 1; return { body: { id: 'r-' + n, command: 'x', approveMode: 'auto' } }; }; })(),
+    });
+    F.helper.configure({ fetch: stub.fetch });
+    await F.helper.pair('1234');
+    F.policy.enable();
+
+    // No boundary: direct /run refuses closed before the network, exactly like run().
+    await assert.rejects(() => F.helper.call('/run', { program: 'x' }), (e) => e.code === 'E_POLICY_NO_BOUNDARY');
+    // Unknown path: refused, flag on.
+    await assert.rejects(() => F.helper.call('/new-helper-path', {}), (e) => e.code === 'E_POLICY_UNKNOWN_PATH');
+    assert.equal(stub.seen.filter((x) => x.url.endsWith('/run')).length, 0, 'no /run reached the network');
+
+    // Boundary up: clamp applies to the /run body (not only run()'s argument).
+    down = false;
+    F.policy.setResources({ runTimeoutMs: 5000 });
+    await F.helper.call('/run', { program: 'x', timeout: 99999 });
+    const body = JSON.parse(stub.seen.find((x) => x.url.endsWith('/run')).body);
+    assert.equal(body.timeout, 5, 'requested 99999s clamped to the policy 5s in the /run body');
+
+    // Concurrency over the LIVE tracked set (the reviewer's probe admitted 5 of 5 before the fix). The clamp probe
+    // above already occupies one slot, so exactly one more is admitted before the cap bites.
+    F.policy.setResources({ maxConcurrentRuns: 2 });
+    let admitted = 0;
+    for (let i = 0; i < 5; i++) {
+      try { await F.helper.call('/run', { program: 'x' }); admitted += 1; } catch (e) { assert.equal(e.code, 'E_POLICY_CONCURRENCY'); }
+    }
+    assert.equal(admitted, 1, 'one slot was taken by the clamp probe; the cap admits exactly one more of five');
+
+    // Reads and the human channel stay open through the same wrapper.
+    const read = await F.helper.call('/fs/read', { path: 'a' });
+    assert.equal(read.content, 'x', 'reads open');
   } finally { rt.destroy(); }
 });

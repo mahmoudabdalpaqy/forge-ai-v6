@@ -9,7 +9,8 @@ import { scopeWithin } from './envelope.js';
 export const MAX_DELEGATION_DEPTH = 3;
 
 /**
- * @param {any} v
+ * @param {string} reason
+ * @param {any} checks
  * @returns {{ allowed: boolean, reason?: string, checks: { broker: string, scopes: string, budget: string, depth: string } }}
  */
 const refuse = (reason, checks) => ({ allowed: false, reason, checks });

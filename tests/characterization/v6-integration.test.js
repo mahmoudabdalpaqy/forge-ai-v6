@@ -17,7 +17,7 @@ test('the shipped app installs forge.v6 at startup', () => {
     // 53 V5 scripts (48 + core/forge-broker.js + P5 slice 3's core/forge-exec-token.js, core/forge-sandbox.js and
     // core/forge-helper-trust.js + P5 slice 4's core/forge-policy.js) + 9 V6 scripts: core bundle, core loader,
     // planning bundle, planning loader, brains bundle, brains wiring, collab bundle, handoff wiring, harness.
-    assert.equal(rt.scripts.length, 62, '53 V5 scripts + the 9 V6 scripts index.html loads');
+    assert.equal(rt.scripts.length, 63, '53 V5 scripts + the 10 V6 scripts index.html loads (P5 review round 1 added core/forge-helper-paths.js)');
     for (const f of ['core/forge-v6-core.bundle.js', 'core/forge-v6-loader.js', 'core/forge-v6-planning.bundle.js', 'core/forge-v6-planning-ui.js', 'core/forge-v6-brains.bundle.js', 'core/forge-brains.js', 'core/forge-v6-collab.bundle.js', 'core/forge-handoff.js', 'core/forge-harness.js']) {
       assert.ok(rt.scripts.includes(f), `shipped app must load ${f}`);
     }

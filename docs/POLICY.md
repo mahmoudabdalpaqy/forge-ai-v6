@@ -10,10 +10,15 @@ isolates nothing; ADR-P5-06), a live helper pairing check (live health + token-a
 broker/policy flag states, the resource knobs, and the model gateway's capacity status. Never a cached claim.
 
 ## Fail closed to read/plan-only
-When the flag is on: `helper.run` (risk:'run') and the helper write paths (`/fs/write`, `/fs/undo`) require a LIVE
+When the flag is on, every helper path is classified by ONE shared map (`core/forge-helper-paths.js`, also used by the
+broker and helper trust): `run` and `write` paths (`helper.run`, `call('/run')`, `/fs/write`, `/fs/undo`) require a LIVE
 paired helper - the only real boundary, ASSUMED here, verified on the user's device. Absent boundary = refusal with
-`E_POLICY_NO_BOUNDARY`, before the network. Bridge destructive writes require the in-page guard to exist (advisory
-boundary; the guard's own decision is V5's). Reads and plans are never refused by this layer.
+`E_POLICY_NO_BOUNDARY`, before the network. A path the map does not list refuses with `E_POLICY_UNKNOWN_PATH`.
+`read` paths and the human's `auth` channel (approve/kill/pair/revoke) are never refused by this layer. A direct
+`call('/run')` gets the same boundary, concurrency and timeout-clamp gates as `run()` (review P5-1).
+The workspace bridge (`Forge.brain.project.writeFile`) is NOT wrapped: it has a synchronous contract that callers read
+immediately, so a wrapper would break it (review P5-5). Its boundary stays V5's guard, proven behaviourally in slice 2;
+`executionBoundary('bridge-write')` remains as a check function only.
 Placement note: the check lives in this async wrapper, not the broker's synchronous decide path (recorded in
 ADR-P5-04's status).
 
@@ -23,10 +28,15 @@ wrapper. The host list is the one the census recorded (tests/architecture/execut
 
 | host | keys |
 | --- | --- |
-| 127.0.0.1, localhost, *.ts.net | yes (the pairing token) |
+| 127.0.0.1, localhost (http or https) | yes (the pairing token) |
+| *.ts.net (https ONLY) | yes (the pairing token) |
 | generativelanguage.googleapis.com, api.groq.com, openrouter.ai, api.cerebras.ai, api.mistral.ai | yes (V5 cloud providers; P7 removes them from the execution path) |
 | pypi.org, registry.npmjs.org, cdn.jsdelivr.net | no |
 
+URL parsing is strict (review P5-3): only plain http(s) URLs; userinfo (`127.0.0.1:1@evil.example`), protocol-relative,
+other schemes, IPv6 literals and non-numeric ports refuse; the host must match exactly. Key detection (review P5-4)
+covers plain-object headers (case-insensitive), `Headers` instances and arrays of pairs; inputs may be a string, a
+`URL` or a Request-like `{url}`.
 Unknown host: `E_EGRESS_HOST`. Key-bearing request (authorization / x-goog-api-key / api-key / x-api-key header) to a
 no-keys host: `E_EGRESS_KEYS`. Both refuse before the network. `Forge.policy.checkEgress(url, headers)` is the pure
 decision, exported for tests. This bounds where keys can go; it does not remove cloud providers (P7).
@@ -41,7 +51,8 @@ One place (`Forge.policy.setResources`) for the knobs the census found per call 
   (`setProviderMaxConcurrent` for every registered adapter); enforcement is the gateway's own V5 machinery.
 
 ## Limits
-- The egress wrapper covers `window.fetch` call sites. WebSocket / EventSource / script-src egress (census rows) is
-  recorded but NOT wrapped in this slice; stated, not hidden.
+- The egress wrapper covers `window.fetch` call sites. WebSocket, EventSource, script-src, `navigator.sendBeacon`,
+  `window.open` and remote dynamic `import()` are NOT wrapped; the census detects new ones and fails on any that is
+  not in its baseline. Stated, not hidden.
 - In-page code can flip the flag or call the unwrapped originals it captured earlier (T1). Contracts, not the page.
 - The capability report describes; it does not itself isolate anything.

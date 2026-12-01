@@ -24,7 +24,7 @@ export const PRESERVED_PROPERTIES = /** @type {const} */ ([
 
 /** @param {any} cond @param {string} code @param {string} message */
 function need(cond, code, message) {
-  if (!cond) throw new ForgeError(code, message, {});
+  if (!cond) throw new ForgeError(/** @type {any} */ (code), message, {});
 }
 
 /** @param {any} v @param {string} field */

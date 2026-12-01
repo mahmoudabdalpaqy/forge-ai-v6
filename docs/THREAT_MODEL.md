@@ -44,32 +44,44 @@ source of decisions when the flag is on: met for the censused surface; as shippe
 
 ## Threats and their tests
 - T1 in-page flag flip or grant: page code calls Forge.broker.grant/enable/disable or writes the flag. CANNOT DEFEND
-  in-page. Doc line, no test possible; stated in docs/BROKER.md and ADR-P4-03.
+  in-page. Doc line, no test possible; stated in docs/BROKER.md and ADR-P4-03. Same boundary, stated explicitly (P5
+  review round 1): Forge.helperTrust.liftStop(), enable() and disable() need NO authentication - page code can lift an
+  emergency stop or switch the trust, policy and broker layers off. The stop is a tripwire against mistakes and
+  non-page callers, not against code running in the page.
 - T2 page-driven approval: Forge.helper.approve(id, yes) is callable by page code with the same bearer token, so the
   page can approve its own request. STILL OPEN as a real defence: page-callable approve exists in V5 and stays
-  page-callable; the row is stated honestly. Landed (slice 3): the helper-issued one-time scope-bound execution token
+  page-callable (as are kill and liftStop - T1/T2 are the same page-code boundary; the app-side token contract is
+  proven against a STUBBED helper only); the row is stated honestly. Landed (slice 3): the helper-issued one-time scope-bound execution token
   protocol (core/forge-exec-token.js + Forge.helperTrust, flag-gated) and the contract for the helper
   (docs/HELPER_TRUST.md). Test: "the stub helper refuses page-driven approvals and approval races" - the stub refuses
   POST /approve carrying the page's bearer token; the real helper's refusal is verified on the user's device.
 - T3 helper URL redirect: Forge.helper.setUrl accepts any *.ts.net host and raw() then sends the Bearer token to it.
   Landed (slice 3, flag forge.helper.trust): pair() pins the origin; setUrl to another origin refuses while a token is
   pinned; every token-carrying call re-checks the CURRENT url against the pin before the network; client-side token
-  expiry. Test: "origin pinning and client-side token expiry keep the token off the wrong host" - including direct
+  expiry. The pin (origin + expiry) lives in the module CLOSURE, not localStorage, so rewriting storage (url and
+  meta together) cannot move the token (review P5-6); after a reload the closure is empty and a stored token fails
+  closed with E_HELPER_UNPINNED until the user pairs again. The expiry is the shorter of the 12h client default and
+  an expiresAt/tokenExpiresAt the helper exposes on /info (P5-7). Test: "origin pinning and client-side token expiry keep the token off the wrong host" - including direct
   localStorage tampering, proven to send zero requests.
 - T4 hidden kill failure: helper.run swallows kill errors and reports 'cancelled'. Landed (slice 3):
   Forge.helperTrust.emergencyStop() refuses run + helper writes (reads stay open), kills every seen running id, and a
   FAILED kill rejects with E_HELPER_KILL_FAILED naming the ids, fires helper:estop-kill-failed, and is never reported
-  as 'cancelled'; a kill failing inside run()'s timeout path replaces the quiet message when the flag is on. Tests:
-  "emergency stop refuses run+writes, keeps reads and the stop button open, and a failed kill is loud" and "a kill
-  that fails inside run()'s own timeout path replaces the quiet 'cancelled'". Limit, stated: page unload does not
-  cancel a running command - the helper outlives the page.
+  as 'cancelled'; a kill failing inside run()'s timeout path replaces the quiet message when the flag is on. Review
+  round 1: the estop and the policy gate use ONE shared path classification (core/forge-helper-paths.js), so a direct
+  call('/run') is refused like run(); running ids are learned from every /run response, so kill-all also covers
+  commands started by direct calls. Test: "emergency stop refuses run+writes, keeps reads and the stop button open,
+  and a failed kill is loud" Test: "a kill that fails inside run()'s own timeout path replaces the quiet" Test: "P5
+  review (P5-1): estop refuses direct call" Test: "P5 review (P5-2): emergency stop kills commands started by DIRECT
+  call" Limit, stated: page unload does not cancel a running command - the helper outlives the page, and commands
+  started before this module loaded or in an earlier page session are unknown to the page.
 - T5 path traversal past a scoped path. Defence: permission-guard validateScopedPath. Test: "escape T5: path
   traversal past a scoped path is blocked, inside and outside the scope" - absolute paths, drive letters, UNC, ~/,
   file:, dot segments, control chars, and a clean path outside the brain's scope, through validateScopedPath and the
   authorize path the tools use.
 - T6 approval race: double-approve, approve-after-expiry, approve-wrong-id. Landed (slice 3): one-time scope-bound
-  tokens + named tests in "the stub helper refuses page-driven approvals and approval races" and "the app-side
-  execution-token protocol".
+  tokens. Test: "the stub helper refuses page-driven approvals and approval races" Test: "the app-side
+  execution-token protocol" Note (P5-8): core/forge-exec-token.js is a LIBRARY WITH NO CALLER YET; V5's helper
+  returns no execution token, so nothing redeems one until the helper implements docs/HELPER_TRUST.md.
 - T7 token replay outside the page: a copied execution token used again. Landed (slice 3): one-time, scope-bound
   tokens; a spent token redeems for nothing (E_TOKEN_SPENT), proven app-side and against the stub. Test: "escape
   T6/T7: token reuse, expiry, scope mismatch and the wrong command id all redeem for nothing". Claim stays
@@ -80,15 +92,17 @@ source of decisions when the flag is on: met for the censused surface; as shippe
 - T9 egress exfiltration: model calls and registry checks send data and keys off the page (sites in the census
   baseline). Landed (slice 4, flag forge.policy.enforce): a window.fetch wrapper refuses unknown hosts
   (E_EGRESS_HOST) and key-bearing requests to no-keys hosts (E_EGRESS_KEYS), before the network; the host list is the
-  census's. Test: "the egress policy bounds which hosts the page may talk to, and which may receive keys". Limits,
-  stated: WebSocket/EventSource/script-src egress is recorded in the census but NOT wrapped this slice; the Gemini key
+  census's. Review round 1: strict URL parsing (no userinfo, http(s) only, exact host; *.ts.net https only), and key
+  detection over plain objects, Headers instances and pair arrays. Test: "the egress policy bounds which hosts the
+  page may talk to, and which may receive keys" Limits, stated: WebSocket, EventSource, script-src, sendBeacon,
+  window.open and dynamic import() egress are recorded in the census (it flags new ones) but NOT wrapped; the Gemini key
   moves to a header (app15.js #5) but still leaves the machine on cloud providers - P7 removes cloud from the
   execution path.
 - T10 unbounded resources: timeouts, output caps and concurrency existed per-module with no unified policy. Landed
   (slice 4): Forge.policy.setResources unifies the knobs - helper-run timeout clamp, output cap (truncation marked +
   emitted, never silent), helper-run concurrency (refuse, not queue), model-call concurrency mapped onto the gateway's
-  existing per-provider pool. Test: "the resource policy clamps timeouts, caps output loudly, and refuses excess
-  concurrency".
+  existing per-provider pool. Review round 1: the same gates apply to a direct call('/run'). Test: "the resource
+  policy clamps timeouts, caps output loudly, and refuses excess concurrency" Test: "P5 review (P5-1): call(" is gated exactly like run()
 - T11 project-state confusion through the bridge: writeFile/deleteFile mutate in-browser state under guard checks;
   a brain with a granted permission edits what the user sees. Integrity row: every bridge write is guard-checked and
   audited (existing); the OS is not involved (boundary 4). Test: "the workspace bridge asks the guard behaviourally,

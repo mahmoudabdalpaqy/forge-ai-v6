@@ -6,21 +6,29 @@ Page code can flip the flag - the same tripwire limit as the broker (T1), not a 
 
 ## App-side semantics (core/forge-helper-trust.js, tests/architecture/helper-trust.test.js)
 
-- **Origin pinning (T3).** `pair()` records the helper origin in `forge.helper.token.meta`. While a token is pinned,
+- **Origin pinning (T3).** `pair()` records the helper origin and expiry in the module's CLOSURE, not in localStorage
+  (review P5-6): page code that rewrites storage cannot move the pin. After a page reload the closure is empty, so a
+  stored token fails closed with `E_HELPER_UNPINNED` until the user pairs again. While a token is pinned,
   `setUrl()` to another origin refuses (`E_HELPER_ORIGIN`), and every token-carrying call re-checks the CURRENT url
   against the pinned origin before the network is touched - so direct localStorage tampering does not get the token
   sent elsewhere either. A token with no pin record fails closed (`E_HELPER_UNPINNED`).
-- **Client-side token expiry.** `pair()` records an expiry: the helper's `expiresAt` when it issues one, else a
-  client-side default of 12 hours. An expired token is never sent (`E_HELPER_TOKEN_EXPIRED`); the user re-pairs.
+- **Client-side token expiry.** `pair()` records an expiry: the shorter of a 12 hour client-side default and the
+  `expiresAt` (or `tokenExpiresAt`, epoch ms) the helper exposes on `GET /info` after pairing (review P5-7; V5 `pair()`
+  discards the `/pair` response body, so `/info` is where the app reads it). An expired token is never sent (`E_HELPER_TOKEN_EXPIRED`); the user re-pairs.
 - **Live pairing.** `Forge.helperTrust.paired()` is a live `GET /health` plus a token-carrying `/info` call. V5
   `connected()` stays as it was (`!!token`) and is NOT pairing.
 - **Emergency stop (T4).** `Forge.helperTrust.emergencyStop()` sets the stopped state (refuses every `run` and the
-  helper write paths `/fs/write`, `/fs/undo`; reads stay open - read/plan-only), then kills every running command id
-  the page has seen. A FAILED kill is loud: the stop rejects with `E_HELPER_KILL_FAILED` naming the ids, an
+  helper write paths `/fs/write`, `/fs/undo`, and any unknown path; reads stay open - read/plan-only), then kills every
+  running command id the page has tracked. The same refusal applies to a direct `call('/run')` (review P5-1). Running
+  ids are learned from every `/run` response and dropped on a terminal `/run/status` or a successful kill (P5-2). A FAILED kill is loud: the stop rejects with `E_HELPER_KILL_FAILED` naming the ids, an
   `helper:estop-kill-failed` event fires, and a kill that fails inside `run()`'s own timeout path turns the quiet
   "command cancelled" into `E_HELPER_KILL_FAILED` saying the process may still be running. `approve()` and `kill()`
-  are never refused by this layer - the stop button always works. `liftStop()` clears the state.
-  Limit, stated: page unload does not cancel a running command - the helper outlives the page.
+  are never refused by this layer - the stop button always works. `liftStop()` clears the state and, like `enable()`/`disable()`, needs no authentication: page code can call it (T1).
+  Limit, stated: page unload does not cancel a running command - the helper outlives the page, and commands started
+  before this module loaded or in an earlier page session are unknown to the page.
+- **Execution tokens have no caller yet (review P5-8).** `core/forge-exec-token.js` is a library: V5's helper returns no
+  execution token, so `run()` has nothing to redeem. It is exercised by tests only and gets wired when the helper
+  implements the contract below.
 
 ## The contract this ships for the Desktop Helper (handoff requirement, verified on the user's device)
 
