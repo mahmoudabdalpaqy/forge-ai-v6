@@ -1,0 +1,94 @@
+// P7 post-10, idea 2, slice 2: what the loop says to a person - "attempt 2 of 3", why it stopped, what is still failing,
+// and whether the last attempt's changes are still on disk - in Arabic and English, from the string table the panel already
+// uses. This module draws nothing: it returns plain lines that the panel sets with textContent and that chat can show as text.
+//
+// What this proves: every stop reason has a sentence in both languages, and the sentence about changes follows what the loop
+// actually did (a write that landed is reported as landed, whatever stopped the loop afterwards).
+// What this does NOT prove: that the loop is reachable from the page yet - the page wiring is a later slice.
+
+import { t } from '../tool-runtime/strings.js';
+import { NO_PROPOSER, STOPPED } from './loop.js';
+import { failingUnits } from './digest.js';
+
+/** The stop reasons that have their own sentence. `error` and a refusal with its own reason speak in the loop's own words. */
+const STOP_KEYS = Object.freeze({
+  pass: 'fixloop.stopped.pass',
+  max: 'fixloop.stopped.max',
+  repeated: 'fixloop.stopped.repeated',
+  budget: 'fixloop.stopped.budget',
+  inconclusive: 'fixloop.stopped.inconclusive',
+});
+
+/** @param {any} result @returns {number} */
+function maxOf(result) {
+  const max = result && result.maxAttempts;
+  return Number.isInteger(max) && max > 0 ? max : 0;
+}
+
+/** @param {any} result @returns {any[]} */
+function attemptsOf(result) {
+  return result && Array.isArray(result.attempts) ? result.attempts : [];
+}
+
+/**
+ * "Attempt 2 of 3", for the attempt that just ran. The max comes from the loop's own result, never from a literal here.
+ * @param {any} result @param {string} lang @returns {string|null}
+ */
+export function attemptLabel(result, lang) {
+  const attempts = attemptsOf(result);
+  const max = maxOf(result);
+  if (!attempts.length || !max) return null;
+  return t(lang, 'fixloop.attempt', { n: attempts.length, max });
+}
+
+/**
+ * Why the loop stopped, in one sentence. A refusal says what refused: an unavailable proposer has its own sentence, and any
+ * other refusal keeps its own reason rather than being flattened into a code.
+ * @param {any} result @param {string} lang @returns {string}
+ */
+export function stopLabel(result, lang) {
+  const stopped = result && result.stopped;
+  if (!STOPPED.includes(stopped)) throw new Error(`fixloop counter: ${JSON.stringify(stopped)} is not a stop reason`);
+  if (stopped === 'refused') {
+    const reason = typeof result.reason === 'string' ? result.reason : '';
+    return reason === NO_PROPOSER ? t(lang, 'fixloop.refused.noModel') : reason || t(lang, 'fixloop.refused.noModel');
+  }
+  const key = STOP_KEYS[stopped];
+  // A reason with no sentence of its own (error) is shown as the loop wrote it: a code a person cannot read is worse than
+  // the sentence the loop already produced.
+  if (!key) return typeof result.reason === 'string' && result.reason ? result.reason : stopped;
+  return t(lang, key, { max: maxOf(result) });
+}
+
+/** What is still failing, from the last check result the loop kept. */
+function stillFailing(result, lang) {
+  const units = failingUnits(result && result.final).map((u) => u.id).slice(0, 5);
+  if (!units.length) return null;
+  return t(lang, 'fixloop.stillFailing', { ids: units.join(', ') });
+}
+
+/**
+ * The lines a person reads about one run, in order: the attempt, why it stopped, what still fails, and what happened to the
+ * files. The changes line follows the WRITE, not the stop reason: an attempt that overran its time cap still wrote its patch,
+ * so a budget stop must never read as "nothing changed".
+ * @param {any} result @param {string} lang @returns {string[]}
+ */
+export function fixLoopLines(result, lang) {
+  if (!result || typeof result !== 'object') throw new Error('fixloop counter: a loop result is required');
+  const lines = [];
+  const attempt = attemptLabel(result, lang);
+  if (attempt) lines.push(attempt);
+  lines.push(stopLabel(result, lang));
+  if (result.stopped !== 'pass') {
+    const failing = stillFailing(result, lang);
+    if (failing) lines.push(failing);
+  }
+  const wrote = attemptsOf(result).some((a) => a && Array.isArray(a.written) && a.written.length > 0);
+  if (wrote) lines.push(t(lang, 'fixloop.changes.kept'));
+  return lines;
+}
+
+/** The same lines as one block of text, for chat. */
+export function fixLoopText(result, lang) {
+  return fixLoopLines(result, lang).join('\n');
+}

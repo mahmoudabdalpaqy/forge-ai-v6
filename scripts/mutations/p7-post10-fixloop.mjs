@@ -1,4 +1,4 @@
-// P7 post-10, idea 2, slice 1: fix-loop mutation table, judged by the committed fix-loop tests.
+// P7 post-10, idea 2, slices 1 and 2: fix-loop mutation table, judged by the committed fix-loop and panel tests.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -8,11 +8,16 @@ const ROOT = path.dirname(path.dirname(path.dirname(fileURLToPath(import.meta.ur
 const LOOP = path.join(ROOT, 'packages/fixloop/loop.js');
 const APPLY = path.join(ROOT, 'packages/fixloop/apply.js');
 const DIGEST = path.join(ROOT, 'packages/fixloop/digest.js');
-const orig = { [LOOP]: fs.readFileSync(LOOP, 'utf8'), [APPLY]: fs.readFileSync(APPLY, 'utf8'), [DIGEST]: fs.readFileSync(DIGEST, 'utf8') };
+const COUNTER = path.join(ROOT, 'packages/fixloop/counter.js');
+const PANEL = path.join(ROOT, 'packages/tool-runtime/panel.js');
+const orig = {
+  [LOOP]: fs.readFileSync(LOOP, 'utf8'), [APPLY]: fs.readFileSync(APPLY, 'utf8'), [DIGEST]: fs.readFileSync(DIGEST, 'utf8'),
+  [COUNTER]: fs.readFileSync(COUNTER, 'utf8'), [PANEL]: fs.readFileSync(PANEL, 'utf8'),
+};
 const restore = () => { for (const [p, t] of Object.entries(orig)) fs.writeFileSync(p, t); };
 process.on('exit', restore);
 for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { restore(); process.exit(130); });
-const TESTS = ['tests/fixloop/loop.test.js'];
+const TESTS = ['tests/fixloop/loop.test.js', 'tests/fixloop/counter.test.js', 'tests/tool-runtime/panel.test.js'];
 
 const M = [
   ['a clean exit code counts as a pass', LOOP, "  return STATES.includes(state) ? state : 'inconclusive';", "  return state === 'pass' || (result && result.exitCode === 0) ? 'pass' : (STATES.includes(state) ? state : 'inconclusive');"],
@@ -30,8 +35,23 @@ const M = [
   ['an unavailable proposer is reported as an error', LOOP, "      return stop('refused', (proposal && (proposal.why || proposal.reason)) || NO_PROPOSER);", "      return stop('error', (proposal && (proposal.why || proposal.reason)) || NO_PROPOSER);"],
   ['an empty patch is applied as if it were a patch', APPLY, "      if (!files.length) return { ok: false, reason: 'the patch has no files' };", "      if (!files.length) return { ok: true, written: [] };"],
   ['the attempt number does not travel with the write', APPLY, 'const r = await runtime.run(toolId, { path, content }, { attempt });', 'const r = await runtime.run(toolId, { path, content });'],
+  ['the counter is drawn from a literal instead of the table', COUNTER, "  return t(lang, 'fixloop.attempt', { n: attempts.length, max });", "  return `Attempt ${attempts.length} of ${max}`;"],
+  ['the max in the counter is a literal three', COUNTER, '  const max = maxOf(result);', '  const max = 3;'],
+  ['the budget stop is reported as a pass', COUNTER, "  budget: 'fixloop.stopped.budget',", "  budget: 'fixloop.stopped.pass',"],
+  ['a landed write is not reported to the reader', COUNTER, '  if (wrote) lines.push(t(lang, \'fixloop.changes.kept\'));', '  if (false) lines.push(t(lang, \'fixloop.changes.kept\'));'],
+  ['what is still failing is dropped from the lines', COUNTER, '    if (failing) lines.push(failing);', '    if (false) lines.push(failing);'],
+  ['the no-model refusal loses its sentence', COUNTER, "    return reason === NO_PROPOSER ? t(lang, 'fixloop.refused.noModel') : reason || t(lang, 'fixloop.refused.noModel');", "    return reason || t(lang, 'fixloop.refused.noModel');"],
+  ['the panel does not draw the fix-loop lines it was handed', PANEL, '  if (fixloop && Array.isArray(fixloop.lines) && fixloop.lines.length) {', '  if (false) {'],
   ['a long run of digits is folded into a hash', DIGEST, '/\\b(?=[0-9a-f]*[a-f])[0-9a-f]{8,}\\b/gi', '/\\b[0-9a-f]{8,}\\b/gi'],
 ];
+
+// A broken or failing test file makes every mutation look killed, so the table refuses to run unless the baseline passes.
+try {
+  execFileSync(process.execPath, ['--test', ...TESTS], { cwd: ROOT, stdio: 'pipe', timeout: 60000 });
+} catch {
+  console.error(`mutations: the baseline tests fail (${TESTS.join(', ')}); a mutation run on a red baseline proves nothing`);
+  process.exit(2);
+}
 
 const out = [];
 for (const [name, file, find, replace] of M) {

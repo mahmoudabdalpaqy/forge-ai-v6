@@ -44,9 +44,12 @@
       "entry": "packages/tool-runtime/browser-entry.js",
       "roots": [
         "packages/tool-runtime",
-        "packages/model"
+        "packages/model",
+        "packages/fixloop",
+        "packages/quality",
+        "packages/planning-ui"
       ],
-      "sha256": "982f93e6b2ab00c3f51ab671465a1a6de72cf5d807391a4e95c42f2ce640894b"
+      "sha256": "a748f94efc4cadfcc3636713674fc3f105df80d99b2b7e48fef7c766170cae87"
     }
   }
 }

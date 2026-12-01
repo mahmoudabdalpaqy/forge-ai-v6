@@ -52,7 +52,7 @@ function unitIds(result) {
  * Run the loop.
  * @param {{check: Function, propose: Function, apply: any, maxAttempts?: number, attemptMs?: number, totalMs?: number,
  *   now?: Function, log?: any[]}} input
- * @returns {Promise<{attempts: any[], stopped: string, reason: string, cap?: string, final: any}>}
+ * @returns {Promise<{attempts: any[], stopped: string, reason: string, maxAttempts: number, cap?: string, final: any}>}
  */
 export async function runFixLoop(input) {
   const i = /** @type {any} */ (input || {});
@@ -66,7 +66,8 @@ export async function runFixLoop(input) {
   // inside a 60s total) would refuse to run anything at all.
   const attemptCap = Math.min(attemptMs, totalMs);
   const attempts = [];
-  const stop = (stopped, reason, extra) => Object.freeze({ attempts: Object.freeze(attempts), stopped, reason, ...(extra || {}), final: attempts.length ? attempts[attempts.length - 1].result : null });
+  // maxAttempts travels with the result: the counter says "attempt 2 of 3" and must not read the number off a literal.
+  const stop = (stopped, reason, extra) => Object.freeze({ attempts: Object.freeze(attempts), stopped, reason, maxAttempts, ...(extra || {}), final: attempts.length ? attempts[attempts.length - 1].result : null });
 
   // Fail closed before anything runs: the loop has no write path of its own, so without the guarded one it does not start.
   if (!isGuardedApply(i.apply)) {

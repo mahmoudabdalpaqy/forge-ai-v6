@@ -103,6 +103,17 @@ test('the built bundle the page loads exposes both globals, with the generated t
   assert.equal(Array.isArray(ctx.ForgeToolRuntime.TOOL_RECORDS), true, 'the records travel with the runtime global');
   assert.equal(ctx.ForgeToolRuntime.TOOL_RECORDS.length, TOOL_RECORDS.length);
   assert.equal(ctx.ForgeToolRuntime.TOOL_RECORDS.length > 0, true);
+  // The fix loop's lines travel with the same bundle: the counter exists in the code the page actually loads, in both
+  // languages, and the sentence for a budget stop is not the sentence for a pass.
+  assert.equal(typeof ctx.ForgeFixLoop, 'object', 'window.ForgeFixLoop');
+  assert.equal(typeof ctx.ForgeFixLoop.fixLoopLines, 'function');
+  assert.equal(typeof ctx.ForgeFixLoop.fixLoopText, 'function');
+  const budget = { attempts: [{ attempt: 1, written: ['a.js'] }], stopped: 'budget', reason: 'time', maxAttempts: 3, final: { state: 'fail', failures: [{ id: 't1' }] } };
+  const en = ctx.ForgeFixLoop.fixLoopLines(budget, 'en');
+  const ar = ctx.ForgeFixLoop.fixLoopLines(budget, 'ar');
+  assert.equal(en[0], 'Attempt 1 of 3');
+  assert.notEqual(en[1], ar[1], 'the stop sentence is translated');
+  assert.equal(en[1], ctx.ForgeToolStrings.t('en', 'fixloop.stopped.budget', { max: 3 }));
 });
 
 test('index.html loads the bundle before the mount script, both after the model port', () => {

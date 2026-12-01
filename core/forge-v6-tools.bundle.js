@@ -27,12 +27,16 @@ var ForgeV6Tools = (() => {
     LANG_KEY: () => LANG_KEY,
     MESSAGES: () => MESSAGES,
     TOOL_RECORDS: () => TOOL_RECORDS,
+    attemptLabel: () => attemptLabel,
     direction: () => direction,
+    fixLoopLines: () => fixLoopLines,
+    fixLoopText: () => fixLoopText,
     installToolRuntime: () => installToolRuntime,
     keys: () => keys,
     panelText: () => panelText,
     readLang: () => readLang,
     renderPanel: () => renderPanel,
+    stopLabel: () => stopLabel,
     t: () => t
   });
 
@@ -450,6 +454,16 @@ var ForgeV6Tools = (() => {
       "panel.attempt.denied": "\u0645\u0631\u0641\u0648\u0636",
       "badge.online": "\u0627\u0644\u0631\u062F \u062C\u0627\u064A \u0645\u0646 {provider} \u0623\u0648\u0646\u0644\u0627\u064A\u0646",
       "panel.close": "\u0625\u063A\u0644\u0627\u0642",
+      "fixloop.title": "\u0645\u062D\u0627\u0648\u0644\u0627\u062A \u0627\u0644\u0625\u0635\u0644\u0627\u062D",
+      "fixloop.attempt": "\u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629 {n} \u0645\u0646 {max}",
+      "fixloop.stopped.pass": "\u0646\u062C\u062D",
+      "fixloop.stopped.max": "\u0648\u0635\u0644\u0646\u0627 {max} \u0645\u062D\u0627\u0648\u0644\u0627\u062A \u0648\u0627\u0644\u0645\u0634\u0643\u0644\u0629 \u0644\u0633\u0647 \u0645\u0648\u062C\u0648\u062F\u0629",
+      "fixloop.stopped.repeated": "\u0646\u0641\u0633 \u0627\u0644\u0645\u0634\u0643\u0644\u0629 \u0631\u062C\u0639\u062A\u060C \u0641\u0648\u0642\u0641\u0646\u0627",
+      "fixloop.stopped.budget": "\u062E\u0644\u0635 \u0627\u0644\u0648\u0642\u062A \u0627\u0644\u0645\u062E\u0635\u0635 \u0644\u0644\u0645\u062D\u0627\u0648\u0644\u0627\u062A",
+      "fixloop.stopped.inconclusive": "\u0645\u0634 \u0639\u0627\u0631\u0641\u064A\u0646 \u0646\u0642\u064A\u0633 \u0627\u0644\u0646\u062A\u064A\u062C\u0629\u060C \u0641\u0648\u0642\u0641\u0646\u0627",
+      "fixloop.refused.noModel": "\u0645\u0641\u064A\u0634 \u0645\u0648\u062F\u064A\u0644 \u0645\u062A\u0627\u062D \u064A\u0642\u062A\u0631\u062D \u0625\u0635\u0644\u0627\u062D",
+      "fixloop.stillFailing": "\u0644\u0633\u0647 \u0641\u0627\u0634\u0644: {ids}",
+      "fixloop.changes.kept": "\u062A\u0639\u062F\u064A\u0644\u0627\u062A \u0622\u062E\u0631 \u0645\u062D\u0627\u0648\u0644\u0629 \u0644\u0633\u0647 \u0641\u064A \u0645\u0643\u0627\u0646\u0647\u0627",
       "notice.close": "\u0625\u063A\u0644\u0627\u0642",
       "notice.title": "\u0627\u0644\u0631\u062F \u062F\u0647 \u062C\u0627\u064A \u0645\u0646 \u0628\u0631\u0651\u0647 \u062C\u0647\u0627\u0632\u0643",
       "notice.cause.down": "\u0627\u0644\u0645\u0648\u062F\u064A\u0644 \u0627\u0644\u0645\u062D\u0644\u064A \u0645\u0634 \u0634\u063A\u0627\u0644 \u062F\u0644\u0648\u0642\u062A\u064A\u060C \u0641\u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u062D\u0648\u0651\u0644 \u0644\u0644\u0631\u062F \u0623\u0648\u0646\u0644\u0627\u064A\u0646.",
@@ -480,6 +494,16 @@ var ForgeV6Tools = (() => {
       "panel.attempt.denied": "refused",
       "badge.online": "Answered online by {provider}",
       "panel.close": "Close",
+      "fixloop.title": "Fix attempts",
+      "fixloop.attempt": "Attempt {n} of {max}",
+      "fixloop.stopped.pass": "passed",
+      "fixloop.stopped.max": "stopped after {max} attempts, still failing",
+      "fixloop.stopped.repeated": "the same failure came back, so we stopped",
+      "fixloop.stopped.budget": "the time set aside for attempts ran out",
+      "fixloop.stopped.inconclusive": "the result could not be measured, so we stopped",
+      "fixloop.refused.noModel": "no model available to propose a fix",
+      "fixloop.stillFailing": "still failing: {ids}",
+      "fixloop.changes.kept": "the last attempt's changes are still in place",
       "notice.close": "Close",
       "notice.title": "This reply came from outside your machine",
       "notice.cause.down": "The local model is not usable right now, so the app fell back to answering online.",
@@ -584,6 +608,15 @@ var ForgeV6Tools = (() => {
         list2.appendChild(el(doc, "li", `${String(a.host || "")} - ${t(lang, a.decision === "allowed" ? "panel.attempt.allowed" : "panel.attempt.denied")}`));
       }
       box.appendChild(list2);
+      root2.appendChild(box);
+    }
+    const fixloop = i.fixloop || null;
+    if (fixloop && Array.isArray(fixloop.lines) && fixloop.lines.length) {
+      const box = el(doc, "section");
+      box.appendChild(el(doc, "h3", t(lang, "fixloop.title")));
+      const list3 = el(doc, "ul");
+      for (const line of fixloop.lines) list3.appendChild(el(doc, "li", String(line)));
+      box.appendChild(list3);
       root2.appendChild(box);
     }
     return Object.freeze({ lang, dir: direction(lang), enabled: enabledCount, total: records.length });
@@ -2347,6 +2380,171 @@ var ForgeV6Tools = (() => {
     }
   ]);
 
+  // packages/quality/index.js
+  var STATES2 = Object.freeze(["pass", "fail", "error", "not-run", "inconclusive"]);
+  var KINDS = Object.freeze(["test", "typecheck", "lint", "build", "e2e", "click-test", "secret-scan", "dependency", "static-gate"]);
+  var EVIDENCE_SOURCES = Object.freeze(["declared", "convention"]);
+  var ERROR_CAUSES = Object.freeze(["timeout", "killed", "spawn-failure", "unattributable-exit"]);
+  var NOT_RUN_CAUSES = Object.freeze(["no-command-detected", "policy-refusal", "estop", "tool-missing", "gate-not-invoked"]);
+  var PARSER_EVIDENCE = Object.freeze(["real-output", "unverified-against-real-tool", "none"]);
+  var ADAPTERS = Object.freeze(["node-tap", "go-json", "py-unittest", "tsc", "eslint-json", "exit-only", "browser-e2e", "v5-click-test", "unverified-pytest", "unverified-cargo", "unverified-dotnet", "unrecognised"]);
+  var RESULT_CAPS = Object.freeze(["unverified-parser", "artifact-missing"]);
+  var DECISIONS = Object.freeze(["pass", "fail", "incomplete"]);
+  var UNITS = Object.freeze({
+    test: "executed test",
+    typecheck: "tsconfig project checked",
+    lint: "file linted",
+    build: "build invocation",
+    e2e: "scenario executed",
+    "click-test": "control exercised",
+    "secret-scan": "rule evaluated (a rule with hits counts as failed)",
+    dependency: "manifest examined",
+    "static-gate": "gate rule evaluated"
+  });
+
+  // packages/planning-ui/sha256.js
+  var K = new Uint32Array([
+    1116352408,
+    1899447441,
+    3049323471,
+    3921009573,
+    961987163,
+    1508970993,
+    2453635748,
+    2870763221,
+    3624381080,
+    310598401,
+    607225278,
+    1426881987,
+    1925078388,
+    2162078206,
+    2614888103,
+    3248222580,
+    3835390401,
+    4022224774,
+    264347078,
+    604807628,
+    770255983,
+    1249150122,
+    1555081692,
+    1996064986,
+    2554220882,
+    2821834349,
+    2952996808,
+    3210313671,
+    3336571891,
+    3584528711,
+    113926993,
+    338241895,
+    666307205,
+    773529912,
+    1294757372,
+    1396182291,
+    1695183700,
+    1986661051,
+    2177026350,
+    2456956037,
+    2730485921,
+    2820302411,
+    3259730800,
+    3345764771,
+    3516065817,
+    3600352804,
+    4094571909,
+    275423344,
+    430227734,
+    506948616,
+    659060556,
+    883997877,
+    958139571,
+    1322822218,
+    1537002063,
+    1747873779,
+    1955562222,
+    2024104815,
+    2227730452,
+    2361852424,
+    2428436474,
+    2756734187,
+    3204031479,
+    3329325298
+  ]);
+
+  // packages/fixloop/digest.js
+  var LINE_CAP = 240;
+  function normaliseLine(value) {
+    const raw = typeof value === "string" ? value : String(value ?? "");
+    return raw.split("\n").filter((l) => !/^\s*at\s/.test(l)).join(" ").replace(/(?:[A-Za-z]:)?(?:[\\/][^\s:()"']+)+[\\/]([^\s:()"']+)/g, "$1").replace(/\b\d+(?:\.\d+)?\s?(?:ms|s|sec|secs|seconds)\b/gi, "<time>").replace(/:\d+(?::\d+)?/g, ":<pos>").replace(/\b(?=[0-9a-f]*[a-f])[0-9a-f]{8,}\b/gi, "<hash>").replace(/\s+/g, " ").trim().slice(0, LINE_CAP);
+  }
+  function failingUnits(result) {
+    const list = result && Array.isArray(result.failures) ? result.failures : [];
+    return list.map((f, i) => {
+      if (typeof f === "string") return { id: `#${i}`, line: normaliseLine(f) };
+      const id = f && (f.id ?? f.unit ?? f.name ?? f.test) ? String(f.id ?? f.unit ?? f.name ?? f.test) : `#${i}`;
+      const raw = f && (f.message ?? f.error ?? f.line ?? f.reason);
+      return { id, line: normaliseLine(raw ?? "") };
+    }).sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  }
+
+  // packages/fixloop/loop.js
+  var STOPPED = Object.freeze(["pass", "repeated", "refused", "inconclusive", "budget", "max", "error"]);
+  var NO_PROPOSER = "no model available to propose a fix";
+
+  // packages/fixloop/counter.js
+  var STOP_KEYS = Object.freeze({
+    pass: "fixloop.stopped.pass",
+    max: "fixloop.stopped.max",
+    repeated: "fixloop.stopped.repeated",
+    budget: "fixloop.stopped.budget",
+    inconclusive: "fixloop.stopped.inconclusive"
+  });
+  function maxOf(result) {
+    const max = result && result.maxAttempts;
+    return Number.isInteger(max) && max > 0 ? max : 0;
+  }
+  function attemptsOf(result) {
+    return result && Array.isArray(result.attempts) ? result.attempts : [];
+  }
+  function attemptLabel(result, lang) {
+    const attempts = attemptsOf(result);
+    const max = maxOf(result);
+    if (!attempts.length || !max) return null;
+    return t(lang, "fixloop.attempt", { n: attempts.length, max });
+  }
+  function stopLabel(result, lang) {
+    const stopped = result && result.stopped;
+    if (!STOPPED.includes(stopped)) throw new Error(`fixloop counter: ${JSON.stringify(stopped)} is not a stop reason`);
+    if (stopped === "refused") {
+      const reason = typeof result.reason === "string" ? result.reason : "";
+      return reason === NO_PROPOSER ? t(lang, "fixloop.refused.noModel") : reason || t(lang, "fixloop.refused.noModel");
+    }
+    const key = STOP_KEYS[stopped];
+    if (!key) return typeof result.reason === "string" && result.reason ? result.reason : stopped;
+    return t(lang, key, { max: maxOf(result) });
+  }
+  function stillFailing(result, lang) {
+    const units = failingUnits(result && result.final).map((u) => u.id).slice(0, 5);
+    if (!units.length) return null;
+    return t(lang, "fixloop.stillFailing", { ids: units.join(", ") });
+  }
+  function fixLoopLines(result, lang) {
+    if (!result || typeof result !== "object") throw new Error("fixloop counter: a loop result is required");
+    const lines = [];
+    const attempt = attemptLabel(result, lang);
+    if (attempt) lines.push(attempt);
+    lines.push(stopLabel(result, lang));
+    if (result.stopped !== "pass") {
+      const failing = stillFailing(result, lang);
+      if (failing) lines.push(failing);
+    }
+    const wrote = attemptsOf(result).some((a) => a && Array.isArray(a.written) && a.written.length > 0);
+    if (wrote) lines.push(t(lang, "fixloop.changes.kept"));
+    return lines;
+  }
+  function fixLoopText(result, lang) {
+    return fixLoopLines(result, lang).join("\n");
+  }
+
   // packages/tool-runtime/browser-entry.js
   var root = (
     /** @type {any} */
@@ -2354,5 +2552,6 @@ var ForgeV6Tools = (() => {
   );
   root.ForgeToolStrings = Object.freeze({ t, readLang, keys, direction, MESSAGES, LANGS, DEFAULT_LANG, LANG_KEY });
   root.ForgeToolRuntime = Object.freeze({ installToolRuntime, renderPanel, panelText, FLAG, LANG_KEY, TOOL_RECORDS });
+  root.ForgeFixLoop = Object.freeze({ fixLoopLines, fixLoopText, attemptLabel, stopLabel });
   return __toCommonJS(browser_entry_exports);
 })();

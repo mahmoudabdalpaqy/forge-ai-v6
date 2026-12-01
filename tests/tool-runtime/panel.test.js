@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { renderPanel, panelText } from '../../packages/tool-runtime/panel.js';
 import { t, MESSAGES } from '../../packages/tool-runtime/strings.js';
+import { fixLoopLines } from '../../packages/fixloop/counter.js';
 
 const ROOT = path.resolve(import.meta.dirname, '../..');
 
@@ -230,5 +231,20 @@ test('an empty attempt trail draws no box: a heading with nothing under it is no
     const oneText = panelText({ root: one.root }).join(' | ');
     assert.ok(oneText.includes(t(lang, 'panel.attempts')), `${lang}: a real attempt is shown`);
     assert.ok(oneText.includes('r.jina.ai'), `${lang}: with its host`);
+  }
+});
+
+test('the fix loop section draws the lines it was handed, in both languages, as text', () => {
+  // Real lines from the real producer, not a hand-written array: what the panel draws is what the counter says.
+  const lines = fixLoopLines({ attempts: [{ attempt: 1, written: ['src/a.js'] }], stopped: 'budget', maxAttempts: 3, final: { state: 'fail', failures: [{ id: 't1' }] } }, 'en');
+  assert.ok(lines.length >= 3, 'the producer gives the panel something to draw');
+  for (const lang of ['ar', 'en']) {
+    const localized = fixLoopLines({ attempts: [{ attempt: 1, written: ['src/a.js'] }], stopped: 'budget', maxAttempts: 3, final: { state: 'fail', failures: [{ id: 't1' }] } }, lang);
+    const d = fakeDoc();
+    renderPanel({ doc: d, root: d.root, lang, records, fixloop: { lines: localized } });
+    const drawn = panelText({ root: d.root });
+    assert.ok(drawn.includes(t(lang, 'fixloop.title')), `${lang}: the section has its heading`);
+    for (const line of localized) assert.ok(drawn.includes(line), `${lang}: the panel shows "${line}"`);
+    assert.equal(/<[a-z]/i.test(drawn.join('')), false, `${lang}: no markup is drawn`);
   }
 });

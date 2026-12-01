@@ -13,7 +13,7 @@ function el(doc, tag, text) {
 
 /**
  * Render the panel into `root`. Returns the counts it drew, so a caller can assert on what was shown without reading the DOM.
- * @param {{doc?: any, root: any, lang?: string, store?: any, records?: any[], plan?: any, attempts?: any[], enabled?: Function}} input
+ * @param {{doc?: any, root: any, lang?: string, store?: any, records?: any[], plan?: any, attempts?: any[], enabled?: Function, fixloop?: {lines: string[]}}} input
  */
 export function renderPanel(input) {
   const i = /** @type {any} */ (input || {});
@@ -81,6 +81,18 @@ export function renderPanel(input) {
       list2.appendChild(el(doc, 'li', `${String(a.host || '')} - ${t(lang, a.decision === 'allowed' ? 'panel.attempt.allowed' : 'panel.attempt.denied')}`));
     }
     box.appendChild(list2);
+    root.appendChild(box);
+  }
+
+  // The fix loop's own run, as lines it already produced (packages/fixloop/counter.js builds them from the string table). The
+  // panel draws what it is handed: it does not decide why a loop stopped, and it never re-derives what changed on disk.
+  const fixloop = i.fixloop || null;
+  if (fixloop && Array.isArray(fixloop.lines) && fixloop.lines.length) {
+    const box = el(doc, 'section');
+    box.appendChild(el(doc, 'h3', t(lang, 'fixloop.title')));
+    const list3 = el(doc, 'ul');
+    for (const line of fixloop.lines) list3.appendChild(el(doc, 'li', String(line)));
+    box.appendChild(list3);
     root.appendChild(box);
   }
 

@@ -1,0 +1,113 @@
+// P7 post-10, idea 2, slice 2: the counter says what the loop did, in both languages, from the string table - and the line
+// about changes follows the write, not the stop reason.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { fixLoopLines, fixLoopText, attemptLabel, stopLabel } from '../../packages/fixloop/counter.js';
+import { STOPPED, NO_PROPOSER, MAX_ATTEMPTS } from '../../packages/fixloop/loop.js';
+import { t, MESSAGES, LANGS } from '../../packages/tool-runtime/strings.js';
+
+/** A result shaped exactly like runFixLoop's, so nothing here depends on a field the loop does not produce. */
+function result(over) {
+  return { attempts: [], stopped: 'max', reason: 'stopped after 3 attempts, still failing', maxAttempts: MAX_ATTEMPTS, final: null, ...(over || {}) };
+}
+const wrote = { attempt: 1, state: 'fail', written: ['src/a.js'] };
+const failed = { state: 'fail', failures: [{ id: 't1', message: 'expected 2 got 3' }, { id: 't2', message: 'boom' }] };
+
+test('fixloop: the counter says "attempt 2 of 3" in both languages, through the string table', () => {
+  const r = result({ attempts: [{ attempt: 1 }, { attempt: 2 }], stopped: 'pass', reason: 'the check passed' });
+  assert.equal(attemptLabel(r, 'en'), 'Attempt 2 of 3');
+  assert.equal(attemptLabel(r, 'ar'), 'المحاولة 2 من 3');
+  assert.equal(attemptLabel(r, 'en'), t('en', 'fixloop.attempt', { n: 2, max: 3 }), 'the words come from the table, not from here');
+});
+
+test('fixloop: the max in the counter is the loop\'s own, not a literal in the counter', () => {
+  const r = result({ attempts: [{ attempt: 1 }], maxAttempts: 2 });
+  assert.equal(attemptLabel(r, 'en'), 'Attempt 1 of 2');
+  assert.match(stopLabel(r, 'en'), /2 attempts/);
+});
+
+test('fixloop: every stop reason has its own sentence, and Arabic is not English', () => {
+  const samples = {
+    pass: result({ stopped: 'pass', attempts: [{ attempt: 1 }], final: { state: 'pass' } }),
+    max: result({ attempts: [{ attempt: 1 }] }),
+    repeated: result({ stopped: 'repeated', reason: 'the same failure came back: t1' }),
+    budget: result({ stopped: 'budget', reason: 'not enough time left for another attempt' }),
+    inconclusive: result({ stopped: 'inconclusive', reason: 'the check could not measure a failure' }),
+    refused: result({ stopped: 'refused', reason: NO_PROPOSER }),
+    error: result({ stopped: 'error', reason: 'the proposer threw: nope' }),
+  };
+  assert.deepEqual(Object.keys(samples).sort(), [...STOPPED].sort(), 'every closed stop reason is covered here');
+  // `error` keeps the loop's own words, so it is the one reason whose text is not translated: everything a person sees for the
+  // other six comes from the table and must exist in both languages.
+  for (const [name, r] of Object.entries(samples)) {
+    if (name === 'error') continue;
+    const en = stopLabel(r, 'en');
+    const ar = stopLabel(r, 'ar');
+    assert.equal(typeof en, 'string', name);
+    assert.ok(en.trim().length > 0, name);
+    assert.notEqual(ar, en, `${name}: the Arabic line is the English one`);
+    assert.match(ar, /[\u0600-\u06FF]/, `${name}: the Arabic line has no Arabic`);
+  }
+});
+
+test('fixloop: each reason gets its OWN sentence - no two reasons share one', () => {
+  // The mapping, reason by reason: a budget stop drawn with the pass sentence tells a reader the opposite of what happened.
+  const keyOf = { pass: 'fixloop.stopped.pass', max: 'fixloop.stopped.max', repeated: 'fixloop.stopped.repeated', budget: 'fixloop.stopped.budget', inconclusive: 'fixloop.stopped.inconclusive', refused: 'fixloop.refused.noModel' };
+  for (const [reason, key] of Object.entries(keyOf)) {
+    const r = result({ stopped: reason, reason: reason === 'refused' ? NO_PROPOSER : 'whatever the loop said' });
+    for (const lang of LANGS) assert.equal(stopLabel(r, lang), t(lang, key, { max: MAX_ATTEMPTS }), `${lang} ${reason}`);
+  }
+  const en = Object.keys(keyOf).map((reason) => stopLabel(result({ stopped: reason, reason: reason === 'refused' ? NO_PROPOSER : 'x' }), 'en'));
+  assert.equal(new Set(en).size, en.length, `two stop reasons read the same: ${en.join(' / ')}`);
+});
+
+test('fixloop: an unavailable proposer uses its own sentence, any other refusal keeps its reason', () => {
+  assert.equal(stopLabel(result({ stopped: 'refused', reason: NO_PROPOSER }), 'en'), t('en', 'fixloop.refused.noModel'));
+  assert.equal(stopLabel(result({ stopped: 'refused', reason: NO_PROPOSER }), 'ar'), t('ar', 'fixloop.refused.noModel'));
+  assert.equal(stopLabel(result({ stopped: 'refused', reason: 'the patch would delete the only copy' }), 'en'), 'the patch would delete the only copy');
+});
+
+test('fixloop: an error speaks in the loop\'s own words, and an unknown stop reason is an error', () => {
+  assert.equal(stopLabel(result({ stopped: 'error', reason: 'the proposer threw: nope' }), 'en'), 'the proposer threw: nope');
+  assert.throws(() => stopLabel(result({ stopped: 'finished' }), 'en'), /not a stop reason/);
+  assert.throws(() => fixLoopLines(null, 'en'), /a loop result is required/);
+});
+
+test('fixloop: a budget stop after a write that landed does not read as "nothing changed"', () => {
+  const r = result({ attempts: [wrote], stopped: 'budget', reason: 'this attempt took longer than its time limit', final: failed });
+  const lines = fixLoopLines(r, 'en');
+  assert.ok(lines.includes(t('en', 'fixloop.changes.kept')), 'the attempt cap is tested after the write, so the patch is on disk and the reader is told');
+  // And no sentence in the table may claim otherwise: a stop reason is not evidence about the files.
+  const claims = /nothing (?:was )?changed|no (?:files?|changes?)(?: were)? (?:changed|written)|لم يتغير|مفيش حاجة اتغيرت/i;
+  for (const lang of LANGS) {
+    for (const [key, value] of Object.entries(MESSAGES[lang])) {
+      if (!key.startsWith('fixloop.')) continue;
+      assert.equal(claims.test(value), false, `${lang} ${key} claims something about the files: ${value}`);
+    }
+  }
+});
+
+test('fixloop: a run that wrote nothing says nothing about changes', () => {
+  const lines = fixLoopLines(result({ attempts: [{ attempt: 1, state: 'fail' }], stopped: 'repeated' }), 'en');
+  assert.equal(lines.some((l) => l.includes(t('en', 'fixloop.changes.kept'))), false);
+});
+
+test('fixloop: the last check result is what is reported as still failing, and a pass reports none', () => {
+  const lines = fixLoopLines(result({ attempts: [wrote], stopped: 'max', final: failed }), 'en');
+  assert.deepEqual(lines, [
+    'Attempt 1 of 3',
+    t('en', 'fixloop.stopped.max', { max: MAX_ATTEMPTS }),
+    t('en', 'fixloop.stillFailing', { ids: 't1, t2' }),
+    t('en', 'fixloop.changes.kept'),
+  ], 'in order: the attempt, why it stopped, what still fails, what happened to the files');
+  const passed = fixLoopLines(result({ attempts: [{ attempt: 1, state: 'pass' }], stopped: 'pass', final: { state: 'pass' } }), 'en');
+  assert.deepEqual(passed, ['Attempt 1 of 3', t('en', 'fixloop.stopped.pass')]);
+});
+
+test('fixloop: the lines are plain text a chat can show, in both languages', () => {
+  const r = result({ attempts: [wrote], stopped: 'budget', final: failed });
+  const text = fixLoopText(r, 'ar');
+  assert.equal(text.split('\n').length, fixLoopLines(r, 'ar').length);
+  assert.match(text, /المحاولة 1 من 3/);
+  assert.equal(/<[a-z]/i.test(text), false, 'no markup reaches the reader');
+});

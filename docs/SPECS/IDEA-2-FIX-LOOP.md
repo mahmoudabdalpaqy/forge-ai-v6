@@ -1,7 +1,10 @@
 # Idea 2 - the automatic fix loop (spec, for review before any code)
 
-Status: slice 1 BUILT (packages/fixloop: digest.js, loop.js, apply.js; tests in tests/fixloop; mutation table
-scripts/mutations/p7-post10-fixloop.mjs). Slice 2 - the counter in the panel and in chat - is not built.
+Status: slice 1 BUILT and reviewed (packages/fixloop: digest.js, loop.js, apply.js; tests in tests/fixloop; mutation table
+scripts/mutations/p7-post10-fixloop.mjs). Slice 2 BUILT (packages/fixloop/counter.js, the fixloop keys in
+packages/tool-runtime/strings.js, the section in packages/tool-runtime/panel.js, exposed to the page as window.ForgeFixLoop).
+NOT built, and named as a gap: the loop is not called from the page yet - there is no offer-after-a-failed-check and no chat
+bubble wired to it, so "in chat" today means the text producer the chat will draw from, not a drawn bubble.
 Requirement source: main's relay of a research task (2026-12-01 16:47, item 2): "auto test/lint fix loop, max 3 attempts,
 'attempt 2/3' in the UI". No user message names this feature; the user's standing rules that bind it are his own words:
 free only, no paid API, no cloud model (`wamid.HBgMMjAxMTMxNTc5NDYzFQIAEhggQUNENkVGODFFQTRBRDE1MEE5OUUwREI3MjlDREEyMDEA`),
@@ -82,7 +85,21 @@ New string keys, in the same table the panel already uses (plain words, both lan
 - `fixloop.stopped.budget`: `خلص الوقت المخصص للمحاولات` / `the time set aside for attempts ran out`
 - `fixloop.refused.noModel`: `مفيش موديل متاح يقترح إصلاح` / `no model available to propose a fix`
 - `fixloop.stopped.inconclusive`: `مش عارفين نقيس النتيجة، فوقفنا` / `the result could not be measured, so we stopped`
-Drawn through `textContent`, from the table, like every other panel string.
+- `fixloop.title`: `محاولات الإصلاح` / `Fix attempts`
+- `fixloop.stillFailing`: `لسه فاشل: {ids}` / `still failing: {ids}`
+- `fixloop.changes.kept`: `تعديلات آخر محاولة لسه في مكانها` / `the last attempt's changes are still in place`
+Drawn through `textContent`, from the table, like every other panel string. `{max}` in the attempt line and in the `max` stop
+line comes from the loop's own result (`maxAttempts` travels with every result), never from a literal in the counter: a counter
+that hard-codes 3 keeps saying 3 the day the cap changes.
+
+**The line about changes follows the write, not the stop reason.** The per-attempt cap is tested after the patch is applied, so
+an attempt that overran its cap has still written its patch. A budget stop therefore never reads as "nothing changed": when any
+attempt recorded a write, the changes line says the last attempt's changes are still in place, and no sentence in the table may
+claim anything about the files. A test walks every `fixloop.*` string in both languages and fails on that claim.
+
+The counter is a text producer (`fixLoopLines(result, lang)`, `fixLoopText`), not a renderer: the panel sets the lines it is
+handed, and chat can show the same block. `window.ForgeFixLoop` carries it in the tools bundle, so the page reaches it without a
+second bundle or a second script tag.
 
 ### 3.6 Bounds and money
 - Max 3 attempts, hard-coded as the default and clamped to `1..3` whatever the caller passes: a loop that can run ten times
@@ -115,8 +132,21 @@ Drawn through `textContent`, from the table, like every other panel string.
 - `fixloop: the total cap stops with reason budget even when each attempt was short`
 - `fixloop: apply goes through the guarded write path and cannot bypass it`
 - `fixloop: the counter says "attempt 2 of 3" in both languages, through the string table`
+- `fixloop: the max in the counter is the loop's own, not a literal in the counter`
+- `fixloop: every stop reason has its own sentence, and Arabic is not English`
+- `fixloop: each reason gets its OWN sentence - no two reasons share one`
+- `fixloop: an unavailable proposer uses its own sentence, any other refusal keeps its reason`
+- `fixloop: an error speaks in the loop's own words, and an unknown stop reason is an error`
+- `fixloop: a budget stop after a write that landed does not read as "nothing changed"`
+- `fixloop: a run that wrote nothing says nothing about changes`
+- `fixloop: the last check result is what is reported as still failing, and a pass reports none`
+- `fixloop: the lines are plain text a chat can show, in both languages`
+- `the fix loop section draws the lines it was handed, in both languages, as text` (tests/tool-runtime/panel.test.js)
+- `the built bundle the page loads exposes both globals, with the generated table inside` - extended to `ForgeFixLoop`
 ## 6. Mutations (each must be killed by the test above it)
-`judgeCounts` replaced by `exitCode === 0`; the digest compared only
+`judgeCounts` replaced by `exitCode === 0`; the counter drawn from a literal instead of the table; the max in the counter a
+literal three; the budget stop drawn with the pass sentence; a landed write not reported; the still-failing line dropped; the
+no-model refusal losing its sentence; the panel not drawing the lines it was handed; the digest compared only
 with the previous attempt (A, B, A survives); the inconclusive branch merged into fail; the clamp removed; the per-attempt and
 total caps removed; `apply` called directly instead of through the guarded path; the trail write for a patch removed; an
 unavailable proposer reported as error instead of refused; the counter drawn from a literal instead of the table.
@@ -126,6 +156,10 @@ never sees a diff, it receives only a CheckResult, so there is no diff to compar
 (b) Added rows: slow pass turned into a budget stop; attempt that cannot fit the total budget; repeated reason without the
 failing ids; attempt cap not clamped to the total; trail write for a patch removed. (c) The separate "elapsed >= total" check was
 removed as dead code (the before-attempt remaining-time check fires first in every case); the table has one total-cap row.
+
+The table refuses to run on a red baseline: a broken test file makes every mutation look killed, and a run that cannot tell a
+killed mutation from a broken test proves nothing. (Found the hard way: a syntax error in the new counter test turned a 22/23
+run into a false 23/23.)
 
 ## 7. Effort
 Two slices, roughly the size of 9(c): (a) the loop and its digest with a fake checker and a fake proposer; (b) the counter in

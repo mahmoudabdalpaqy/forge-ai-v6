@@ -16,7 +16,9 @@ const targets = [
   { entry: 'packages/brains/browser-entry.js', outfile: 'core/forge-v6-brains.bundle.js', globalName: 'ForgeV6Brains', roots: ['packages/brains', 'packages/contracts'] },
   { entry: 'packages/collab/browser-entry.js', outfile: 'core/forge-v6-collab.bundle.js', globalName: 'ForgeV6Collab', roots: ['packages/collab', 'packages/contracts'] },
   { entry: 'packages/model/browser-entry.js', outfile: 'core/forge-v6-model.bundle.js', globalName: 'ForgeV6Model', roots: ['packages/model'] },
-  { entry: 'packages/tool-runtime/browser-entry.js', outfile: 'core/forge-v6-tools.bundle.js', globalName: 'ForgeV6Tools', roots: ['packages/tool-runtime', 'packages/model'] },
+  // fixloop, quality and planning-ui are roots because the tools bundle now carries the fix loop's counter: a change to the
+  // loop's stop reasons or to the sha256 the digest uses is a change to what the page runs.
+  { entry: 'packages/tool-runtime/browser-entry.js', outfile: 'core/forge-v6-tools.bundle.js', globalName: 'ForgeV6Tools', roots: ['packages/tool-runtime', 'packages/model', 'packages/fixloop', 'packages/quality', 'packages/planning-ui'] },
 ];
 
 /** @type {Record<string, { entry: string, roots: string[], sha256: string }>} */
