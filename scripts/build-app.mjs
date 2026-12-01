@@ -3,11 +3,11 @@
 // file is modified. Two asset classes are copied:
 //   1) every LOCAL asset index.html references (49 refs: 48 classic scripts + style.css)
 //   2) runtime-loaded local deps the scripts name as strings (e.g. vendor/jszip-*.min.js)
-import { execFileSync } from 'node:child_process';
-import { readFileSync, copyFileSync, mkdirSync, existsSync } from 'node:fs';
+import { runBin } from './cli.mjs';
+import { readFileSync, copyFileSync, mkdirSync, existsSync, lstatSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
-execFileSync('npx', ['vite', 'build'], { stdio: 'inherit' });
+runBin('node_modules/vite/bin/vite.js', ['build']);
 
 const dist = 'dist';
 const refs = new Set();
@@ -31,13 +31,24 @@ for (const f of readFileSync('scripts/script-files.txt', 'utf8').split('\n').fil
 // stylesheet (CORS), so strip it for the static artifact.
 const idxPath = path.join(dist, 'index.html');
 let idx = readFileSync(idxPath, 'utf8');
-if (idx.includes('crossorigin')) { idx = idx.replace(/\s+crossorigin(?=[\s>])/g, ''); (await import('node:fs')).writeFileSync(idxPath, idx); console.log('build-app: stripped crossorigin from dist/index.html (file:// stylesheet load)'); }
+if (idx.includes('crossorigin')) { idx = idx.replace(/\s+crossorigin(?=[\s>])/g, ''); writeFileSync(idxPath, idx); console.log('build-app: stripped crossorigin from dist/index.html (file:// stylesheet load)'); }
+// known runtime local deps (loaded by a script string, not named in index.html)
+for (const known of ['vendor/jszip-3.10.1.min.js']) refs.add(known);
+
+const root = realpathSync(process.cwd());
+const distRoot = path.resolve(dist);
 let copied = 0;
 for (const r of refs) {
   if (!existsSync(r)) { console.log(`note: local ref not on disk, skipped (see RUNTIME-DEPS.md): ${r}`); continue; }
-  const dst = path.join(dist, r);
+  // containment: source must resolve INSIDE the repo, destination INSIDE dist
+  const srcReal = realpathSync(r);
+  if (!(srcReal === root || srcReal.startsWith(root + path.sep))) { console.log(`build-app: refused source outside repo: ${r}`); process.exitCode = 1; continue; }
+  if (lstatSync(r).isSymbolicLink()) { console.log(`build-app: refused symlinked source: ${r}`); process.exitCode = 1; continue; }
+  const dst = path.resolve(distRoot, r);
+  if (!dst.startsWith(distRoot + path.sep)) { console.log(`build-app: refused destination outside dist: ${r}`); process.exitCode = 1; continue; }
   mkdirSync(path.dirname(dst), { recursive: true });
   copyFileSync(r, dst);
   copied++;
 }
+if (process.exitCode) { console.error('build-app: FAIL (unsafe refs refused above)'); process.exit(process.exitCode); }
 console.log(`build-app: copied ${copied} runtime asset(s) into dist`);

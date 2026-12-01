@@ -1,17 +1,24 @@
-// P0 local CI: syntax, lint, unit tests, build — sequential, exit-code honest. No network beyond npm ci.
-import { execFileSync } from 'node:child_process';
+// P0 local CI: syntax, lint, unit tests, build, artifact check — sequential,
+// exit-code honest. No network beyond npm ci. Cross-platform: npm is invoked as
+// `node npm-cli.js` (see scripts/cli.mjs), never through a .cmd or a shell.
+import { runNpm } from './cli.mjs';
 const steps = [
-  ['clean-install', ['npm', ['ci', '--no-audit', '--no-fund']]],
-  ['check:syntax', ['npm', ['run', 'check:syntax']]],
-  ['lint',         ['npm', ['run', 'lint']]],
-  ['unit-tests',   ['npm', ['test']]],
-  ['build',        ['npm', ['run', 'build']]],
-  ['check:dist',   ['npm', ['run', 'check:dist']]],
+  ['clean-install', ['ci', '--no-audit', '--no-fund']],
+  ['check:syntax', ['run', 'check:syntax']],
+  ['lint',         ['run', 'lint']],
+  ['unit-tests',   ['test']],
+  ['build',        ['run', 'build']],
+  ['check:dist',   ['run', 'check:dist']],
 ];
-for (const [name, [cmd, args]] of steps) {
+for (const [name, args] of steps) {
   const t0 = Date.now();
-  try { execFileSync(cmd, args, { stdio: 'inherit' }); console.log(`CI ${name}: PASS (${Date.now()-t0}ms)`);
-  if (name === 'build') console.log('CI note: build = vite toolchain proof + copy of the classic scripts + style.css into dist; check:dist asserts every local asset dist/index.html references is present.'); }
-  catch (e) { console.error(`CI ${name}: FAIL (exit ${e.status})`); process.exit(1); }
+  try {
+    runNpm(args);
+    console.log(`CI ${name}: PASS (${Date.now()-t0}ms)`);
+    if (name === 'build') console.log('CI note: build = vite toolchain proof + classic scripts + style.css + runtime local deps copied into dist; check:dist gates completeness.');
+  } catch (e) {
+    console.error(`CI ${name}: FAIL (exit ${e.status === undefined ? 'no-process' : e.status})`);
+    process.exit(1);
+  }
 }
 console.log('CI: all steps passed');

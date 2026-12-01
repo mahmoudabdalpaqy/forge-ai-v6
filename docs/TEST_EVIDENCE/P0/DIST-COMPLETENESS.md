@@ -42,3 +42,28 @@ and check-dist asserts they exist.
 
 LIMITS: static presence check + one headless Chromium run. Not a cross-browser matrix, not
 user interaction flows, not offline app readiness (CDN deps below), not the Windows path.
+
+## Round-5 follow-up: no-cloud smoke policy + copy containment
+
+SMOKE NO-NETWORK POLICY (recorded): the smoke runs headless Chrome with
+`--host-resolver-rules="MAP * ~NOTFOUND"` so no hostname resolves, and it injects a
+PerformanceObserver that records any http(s) resource request. Latest run on the built dist:
+remoteRequests = [], 3 stylesheets, 274 elements, `#app` present, UI text rendered, and the
+only resource error is `vendor/monaco/vs/loader.js` (Monaco deliberately excluded).
+So the artifact boots with the network fully blocked; nothing in the smoke reaches the internet.
+
+LABEL (mandatory): this artifact is a V5 BASELINE DIAGNOSTIC. The V5 onboarding modal shown at
+startup still advertises cloud provider keys and CDN fallbacks. That is V5 behavior preserved
+under ADR-005, NOT V6 local-only readiness; cloud KINDS removal is P7 through the gate.
+
+COPY CONTAINMENT (reviewer path-traversal probe, reproduced and fixed): build-app now
+realpath-resolves every source and refuses (a) sources outside the repo, (b) symlinked
+sources, (c) destinations outside dist, exiting 1. Reproduced the reviewer probe
+(`href="../outside-probe.css"` with the file outside the repo): build-app prints
+"refused source outside repo", exits 1, and writes nothing at the repo root or in dist.
+Clean build afterwards: exit 0, check:dist PASS.
+
+CROSS-PLATFORM CLI (reviewer W1): scripts/cli.mjs resolves npm as `node <npm-cli.js>`
+(npm_execpath, then node-adjacent candidates) and runs project bins (tsc, eslint, vite) as
+`node node_modules/<pkg>/bin/...` — no npx, no .cmd, no shell. ci.mjs, lint-check.mjs and
+build-app.mjs all route through it.

@@ -21,5 +21,5 @@ What the built dist loads at runtime, and what is local vs remote. Source: index
 
 ## Verification status
 - `check:dist` (CI step): static - every local ref and runtime-named local dep present, no absolute paths.
-- Headless Chrome smoke from dist: executed once - UI renders, only the expected Monaco error.
+- Headless Chrome smoke from dist: executed with the network fully blocked (host resolver maps every name to NOTFOUND; 0 http(s) requests observed) - UI renders, only the expected Monaco error. LABEL: baseline diagnostic, not V6 local-only readiness (V5 modal promotes cloud keys; removal P7).
 - NOT verified: offline operation (remote deps above), full browser matrix, Windows.

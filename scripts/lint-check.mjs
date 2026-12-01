@@ -6,6 +6,7 @@
 // Finding keys are portable: path.relative + forward slashes (B1 fix), so the
 // gate works on Windows and in any folder name.
 import { execFileSync } from 'node:child_process';
+import { NODE } from './cli.mjs';
 import { readFileSync } from 'node:fs';
 import { relKey, findingKey } from './lint-lib.mjs';
 
@@ -22,9 +23,9 @@ function gate(name, cmd, args, baselinePath, parse) {
   console.log(`[${name}] findings: ${current.length} total, ${baseline.size} baselined, ${fresh.length} new, ${fixed.length} fixed`);
   if (fresh.length) { console.error(`NEW ${name} FINDINGS (fail):`); fresh.slice(0, 20).forEach(l => console.error('  ' + l)); fail = 1; }
 }
-gate('tsc', 'npx', ['tsc', '--noEmit'], 'scripts/lint-baseline.txt',
+gate('tsc', NODE, ['node_modules/typescript/bin/tsc', '--noEmit'], 'scripts/lint-baseline.txt',
   o => o.split('\n').filter(l => l.includes('error TS')).sort());
-gate('eslint', 'npx', ['eslint', '.', '--format', 'json'], 'scripts/eslint-baseline.txt', o => {
+gate('eslint', NODE, ['node_modules/eslint/bin/eslint.js', '.', '--format', 'json'], 'scripts/eslint-baseline.txt', o => {
   try {
     const data = JSON.parse(o.slice(o.indexOf('[')));
     const lines = [];
