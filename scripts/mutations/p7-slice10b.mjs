@@ -29,7 +29,7 @@ const M = [
   ['a thrown failure is not classed as a tool failure', GR, "|| deniedHere() ? 'E_TOOL_EGRESS_DENIED' : 'E_TOOL_FAILED',", "|| deniedHere() ? 'E_TOOL_EGRESS_DENIED' : 'E_MODEL_FAILED',"],
   ['an unrecognised mode opens the network at the fetch', EG, "const mode = requested === 'fallback-online' || requested === 'online-only' ? requested : 'local-only';", "const mode = requested || 'local-only';"],
   ['an unrecognised mode opens the network at the guarded run', GR, "const mode = NETWORK_MODES.includes(i.mode) ? i.mode : 'local-only';", "const mode = i.mode || 'local-only';"],
-  ['the previous registry fetch is not restored', GR, "      if (configured) tools.configure({ fetch: previous });", "      /* left installed */"],
+  ['the registry fetch is not restored to the baseline', GR, "if (configured) tools.configure({ fetch: baselineFetch });", '/* left installed */'],
   ['a swallowed refusal counts as success', GR, "if (deniedHere() && !(result && result.ok === false)) {", 'if (false) {'],
   ['guarded runs are no longer serialised', GR, "      return serial(() => runOnce(id, args, ctx)).then((outcome) => {", "      return Promise.resolve(runOnce(id, args, ctx)).then((outcome) => {"],
   ['a redirect off the record is handed to the tool', EG, "if (landed && landed !== host && !hosts.includes(landed)) {", 'if (false) {'],

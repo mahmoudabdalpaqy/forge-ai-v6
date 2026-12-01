@@ -174,18 +174,22 @@ test('part 2 r1b: after a timeout the guard is held, and it releases only when t
   assert.equal(after.ok, true, 'once the abandoned run settles the guard is free again');
 });
 
-test('part 2 r1b: an abandoned run settling late does not put a dead fetch back on the registry', async () => {
+test('part 2 r1c: after overlapping calls, the registry fetch is exactly what it was before any run', async () => {
+  // The reviewer's ordering case: two calls both start before the first times out, so a per-run "previous" would hand the second
+  // run a dead fetch. The baseline restore is what makes the order irrelevant.
   const ctx = page({ [FLAG]: 'on', 'forge.model.mode': 'fallback-online' });
+  const original = ctx.Forge.tools.configure({}).fetch;
   let release;
   const gate = new Promise((r) => { release = r; });
   ctx.Forge.tools.register({ id: 'synth.slow', group: 'x', tier: 'browser', risk: 'read', title: 't', desc: 'd', args: {}, keywords: [], run: async () => { await gate; return { ok: true }; } });
+  ctx.Forge.tools.register({ id: 'synth.quick', group: 'x', tier: 'browser', risk: 'read', title: 't', desc: 'd', args: {}, keywords: [], run: async () => ({ ok: true }) });
   const rec = (id) => ({ id, egress: { needs: false, hosts: [] }, risk: 'read', capabilities: [] });
-  const api = installToolRuntime({ Forge: ctx.Forge, store: ctx.localStorage, records: [...TOOL_RECORDS, rec('synth.slow')], fetchImpl: async () => ({ ok: true }), timeoutMs: 25 });
-  await api.run('synth.slow', {});
-  // Something else installs a fetch while the abandoned run is still out.
-  const pageFetch = async () => ({ ok: true, page: true });
-  ctx.Forge.tools.configure({ fetch: pageFetch });
+  const api = installToolRuntime({ Forge: ctx.Forge, store: ctx.localStorage, records: [...TOOL_RECORDS, rec('synth.slow'), rec('synth.quick')], fetchImpl: async () => ({ ok: true }), timeoutMs: 25 });
+  const first = api.run('synth.slow', {});
+  const second = api.run('synth.quick', {});
+  assert.equal((await first).code, 'E_TOOL_TIMEOUT');
   release();
+  await second.catch(() => {});
   await new Promise((r) => setTimeout(r, 20));
-  assert.equal(ctx.Forge.tools.configure({}).fetch, pageFetch, 'the abandoned run leaves the newer fetch alone');
+  assert.equal(ctx.Forge.tools.configure({}).fetch, original, 'nothing is left installed once everything settles');
 });

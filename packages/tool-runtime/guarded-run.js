@@ -26,6 +26,11 @@ export function createGuardedTools(input) {
   const mode = NETWORK_MODES.includes(i.mode) ? i.mode : 'local-only';
   const log = Array.isArray(i.log) ? i.log : [];
   const timeoutMs = Number.isFinite(Number(i.timeoutMs)) && Number(i.timeoutMs) > 0 ? Number(i.timeoutMs) : DEFAULT_RUN_TIMEOUT_MS;
+  // The fetch the registry had BEFORE any guarded run: the one thing every run restores to. Restoring a per-run "previous" is
+  // not ordering-proof - two calls that both start before the first times out hand each other a dead fetch - so the baseline is
+  // captured once, here, and the registry is exactly what V5 made whenever nothing is running.
+  const configured = typeof tools.configure === 'function';
+  const baselineFetch = configured ? (tools.configure({}) || {}).fetch : undefined;
   // How deep we are inside a tool that is already running through this guard. A tool whose own code calls Forge.tools.run
   // must not queue behind itself: at depth > 0 the call runs inline, and only top-level calls take the chain.
   let depth = 0;
@@ -70,13 +75,7 @@ export function createGuardedTools(input) {
     // V5 tools take their fetch from the registry's configured context (`Forge.tools.configure`), not from a per-call
     // argument, so the wrapped fetch is installed there for this call - and the previous one is put back afterwards, or the
     // next direct registry call would be judged by this tool's record.
-    const configured = typeof tools.configure === 'function';
-    let previous;
-    if (configured) {
-      const current = tools.configure({}) || {};
-      previous = current.fetch;
-      tools.configure({ fetch: toolFetch });
-    }
+    if (configured) tools.configure({ fetch: toolFetch });
     depth += 1;
     try {
       const result = await tools.run(id, args || {}, callCtx);
@@ -100,12 +99,8 @@ export function createGuardedTools(input) {
     } finally {
       depth -= 1;
       if (depth === 0) stuck = false;
-      // Identity-checked restore: the abandoned run may settle AFTER a later run installed its own fetch, and putting `previous`
-      // back then would leave the registry holding a dead fetch (and the next health() under the wrong record).
-      if (configured) {
-        const current = (tools.configure({}) || {}).fetch;
-        if (current === toolFetch) tools.configure({ fetch: previous });
-      }
+      // Always the baseline, never a per-run previous: whichever run finishes last, the registry ends where V5 left it.
+      if (configured) tools.configure({ fetch: baselineFetch });
     }
   }
 
