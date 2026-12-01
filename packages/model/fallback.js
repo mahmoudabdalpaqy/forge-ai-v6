@@ -5,7 +5,7 @@
 // What this does NOT prove: that the online provider is reachable, honest or free (slice 9b), or that the daemon is honest
 // (M7). The gateway itself is unchanged and still has no cloud branch: the fallback lives here, around it.
 
-import { refused } from './contract.js';
+import { refused, unavailable } from './contract.js';
 
 /** The three modes. `local-only` is today's behaviour; `fallback-online` is what the user asked for. */
 export const MODES = Object.freeze(['local-only', 'fallback-online', 'online-only']);
@@ -128,19 +128,37 @@ export function createFallback(input) {
   /**
    * One online attempt. No provider configured is a refusal, never a silent no-op; the caller's own result is returned
    * untouched when nothing online can be tried.
-   * @param {any} call
+   * @param {any} onlineCall
    * @param {any[]} localTrail
    * @param {string|null} cause
    */
-  async function goOnline(call, localTrail, cause) {
-    const provider = onlineOnce();
+  async function goOnline(onlineCall, localTrail, cause) {
+    let provider = null;
+    try {
+      provider = onlineOnce();
+    } catch (err) {
+      const name = String((err && /** @type {any} */ (err).name) || 'Error');
+      return unavailable('E_ONLINE_UNAVAILABLE',
+        `the online provider could not be set up (${name}); nothing was sent`,
+        { attempts: localTrail, localStopped: cause, via: { where: 'online', provider: null, model: null } });
+    }
     if (!provider || typeof provider.invoke !== 'function') {
       return refused('E_CLOUD_DISABLED',
         'online fallback is on but no online provider is configured, so nothing was sent; this is not a local failure',
         { attempts: localTrail, localStopped: cause, via: { where: 'online', provider: null, model: null } });
     }
     state.onlineCalls += 1;
-    const result = await provider.invoke(call);
+    let result;
+    try {
+      result = await provider.invoke(onlineCall);
+    } catch (err) {
+      // A provider that throws is an online failure with both attempts on the record - never an unhandled rejection, and
+      // never a reason that echoes what the provider sent back.
+      const name = String((err && /** @type {any} */ (err).name) || 'Error');
+      return unavailable('E_ONLINE_UNAVAILABLE',
+        `the online provider failed while answering (${name}); nothing was retried`,
+        { attempts: localTrail, localStopped: cause, via: { where: 'online', provider: provider.provider || null, model: null } });
+    }
     const r = result || {};
     const trail = [...localTrail, ...(Array.isArray(r.attempts) ? r.attempts : [])];
     // Both attempts, in order, on one result: a local stop followed by an online failure must never read as a plain local
@@ -149,7 +167,8 @@ export function createFallback(input) {
       ...r,
       attempts: trail,
       localStopped: cause,
-      via: { where: 'online', provider: r.provider || provider.provider || null, model: r.servedModelId || r.model || provider.model || null },
+      // via.model names what actually answered: a served model id, never the configured one.
+      via: { where: 'online', provider: r.provider || provider.provider || null, model: typeof r.servedModelId === 'string' && r.servedModelId ? r.servedModelId : null },
     });
   }
 
@@ -170,6 +189,11 @@ export function createFallback(input) {
     }
 
     // fallback-online
+    if (state.downSince !== null && !healthProbe && now() - state.downSince >= probeIntervalMs) {
+      // No probe was injected: the down state expires on the same interval instead of lasting the session, so the local
+      // model is retried on a timer rather than abandoned (design review 3, F1b).
+      state.downSince = null;
+    }
     if (state.downSince !== null) {
       const due = state.lastProbeAt === null || now() - state.lastProbeAt >= probeIntervalMs;
       if (healthProbe && due) {
@@ -192,8 +216,34 @@ export function createFallback(input) {
     const local = await gateway.invoke(call);
     const verdict = classifyLocalResult(local);
     if (!verdict.fallback) return local;
+    // Falling back is only possible when an online side exists. With none configured the local result is returned with a
+    // reason saying why nothing else happened, and the endpoint is NOT marked down: marking it down would disable the only
+    // working path for the rest of the session (design review 3, F1a).
+    const localTrail = Array.isArray(local && local.attempts) ? local.attempts : [];
+    let provider = null;
+    let setupError = null;
+    try {
+      provider = onlineOnce();
+    } catch (err) {
+      // A factory that throws is an online failure, not an absent provider: it gets its own contract result with both
+      // attempts on the record instead of being folded into "nothing configured" (design review 3, F2).
+      setupError = err;
+    }
+    if (setupError) {
+      const name = String((setupError && /** @type {any} */ (setupError).name) || 'Error');
+      return unavailable('E_ONLINE_UNAVAILABLE',
+        `the online provider could not be set up (${name}); nothing was sent`,
+        { attempts: localTrail, localStopped: verdict.cause, via: { where: 'online', provider: null, model: null } });
+    }
+    if (!provider || typeof provider.invoke !== 'function') {
+      return Object.freeze({
+        ...local,
+        reason: `${local.reason}; online fallback is on but no online provider is configured, so nothing else was tried`,
+        fallbackUnavailable: 'no provider configured',
+      });
+    }
     state.downSince = now();
-    return goOnline(call, Array.isArray(local && local.attempts) ? local.attempts : [], verdict.cause);
+    return goOnline(call, localTrail, verdict.cause);
   }
 
   return Object.freeze({

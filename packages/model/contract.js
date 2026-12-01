@@ -12,8 +12,9 @@ export const STATES = Object.freeze(['served', 'refused', 'unavailable', 'unveri
  */
 export const CODES = Object.freeze({
   refused: Object.freeze(['E_NO_LOCAL_MODEL', 'E_NON_LOOPBACK', 'E_REDIRECT', 'E_PROXY', 'E_BAD_URL', 'E_CLOUD_DISABLED',
-    'E_CONTEXT_BUDGET', 'E_MODEL_MISMATCH', 'E_CANCELLED', 'E_EGRESS_DENIED', 'E_CAPABILITY_REQUIRED']),
-  unavailable: Object.freeze(['E_DAEMON_UNREACHABLE', 'E_HEALTH_FAILED', 'E_CORS', 'E_STREAM_TIMEOUT']),
+    'E_CONTEXT_BUDGET', 'E_MODEL_MISMATCH', 'E_CANCELLED', 'E_EGRESS_DENIED', 'E_CAPABILITY_REQUIRED',
+    'E_ONLINE_HOST_REFUSED']),
+  unavailable: Object.freeze(['E_DAEMON_UNREACHABLE', 'E_HEALTH_FAILED', 'E_CORS', 'E_STREAM_TIMEOUT', 'E_ONLINE_UNAVAILABLE']),
   unverified: Object.freeze(['E_EMPTY_ANSWER', 'E_TRUNCATED', 'E_NO_MODEL_ID', 'E_NO_USAGE', 'E_CAPABILITY_UNVERIFIED']),
 });
 

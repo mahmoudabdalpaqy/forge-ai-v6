@@ -1,6 +1,6 @@
 # P7 online fallback - design note (r3, after review 1)
 
-Status: DRAFT for re-read. NOTHING IS BUILT. Both of his messages are read from the observation record (ids in
+Status: accepted (r3) with F1/F2 applied; slices 9a and 9b are built against it, 9c remains (port wiring, rendered badge, mode-scoped rewording). Both of his messages are read from the observation record (ids in
 ADR-P7-09); visibility and provider are decided by his 15:43 delegation; money is not delegated.
 Review 1 required four changes (R1 trigger keying, R2 dead-endpoint retry, R3 online identity, R4 notice truthfulness);
 this revision applies them, and every claim about what the wrapper sees is measured, not assumed: the reviewer's probe was
@@ -86,11 +86,20 @@ Decided, as recommended: session-sticky "local is down" state, in memory only.
   deadline before every answer.
 - A read-only health probe (`adapter.health`, never a chat) runs before the first call after 60 seconds, and at most once
   per 60 seconds while the endpoint is down. On success the endpoint returns to service and the next call tries local first
-  again, so a daemon he starts mid-session is picked up without a reload.
+  again, so a daemon he starts mid-session is picked up without a reload. In short: the first call after the stop is probed
+  immediately, then at most once per interval.
+- With no health probe injected, the down state expires after the same interval instead of lasting the session, so local is
+  retried on a timer rather than abandoned (design review 3, F1b).
+- When no online provider is configured, a local stop marks nothing down and returns the local result with the reason
+  "no online provider is configured": marking it down would disable the only path that works (design review 3, F1a).
 - The state is per endpoint and never persisted: a reload tries local first, once.
 - When the local attempt is skipped because the endpoint is marked down, the result records it in the trail as
   "local skipped: down since HH:MM", so a fallback caused by a skip is distinguishable from a fresh failure.
 - Settings show it plainly: "local: down since 15:41 - online in use", so the state is visible, not a hidden cache.
+- An online side that throws - the factory or the provider call - is caught and returned as `E_ONLINE_UNAVAILABLE` with both
+  attempts on the record and a reason naming only the failure class, never what the provider sent back (review 3, F2).
+- `via.model` is the provider's own served model id or null: an online answer that names no model is `E_NO_MODEL_ID`, so the
+  badge can never claim a model the provider did not name (review 3, note).
 
 ## 3. The online call does not inherit the local model's identity (review 1, R3)
 - The online request is planned against the ONLINE profile: its own context window and output cap, resolved from the
@@ -196,7 +205,7 @@ here, so the P7 doc gate keeps rejecting any code the table does not yet hold.
 ## 10. Order of work after this re-read
 - 9a: `fallback.js` with the ordered rule and the pins in section 1, the mode switch, the local-down state, and the
   fallback-off inertness proof (mutation-proven).
-- 9b: `online-transport.js` (allowlist of the configured provider host, redirects refused, deny-all variant), the online
+- 9b: `online-transport.js` (the fixed provider host set, redirects refused, deny-all variant), the online
   profile and identity rules, `via`, the badge, the notice, `ONLINE_UNAVAILABLE` with its explain entry, all exercised
   against a local stub of the provider API - never against the real provider, and never with his key.
 - 9c: the fallback-on corpus, the P4 pin's mode clause, and the mode-scoped rewording of every document listed in ADR-P7-09.

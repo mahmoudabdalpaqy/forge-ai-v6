@@ -178,11 +178,57 @@ test('fallback: online-only skips the local attempt entirely and says so, and no
   const r2 = await bare.invoke({ messages: [] });
   assert.equal(r2.state, 'served', 'with no online factory and a working local model, nothing changes');
 
-  const noProvider = createFallback({ gateway: gatewayReturning(SHAPES['nothing listening']), store: memStore('fallback-online') });
+  // No provider configured: the local result is returned with a reason saying why nothing else happened, and the endpoint
+  // is NOT marked down - otherwise the only working path would be disabled for the rest of the session (review 3, F1a).
+  const noProviderGateway = gatewayReturning(SHAPES['nothing listening']);
+  const noProvider = createFallback({ gateway: noProviderGateway, store: memStore('fallback-online') });
   const r3 = await noProvider.invoke({ messages: [] });
-  assert.equal(r3.state, 'refused');
-  assert.equal(r3.code, 'E_CLOUD_DISABLED', 'no provider configured is a named refusal, not a silent no-op');
-  assert.match(r3.reason, /not a local failure/);
+  assert.equal(r3.code, 'E_NO_LOCAL_MODEL', 'the local failure is still the truth that is reported');
+  assert.match(r3.reason, /no online provider is configured/, 'and the reason says why nothing else was tried');
+  assert.equal(noProvider.state().downSince, null, 'nothing can fall back, so nothing is marked down');
+  for (let i = 0; i < 5; i += 1) await noProvider.invoke({ messages: [] });
+  assert.equal(noProviderGateway.calls.length, 6, 'six calls, six local attempts: local is never abandoned without an online side');
+});
+
+test('fallback: a throwing online provider is a contract result with both trails, not a rejection (review 3, F2a)', async () => {
+  const localStop = SHAPES['nothing listening'];
+  const throwingProvider = { provider: 'gemini', invoke: async () => { throw new TypeError('Failed to fetch'); } };
+  const fb = createFallback({ gateway: gatewayReturning(localStop), store: memStore('fallback-online'), onlineFactory: () => throwingProvider });
+  const r = await fb.invoke({ messages: [] });
+  assert.equal(r.state, 'unavailable');
+  assert.equal(r.code, 'E_ONLINE_UNAVAILABLE');
+  assert.match(r.reason, /TypeError/, 'the failure class is named');
+  assert.doesNotMatch(r.reason, /Failed to fetch/, 'the provider message is not echoed');
+  assert.equal(r.attempts.length, 1, 'the local attempt is on the record');
+  assert.equal(r.localStopped, 'E_DAEMON_UNREACHABLE');
+  assert.equal(r.via.provider, 'gemini');
+});
+
+test('fallback: a throwing online factory is a contract result, not a rejection and not "nothing configured" (review 3, F2b)', async () => {
+  const throwingFactory = createFallback({ gateway: gatewayReturning(SHAPES['nothing listening']), store: memStore('fallback-online'), onlineFactory: () => { throw new Error('no key store'); } });
+  const r2 = await throwingFactory.invoke({ messages: [] });
+  assert.equal(r2.state, 'unavailable');
+  assert.equal(r2.code, 'E_ONLINE_UNAVAILABLE');
+  assert.match(r2.reason, /could not be set up/);
+  assert.doesNotMatch(r2.reason, /no key store/, 'the factory message is not echoed');
+  assert.equal(r2.localStopped, 'E_DAEMON_UNREACHABLE');
+  assert.equal(r2.fallbackUnavailable, undefined, 'this is a failure to set up, not an absent provider');
+});
+
+test('fallback: with no health probe injected, a marked-down endpoint is retried after the interval (review 3, F1b)', async () => {
+  let now = 1000;
+  const gateway = gatewayReturning(SHAPES['nothing listening']);
+  const online = onlineStub();
+  const fb = createFallback({ gateway, store: memStore('fallback-online'), onlineFactory: () => online, now: () => now, probeIntervalMs: 60000 });
+  await fb.invoke({ messages: [] });
+  assert.equal(gateway.calls.length, 1);
+  assert.notEqual(fb.state().downSince, null, 'the endpoint is marked down after the stop');
+  now += 30000;
+  await fb.invoke({ messages: [] });
+  assert.equal(gateway.calls.length, 1, 'inside the interval it is still skipped');
+  now += 30001;
+  await fb.invoke({ messages: [] });
+  assert.equal(gateway.calls.length, 2, 'past the interval with no probe, local is retried on a timer');
 });
 
 test('fallback: when online fails too, both attempts are on one result, in order, and it is not a plain local failure', async () => {

@@ -330,3 +330,31 @@ first attempt at this mutation was dead code and was rewritten rather than count
 unrecognised code falling back, the `via` marker dropped, and `online-only` still running the local attempt.
 Limits: no online transport yet, so every online answer in these tests comes from a stub; the gateway's own behaviour is
 unchanged; and the pins for the online path (fixed provider host set, deny-all, notice, `ONLINE_UNAVAILABLE`) are slice 9b.
+
+## P7 slice 9b
+The online path (ADR-P7-09): `packages/model/online-transport.js`, `packages/model/online-adapters.js`,
+`packages/model/notice.js`, and two new codes in the closed table - `E_ONLINE_HOST_REFUSED` (refused) and
+`E_ONLINE_UNAVAILABLE` (unavailable) - taking it from 20 to 22, each with its plain sentence and its category in
+`packages/model/explain.js` (the exact-coverage test there makes a code without one a build failure; the online code gets
+its own category, `online`, so an online failure never reads as a local daemon problem).
+The host set is FIXED in code: `ONLINE_PROVIDER_HOSTS = ['generativelanguage.googleapis.com']`, frozen, and the configured
+base URL must match it - https only, no userinfo, no port other than 443 - with `E_ONLINE_HOST_REFUSED` before any socket
+opens, the same shape as the local literal-loopback refusal. A configured host cannot widen it, and a suffix trick
+(`generativelanguage.googleapis.com.evil.test`) is a different host. The transport refuses a redirect, omits credentials, and
+ships its own deny-all so the online path is testable with no network, no key and no quota.
+The Gemini adapter (his existing free path) builds the request, carries the key in the `x-goog-api-key` header and nowhere
+else, and maps every outcome to a contract result: no key is `refused` `E_CLOUD_DISABLED` with a reason, an exhausted free
+quota (429) is `unavailable` `E_ONLINE_UNAVAILABLE` saying the quota is exhausted with no retry and no upgrade, another error
+status is the same code with the status, an empty answer is `unverified` `E_EMPTY_ANSWER`, and a served answer carries the
+provider, the model and the usage.
+The notice (`buildFallbackNotice`) names the real cause on its first line - a CORS block says the page was blocked, not that
+the daemon is down - then says exactly what leaves the machine (the whole conversation, including the contents and paths of
+files the task has read, plus the request), what does not (keys, credentials, anything outside the conversation), and the
+free-tier data-use line. `badgeLabel` names provider and model for the badge.
+Tests: `tests/model/online-path.test.js`, 8 tests, every online answer produced by a loopback stub of the provider API - no
+test touches the real provider and no test uses a real key. Mutation table 8 run, 8 killed: the host check skipped, https
+dropped, a redirect followed, the key moved into the URL, a missing key not refused, an exhausted quota not named, the
+free-tier line dropped, and the notice always blaming a downed daemon.
+Limits: the port does not yet choose the fallback modes (it still installs the gateway only) and the badge is a string plus a
+`model:fallback`-shaped result, not a rendered element - both are slice 9c, with the mode-scoped rewording of the remaining
+documents.

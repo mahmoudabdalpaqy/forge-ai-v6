@@ -154,8 +154,8 @@ cannot-defend set (M7 only), and `PLANNED.P7` must be empty at the phase close, 
 
 ## The code table (R2) - one list, every code named anywhere in the P7 docs
 `refused`: `E_NO_LOCAL_MODEL`, `E_NON_LOOPBACK`, `E_REDIRECT`, `E_PROXY`, `E_BAD_URL`, `E_CLOUD_DISABLED`,
-`E_CONTEXT_BUDGET`, `E_MODEL_MISMATCH`, `E_CANCELLED`, `E_EGRESS_DENIED`, `E_CAPABILITY_REQUIRED`.
-`unavailable`: `E_DAEMON_UNREACHABLE`, `E_HEALTH_FAILED`, `E_CORS`, `E_STREAM_TIMEOUT`.
+`E_CONTEXT_BUDGET`, `E_MODEL_MISMATCH`, `E_CANCELLED`, `E_EGRESS_DENIED`, `E_CAPABILITY_REQUIRED`, `E_ONLINE_HOST_REFUSED`.
+`unavailable`: `E_DAEMON_UNREACHABLE`, `E_HEALTH_FAILED`, `E_CORS`, `E_STREAM_TIMEOUT`, `E_ONLINE_UNAVAILABLE`.
 `unverified`: `E_EMPTY_ANSWER`, `E_TRUNCATED`, `E_NO_MODEL_ID`, `E_NO_USAGE`, `E_CAPABILITY_UNVERIFIED`.
 Every non-served result carries exactly one code; `unavailable` carries one too. A code outside this table cannot be
 constructed, and the doc scan in slice 1 fails when a P7 document names a code the table does not hold.

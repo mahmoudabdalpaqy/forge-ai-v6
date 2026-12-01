@@ -7,3 +7,5 @@ export { resolveProfile, estimateTokens, planChatRequest, checkTruncation, check
 export { STATES, CODES, ALL_CODES, stateOfCode, served, refused, unavailable, unverified, isResult } from './contract.js';
 export { explainCode, explainAttempt, EXPLANATIONS, COPY_CATEGORIES } from './explain.js';
 export { createFallback, classifyLocalResult, readMode, MODES, MODE_KEY, SECURITY_REFUSALS, LOCAL_STOPPED } from './fallback.js';
+export { createOnlineTransport, createOnlineDenyAll, classifyOnlineUrl, ONLINE_PROVIDER_HOSTS } from './online-transport.js';
+export { createGeminiAdapter, DEFAULT_ONLINE_MODEL, DEFAULT_ONLINE_BASE } from './online-adapters.js';

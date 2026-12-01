@@ -35,9 +35,11 @@ test('explain: a redirect is this runtime refusing, not a network failure and no
   assert.doesNotMatch(e.text, DAEMON_WORDS);
 });
 
-test('explain: only the four unavailable codes read as the daemon side, and CORS says the daemon may be running', () => {
+test('explain: only the four local unavailable codes read as the daemon side, and CORS says the daemon may be running', () => {
   const daemon = ALL_CODES.filter((c) => explainCode(c).category === 'daemon');
-  assert.deepEqual(daemon.sort(), [...CODES.unavailable].sort());
+  const localUnavailable = CODES.unavailable.filter((c) => c !== 'E_ONLINE_UNAVAILABLE');
+  assert.deepEqual(daemon.sort(), [...localUnavailable].sort());
+  assert.equal(explainCode('E_ONLINE_UNAVAILABLE').category, 'online', 'an online failure is not a local daemon problem');
   assert.match(explainCode('E_CORS').text, /may be running/i, 'CORS is a page-side block, not proof the daemon is down');
   assert.equal(explainCode('E_STREAM_TIMEOUT').category, 'daemon');
 });

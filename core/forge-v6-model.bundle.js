@@ -25,22 +25,29 @@ var ForgeV6Model = (() => {
     CODES: () => CODES,
     COPY_CATEGORIES: () => COPY_CATEGORIES,
     DEFAULT_ENDPOINTS: () => DEFAULT_ENDPOINTS,
+    DEFAULT_ONLINE_BASE: () => DEFAULT_ONLINE_BASE,
+    DEFAULT_ONLINE_MODEL: () => DEFAULT_ONLINE_MODEL,
     DEFAULT_TIMEOUT_MS: () => DEFAULT_TIMEOUT_MS,
     EXPLANATIONS: () => EXPLANATIONS,
     LOCAL_KINDS: () => LOCAL_KINDS,
     LOCAL_STOPPED: () => LOCAL_STOPPED,
     MODES: () => MODES,
     MODE_KEY: () => MODE_KEY,
+    ONLINE_PROVIDER_HOSTS: () => ONLINE_PROVIDER_HOSTS,
     SECURITY_REFUSALS: () => SECURITY_REFUSALS,
     STATES: () => STATES,
     checkModelIdentity: () => checkModelIdentity,
     checkTruncation: () => checkTruncation,
     classifyLocalResult: () => classifyLocalResult,
+    classifyOnlineUrl: () => classifyOnlineUrl,
     createBrowserTransport: () => createBrowserTransport,
     createFallback: () => createFallback,
     createGateway: () => createGateway,
+    createGeminiAdapter: () => createGeminiAdapter,
     createLmStudioAdapter: () => createLmStudioAdapter,
     createOllamaAdapter: () => createOllamaAdapter,
+    createOnlineDenyAll: () => createOnlineDenyAll,
+    createOnlineTransport: () => createOnlineTransport,
     estimateTokens: () => estimateTokens,
     explainAttempt: () => explainAttempt,
     explainCode: () => explainCode,
@@ -70,9 +77,10 @@ var ForgeV6Model = (() => {
       "E_MODEL_MISMATCH",
       "E_CANCELLED",
       "E_EGRESS_DENIED",
-      "E_CAPABILITY_REQUIRED"
+      "E_CAPABILITY_REQUIRED",
+      "E_ONLINE_HOST_REFUSED"
     ]),
-    unavailable: Object.freeze(["E_DAEMON_UNREACHABLE", "E_HEALTH_FAILED", "E_CORS", "E_STREAM_TIMEOUT"]),
+    unavailable: Object.freeze(["E_DAEMON_UNREACHABLE", "E_HEALTH_FAILED", "E_CORS", "E_STREAM_TIMEOUT", "E_ONLINE_UNAVAILABLE"]),
     unverified: Object.freeze(["E_EMPTY_ANSWER", "E_TRUNCATED", "E_NO_MODEL_ID", "E_NO_USAGE", "E_CAPABILITY_UNVERIFIED"])
   });
   var ALL_CODES = Object.freeze([...CODES.refused, ...CODES.unavailable, ...CODES.unverified]);
@@ -506,8 +514,10 @@ var ForgeV6Model = (() => {
     // the daemon answered with a different model than the one asked for
     "answer",
     // an answer arrived but is not usable: empty, cut, unnamed, uncounted
-    "cancelled"
+    "cancelled",
     // the caller stopped it
+    "online"
+    // the online path: where the fallback sends the request, and how it fails
   ]);
   var EXPLANATIONS = Object.freeze({
     // Nothing answered. These are the only codes that may read as "the daemon is not there".
@@ -533,6 +543,9 @@ var ForgeV6Model = (() => {
     E_TRUNCATED: Object.freeze({ category: "answer", text: "the answer looks cut off, so it is not treated as complete" }),
     E_NO_MODEL_ID: Object.freeze({ category: "answer", text: "the daemon did not say which model answered" }),
     E_NO_USAGE: Object.freeze({ category: "answer", text: "the daemon reported no token counts, so the answer could not be checked for truncation" }),
+    // The online path: the fallback's own refusals and failures. Never read as a local daemon problem.
+    E_ONLINE_HOST_REFUSED: Object.freeze({ category: "refused", text: "the online address is not in the fixed provider set, so this runtime refused it before sending anything" }),
+    E_ONLINE_UNAVAILABLE: Object.freeze({ category: "online", text: "the online provider did not answer usefully (unreachable, an error status, or the free quota exhausted)" }),
     // The caller stopped it.
     E_CANCELLED: Object.freeze({ category: "cancelled", text: "the request was cancelled before it finished" })
   });
@@ -879,8 +892,19 @@ var ForgeV6Model = (() => {
       state.onlineBuilt = online !== null;
       return online;
     }
-    async function goOnline(call2, localTrail, cause) {
-      const provider = onlineOnce();
+    async function goOnline(onlineCall, localTrail, cause) {
+      let provider = null;
+      try {
+        provider = onlineOnce();
+      } catch (err) {
+        const name = String(err && /** @type {any} */
+        err.name || "Error");
+        return unavailable(
+          "E_ONLINE_UNAVAILABLE",
+          `the online provider could not be set up (${name}); nothing was sent`,
+          { attempts: localTrail, localStopped: cause, via: { where: "online", provider: null, model: null } }
+        );
+      }
       if (!provider || typeof provider.invoke !== "function") {
         return refused(
           "E_CLOUD_DISABLED",
@@ -889,14 +913,26 @@ var ForgeV6Model = (() => {
         );
       }
       state.onlineCalls += 1;
-      const result = await provider.invoke(call2);
+      let result;
+      try {
+        result = await provider.invoke(onlineCall);
+      } catch (err) {
+        const name = String(err && /** @type {any} */
+        err.name || "Error");
+        return unavailable(
+          "E_ONLINE_UNAVAILABLE",
+          `the online provider failed while answering (${name}); nothing was retried`,
+          { attempts: localTrail, localStopped: cause, via: { where: "online", provider: provider.provider || null, model: null } }
+        );
+      }
       const r = result || {};
       const trail = [...localTrail, ...Array.isArray(r.attempts) ? r.attempts : []];
       return Object.freeze({
         ...r,
         attempts: trail,
         localStopped: cause,
-        via: { where: "online", provider: r.provider || provider.provider || null, model: r.servedModelId || r.model || provider.model || null }
+        // via.model names what actually answered: a served model id, never the configured one.
+        via: { where: "online", provider: r.provider || provider.provider || null, model: typeof r.servedModelId === "string" && r.servedModelId ? r.servedModelId : null }
       });
     }
     async function invoke(call2) {
@@ -909,6 +945,9 @@ var ForgeV6Model = (() => {
         const skipTrail = [{ kind: "local", step: "skip", state: "skipped", code: null }];
         const result = await goOnline(call2, skipTrail, "online-only");
         return Object.freeze({ ...result, localSkipped: "online-only" });
+      }
+      if (state.downSince !== null && !healthProbe && now() - state.downSince >= probeIntervalMs) {
+        state.downSince = null;
       }
       if (state.downSince !== null) {
         const due = state.lastProbeAt === null || now() - state.lastProbeAt >= probeIntervalMs;
@@ -931,8 +970,32 @@ var ForgeV6Model = (() => {
       const local = await gateway.invoke(call2);
       const verdict = classifyLocalResult(local);
       if (!verdict.fallback) return local;
+      const localTrail = Array.isArray(local && local.attempts) ? local.attempts : [];
+      let provider = null;
+      let setupError = null;
+      try {
+        provider = onlineOnce();
+      } catch (err) {
+        setupError = err;
+      }
+      if (setupError) {
+        const name = String(setupError && /** @type {any} */
+        setupError.name || "Error");
+        return unavailable(
+          "E_ONLINE_UNAVAILABLE",
+          `the online provider could not be set up (${name}); nothing was sent`,
+          { attempts: localTrail, localStopped: verdict.cause, via: { where: "online", provider: null, model: null } }
+        );
+      }
+      if (!provider || typeof provider.invoke !== "function") {
+        return Object.freeze({
+          ...local,
+          reason: `${local.reason}; online fallback is on but no online provider is configured, so nothing else was tried`,
+          fallbackUnavailable: "no provider configured"
+        });
+      }
       state.downSince = now();
-      return goOnline(call2, Array.isArray(local && local.attempts) ? local.attempts : [], verdict.cause);
+      return goOnline(call2, localTrail, verdict.cause);
     }
     return Object.freeze({
       mode: () => readMode(store),
@@ -945,6 +1008,188 @@ var ForgeV6Model = (() => {
       }),
       invoke
     });
+  }
+
+  // packages/model/online-transport.js
+  var ONLINE_PROVIDER_HOSTS = Object.freeze(["generativelanguage.googleapis.com"]);
+  function classifyOnlineUrl(raw, hosts = ONLINE_PROVIDER_HOSTS) {
+    if (typeof raw !== "string" || raw.trim() === "") return { ok: false, code: "E_BAD_URL", reason: "an online URL string is required" };
+    let url;
+    try {
+      url = new URL(raw);
+    } catch {
+      return { ok: false, code: "E_BAD_URL", reason: "not a plain https URL" };
+    }
+    if (url.username || url.password) return { ok: false, code: "E_BAD_URL", reason: "userinfo is not allowed in an online endpoint" };
+    if (url.protocol !== "https:") return { ok: false, code: "E_BAD_URL", reason: `scheme ${url.protocol} is not https; the online path is https only` };
+    if (url.port !== "" && url.port !== "443") return { ok: false, code: "E_BAD_URL", reason: `port ${url.port} is not the https port` };
+    const host = url.hostname.toLowerCase();
+    if (!hosts.includes(host)) {
+      return {
+        ok: false,
+        code: "E_ONLINE_HOST_REFUSED",
+        reason: `host ${host || "(none)"} is not in the fixed online provider set (${hosts.join(", ")}); the configuration cannot widen it`
+      };
+    }
+    return { ok: true, url: url.toString(), host };
+  }
+  function createOnlineTransport(deps) {
+    const d = (
+      /** @type {any} */
+      deps || {}
+    );
+    const fetchImpl = d.fetchImpl;
+    if (typeof fetchImpl !== "function") throw new Error("online transport: a fetch implementation is required (the runtime never calls global fetch)");
+    const hosts = Array.isArray(d.hosts) && d.hosts.length ? Object.freeze([...d.hosts]) : ONLINE_PROVIDER_HOSTS;
+    return {
+      profile: "online",
+      hosts,
+      /**
+       * One request, checked against the fixed host set before anything leaves. The caller passes
+       * `{url, method, headers, body, signal}`; nothing here trusts a value it was handed.
+       * @param {any} req
+       */
+      async request(req) {
+        const r = req || {};
+        const verdict = (
+          /** @type {any} */
+          classifyOnlineUrl(r.url, hosts)
+        );
+        if (!verdict.ok) return { ok: false, code: verdict.code, reason: verdict.reason, url: String(r.url || "") };
+        let res;
+        try {
+          res = await fetchImpl(verdict.url, {
+            method: r.method || "GET",
+            headers: r.headers || {},
+            body: r.body,
+            signal: r.signal,
+            redirect: "manual",
+            credentials: "omit"
+          });
+        } catch (err) {
+          const e = (
+            /** @type {any} */
+            err || {}
+          );
+          const aborted = e && (e.name === "AbortError" || e.code === "ABORT_ERR");
+          return {
+            ok: false,
+            code: aborted ? "E_CANCELLED" : "E_ONLINE_UNAVAILABLE",
+            reason: aborted ? "the request was cancelled" : `the online provider could not be reached (${String(e && e.message || "no detail")})`,
+            url: verdict.url
+          };
+        }
+        const status = Number(res && res.status) || 0;
+        if (status >= 300 && status < 400) {
+          return { ok: false, code: "E_REDIRECT", reason: `the online provider answered with a ${status}; this transport refuses to follow it`, url: verdict.url };
+        }
+        let text = "";
+        try {
+          text = typeof res.text === "function" ? await res.text() : "";
+        } catch {
+          text = "";
+        }
+        return { ok: status >= 200 && status < 300, status, body: text, url: verdict.url };
+      }
+    };
+  }
+  function createOnlineDenyAll() {
+    const attempts = [];
+    return {
+      profile: "online-deny-all",
+      get attempts() {
+        return attempts.slice();
+      },
+      async request(req) {
+        const url = String(req && req.url || "");
+        attempts.push({ url, code: "E_EGRESS_DENIED" });
+        return { ok: false, code: "E_EGRESS_DENIED", reason: "the online deny-all transport refuses every request", url };
+      }
+    };
+  }
+
+  // packages/model/online-adapters.js
+  var DEFAULT_ONLINE_MODEL = "gemini-2.0-flash";
+  var DEFAULT_ONLINE_BASE = "https://generativelanguage.googleapis.com";
+  function createGeminiAdapter(deps) {
+    const d = (
+      /** @type {any} */
+      deps || {}
+    );
+    if (!d.transport || typeof d.transport.request !== "function") throw new Error("gemini adapter: a transport is required");
+    const baseUrl = String(d.baseUrl || DEFAULT_ONLINE_BASE).replace(/\/+$/, "");
+    const model = String(d.model || DEFAULT_ONLINE_MODEL).trim();
+    const apiKey = typeof d.apiKey === "string" ? d.apiKey.trim() : "";
+    const maxOutputTokens = Number.isFinite(Number(d.maxOutputTokens)) && Number(d.maxOutputTokens) > 0 ? Number(d.maxOutputTokens) : 1024;
+    return {
+      id: "gemini",
+      provider: "gemini",
+      model,
+      /** @param {{messages?: any[], signal?: any}} [invokeInput] */
+      async invoke(invokeInput) {
+        const c = (
+          /** @type {any} */
+          invokeInput || {}
+        );
+        if (!apiKey) {
+          return refused("E_CLOUD_DISABLED", "online fallback is on but no key is configured for the online provider, so nothing was sent", { provider: "gemini" });
+        }
+        const messages = Array.isArray(c.messages) ? c.messages : [];
+        const contents = messages.map((m) => ({
+          role: m && m.role === "assistant" ? "model" : "user",
+          parts: [{ text: String(m && m.content || "") }]
+        }));
+        const body = JSON.stringify({ contents, generationConfig: { maxOutputTokens } });
+        const res = await d.transport.request({
+          url: `${baseUrl}/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+          method: "POST",
+          headers: { "content-type": "application/json", "x-goog-api-key": apiKey },
+          body,
+          signal: c.signal
+        });
+        const r = (
+          /** @type {any} */
+          res || {}
+        );
+        if (!r.ok) {
+          if (["E_ONLINE_HOST_REFUSED", "E_REDIRECT", "E_CANCELLED", "E_BAD_URL", "E_EGRESS_DENIED"].includes(r.code)) {
+            return refused(r.code, r.reason || "the online request was refused", { provider: "gemini" });
+          }
+          const status = Number(r.status) || 0;
+          if (status === 429) {
+            return unavailable("E_ONLINE_UNAVAILABLE", "the online provider's free quota is exhausted; nothing was retried and nothing was upgraded", { provider: "gemini", status });
+          }
+          return unavailable("E_ONLINE_UNAVAILABLE", `the online provider did not answer usefully (${status || "no status"})`, { provider: "gemini", status });
+        }
+        let parsed = null;
+        try {
+          parsed = r.body ? JSON.parse(r.body) : null;
+        } catch {
+          parsed = null;
+        }
+        if (!parsed || typeof parsed !== "object") {
+          return unavailable("E_ONLINE_UNAVAILABLE", "the online provider answered with something that is not JSON", { provider: "gemini" });
+        }
+        const candidate = Array.isArray(parsed.candidates) ? parsed.candidates[0] : null;
+        const parts = candidate && candidate.content && Array.isArray(candidate.content.parts) ? candidate.content.parts : [];
+        const content = parts.map((p) => p && typeof p.text === "string" ? p.text : "").join("");
+        if (content.trim() === "") {
+          return unverified("E_EMPTY_ANSWER", "the online model answered with an empty message, which is not an answer", { provider: "gemini" });
+        }
+        if (typeof parsed.modelVersion !== "string" || parsed.modelVersion.trim() === "") {
+          return unverified("E_NO_MODEL_ID", "the online provider answered without naming a model, so the runtime cannot tell which model answered", { provider: "gemini" });
+        }
+        const servedModelId = parsed.modelVersion.trim();
+        const usage = parsed.usageMetadata && typeof parsed.usageMetadata === "object" ? { prompt_tokens: Number(parsed.usageMetadata.promptTokenCount) || 0, completion_tokens: Number(parsed.usageMetadata.candidatesTokenCount) || 0 } : null;
+        return served({
+          endpoint: r.url || baseUrl,
+          requestedModelId: model,
+          servedModelId,
+          content,
+          usage
+        });
+      }
+    };
   }
   return __toCommonJS(browser_entry_exports);
 })();

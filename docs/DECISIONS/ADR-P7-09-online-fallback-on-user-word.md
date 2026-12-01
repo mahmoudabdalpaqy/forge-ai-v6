@@ -131,3 +131,21 @@ then fail-closed for anything unrecognised. The sticky local-down state, the hea
 marker and the both-trails result are in. `tests/model/fallback.test.js` pins each of them against the measured shapes.
 Not yet: the online transport and its fixed host set, the notice, `ONLINE_UNAVAILABLE` with its explain entry, and the
 fallback-on corpus - all slice 9b, which may not touch his key or make a real external call.
+
+## Implemented in slice 9b
+`packages/model/online-transport.js` with the fixed `ONLINE_PROVIDER_HOSTS` set and `classifyOnlineUrl`;
+`packages/model/online-adapters.js` with the Gemini adapter over any injected transport; `packages/model/notice.js` with the
+cause-specific notice and the badge label; and the two codes `E_ONLINE_HOST_REFUSED` and `E_ONLINE_UNAVAILABLE` in the closed
+table with their explain entries. The corpus in `tests/model/online-path.test.js` drives the fallback wrapper and the real
+adapter over a loopback stub of the provider API, so the path is proven without the provider, without his key and without a
+quota. Not yet: the port choosing the modes, the rendered badge, and the mode-scoped rewording - slice 9c.
+
+## Design review 3 (slice 9a) folded into 9b
+The reviewer's 9a verdict found two behaviour defects and one note, all fixed here with tests that fail on the old code:
+- F1a: with no online provider configured, a local stop no longer marks the endpoint down (it would disable the only working
+  path) and the local result is returned with the reason "no online provider is configured".
+- F1b: with no health probe injected, the down state expires after the probe interval, so local is retried on a timer.
+- F2: a throwing online factory or a throwing provider call is caught and returned as `E_ONLINE_UNAVAILABLE` with both
+  attempts and a reason naming only the failure class.
+- Note: the design note now states the probe timing (first call after the stop is probed immediately, then at most once per
+  interval), and an online answer naming no served model is `E_NO_MODEL_ID`, so `via.model` never overstates.

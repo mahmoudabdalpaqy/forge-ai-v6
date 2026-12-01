@@ -7,9 +7,9 @@ import {
 
 const byState = { refused, unavailable, unverified };
 
-test('model contract: the table holds 20 unique codes across three states, and every code is reachable through its constructor', () => {
-  assert.equal(ALL_CODES.length, 20);
-  assert.equal(new Set(ALL_CODES).size, 20, 'no duplicate code');
+test('model contract: the table holds 22 unique codes across three states, and every code is reachable through its constructor', () => {
+  assert.equal(ALL_CODES.length, 22);
+  assert.equal(new Set(ALL_CODES).size, 22, 'no duplicate code');
   for (const state of Object.keys(CODES)) {
     assert.ok(CODES[state].length > 0, `${state} has codes`);
     for (const code of CODES[state]) {
@@ -64,8 +64,9 @@ test('model contract: isResult accepts only what the contract can produce', () =
 test('model contract: the table is pinned state by state (moving a code between states fails here)', () => {
   assert.deepEqual(CODES, {
     refused: ['E_NO_LOCAL_MODEL', 'E_NON_LOOPBACK', 'E_REDIRECT', 'E_PROXY', 'E_BAD_URL', 'E_CLOUD_DISABLED',
-      'E_CONTEXT_BUDGET', 'E_MODEL_MISMATCH', 'E_CANCELLED', 'E_EGRESS_DENIED', 'E_CAPABILITY_REQUIRED'],
-    unavailable: ['E_DAEMON_UNREACHABLE', 'E_HEALTH_FAILED', 'E_CORS', 'E_STREAM_TIMEOUT'],
+      'E_CONTEXT_BUDGET', 'E_MODEL_MISMATCH', 'E_CANCELLED', 'E_EGRESS_DENIED', 'E_CAPABILITY_REQUIRED',
+      'E_ONLINE_HOST_REFUSED'],
+    unavailable: ['E_DAEMON_UNREACHABLE', 'E_HEALTH_FAILED', 'E_CORS', 'E_STREAM_TIMEOUT', 'E_ONLINE_UNAVAILABLE'],
     unverified: ['E_EMPTY_ANSWER', 'E_TRUNCATED', 'E_NO_MODEL_ID', 'E_NO_USAGE', 'E_CAPABILITY_UNVERIFIED'],
   });
 });

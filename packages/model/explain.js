@@ -14,6 +14,7 @@ export const COPY_CATEGORIES = Object.freeze([
   'model',        // the daemon answered with a different model than the one asked for
   'answer',       // an answer arrived but is not usable: empty, cut, unnamed, uncounted
   'cancelled',    // the caller stopped it
+  'online',       // the online path: where the fallback sends the request, and how it fails
 ]);
 
 /** @type {Record<string, {category: string, text: string}>} */
@@ -44,6 +45,10 @@ export const EXPLANATIONS = Object.freeze({
   E_TRUNCATED: Object.freeze({ category: 'answer', text: 'the answer looks cut off, so it is not treated as complete' }),
   E_NO_MODEL_ID: Object.freeze({ category: 'answer', text: 'the daemon did not say which model answered' }),
   E_NO_USAGE: Object.freeze({ category: 'answer', text: 'the daemon reported no token counts, so the answer could not be checked for truncation' }),
+
+  // The online path: the fallback's own refusals and failures. Never read as a local daemon problem.
+  E_ONLINE_HOST_REFUSED: Object.freeze({ category: 'refused', text: 'the online address is not in the fixed provider set, so this runtime refused it before sending anything' }),
+  E_ONLINE_UNAVAILABLE: Object.freeze({ category: 'online', text: 'the online provider did not answer usefully (unreachable, an error status, or the free quota exhausted)' }),
 
   // The caller stopped it.
   E_CANCELLED: Object.freeze({ category: 'cancelled', text: 'the request was cancelled before it finished' }),
