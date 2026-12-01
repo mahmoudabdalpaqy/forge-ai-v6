@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "clean": "node scripts/clean.mjs",
     "lint": "node scripts/lint-check.mjs",
-    "test": "node --test tests/security/*.test.js tests/architecture/*.test.js tests/editor/*.test.js tests/brain/*.test.js tests/engine/*.test.js tests/helper/*.test.js tests/characterization/*.test.js tests/contracts/*.test.js tests/project-intelligence/*.test.js tests/compatibility.test.js",
+    "test": "node --test tests/security/*.test.js tests/architecture/*.test.js tests/editor/*.test.js tests/brain/*.test.js tests/engine/*.test.js tests/helper/*.test.js tests/characterization/*.test.js tests/contracts/*.test.js tests/project-intelligence/*.test.js tests/planning/*.test.js tests/compatibility.test.js",
     "test:security": "node --test tests/security/*.test.js",
     "test:architecture": "node --test tests/architecture/*.test.js",
     "test:editor": "node --test tests/editor/*.test.js",
