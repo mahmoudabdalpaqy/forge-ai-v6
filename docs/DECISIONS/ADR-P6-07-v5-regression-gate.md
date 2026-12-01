@@ -26,3 +26,16 @@ Every script in script-files.txt has an entry (owner file and a `Test: "..."` ma
 - The built-runtime half is `scripts/v5-runtime-gate.mjs` (`npm run check:v5`, run by scripts/ci.mjs after check:dist): every listed script must exist in `dist`, and every mapped global must be declared somewhere in the built runtime. It refuses to run without `dist` rather than passing.
 - Real numbers at slice 7: 21 of 49 scripts mapped, 28 unmapped with owners and reasons; 189 of 189 global groups mapped. The unmapped 28 are the app2..app16 UI scripts, `visuals.js` and the V5 `brain/*` modules: no characterization test loads them (the brain tests exercise `packages/brains`, the V6 port).
 - Not claimed: the inventory is not proven complete; a mapped entry proves the mapped behaviour ran, not that the file has no other behaviour; and a behaviour change inside a mapped file that its mapped test still tolerates is not detected.
+
+## Slice 7 closure and the P6 close (review closure, narrowed wording)
+Bounds of what this gate proves:
+- A marker proves a test title exists; it does not prove meaningful coverage of the mapped file.
+- Markers and the test-file reference check are substring matches, so a short marker can match a longer or unrelated title.
+- Minimum-set markers are not bound to a file: they resolve against any real test title.
+- An unmapped entry's owner is not checked against the repo, and a whitespace-only reason passes.
+- The built-runtime half checks presence, not intactness: a listed script present but emptied would pass it.
+- The global owner check is declaration-shaped: it proves the named file contains a declaration of that name, not that the name is what the app resolves at runtime.
+- Script completeness means exactly the lines of `scripts/script-files.txt`; a V5 script missing from that list is outside the gate.
+- Freshness of `scripts/script-globals.txt` is manual (`gen-eslint-config.mjs` has no `--check`), so a new global added to V5 without regenerating the list is outside the gate too.
+
+P6 closes with Q3, Q7, Q8, Q10, Q13 and Q11 defended-when-invoked, Q9 cannot-defend, PLANNED.P6 empty, and Windows deferred under EXCEPTION-001. The carries recorded in ADR-P6-06, ADR-P6-07 and docs/IMPLEMENTATION_STATUS.md are not dropped by the close: app9's gate button and the `forge.gate` read are untouched, a future wiring slice must pass `now` and `agentActors` to `qualityGate` and call `extendPlan` before `buildPack`, the helper-side real-browser requirement from ADR-P6-04 is unbuilt, and there is no IndexedDB adapter, no Quality and Delivery UI and no helper-endpoint proof. P6 ships libraries and gates, not user-visible behaviour: the app has no in-app caller of the gate or the pack. The slice 7 hardening list is in docs/TEST_EVIDENCE/P6/PHASE-REPORT.md.
