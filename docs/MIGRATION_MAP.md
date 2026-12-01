@@ -28,6 +28,9 @@ Logical mapping of current V5 modules to the V6 target structure. This is a MAP,
 | visuals.js | apps/renderer assets | P9 | No network (compliant) |
 | tests/ (27 files, 131 + 22 characterization) | tests/ (unit/integration/security/architecture/characterization) | ongoing | Suite 153/153 at P0 |
 
+## V6 core load path (P1)
+`packages/contracts` + `packages/core` (registry, ownership, facade) are bundled by `scripts/build-v6-core.mjs` into `core/forge-v6-core.bundle.js` (generated, do not edit) and installed by `core/forge-v6-loader.js`, which `index.html` loads after app16.js. The facade adds `forge.v6`; it does not move or rewrite V5 code. One V5 write path (IDE file writes in editor/editor-state.js) now goes through the gated `forge.v6.ownedState`.
+
 ## Cross-cutting debt items found during P0 (owned by phases, not waived)
 - Cloud provider config (Gemini/Cerebras/Groq/OpenRouter/Mistral in KINDS) + Settings key fields -> P7 removal, STRICT LOCAL-ONLY.
 - CDN dependencies (jsDelivr libs in web-tools/app2, Pyodide) -> ADR-008 offline (P1/P9).

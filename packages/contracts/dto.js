@@ -93,7 +93,7 @@ export function validatePlan(value) {
   if (!shape.ok) return shape;
   const v = /** @type {any} */ (value);
   /** @type {string[]} */
-  const errors = [];
+  const errors = [...validateId(v.id, 'plan.id'), ...validateId(v.specId, 'plan.specId')];
   const seen = new Set();
   for (const [i, t] of v.tasks.entries()) {
     if (!t || typeof t !== 'object') { errors.push(`plan.tasks[${i}]: must be an object`); continue; }
@@ -116,10 +116,14 @@ export function makeTask(input) {
 
 /** @param {unknown} value */
 export function validateTask(value) {
-  return validateShape(value, {
+  const shape = validateShape(value, {
     id: { type: 'string', required: true },
     planId: { type: 'string', required: true },
     title: { type: 'string', required: true, minLength: 1 },
     state: { type: 'string', enum: [...TASK_STATES] },
   });
+  if (!shape.ok) return shape;
+  const v = /** @type {any} */ (value);
+  const errors = [...validateId(v.id, 'task.id'), ...validateId(v.planId, 'task.planId')];
+  return errors.length ? { ok: false, errors } : { ok: true, value };
 }

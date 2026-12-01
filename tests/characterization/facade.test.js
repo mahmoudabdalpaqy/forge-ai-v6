@@ -1,15 +1,21 @@
 // P1-C: compatibility facade against the REAL V5 runtime.
-// The fixture loads all 48 V5 classic scripts in a VM context; these tests
-// install the facade on that live namespace and check that it delegates without
-// changing V5 behavior, and that its added guarantees (error shape, correlation,
-// cancellation, redefinition audit) actually hold.
+// The fixture loads every script index.html loads; these tests install the
+// facade on that live namespace and check that it delegates without changing V5
+// behavior, and that its added guarantees (error shape, per-scope correlation,
+// cancellation isolation, redefinition audit) actually hold.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createForgeRuntime } from '../helpers/fixtures.js';
 import { installCompatibilityFacade, createCompatibilityFacade, FACADE_CONTRACT } from '../../packages/core/index.js';
 import { ERROR_CODES, ForgeError } from '../../packages/contracts/index.js';
 
+// These tests install the facade themselves, so the loader that index.html runs
+// at startup is skipped; the app-path install is covered by v6-integration.test.js.
+const V6_SCRIPTS = ['core/forge-v6-core.bundle.js', 'core/forge-v6-loader.js'];
+const runtime = () => createForgeRuntime({ skip: V6_SCRIPTS });
+
 const json = (v) => JSON.parse(JSON.stringify(v));
+const gate = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function fakeForge() {
   const forge = {};
@@ -21,7 +27,7 @@ function fakeForge() {
 }
 
 test('facade installs on the live V5 namespace and satisfies the whole contract', () => {
-  const rt = createForgeRuntime();
+  const rt = runtime();
   try {
     const forge = rt.ctx.Forge;
     const before = Object.keys(forge).sort();
@@ -35,8 +41,21 @@ test('facade installs on the live V5 namespace and satisfies the whole contract'
   } finally { rt.destroy(); }
 });
 
+test('facade state namespace is read-only: the only write path is ownedState', () => {
+  const rt = runtime();
+  try {
+    const facade = installCompatibilityFacade(rt.ctx.Forge, { owner: 'editor', stateOwners: { editor: ['files'] } });
+    assert.deepEqual(json(Object.keys(facade.state).sort()), ['getFiles', 'getSummary']);
+    assert.equal(facade.state.setFiles, undefined);
+    assert.equal(facade.state.replaceFiles, undefined);
+    assert.equal(facade.ownedState.owner, 'editor');
+    assert.equal(typeof facade.ownedState.setFiles, 'function');
+    assert.throws(() => facade.ownedState.setHist([]), (e) => e.code === ERROR_CODES.POLICY_DENIED);
+  } finally { rt.destroy(); }
+});
+
 test('facade delegates: events, modules, state and security match V5 directly', () => {
-  const rt = createForgeRuntime();
+  const rt = runtime();
   try {
     const forge = rt.ctx.Forge;
     const facade = installCompatibilityFacade(forge);
@@ -57,7 +76,7 @@ test('facade delegates: events, modules, state and security match V5 directly', 
 });
 
 test('facade normalizes a real V5 sync failure into ForgeError, message and cause kept', () => {
-  const rt = createForgeRuntime();
+  const rt = runtime();
   try {
     const facade = installCompatibilityFacade(rt.ctx.Forge, { correlationId: 'corr-sync-1' });
     let err;
@@ -71,7 +90,7 @@ test('facade normalizes a real V5 sync failure into ForgeError, message and caus
 });
 
 test('facade normalizes a real V5 async rejection into ForgeError', async () => {
-  const rt = createForgeRuntime();
+  const rt = runtime();
   try {
     const facade = installCompatibilityFacade(rt.ctx.Forge, { correlationId: 'corr-async-1' });
     await assert.rejects(() => facade.helper.call('noop', {}), (e) => {
@@ -108,35 +127,81 @@ test('facade preserves `this` binding of the V5 namespace object', () => {
   assert.equal(facade.events.listenerCount('x'), 7);
 });
 
-test('facade cancellation is boundary-only: an aborted scope never calls V5', () => {
+test('cancellation is boundary-only: an aborted view never calls V5', () => {
   const forge = fakeForge();
   let calls = 0;
   forge.tools.run = () => { calls += 1; return 'ran'; };
   const facade = createCompatibilityFacade(forge);
   const scope = facade.createCancellationScope();
-  assert.equal(facade.withSignal(scope.signal, () => facade.tools.run('x')), 'ran');
+  assert.equal(facade.withSignal(scope.signal, (view) => view.tools.run('x')), 'ran');
   scope.cancel('user stopped');
   let err;
-  try { facade.withSignal(scope.signal, () => facade.tools.run('x')); } catch (e) { err = e; }
+  try { facade.withSignal(scope.signal, (view) => view.tools.run('x')); } catch (e) { err = e; }
   assert.equal(err.code, ERROR_CODES.CANCELLED);
   assert.match(err.message, /user stopped/);
   assert.equal(calls, 1, 'the cancelled call never reached V5');
 });
 
-test('facade correlation scope applies to nested calls and pops afterwards', () => {
+test('scopes are views: overlapping async runs keep their own correlation id and signal', async () => {
   const forge = fakeForge();
-  forge.tools.run = () => 'ok';
-  const facade = createCompatibilityFacade(forge, { correlationId: 'outer' });
-  facade.withCorrelation('inner', () => { facade.tools.run('x'); });
-  facade.tools.run('x');
+  forge.tools.run = (tag) => tag;
+  const facade = createCompatibilityFacade(forge);
+  const scopeA = facade.createCancellationScope();
+
+  const runA = facade.withSignal(scopeA.signal, async (view) => {
+    await gate(30);
+    return view.tools.run('A');
+  });
+  const runB = facade.withCorrelation('B', async (view) => {
+    await gate(5);
+    scopeA.cancel('A cancelled');
+    return view.tools.run('B');
+  });
+
+  const [a, b] = await Promise.allSettled([runA, runB]);
+  assert.equal(b.status, 'fulfilled', 'a cancelled sibling must not block a healthy branch');
+  assert.equal(b.value, 'B');
+  assert.equal(a.status, 'rejected');
+  assert.equal(a.reason.code, ERROR_CODES.CANCELLED);
+
   const log = facade.getCallLog();
-  assert.equal(log[0].correlationId, 'inner');
-  assert.equal(log[1].correlationId, 'outer');
-  assert.equal(facade.currentCorrelationId(), 'outer');
+  assert.equal(log[0].correlationId, 'B', 'the healthy call is attributed to its own scope');
+  assert.equal(log[1].outcome, 'cancelled');
+  assert.equal(log[1].correlationId, '', 'the cancelled call is not attributed to the sibling scope');
+});
+
+test('a root-view call still runs inside a cancelled scope', () => {
+  const forge = fakeForge();
+  forge.tools.run = (tag) => tag;
+  const facade = createCompatibilityFacade(forge);
+  const scope = facade.createCancellationScope();
+  scope.cancel('stop');
+  facade.withSignal(scope.signal, (view) => {
+    assert.equal(facade.tools.run('root'), 'root', 'the root view is not bound to that signal');
+    assert.throws(() => view.tools.run('bound'), (e) => e.code === ERROR_CODES.CANCELLED);
+  });
+});
+
+test('child views inherit the correlation id but never the signal', () => {
+  const forge = fakeForge();
+  forge.tools.run = (tag) => tag;
+  const facade = createCompatibilityFacade(forge);
+  const scope = facade.createCancellationScope();
+  facade.withCorrelation('parent', (parentView) => {
+    assert.equal(parentView.currentCorrelationId(), 'parent');
+    parentView.withSignal(scope.signal, (childView) => {
+      assert.equal(childView.currentCorrelationId(), 'parent', 'correlation is inherited');
+      assert.equal(childView.scope.signal, scope.signal, 'an explicit signal is used');
+    });
+    parentView.withCorrelation('child', (childView) => {
+      assert.equal(childView.scope.signal, null, 'a child does not inherit a signal');
+      assert.equal(childView.currentCorrelationId(), 'child');
+    });
+  });
 });
 
 test('facade redefinition guard: a replaced V5 function is reported and blocks assertIntact', () => {
-  const rt = createForgeRuntime();
+  const rt = runtime();
   try {
     const forge = rt.ctx.Forge;
     const facade = installCompatibilityFacade(forge);
@@ -162,21 +227,32 @@ test('facade install fails closed on a missing V5 method and on double install',
   const ok = fakeForge();
   installCompatibilityFacade(ok);
   assert.throws(() => installCompatibilityFacade(ok), (e) => e.code === ERROR_CODES.CONFLICT);
-  assert.throws(() => { ok.v6 = null; }, TypeError, 'forge.v6 is not writable');
+});
+
+test('the boundary cannot be replaced or deleted once installed', () => {
+  const forge = fakeForge();
+  const facade = installCompatibilityFacade(forge);
+  const descriptor = Object.getOwnPropertyDescriptor(forge, 'v6');
+  assert.equal(descriptor.writable, false);
+  assert.equal(descriptor.configurable, false);
+  assert.throws(() => { forge.v6 = null; }, TypeError);
+  assert.throws(() => { delete forge.v6; }, TypeError);
+  assert.equal(forge.v6, facade, 'the installed facade survived both attempts');
 });
 
 test('facade.call dispatches contract paths only', () => {
-  const rt = createForgeRuntime();
+  const rt = runtime();
   try {
     const facade = installCompatibilityFacade(rt.ctx.Forge);
     assert.equal(facade.call('tools.count'), rt.ctx.Forge.tools.count());
     assert.throws(() => facade.call('tools.nope'), (e) => e.code === ERROR_CODES.NOT_FOUND);
     assert.throws(() => facade.call('nothing'), (e) => e.code === ERROR_CODES.NOT_FOUND);
+    assert.throws(() => facade.call('state.setFiles'), (e) => e.code === ERROR_CODES.NOT_FOUND, 'write methods are not on the contract');
   } finally { rt.destroy(); }
 });
 
 test('facade registry: services resolve to the facade groups and can be sealed', () => {
-  const rt = createForgeRuntime();
+  const rt = runtime();
   try {
     const facade = installCompatibilityFacade(rt.ctx.Forge);
     assert.equal(facade.services.resolve('ai'), facade.ai);

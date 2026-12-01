@@ -11,8 +11,13 @@
 // The V5 `Forge.state` object is injected, never imported (pure module).
 import { ERROR_CODES, ForgeError } from '../contracts/index.js';
 
-/** State surfaces the V5 facade currently exposes, mapped to their owner keys. */
-export const STATE_KEYS = Object.freeze(['files', 'hist', 'mem', 'busy']);
+/**
+ * Every data key on the real V5 `Forge.state` store (core/forge-state.js plus
+ * `state.ide` set by editor/editor-state.js), functions excluded.
+ * tests/contracts/state-ownership.test.js asserts this list equals the live
+ * runtime's keys, so a new V5 state key cannot appear unowned.
+ */
+export const STATE_KEYS = Object.freeze(['cfg', 'files', 'hist', 'snaps', 'mem', 'run', 'queue', 'checkpoints', 'modelStats', 'heldPatch', 'ui', 'ide']);
 
 /**
  * @param {{ owners?: Record<string, string[]> }} [options]
@@ -89,10 +94,10 @@ export function createOwnedState(options) {
     owner,
     getFiles: () => state.getFiles(),
     getSummary: () => state.getSummary(),
-    replaceFiles: (files) => write('files', () => state.replaceFiles(files)),
-    setFiles: (files) => write('files', () => state.setFiles(files)),
-    setHist: (hist) => write('hist', () => state.setHist(hist)),
-    setMem: (mem) => write('mem', () => state.setMem(mem)),
-    setBusy: (busy) => write('busy', () => state.setBusy(busy)),
+    replaceFiles: (files, ...rest) => write('files', () => state.replaceFiles(files, ...rest)),
+    setFiles: (files, ...rest) => write('files', () => state.setFiles(files, ...rest)),
+    setHist: (hist, ...rest) => write('hist', () => state.setHist(hist, ...rest)),
+    setMem: (mem, ...rest) => write('mem', () => state.setMem(mem, ...rest)),
+    setBusy: (busy, ...rest) => write('busy', () => state.setBusy(busy, ...rest)),
   });
 }

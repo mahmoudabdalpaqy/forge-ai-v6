@@ -84,3 +84,19 @@ test('tool dispatch gating (ADR-002/006): exec needs isolation, network blocked,
   assert.deepEqual(dispatchBlockers(exec, { approved: true, isolationBackend: 'wsl2' }), []);
   assert.equal(dispatchBlockers(net, { approved: true, isolationBackend: 'wsl2' }).length, 1);
 });
+
+test('plan and task ids are validated like project and spec ids', () => {
+  assert.equal(validatePlan({ id: 'bad id!', specId: 'ok', tasks: [] }).ok, false);
+  assert.equal(validatePlan({ id: 'ok', specId: 'bad id!', tasks: [] }).ok, false);
+  assert.equal(validateTask({ id: 'bad id!', planId: 'ok', title: 't' }).ok, false);
+  assert.equal(validateTask({ id: 'ok', planId: 'bad id!', title: 't' }).ok, false);
+});
+
+test('dispatchBlockers gates by risk class only; arguments must be validated separately', () => {
+  const readTool = { id: 'read', description: 'd', riskClass: 'read', args: { path: { type: 'string', required: true } } };
+  assert.deepEqual(dispatchBlockers(readTool, {}), [], 'documented behavior: it does not inspect call arguments');
+  assert.equal(validateToolArgs(readTool, { path: 123 }).ok, false);
+  assert.equal(validateToolArgs(readTool, { path: 'x' }).ok, true);
+  const execTool = { id: 'exec', description: 'd', riskClass: 'exec', args: {} };
+  assert.equal(dispatchBlockers(execTool, {}).length > 0, true, 'exec without an isolation backend is blocked');
+});

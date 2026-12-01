@@ -12,19 +12,32 @@
 //      closed instead of silently wrapping `undefined`;
 //   2. one error shape for anything a V5 call throws (ForgeError with a code,
 //      a correlation id, and the original message/cause preserved);
-//   3. cooperative cancellation checked at call boundaries (AbortSignal-shaped);
+//   3. per-call correlation and cooperative cancellation: a scope is a VIEW, not
+//      an ambient stack, so two overlapping async runs cannot see or cancel each
+//      other (see "Scopes" below);
 //   4. a call log (injected logger + a bounded in-memory ring);
 //   5. a redefinition guard - audit() reports V5 functions replaced after
 //      install (spec: no undocumented wrapping/redefining of functions).
+//
+// Scopes: `facade.withCorrelation(id, view => ...)` / `withSignal(signal, view
+// => ...)` / `withScope({...}, view => ...)` hand the callback a NEW view bound
+// to that scope. There is no mutable ambient scope, so:
+//   - a call is attributed to the scope whose view made it, always;
+//   - a cancelled scope can only block calls made through its own view;
+//   - a child view inherits the parent's correlation id but never its signal.
 // Pure module: no DOM, no globals, no imports from V5 scripts.
 import { ERROR_CODES, ForgeError, isErrorCode } from '../contracts/index.js';
 import { createServiceRegistry } from './service-registry.js';
-import { createOwnershipRegistry, createOwnedState } from './state-ownership.js';
+import { createOwnershipRegistry, createOwnedState, STATE_KEYS } from './state-ownership.js';
 
 /**
  * The documented V5 surface V6 may call through the facade. Every entry is
  * checked against the live runtime at install time. Changing this table is a
  * contract change: docs/API_CONTRACTS.md must be updated in the same commit.
+ *
+ * `state` is READ-ONLY here on purpose: V5 state writes go through
+ * `facade.ownedState`, which enforces key ownership. Leaving the write methods
+ * on this table would publish an ungated second path to the same state.
  */
 export const FACADE_CONTRACT = Object.freeze({
   errors: Object.freeze(['normalizeError', 'record', 'safeTry', 'getLog']),
@@ -32,7 +45,7 @@ export const FACADE_CONTRACT = Object.freeze({
   modules: Object.freeze(['register', 'get', 'list']),
   security: Object.freeze(['escapeHtml', 'isSafeHttpUrl', 'redactSecrets']),
   storage: Object.freeze(['readJson', 'writeJson', 'readText', 'writeText']),
-  state: Object.freeze(['getSummary', 'getFiles', 'replaceFiles', 'setFiles', 'setHist', 'setMem', 'setBusy']),
+  state: Object.freeze(['getSummary', 'getFiles']),
   ai: Object.freeze(['ask', 'stream', 'listModels', 'pick', 'chainList']),
   tools: Object.freeze(['list', 'run', 'describe', 'health', 'get', 'count']),
   agent: Object.freeze(['parseCalls', 'runCalls', 'instructions', 'allowed']),
@@ -58,8 +71,8 @@ const CALL_LOG_LIMIT = 200;
 
 /**
  * Cooperative cancellation. The returned scope is not a thread cancel: it flips
- * `aborted`, and the facade refuses to start a call on an aborted scope. A V5
- * call already in flight is not interrupted (documented limitation).
+ * `aborted`, and a facade view bound to it refuses to start a call. A V5 call
+ * already in flight is not interrupted (documented limitation).
  */
 export function createCancellationScope() {
   let aborted = false;
@@ -134,15 +147,24 @@ export function createCompatibilityFacade(forge, options = {}) {
   const logger = options.logger || null;
   const ownership = options.ownership || createOwnershipRegistry({ owners: options.stateOwners || {} });
   const registry = options.registry || createServiceRegistry({ name: 'forge-v6' });
-  /** @type {{ path: string, fn: Function }[]} */
-  const baseline = [];
-  /** @type {{ correlationId: string, signal: any }[]} */
-  const scopes = [{ correlationId: String(options.correlationId || ''), signal: null }];
+  const installedAt = new Date(now()).toISOString();
+
+  /**
+   * Resolved once: the vetted target object and the function reference captured
+   * at install. Every view calls these, so a later replacement of a V5 function
+   * cannot change what the facade runs - audit() reports it instead.
+   * @type {{ path: string, nsName: string, methodName: string, target: any, original: Function }[]}
+   */
+  const resolved = [];
+  for (const [nsName, methods] of Object.entries(FACADE_CONTRACT)) {
+    for (const methodName of methods) {
+      resolved.push({ path: `${nsName}.${methodName}`, nsName, methodName, target: forge[nsName], original: forge[nsName][methodName] });
+    }
+  }
+
   /** @type {any[]} */
   const callLog = [];
   let callCount = 0;
-
-  const currentScope = () => scopes[scopes.length - 1];
 
   /** @param {{ service: string, method: string, outcome: string, durationMs: number, correlationId: string, error?: any }} record */
   function emit(record) {
@@ -150,8 +172,8 @@ export function createCompatibilityFacade(forge, options = {}) {
     callLog.push(Object.freeze(record));
     if (callLog.length > CALL_LOG_LIMIT) callLog.shift();
     if (logger) {
-      const line = `${record.outcome === 'error' ? 'error' : 'debug'}`;
-      const fn = typeof logger === 'function' ? logger : logger[line];
+      const level = record.outcome === 'error' ? 'error' : 'debug';
+      const fn = typeof logger === 'function' ? logger : logger[level];
       if (typeof fn === 'function') {
         try { fn.call(logger, Object.freeze({ ...record })); } catch { /* logging must never break a call */ }
       }
@@ -159,136 +181,171 @@ export function createCompatibilityFacade(forge, options = {}) {
   }
 
   /**
-   * @param {string} nsName
-   * @param {string} methodName
+   * @param {{ path: string, nsName: string, methodName: string, target: any, original: Function }} entry
+   * @param {{ correlationId: string, signal: any }} scope
    */
-  function wrap(nsName, methodName) {
-    const target = forge[nsName];
-    const original = target[methodName];
-    baseline.push({ path: `${nsName}.${methodName}`, fn: original });
-    const fallbackCode = FALLBACK_CODE[nsName] || ERROR_CODES.INTERNAL;
+  function makeCall(entry, scope) {
+    const fallbackCode = FALLBACK_CODE[entry.nsName] || ERROR_CODES.INTERNAL;
     return function facadeMethod(...args) {
-      const scope = currentScope();
       if (scope.signal && scope.signal.aborted) {
-        const err = new ForgeError(ERROR_CODES.CANCELLED, `${nsName}.${methodName} not called: scope cancelled${scope.signal.reason ? ` (${scope.signal.reason})` : ''}`, {
+        const err = new ForgeError(ERROR_CODES.CANCELLED, `${entry.nsName}.${entry.methodName} not called: scope cancelled${scope.signal.reason ? ` (${scope.signal.reason})` : ''}`, {
           correlationId: scope.correlationId || undefined,
-          details: { service: nsName, method: methodName },
+          details: { service: entry.nsName, method: entry.methodName },
         });
-        emit({ service: nsName, method: methodName, outcome: 'cancelled', durationMs: 0, correlationId: scope.correlationId, error: err });
+        emit({ service: entry.nsName, method: entry.methodName, outcome: 'cancelled', durationMs: 0, correlationId: scope.correlationId, error: err });
         throw err;
       }
       const startedAt = now();
       try {
-        const value = original.apply(target, args);
+        const value = entry.original.apply(entry.target, args);
         if (value && typeof value.then === 'function') {
           return value.then(
-            (v) => { emit({ service: nsName, method: methodName, outcome: 'ok', durationMs: now() - startedAt, correlationId: scope.correlationId }); return v; },
+            (v) => { emit({ service: entry.nsName, method: entry.methodName, outcome: 'ok', durationMs: now() - startedAt, correlationId: scope.correlationId }); return v; },
             (err) => {
-              const fe = toFacadeError(err, { correlationId: scope.correlationId, fallbackCode, nsName, methodName });
-              emit({ service: nsName, method: methodName, outcome: 'error', durationMs: now() - startedAt, correlationId: scope.correlationId, error: fe });
+              const fe = toFacadeError(err, { correlationId: scope.correlationId, fallbackCode, nsName: entry.nsName, methodName: entry.methodName });
+              emit({ service: entry.nsName, method: entry.methodName, outcome: 'error', durationMs: now() - startedAt, correlationId: scope.correlationId, error: fe });
               throw fe;
             },
           );
         }
-        emit({ service: nsName, method: methodName, outcome: 'ok', durationMs: now() - startedAt, correlationId: scope.correlationId });
+        emit({ service: entry.nsName, method: entry.methodName, outcome: 'ok', durationMs: now() - startedAt, correlationId: scope.correlationId });
         return value;
       } catch (err) {
-        const fe = toFacadeError(err, { correlationId: scope.correlationId, fallbackCode, nsName, methodName });
-        emit({ service: nsName, method: methodName, outcome: 'error', durationMs: now() - startedAt, correlationId: scope.correlationId, error: fe });
+        const fe = toFacadeError(err, { correlationId: scope.correlationId, fallbackCode, nsName: entry.nsName, methodName: entry.methodName });
+        emit({ service: entry.nsName, method: entry.methodName, outcome: 'error', durationMs: now() - startedAt, correlationId: scope.correlationId, error: fe });
         throw fe;
       }
     };
   }
 
-  /** @type {Record<string, any>} */
-  const facade = {
-    contract: FACADE_CONTRACT,
-    installedAt: new Date(now()).toISOString(),
-  };
-
-  for (const [nsName, methods] of Object.entries(FACADE_CONTRACT)) {
-    /** @type {Record<string, Function>} */
-    const group = {};
-    for (const methodName of methods) group[methodName] = wrap(nsName, methodName);
-    facade[nsName] = Object.freeze(group);
-  }
-
-  facade.createCancellationScope = createCancellationScope;
-  facade.currentCorrelationId = () => currentScope().correlationId;
-  facade.currentSignal = () => currentScope().signal;
-
-  /**
-   * Run `fn` with an ambient correlation id and/or cancellation signal. The
-   * scope is popped when a returned promise settles, so async work keeps it.
-   * @param {{ correlationId?: string, signal?: any }} scope
-   * @param {() => any} fn
-   */
-  facade.withScope = function withScope(scope, fn) {
-    const next = Object.freeze({ ...currentScope(), ...scope });
-    scopes.push(next);
-    let result;
-    try {
-      result = fn();
-    } catch (err) {
-      scopes.pop();
-      throw err;
-    }
-    if (result && typeof result.then === 'function') {
-      return result.then(
-        (v) => { scopes.pop(); return v; },
-        (err) => { scopes.pop(); throw err; },
-      );
-    }
-    scopes.pop();
-    return result;
-  };
-  facade.withCorrelation = (correlationId, fn) => facade.withScope({ correlationId: String(correlationId) }, fn);
-  facade.withSignal = (signal, fn) => facade.withScope({ signal }, fn);
-
-  /**
-   * Invoke a contract path dynamically (for dispatchers that only hold a string).
-   * @param {string} path e.g. "tools.run"
-   * @param {any[]} [args]
-   */
-  facade.call = function call(path, args = []) {
-    const dot = typeof path === 'string' ? path.indexOf('.') : -1;
-    const nsName = dot > 0 ? path.slice(0, dot) : '';
-    const methodName = dot > 0 ? path.slice(dot + 1) : '';
-    const group = facade[nsName];
-    if (!group || typeof group[methodName] !== 'function') {
-      throw new ForgeError(ERROR_CODES.NOT_FOUND, `"${path}" is not part of the facade contract`, { details: { path } });
-    }
-    return group[methodName](...args);
-  };
-
   /** Report V5 functions replaced after install (undocumented wrapping). */
-  facade.audit = function audit() {
+  function audit() {
     /** @type {string[]} */
     const changed = [];
-    for (const entry of baseline) {
-      const dot = entry.path.indexOf('.');
-      const nsName = entry.path.slice(0, dot);
-      const methodName = entry.path.slice(dot + 1);
-      const live = forge[nsName] ? forge[nsName][methodName] : undefined;
-      if (live !== entry.fn) changed.push(entry.path);
+    for (const entry of resolved) {
+      if (entry.target[entry.methodName] !== entry.original) changed.push(entry.path);
     }
-    return Object.freeze({ ok: changed.length === 0, changed: Object.freeze(changed), checked: baseline.length });
-  };
-  facade.assertIntact = function assertIntact() {
-    const report = facade.audit();
+    return Object.freeze({ ok: changed.length === 0, changed: Object.freeze(changed), checked: resolved.length });
+  }
+
+  function assertIntact() {
+    const report = audit();
     if (!report.ok) {
       throw new ForgeError(ERROR_CODES.CONFLICT, `V5 functions were replaced after facade install: ${report.changed.join(', ')}`, { details: { changed: report.changed } });
     }
     return true;
-  };
-
-  facade.getCallLog = () => Object.freeze(callLog.slice());
-  facade.callCount = () => callCount;
-  facade.ownership = ownership;
-
-  if (typeof options.owner === 'string' && options.owner) {
-    facade.ownedState = createOwnedState({ state: forge.state, ownership, owner: options.owner });
   }
+
+  /**
+   * Build a view bound to one scope. Views share the vetted call table, the call
+   * log, the registry and the ownership table; they differ only in the scope
+   * their calls are attributed to.
+   * @param {{ correlationId: string, signal: any }} scope
+   */
+  function buildView(scope) {
+    /** @type {any} */
+    const view = {
+      contract: FACADE_CONTRACT,
+      installedAt,
+      scope: Object.freeze({ correlationId: scope.correlationId, signal: scope.signal }),
+    };
+    for (const [nsName, methods] of Object.entries(FACADE_CONTRACT)) {
+      /** @type {Record<string, Function>} */
+      const group = {};
+      for (const entry of resolved) {
+        if (entry.nsName === nsName && methods.includes(entry.methodName)) group[entry.methodName] = makeCall(entry, scope);
+      }
+      view[nsName] = Object.freeze(group);
+    }
+
+    /**
+     * Derive a child view. Correlation id is inherited when not given; the
+     * cancellation signal is NEVER inherited - a child must pass its own.
+     * @param {{ correlationId?: string, signal?: any }} next
+     * @param {(view: any) => any} fn
+     */
+    view.withScope = function withScope(next, fn) {
+      const childScope = {
+        correlationId: next && next.correlationId !== undefined ? String(next.correlationId) : scope.correlationId,
+        signal: next && next.signal !== undefined ? next.signal : null,
+      };
+      return fn(buildView(childScope));
+    };
+    view.withCorrelation = (correlationId, fn) => view.withScope({ correlationId: String(correlationId) }, fn);
+    view.withSignal = (signal, fn) => view.withScope({ signal }, fn);
+    view.currentCorrelationId = () => scope.correlationId;
+
+    /**
+     * Invoke a contract path dynamically (for dispatchers that hold only a string).
+     * @param {string} path e.g. "tools.run"
+     * @param {any[]} [args]
+     */
+    view.call = function call(path, args = []) {
+      const dot = typeof path === 'string' ? path.indexOf('.') : -1;
+      const nsName = dot > 0 ? path.slice(0, dot) : '';
+      const methodName = dot > 0 ? path.slice(dot + 1) : '';
+      const group = view[nsName];
+      if (!group || typeof group[methodName] !== 'function') {
+        throw new ForgeError(ERROR_CODES.NOT_FOUND, `"${path}" is not part of the facade contract`, { details: { path } });
+      }
+      return group[methodName](...args);
+    };
+
+    view.audit = audit;
+    view.assertIntact = assertIntact;
+    view.getCallLog = () => Object.freeze(callLog.slice());
+    view.callCount = () => callCount;
+    view.createCancellationScope = createCancellationScope;
+    view.ownership = ownership;
+    view.services = registry;
+    view.ownedState = ownedState;
+    view.describe = () => Object.freeze({
+      contract: FACADE_CONTRACT,
+      installedAt,
+      correlationId: scope.correlationId,
+      callCount,
+      audit: audit(),
+      registry: registry.describe(),
+      ownership: ownership.snapshot(),
+      ownedStateOwner: ownedState ? ownedState.owner : null,
+    });
+    return Object.freeze(view);
+  }
+
+  /** Gated state writes. The only write path the facade exposes. */
+  const baseOwnedState = typeof options.owner === 'string' && options.owner
+    ? createOwnedState({ state: forge.state, ownership, owner: options.owner })
+    : null;
+
+  /**
+   * Owned-state calls are logged and normalized like facade calls, so a state
+   * write is visible in the same call log as the reads around it.
+   * @param {any} base
+   */
+  function logOwnedState(base) {
+    /** @type {Record<string, any>} */
+    const out = { owner: base.owner };
+    for (const methodName of ['getFiles', 'getSummary', 'replaceFiles', 'setFiles', 'setHist', 'setMem', 'setBusy']) {
+      out[methodName] = (...args) => {
+        const startedAt = now();
+        try {
+          const value = base[methodName](...args);
+          emit({ service: 'state', method: methodName, outcome: 'ok', durationMs: now() - startedAt, correlationId: rootCorrelation });
+          return value;
+        } catch (err) {
+          const fe = toFacadeError(err, { correlationId: rootCorrelation, fallbackCode: ERROR_CODES.STORAGE_FAILED, nsName: 'state', methodName });
+          emit({ service: 'state', method: methodName, outcome: 'error', durationMs: now() - startedAt, correlationId: rootCorrelation, error: fe });
+          throw fe;
+        }
+      };
+    }
+    return Object.freeze(out);
+  }
+
+  const rootCorrelation = String(options.correlationId || '');
+  const ownedState = baseOwnedState ? logOwnedState(baseOwnedState) : null;
+  const rootScope = { correlationId: rootCorrelation, signal: null };
+  const facade = buildView(rootScope);
 
   // Wire the DI registry: V6 code resolves services instead of reaching for globals.
   if (!registry.has('forge')) registry.registerValue('forge', forge);
@@ -297,28 +354,18 @@ export function createCompatibilityFacade(forge, options = {}) {
     if (!registry.has(nsName)) registry.registerValue(nsName, facade[nsName]);
   }
   if (!registry.has('ownership')) registry.registerValue('ownership', ownership);
+  if (!registry.has('stateKeys')) registry.registerValue('stateKeys', STATE_KEYS);
   if (!registry.has('logger')) registry.registerValue('logger', logger);
   if (!registry.has('cancellation')) registry.register('cancellation', () => createCancellationScope(), { singleton: false });
-  if (facade.ownedState && !registry.has('ownedState')) registry.registerValue('ownedState', facade.ownedState);
-  facade.services = registry;
+  if (ownedState && !registry.has('ownedState')) registry.registerValue('ownedState', ownedState);
 
-  facade.describe = () => Object.freeze({
-    contract: FACADE_CONTRACT,
-    installedAt: facade.installedAt,
-    correlationId: currentScope().correlationId,
-    callCount,
-    audit: facade.audit(),
-    registry: registry.describe(),
-    ownership: ownership.snapshot(),
-  });
-
-  return Object.freeze(facade);
+  return facade;
 }
 
 /**
- * Install the facade on the live namespace as a non-writable `forge.v6`.
- * Refuses to install twice: redefining the boundary silently is exactly what
- * P1 forbids.
+ * Install the facade on the live namespace as `forge.v6`: non-writable and
+ * non-configurable, so the boundary can be neither replaced nor deleted.
+ * Installing twice throws E_CONFLICT.
  * @param {any} forge
  * @param {Parameters<typeof createCompatibilityFacade>[1]} [options]
  */
@@ -330,6 +377,6 @@ export function installCompatibilityFacade(forge, options = {}) {
     throw new ForgeError(ERROR_CODES.CONFLICT, 'forge.v6 is already installed; the facade boundary cannot be redefined', { details: { installedAt: forge.v6 && forge.v6.installedAt } });
   }
   const facade = createCompatibilityFacade(forge, options);
-  Object.defineProperty(forge, 'v6', { value: facade, enumerable: true, writable: false, configurable: true });
+  Object.defineProperty(forge, 'v6', { value: facade, enumerable: true, writable: false, configurable: false });
   return facade;
 }

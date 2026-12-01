@@ -11,7 +11,10 @@ test('ownership: declares one owner per key and refuses double declaration', () 
   assert.equal(o.ownerOf('files'), 'editor');
   assert.equal(o.ownerOf('busy'), null);
   assert.deepEqual(o.keysOf('chat'), ['hist', 'mem']);
-  assert.deepEqual(o.unowned(STATE_KEYS), ['busy']);
+  const unowned = o.unowned(STATE_KEYS);
+  assert.equal(unowned.includes('files'), false);
+  assert.equal(unowned.includes('cfg'), true, 'keys nobody declared are reported as unowned');
+  assert.equal(unowned.length, STATE_KEYS.length - 3);
   assert.equal(code(() => createOwnershipRegistry({ owners: { a: ['files'], b: ['files'] } })), ERROR_CODES.CONFLICT);
 });
 

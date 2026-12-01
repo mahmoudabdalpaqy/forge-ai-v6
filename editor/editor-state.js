@@ -46,6 +46,12 @@
 
   function commitFilesMap(nextFiles, reason) {
     const sanitized = Forge.security.sanitizeFilesMap(nextFiles);
+    // V6 (P1): file writes go through the typed-ownership path when the facade
+    // is installed, so a non-owner cannot change the files map. V5 behavior and
+    // the fallback below are unchanged (ADR-005).
+    if (Forge.v6 && Forge.v6.ownedState) {
+      return Forge.v6.ownedState.replaceFiles(sanitized, reason);
+    }
     if (typeof Forge.state.replaceFiles === 'function') {
       return Forge.state.replaceFiles(sanitized, reason);
     }

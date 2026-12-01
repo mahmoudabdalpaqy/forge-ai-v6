@@ -4,55 +4,13 @@ import vm from 'node:vm';
 import crypto from 'node:crypto';
 
 const ROOT = process.cwd();
-const FORGE_SCRIPTS = [
-  'core/forge-bus.js',
-  'core/forge-storage.js',
-  'core/forge-state.js',
-  'core/forge-engine.js',
-  'core/forge-hardening.js',
-  'core/forge-tools.js',
-  'core/forge-agent.js',
-  'core/forge-helper-client.js',
-  'core/forge-roles.js',
-  'tools/web-tools.js',
-  'tools/pc-tools.js',
-  'tools/game-templates.js',
-  'tools/game-tools.js',
-  'app.js',
-  'app2.js',
-  'app3.js',
-  'app4.js',
-  'app5.js',
-  'app6.js',
-  'app7.js',
-  'app8.js',
-  'app9.js',
-  'app10.js',
-  'app11.js',
-  'app12.js',
-  'app13.js',
-  'app14.js',
-  'editor/editor-state.js',
-  'editor/diagnostics.js',
-  'editor/monaco-adapter.js',
-  'editor/ide-shell.js',
-  'brain/brain-contract.js',
-  'brain/permission-guard.js',
-  'brain/brain-memory.js',
-  'brain/model-gateway.js',
-  'brain/brain-registry.js',
-  'brain/capability-system.js',
-  'brain/brain-manager.js',
-  'brain/reference-brains.js',
-  'brain/brain-workflow.js',
-  'brain/brains-ui.js',
-  'brain/brain-factory.js',
-  'brain/factory-ui.js',
-  'brain/skill-registry.js',
-  'brain/skills-ui.js',
-  'app15.js',
-  'app16.js',
-];
+// The script list is DERIVED from index.html, so the characterization runtime
+// cannot drift from the shipped app (review F6: the hand-kept list missed
+// visuals.js, so the fixture loaded 47 of the 48 scripts the app loads).
+const INDEX_HTML = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+const FORGE_SCRIPTS = [...INDEX_HTML.matchAll(/<script[^>]*\bsrc\s*=\s*["']([^"']+)["']/g)]
+  .map((m) => m[1])
+  .filter((u) => u.endsWith('.js') && !/^(?:https?:)?\/\//.test(u));
 
 function parseSimpleAttr(raw, name) {
   const re = new RegExp(`${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i');
@@ -658,13 +616,16 @@ export function createForgeRuntime(options = {}) {
   contextObj.self = contextObj;
 
   const ctx = vm.createContext(contextObj);
-  for (const file of FORGE_SCRIPTS) {
+  const skip = Array.isArray(options.skip) ? options.skip : [];
+  const scripts = FORGE_SCRIPTS.filter((f) => !skip.includes(f));
+  for (const file of scripts) {
     const code = fs.readFileSync(path.join(ROOT, file), 'utf8');
     vm.runInContext(code, ctx, { filename: file });
   }
 
   return {
     ctx,
+    scripts,
     document,
     localStorage,
     indexedDB,

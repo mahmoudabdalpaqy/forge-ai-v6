@@ -27,3 +27,23 @@
 - Done with evidence: P1-A packages/contracts; P1-B packages/core service registry/DI + typed state ownership; P1-C compatibility facade (installed on the real 48-script V5 runtime in tests/characterization/facade.test.js); P1-E architecture tests (contracts-boundaries, core-boundaries); docs/API_CONTRACTS.md with a doc-coverage test.
 - Gates: npm test 209/209; syntax 117 files (auto-discovered, packages/ included); lint tsc 93/93 baselined, eslint 6/6 baselined, 0 new; eslint lints packages/** as strict ES modules (probe-verified).
 - NOT done: P1-D full logging/correlation/cancellation is only at the facade boundary (cancellation does not interrupt in-flight V5 calls); the facade is NOT yet consumed by V5 UI code (no V5 call site migrated); UI/domain separation and typed-state adoption across V5 modules not started. Windows: DEFERRED BY USER (EXCEPTION-001), not tested.
+
+## P1 review round 1 - findings fixed (not yet re-reviewed)
+Independent review of 90bcb6b raised F1-F7. Each scenario is re-run by `node scripts/verify-p1-findings.mjs` (all PASS) and covered by a named test.
+- F1 (High, scope leak): scopes are now VIEWS, not an ambient stack. `withScope/withCorrelation/withSignal` hand the callback a view bound to that scope; a child inherits the correlation id but never the signal. Tests: "scopes are views", "a root-view call still runs inside a cancelled scope", "child views inherit the correlation id but never the signal".
+- F2 (High, ownership bypass): the facade `state` namespace is read-only (getSummary, getFiles). Writes exist only on `forge.v6.ownedState`, which checks ownership and is logged. Tests: "facade state namespace is read-only", "a write the facade owner does not own is refused and never reaches V5".
+- F3 (Medium, boundary defeatable): `forge.v6` is non-writable AND non-configurable; replace and delete both throw. Test: "the boundary cannot be replaced or deleted once installed".
+- F4 (Medium, doc drift): Project/Spec/Plan/Task rows corrected (Plan is `{id, specId, tasks}`), `dispatchBlockers(schema, env)` documented as risk-class-only with `validateToolArgs` required first, and the doc test now compares the DTO field lists against the factories. Test: "API_CONTRACTS.md DTO field lists match the factories".
+- F5 (Low, id validation): `validateId` now runs on plan.id, plan.specId, task.id, task.planId.
+- F6 (Low, evidence integrity): the fixture script list is DERIVED from index.html instead of hand-kept, so it loads 48 V5 scripts + the V6 bundle + loader (50). Test: "the fixture loads every script index.html loads".
+- F7 (Scope, adoption): STATE_KEYS now lists all twelve real keys, the installed app declares an owner for every one, and one real V5 path is migrated - IDE file writes (`editor/editor-state.js` commitFilesMap) go through `forge.v6.ownedState`. Remaining direct `Forge.state.*` writers are NOT migrated: app.js (files), app4/app6 (mem), app9 (files), brain/brains-ui.js and brain/brain-manager.js (files).
+
+## P1 integration (shipped path, not test-only)
+- `scripts/build-v6-core.mjs` bundles `packages/core` into `core/forge-v6-core.bundle.js` (esbuild IIFE, generated; excluded from tsc/eslint as an artifact). This is what lets a plain `<script>` load the ESM core, including under file:// where module imports are blocked.
+- `core/forge-v6-loader.js` installs `forge.v6` at startup with the twelve-key ownership table; it fails open for V5 (records `Forge.v6Error`), and `window.FORGE_V6_DISABLE = true` keeps the facade out entirely.
+- `index.html` loads both after app16.js; `npm run build` copies them into dist (52 assets) and `check:dist` passes.
+- Tests: tests/characterization/v6-integration.test.js (6 tests: startup install, bundle freshness, owner coverage, real IDE save through ownedState, denied write, kill switch).
+
+## P1 gates after the fix round
+- npm test: 223/223 pass. Syntax: 121 files. Lint: tsc 93/93 baselined, eslint 6/6 baselined, 0 new. Build + check:dist PASS.
+- Still NOT done: P1-D is boundary-only (a cancelled scope does not interrupt an in-flight V5 call; logging is the in-memory call log plus an optional injected logger); adoption is 1 migrated V5 write path with 7 remaining direct `Forge.state.*` write sites; UI/domain separation not started. Windows: DEFERRED BY USER (EXCEPTION-001), not tested.

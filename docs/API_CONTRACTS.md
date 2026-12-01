@@ -2,8 +2,8 @@
 
 The contract surface between V6 packages and the preserved V5 application. This
 file is checked by `tests/contracts/api-contracts-doc.test.js`: every error code,
-event name, facade method and owned state key must appear here, so a contract
-change that skips the doc fails the suite instead of drifting.
+event name, facade method, DTO field and owned state key must appear here, so a
+contract change that skips the doc fails the suite instead of drifting.
 
 Authority: spec P1 ("define packages/contracts: DTOs, error codes, events, tool
 schemas" + "compatibility facade for the current Forge.* interfaces"). Code:
@@ -32,9 +32,10 @@ ForgeError { code, message, correlationId?, details?, cause? }
 | `E_CONFLICT` | The operation would redefine, duplicate or cycle something | registry, facade install, redefinition guard |
 | `E_INTERNAL` | Unexpected internal failure with no more specific code | fallback |
 
-`toForgeError()` normalizes anything thrown without throwing itself; it is
-realm-aware in the facade (a V5 script may throw an `Error` from another realm,
-where `instanceof Error` is false - see `packages/core/facade.js`).
+`toForgeError()` normalizes anything thrown without throwing itself. The facade
+adds a realm-safe path: a V5 script may throw an `Error` created in another
+realm, where `instanceof Error` is false, so the facade duck-types
+(`packages/core/facade.js`).
 
 ## 2. Events (`packages/contracts/events.js`)
 
@@ -56,21 +57,33 @@ contract change.
 
 ## 3. DTOs (`packages/contracts/dto.js`)
 
-- `Project { id, name, createdAt }` - `validateProject`
-- `Spec { id, projectId, title, status }` - `validateSpec`
-- `Plan { id, projectId, tasks[] }` - `validatePlan`; a plan whose task
-  dependencies form a cycle is rejected (`findPlanCycles`)
-- `Task { id, planId, title, state }` with `TASK_STATES` - `validateTask`
+The field lists below are compared against the factories by the doc test
+(`Object.keys(makeProject(...))` etc.), so they cannot drift.
 
-Ids follow `validateId`: non-empty, `[A-Za-z0-9._:-]` only.
+- `Project { id, name, kind, rootPath }` - `validateProject`
+- `Spec { id, projectId, title, acceptance }` - `validateSpec`
+- `Plan { id, specId, tasks }` - `validatePlan`; each task is
+  `{ id, title, dependsOn }`, and a plan whose dependencies form a cycle is
+  rejected (`findPlanCycles`)
+- `Task { id, planId, title, state }` - `validateTask`, with `TASK_STATES` =
+  `pending|running|blocked|done|failed|cancelled`
+
+`id` fields follow `validateId`: non-empty, `[A-Za-z0-9._:-]` only. That is
+enforced for `project.id`, `spec.id`, `spec.projectId`, `plan.id`, `plan.specId`,
+`plan.tasks[].id`, `task.id` and `task.planId`.
 
 ## 4. Tool schemas (`packages/contracts/tool-schemas.js`)
 
-`validateToolSchema(schema)` rejects a tool declaration that is not dispatchable;
-`validateToolArgs(schema, args)` rejects arguments that do not match;
-`dispatchBlockers(schema, args)` returns the reasons a dispatch must not happen
-(empty array = dispatch allowed). The V6 rule is fail-closed: an unknown or
-unvalidated tool is not dispatched.
+- `validateToolSchema(schema)` rejects a tool declaration that is not
+  dispatchable (`id`, `description`, `riskClass` in `read|write|exec|network`,
+  `args` map with supported types).
+- `validateToolArgs(schema, args)` validates call arguments against
+  `schema.args`.
+- `dispatchBlockers(schema, env)` takes `env` = `{ isolationBackend, approved }`
+  and returns the reasons a dispatch must be blocked (empty = dispatchable). It
+  gates by risk class only and **does not look at call arguments**: a caller must
+  run `validateToolArgs(schema, args)` first and refuse the call when it fails.
+  Calling `dispatchBlockers` alone is fail-open with respect to argument shape.
 
 ## 5. Service registry / DI (`packages/core/service-registry.js`)
 
@@ -90,14 +103,14 @@ unvalidated tool is not dispatched.
 The facade pre-populates a registry named `forge-v6` with: `forge`, `facade`,
 one entry per contract namespace (`errors`, `events`, `modules`, `security`,
 `storage`, `state`, `ai`, `tools`, `agent`, `roles`, `models`, `helper`,
-`workflow`, `preview`), `ownership`, `logger`, `cancellation` (non-singleton
-factory) and `ownedState` when an owner was supplied.
+`workflow`, `preview`), `ownership`, `stateKeys`, `logger`, `cancellation`
+(non-singleton factory) and `ownedState` when an owner was supplied.
 
 ## 6. Compatibility facade (`packages/core/facade.js`)
 
-`installCompatibilityFacade(forge, options)` attaches a frozen, non-writable
-`forge.v6`. Installing twice throws `E_CONFLICT`: the boundary cannot be
-redefined silently.
+`installCompatibilityFacade(forge, options)` attaches `forge.v6`: non-writable
+and **non-configurable**, so the boundary can be neither replaced nor deleted.
+Installing twice throws `E_CONFLICT`.
 
 Contract table (checked against the live runtime at install; a missing method
 fails install with `E_CONTRACT_INVALID` and lists the missing paths):
@@ -109,7 +122,7 @@ fails install with `E_CONTRACT_INVALID` and lists the missing paths):
 | `modules` | `register`, `get`, `list` |
 | `security` | `escapeHtml`, `isSafeHttpUrl`, `redactSecrets` |
 | `storage` | `readJson`, `writeJson`, `readText`, `writeText` |
-| `state` | `getSummary`, `getFiles`, `replaceFiles`, `setFiles`, `setHist`, `setMem`, `setBusy` |
+| `state` | `getSummary`, `getFiles` (READ-ONLY - see section 7) |
 | `ai` | `ask`, `stream`, `listModels`, `pick`, `chainList` |
 | `tools` | `list`, `run`, `describe`, `health`, `get`, `count` |
 | `agent` | `parseCalls`, `runCalls`, `instructions`, `allowed` |
@@ -119,9 +132,9 @@ fails install with `E_CONTRACT_INVALID` and lists the missing paths):
 | `workflow` | `gateCheck`, `qadd`, `qgo`, `specStage`, `parseTasks` |
 | `preview` | `assemble`, `runJs`, `checkWeb`, `clickTest` |
 
-Guarantees: each method calls the live V5 function with its own namespace object
-as `this`, the same arguments and the same return value; sync stays sync and a
-promise stays a promise.
+Guarantees: each method calls the vetted V5 function with its own namespace
+object as `this`, the same arguments and the same return value; sync stays sync
+and a promise stays a promise.
 
 Documented differences from calling V5 directly (facade callers only - V5's own
 call sites are untouched):
@@ -134,34 +147,64 @@ call sites are untouched):
 2. Every call is recorded in a bounded in-memory log (last 200) with service,
    method, outcome, duration and correlation id; an injected `logger` also
    receives the record.
-3. `withCorrelation(id, fn)` / `withSignal(signal, fn)` / `withScope({...}, fn)`
-   set the ambient scope; the scope is popped when a returned promise settles.
-4. Cancellation is cooperative and boundary-only: an aborted scope stops the
-   next facade call with `E_CANCELLED`, and does **not** interrupt a V5 call
-   already in flight (V5 has no cancellation plumbing).
-5. `audit()` reports every contract function whose reference changed after
-   install, and `assertIntact()` throws `E_CONFLICT` listing them. Wrappers keep
-   calling the vetted original captured at install.
-6. `call("namespace.method", args)` dispatches by string for contract paths only;
+3. `audit()` reports every contract function whose reference changed after
+   install, and `assertIntact()` throws `E_CONFLICT` listing them. Calls keep
+   using the vetted original captured at install.
+4. `call("namespace.method", args)` dispatches by string for contract paths only;
    anything outside the table throws `E_NOT_FOUND`.
+
+### Scopes, correlation and cancellation
+
+A scope is a **view**, not ambient state:
+
+```js
+const facade = Forge.v6;                       // root view, no signal
+facade.withCorrelation('run-42', (view) => {   // view bound to run-42
+  view.tools.run('x');                         // logged with run-42
+});
+facade.withSignal(scope.signal, (view) => {    // view bound to the signal
+  view.ai.ask('...');                          // E_CANCELLED once aborted
+});
+```
+
+- A call is attributed to the scope of the view that made it. There is no
+  mutable ambient stack, so two overlapping async runs cannot see each other's
+  correlation id.
+- A child view inherits the parent's correlation id when it does not set one,
+  and **never inherits the parent's signal**: cancellation must be passed
+  explicitly, so a cancelled branch cannot block a sibling.
+- Cancellation is cooperative and boundary-only: an aborted scope refuses the
+  next call with `E_CANCELLED`; it does not interrupt a V5 call already in
+  flight (V5 has no cancellation plumbing).
 
 ## 7. Typed state ownership (`packages/core/state-ownership.js`)
 
-State keys: `files`, `hist`, `mem`, `busy`.
+The V5 store (`core/forge-state.js`, plus `state.ide` from
+`editor/editor-state.js`) has twelve data keys: `cfg`, `files`, `hist`, `snaps`,
+`mem`, `run`, `queue`, `checkpoints`, `modelStats`, `heldPatch`, `ui`, `ide`.
+`STATE_KEYS` lists exactly these, and a test asserts the list equals the live
+runtime's keys.
 
-`createOwnershipRegistry({ owners })` declares exactly one owner per key (two
-owners for one key throws `E_CONFLICT` at construction). A write by a
-non-owner throws `E_POLICY_DENIED` with `details.actualOwner`; an unowned key is
-denied too rather than silently accepted. `createOwnedState({ state, ownership,
-owner })` exposes a scoped writer over the injected V5 `Forge.state`; reads pass
-through, writes are gated.
+- `createOwnershipRegistry({ owners })` declares exactly one owner per key (two
+  owners for one key throws `E_CONFLICT` at construction).
+- A write by a non-owner throws `E_POLICY_DENIED` with `details.actualOwner`; an
+  unowned key is denied too rather than silently accepted.
+- `createOwnedState({ state, ownership, owner })` is the only write path the
+  facade exposes (`forge.v6.ownedState`). The facade's `state` namespace is
+  read-only, so there is no ungated second path. Extra arguments (V5's `reason`)
+  are forwarded unchanged.
 
-Status: the mechanism is implemented and tested. App-wide adoption (every V5
-module declaring its keys) is P1 follow-through, not claimed here.
+Adoption status (not a claim of full enforcement): the installed app declares an
+owner for all twelve keys, and one real V5 path is migrated - the IDE file writes
+in `editor/editor-state.js` (`commitFilesMap`, which backs save, save-all,
+create, rename, folder rename, delete, replace and replace-all) go through
+`forge.v6.ownedState` with the `editor` owner. Other V5 modules still call
+`Forge.state.*` directly; migrating those call sites is P1 follow-through and is
+counted in `docs/IMPLEMENTATION_STATUS.md`.
 
 ## 8. Changing this contract
 
-Adding an error code, event, facade method or state key is a contract change:
-update this file in the same commit. The doc-coverage test enforces the four
+Adding an error code, event, facade method, DTO field or state key is a contract
+change: update this file in the same commit. The doc test enforces the four
 sections above; it does not judge whether the prose is accurate - that is what
 independent review is for.

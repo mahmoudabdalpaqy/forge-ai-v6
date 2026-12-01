@@ -20,6 +20,7 @@
   ],
   "exclude": [
     "node_modules",
+    "core/forge-v6-core.bundle.js",
     "dist",
     "vendor",
     "tests",
