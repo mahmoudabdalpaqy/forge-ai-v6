@@ -26,7 +26,15 @@ export function parseNodeTap(output, opts = {}) {
   const norm = (n) => { let x = String(n).replace(/\\/g, '/').replace(/^(?:\.\/)+/, ''); const c = opts.cwd ? String(opts.cwd).replace(/\\/g, '/').replace(/\/+$/, '') + '/' : null; if (c && x.startsWith(c)) x = x.slice(c.length); return x; };
   const knownSet = Array.isArray(opts.testFiles) && opts.testFiles.length ? new Set(opts.testFiles.map(norm)) : null;
   let known = knownSet; let fellBack = false;
-  const isFileEntry = (name) => (known ? known.has(norm(name)) : FILE_ENTRY.test(norm(name)));
+  const unlisted = new Set();
+  // A list that is partial must not turn a file entry into a passing test (slice 3 review B1): an entry missing from the list
+  // that has a path separator and a source extension is still a file entry. A bare "app.js" has no separator and stays a test.
+  const isFileEntry = (name) => {
+    if (!known) return FILE_ENTRY.test(norm(name));
+    if (known.has(norm(name))) return true;
+    if (/[/\\]/.test(norm(name)) && FILE_ENTRY.test(norm(name))) { unlisted.add(name); return true; }
+    return false;
+  };
   const problems = [];
   const findings = [];
   const entries = [];
@@ -69,6 +77,7 @@ export function parseNodeTap(output, opts = {}) {
     const expect = { tests: leaves, pass: passed + emptyFiles.length, fail: failed, skipped, todo };
     for (const [k, v] of Object.entries(expect)) if (summary[k] !== undefined && summary[k] !== v) problems.push(`parsed ${k}=${v} but the runner's summary says ${summary[k]} (Q14)`);
   }
+  if (unlisted.size) findings.push({ kind: 'test-files-list-incomplete', message: `the supplied test file list did not include ${[...unlisted].join(', ')}; treated as file entries by their path shape` });
   if (fellBack && (emptyFiles.length || loadErrors.length)) findings.push({ kind: 'test-files-list-mismatch', message: 'the supplied test file list matched none of the top-level entries; fell back to the path-shape rule (a test titled like a file name is under-counted, never an empty file over-counted)' });
   for (const f of emptyFiles) findings.push({ kind: 'empty-test-file', message: `${f} registered no test (node reports it as one passing entry; counted as nothing)` });
   for (const f of loadErrors) findings.push({ kind: 'load-error', message: `${f} failed to load; counted as one failed unit` });

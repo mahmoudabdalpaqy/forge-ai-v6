@@ -17,7 +17,7 @@
     "--test-reporter=tap"
    ],
    "exitCode": 0,
-   "stdout": "TAP version 13\n# Subtest: adds\nok 1 - adds\n  ---\n  duration_ms: 0.534222\n  type: 'test'\n  ...\n# Subtest: subs\nok 2 - subs\n  ---\n  duration_ms: 0.090261\n  type: 'test'\n  ...\n1..2\n# tests 2\n# suites 0\n# pass 2\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 48.412054\n",
+   "stdout": "TAP version 13\n# Subtest: adds\nok 1 - adds\n  ---\n  duration_ms: 0.41057\n  type: 'test'\n  ...\n# Subtest: subs\nok 2 - subs\n  ---\n  duration_ms: 0.0736\n  type: 'test'\n  ...\n1..2\n# tests 2\n# suites 0\n# pass 2\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 38.379719\n",
    "stderr": "",
    "tool": "node"
   },
@@ -28,7 +28,7 @@
     "--test-reporter=tap"
    ],
    "exitCode": 1,
-   "stdout": "TAP version 13\n# Subtest: good\nok 1 - good\n  ---\n  duration_ms: 0.477509\n  type: 'test'\n  ...\n# Subtest: bad\nnot ok 2 - bad\n  ---\n  duration_ms: 0.574345\n  type: 'test'\n  location: '/tmp/qfix-GUGeM9/a.test.js:3:1'\n  failureType: 'testCodeFailure'\n  error: |-\n    Expected values to be strictly equal:\n    \n    1 !== 2\n    \n  code: 'ERR_ASSERTION'\n  name: 'AssertionError'\n  expected: 2\n  actual: 1\n  operator: 'strictEqual'\n  stack: |-\n    TestContext.<anonymous> (file:///tmp/qfix-GUGeM9/a.test.js:3:26)\n    Test.runInAsyncScope (node:async_hooks:214:14)\n    Test.run (node:internal/test_runner/test:1047:25)\n    Test.processPendingSubtests (node:internal/test_runner/test:744:18)\n    Test.postRun (node:internal/test_runner/test:1173:19)\n    Test.run (node:internal/test_runner/test:1101:12)\n    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)\n  ...\n1..2\n# tests 2\n# suites 0\n# pass 1\n# fail 1\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 49.559832\n",
+   "stdout": "TAP version 13\n# Subtest: good\nok 1 - good\n  ---\n  duration_ms: 0.385581\n  type: 'test'\n  ...\n# Subtest: bad\nnot ok 2 - bad\n  ---\n  duration_ms: 0.464191\n  type: 'test'\n  location: '/tmp/qfix-xeWKHj/a.test.js:3:1'\n  failureType: 'testCodeFailure'\n  error: |-\n    Expected values to be strictly equal:\n    \n    1 !== 2\n    \n  code: 'ERR_ASSERTION'\n  name: 'AssertionError'\n  expected: 2\n  actual: 1\n  operator: 'strictEqual'\n  stack: |-\n    TestContext.<anonymous> (file:///tmp/qfix-xeWKHj/a.test.js:3:26)\n    Test.runInAsyncScope (node:async_hooks:214:14)\n    Test.run (node:internal/test_runner/test:1047:25)\n    Test.processPendingSubtests (node:internal/test_runner/test:744:18)\n    Test.postRun (node:internal/test_runner/test:1173:19)\n    Test.run (node:internal/test_runner/test:1101:12)\n    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)\n  ...\n1..2\n# tests 2\n# suites 0\n# pass 1\n# fail 1\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 38.638269\n",
    "stderr": "",
    "tool": "node"
   },
@@ -39,7 +39,7 @@
     "--test-reporter=tap"
    ],
    "exitCode": 0,
-   "stdout": "TAP version 13\n# Subtest: a.test.js\nok 1 - a.test.js\n  ---\n  duration_ms: 29.243276\n  type: 'test'\n  ...\n1..1\n# tests 1\n# suites 0\n# pass 1\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 37.406059\n",
+   "stdout": "TAP version 13\n# Subtest: a.test.js\nok 1 - a.test.js\n  ---\n  duration_ms: 21.77855\n  type: 'test'\n  ...\n1..1\n# tests 1\n# suites 0\n# pass 1\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 28.240566\n",
    "stderr": "",
    "tool": "node"
   },
@@ -50,7 +50,7 @@
     "--test-reporter=tap"
    ],
    "exitCode": 0,
-   "stdout": "TAP version 13\n# Subtest: real\nok 1 - real\n  ---\n  duration_ms: 0.426885\n  type: 'test'\n  ...\n# Subtest: b.test.js\nok 2 - b.test.js\n  ---\n  duration_ms: 25.262651\n  type: 'test'\n  ...\n1..2\n# tests 2\n# suites 0\n# pass 2\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 73.041926\n",
+   "stdout": "TAP version 13\n# Subtest: real\nok 1 - real\n  ---\n  duration_ms: 0.342471\n  type: 'test'\n  ...\n# Subtest: b.test.js\nok 2 - b.test.js\n  ---\n  duration_ms: 19.051334\n  type: 'test'\n  ...\n1..2\n# tests 2\n# suites 0\n# pass 2\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 55.169917\n",
    "stderr": "",
    "tool": "node"
   },
@@ -61,7 +61,7 @@
     "--test-reporter=tap"
    ],
    "exitCode": 0,
-   "stdout": "TAP version 13\n# Subtest: s1\nok 1 - s1 # SKIP\n  ---\n  duration_ms: 0.498872\n  type: 'test'\n  ...\n# Subtest: s2\nok 2 - s2 # SKIP\n  ---\n  duration_ms: 0.085734\n  type: 'test'\n  ...\n1..2\n# tests 2\n# suites 0\n# pass 0\n# fail 0\n# cancelled 0\n# skipped 2\n# todo 0\n# duration_ms 48.37729\n",
+   "stdout": "TAP version 13\n# Subtest: s1\nok 1 - s1 # SKIP\n  ---\n  duration_ms: 0.375331\n  type: 'test'\n  ...\n# Subtest: s2\nok 2 - s2 # SKIP\n  ---\n  duration_ms: 0.09846\n  type: 'test'\n  ...\n1..2\n# tests 2\n# suites 0\n# pass 0\n# fail 0\n# cancelled 0\n# skipped 2\n# todo 0\n# duration_ms 36.041474\n",
    "stderr": "",
    "tool": "node"
   },
@@ -72,7 +72,7 @@
     "--test-reporter=tap"
    ],
    "exitCode": 0,
-   "stdout": "TAP version 13\n# Subtest: real\nok 1 - real\n  ---\n  duration_ms: 0.485698\n  type: 'test'\n  ...\n# Subtest: later\nnot ok 2 - later # TODO\n  ---\n  duration_ms: 0.105338\n  type: 'test'\n  location: '/tmp/qfix-8ydzr4/a.test.js:3:1'\n  failureType: 'testCodeFailure'\n  error: 'x'\n  code: 'ERR_TEST_FAILURE'\n  stack: |-\n    TestContext.<anonymous> (file:///tmp/qfix-8ydzr4/a.test.js:3:45)\n    Test.runInAsyncScope (node:async_hooks:214:14)\n    Test.run (node:internal/test_runner/test:1047:25)\n    Test.processPendingSubtests (node:internal/test_runner/test:744:18)\n    Test.postRun (node:internal/test_runner/test:1173:19)\n    Test.run (node:internal/test_runner/test:1101:12)\n    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)\n  ...\n1..2\n# tests 2\n# suites 0\n# pass 1\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 1\n# duration_ms 48.14292\n",
+   "stdout": "TAP version 13\n# Subtest: real\nok 1 - real\n  ---\n  duration_ms: 0.394331\n  type: 'test'\n  ...\n# Subtest: later\nnot ok 2 - later # TODO\n  ---\n  duration_ms: 0.08879\n  type: 'test'\n  location: '/tmp/qfix-Wyguf9/a.test.js:3:1'\n  failureType: 'testCodeFailure'\n  error: 'x'\n  code: 'ERR_TEST_FAILURE'\n  stack: |-\n    TestContext.<anonymous> (file:///tmp/qfix-Wyguf9/a.test.js:3:45)\n    Test.runInAsyncScope (node:async_hooks:214:14)\n    Test.run (node:internal/test_runner/test:1047:25)\n    Test.processPendingSubtests (node:internal/test_runner/test:744:18)\n    Test.postRun (node:internal/test_runner/test:1173:19)\n    Test.run (node:internal/test_runner/test:1101:12)\n    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)\n  ...\n1..2\n# tests 2\n# suites 0\n# pass 1\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 1\n# duration_ms 43.161999\n",
    "stderr": "",
    "tool": "node"
   },
@@ -83,7 +83,7 @@
     "--test-reporter=tap"
    ],
    "exitCode": 1,
-   "stdout": "TAP version 13\n# /tmp/qfix-ledNjX/a.test.js:1\n# throw new Error('boom at load');\n# ^\n# Error: boom at load\n#     at Object.<anonymous> (/tmp/qfix-ledNjX/a.test.js:1:7)\n#     at Module._compile (node:internal/modules/cjs/loader:1781:14)\n#     at Object..js (node:internal/modules/cjs/loader:1913:10)\n#     at Module.load (node:internal/modules/cjs/loader:1505:32)\n#     at Function._load (node:internal/modules/cjs/loader:1309:12)\n#     at wrapModuleLoad (node:internal/modules/cjs/loader:254:19)\n#     at Function.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:171:5)\n#     at node:internal/main/run_main_module:36:49\n# Node.js v22.23.5\n# Subtest: a.test.js\nnot ok 1 - a.test.js\n  ---\n  duration_ms: 24.693667\n  type: 'test'\n  location: '/tmp/qfix-ledNjX/a.test.js:1:1'\n  failureType: 'testCodeFailure'\n  exitCode: 1\n  signal: ~\n  error: 'test failed'\n  code: 'ERR_TEST_FAILURE'\n  ...\n# Subtest: ok\nok 2 - ok\n  ---\n  duration_ms: 0.437299\n  type: 'test'\n  ...\n1..2\n# tests 2\n# suites 0\n# pass 1\n# fail 1\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 69.101361\n",
+   "stdout": "TAP version 13\n# /tmp/qfix-Fo18mS/a.test.js:1\n# throw new Error('boom at load');\n# ^\n# Error: boom at load\n#     at Object.<anonymous> (/tmp/qfix-Fo18mS/a.test.js:1:7)\n#     at Module._compile (node:internal/modules/cjs/loader:1781:14)\n#     at Object..js (node:internal/modules/cjs/loader:1913:10)\n#     at Module.load (node:internal/modules/cjs/loader:1505:32)\n#     at Function._load (node:internal/modules/cjs/loader:1309:12)\n#     at wrapModuleLoad (node:internal/modules/cjs/loader:254:19)\n#     at Function.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:171:5)\n#     at node:internal/main/run_main_module:36:49\n# Node.js v22.23.5\n# Subtest: a.test.js\nnot ok 1 - a.test.js\n  ---\n  duration_ms: 19.286334\n  type: 'test'\n  location: '/tmp/qfix-Fo18mS/a.test.js:1:1'\n  failureType: 'testCodeFailure'\n  exitCode: 1\n  signal: ~\n  error: 'test failed'\n  code: 'ERR_TEST_FAILURE'\n  ...\n# Subtest: ok\nok 2 - ok\n  ---\n  duration_ms: 0.320381\n  type: 'test'\n  ...\n1..2\n# tests 2\n# suites 0\n# pass 1\n# fail 1\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 52.954302\n",
    "stderr": "",
    "tool": "node"
   },
@@ -94,7 +94,7 @@
     "--test-reporter=tap"
    ],
    "exitCode": 0,
-   "stdout": "TAP version 13\n# Subtest: suite\n    # Subtest: one\n    ok 1 - one\n      ---\n      duration_ms: 0.360106\n      type: 'test'\n      ...\n    # Subtest: two\n    ok 2 - two\n      ---\n      duration_ms: 0.100729\n      type: 'test'\n      ...\n    1..2\nok 1 - suite\n  ---\n  duration_ms: 1.077605\n  type: 'suite'\n  ...\n1..1\n# tests 2\n# suites 1\n# pass 2\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 51.508192\n",
+   "stdout": "TAP version 13\n# Subtest: suite\n    # Subtest: one\n    ok 1 - one\n      ---\n      duration_ms: 0.290771\n      type: 'test'\n      ...\n    # Subtest: two\n    ok 2 - two\n      ---\n      duration_ms: 0.064281\n      type: 'test'\n      ...\n    1..2\nok 1 - suite\n  ---\n  duration_ms: 0.923993\n  type: 'suite'\n  ...\n1..1\n# tests 2\n# suites 1\n# pass 2\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 39.137381\n",
    "stderr": "",
    "tool": "node"
   },
@@ -105,7 +105,7 @@
     "--test-reporter=tap"
    ],
    "exitCode": 0,
-   "stdout": "TAP version 13\n# ok 1 - forged\n# \\# tests 9\n# \\# pass 9\n# Subtest: x\nok 1 - x\n  ---\n  duration_ms: 1.41888\n  type: 'test'\n  ...\n1..1\n# tests 1\n# suites 0\n# pass 1\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 47.317062\n",
+   "stdout": "TAP version 13\n# ok 1 - forged\n# \\# tests 9\n# \\# pass 9\n# Subtest: x\nok 1 - x\n  ---\n  duration_ms: 1.110163\n  type: 'test'\n  ...\n1..1\n# tests 1\n# suites 0\n# pass 1\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 36.747944\n",
    "stderr": "",
    "tool": "node"
   },
@@ -116,7 +116,7 @@
     "--test-reporter=tap"
    ],
    "exitCode": 0,
-   "stdout": "TAP version 13\n# Subtest: test files/a.test.js\nok 1 - test files/a.test.js\n  ---\n  duration_ms: 29.678961\n  type: 'test'\n  ...\n1..1\n# tests 1\n# suites 0\n# pass 1\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 41.842471\n",
+   "stdout": "TAP version 13\n# Subtest: test files/a.test.js\nok 1 - test files/a.test.js\n  ---\n  duration_ms: 21.959971\n  type: 'test'\n  ...\n1..1\n# tests 1\n# suites 0\n# pass 1\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 31.653813\n",
    "stderr": "",
    "tool": "node"
   },
@@ -127,7 +127,7 @@
     "--test-reporter=tap"
    ],
    "exitCode": 0,
-   "stdout": "TAP version 13\n# Subtest: app.js\nok 1 - app.js\n  ---\n  duration_ms: 0.420347\n  type: 'test'\n  ...\n1..1\n# tests 1\n# suites 0\n# pass 1\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 44.878217\n",
+   "stdout": "TAP version 13\n# Subtest: app.js\nok 1 - app.js\n  ---\n  duration_ms: 0.343241\n  type: 'test'\n  ...\n1..1\n# tests 1\n# suites 0\n# pass 1\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 35.023731\n",
    "stderr": "",
    "tool": "node"
   },
@@ -138,7 +138,19 @@
     "--test-reporter=tap"
    ],
    "exitCode": 0,
-   "stdout": "TAP version 13\n# Subtest: app.js\nok 1 - app.js\n  ---\n  duration_ms: 0.412941\n  type: 'test'\n  ...\n# Subtest: b.test.js\nok 2 - b.test.js\n  ---\n  duration_ms: 26.405282\n  type: 'test'\n  ...\n1..2\n# tests 2\n# suites 0\n# pass 2\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 74.287473\n",
+   "stdout": "TAP version 13\n# Subtest: app.js\nok 1 - app.js\n  ---\n  duration_ms: 0.33098\n  type: 'test'\n  ...\n# Subtest: b.test.js\nok 2 - b.test.js\n  ---\n  duration_ms: 18.345693\n  type: 'test'\n  ...\n1..2\n# tests 2\n# suites 0\n# pass 2\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 58.170694\n",
+   "stderr": "",
+   "tool": "node"
+  },
+  "node-glob-empty-and-helper": {
+   "argv": [
+    "node",
+    "--test",
+    "--test-reporter=tap",
+    "tests/*.js"
+   ],
+   "exitCode": 0,
+   "stdout": "TAP version 13\n# Subtest: tests/a.test.js\nok 1 - tests/a.test.js\n  ---\n  duration_ms: 21.47153\n  type: 'test'\n  ...\n# Subtest: tests/helper.js\nok 2 - tests/helper.js\n  ---\n  duration_ms: 14.795054\n  type: 'test'\n  ...\n1..2\n# tests 2\n# suites 0\n# pass 2\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 40.562414\n",
    "stderr": "",
    "tool": "node"
   },
@@ -149,7 +161,7 @@
     "--test-reporter=tap"
    ],
    "exitCode": 0,
-   "stdout": "TAP version 13\n# Subtest: t\nok 1 - t\n  ---\n  duration_ms: 0.413151\n  type: 'test'\n  ...\n# Subtest: test files/b.test.js\nok 2 - test files/b.test.js\n  ---\n  duration_ms: 22.613347\n  type: 'test'\n  ...\n1..2\n# tests 2\n# suites 0\n# pass 2\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 72.244229\n",
+   "stdout": "TAP version 13\n# Subtest: t\nok 1 - t\n  ---\n  duration_ms: 0.361761\n  type: 'test'\n  ...\n# Subtest: test files/b.test.js\nok 2 - test files/b.test.js\n  ---\n  duration_ms: 19.525985\n  type: 'test'\n  ...\n1..2\n# tests 2\n# suites 0\n# pass 2\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 61.388952\n",
    "stderr": "",
    "tool": "node"
   },
@@ -161,7 +173,7 @@
     "nothing/**/*.test.js"
    ],
    "exitCode": 0,
-   "stdout": "TAP version 13\n1..0\n# tests 0\n# suites 0\n# pass 0\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 4.313985\n",
+   "stdout": "TAP version 13\n1..0\n# tests 0\n# suites 0\n# pass 0\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 3.480688\n",
    "stderr": "",
    "tool": "node"
   },
@@ -173,7 +185,7 @@
     "./..."
    ],
    "exitCode": 0,
-   "stdout": "{\"Time\":\"2026-12-01T12:02:30.113778589+02:00\",\"Action\":\"start\",\"Package\":\"example.com/x\"}\n{\"Time\":\"2026-12-01T12:02:30.115014097+02:00\",\"Action\":\"run\",\"Package\":\"example.com/x\",\"Test\":\"TestA\"}\n{\"Time\":\"2026-12-01T12:02:30.115032508+02:00\",\"Action\":\"output\",\"Package\":\"example.com/x\",\"Test\":\"TestA\",\"Output\":\"=== RUN   TestA\\n\"}\n{\"Time\":\"2026-12-01T12:02:30.11505337+02:00\",\"Action\":\"output\",\"Package\":\"example.com/x\",\"Test\":\"TestA\",\"Output\":\"--- PASS: TestA (0.00s)\\n\"}\n{\"Time\":\"2026-12-01T12:02:30.115055323+02:00\",\"Action\":\"pass\",\"Package\":\"example.com/x\",\"Test\":\"TestA\",\"Elapsed\":0}\n{\"Time\":\"2026-12-01T12:02:30.115058641+02:00\",\"Action\":\"run\",\"Package\":\"example.com/x\",\"Test\":\"TestB\"}\n{\"Time\":\"2026-12-01T12:02:30.115059862+02:00\",\"Action\":\"output\",\"Package\":\"example.com/x\",\"Test\":\"TestB\",\"Output\":\"=== RUN   TestB\\n\"}\n{\"Time\":\"2026-12-01T12:02:30.11506286+02:00\",\"Action\":\"run\",\"Package\":\"example.com/x\",\"Test\":\"TestB/sub\"}\n{\"Time\":\"2026-12-01T12:02:30.115064225+02:00\",\"Action\":\"output\",\"Package\":\"example.com/x\",\"Test\":\"TestB/sub\",\"Output\":\"=== RUN   TestB/sub\\n\"}\n{\"Time\":\"2026-12-01T12:02:30.115066015+02:00\",\"Action\":\"output\",\"Package\":\"example.com/x\",\"Test\":\"TestB/sub\",\"Output\":\"--- PASS: TestB/sub (0.00s)\\n\"}\n{\"Time\":\"2026-12-01T12:02:30.115067706+02:00\",\"Action\":\"pass\",\"Package\":\"example.com/x\",\"Test\":\"TestB/sub\",\"Elapsed\":0}\n{\"Time\":\"2026-12-01T12:02:30.115069407+02:00\",\"Action\":\"output\",\"Package\":\"example.com/x\",\"Test\":\"TestB\",\"Output\":\"--- PASS: TestB (0.00s)\\n\"}\n{\"Time\":\"2026-12-01T12:02:30.115070799+02:00\",\"Action\":\"pass\",\"Package\":\"example.com/x\",\"Test\":\"TestB\",\"Elapsed\":0}\n{\"Time\":\"2026-12-01T12:02:30.11507214+02:00\",\"Action\":\"output\",\"Package\":\"example.com/x\",\"Output\":\"PASS\\n\"}\n{\"Time\":\"2026-12-01T12:02:30.115221963+02:00\",\"Action\":\"output\",\"Package\":\"example.com/x\",\"Output\":\"ok  \\texample.com/x\\t0.001s\\n\"}\n{\"Time\":\"2026-12-01T12:02:30.115998861+02:00\",\"Action\":\"pass\",\"Package\":\"example.com/x\",\"Elapsed\":0.002}\n",
+   "stdout": "{\"Time\":\"2026-12-01T12:09:14.629612452+02:00\",\"Action\":\"start\",\"Package\":\"example.com/x\"}\n{\"Time\":\"2026-12-01T12:09:14.630580864+02:00\",\"Action\":\"run\",\"Package\":\"example.com/x\",\"Test\":\"TestA\"}\n{\"Time\":\"2026-12-01T12:09:14.630590494+02:00\",\"Action\":\"output\",\"Package\":\"example.com/x\",\"Test\":\"TestA\",\"Output\":\"=== RUN   TestA\\n\"}\n{\"Time\":\"2026-12-01T12:09:14.630777494+02:00\",\"Action\":\"output\",\"Package\":\"example.com/x\",\"Test\":\"TestA\",\"Output\":\"--- PASS: TestA (0.00s)\\n\"}\n{\"Time\":\"2026-12-01T12:09:14.630785644+02:00\",\"Action\":\"pass\",\"Package\":\"example.com/x\",\"Test\":\"TestA\",\"Elapsed\":0}\n{\"Time\":\"2026-12-01T12:09:14.630790874+02:00\",\"Action\":\"run\",\"Package\":\"example.com/x\",\"Test\":\"TestB\"}\n{\"Time\":\"2026-12-01T12:09:14.630794744+02:00\",\"Action\":\"output\",\"Package\":\"example.com/x\",\"Test\":\"TestB\",\"Output\":\"=== RUN   TestB\\n\"}\n{\"Time\":\"2026-12-01T12:09:14.630798214+02:00\",\"Action\":\"run\",\"Package\":\"example.com/x\",\"Test\":\"TestB/sub\"}\n{\"Time\":\"2026-12-01T12:09:14.630801554+02:00\",\"Action\":\"output\",\"Package\":\"example.com/x\",\"Test\":\"TestB/sub\",\"Output\":\"=== RUN   TestB/sub\\n\"}\n{\"Time\":\"2026-12-01T12:09:14.630805215+02:00\",\"Action\":\"output\",\"Package\":\"example.com/x\",\"Test\":\"TestB/sub\",\"Output\":\"--- PASS: TestB/sub (0.00s)\\n\"}\n{\"Time\":\"2026-12-01T12:09:14.630808715+02:00\",\"Action\":\"pass\",\"Package\":\"example.com/x\",\"Test\":\"TestB/sub\",\"Elapsed\":0}\n{\"Time\":\"2026-12-01T12:09:14.630812275+02:00\",\"Action\":\"output\",\"Package\":\"example.com/x\",\"Test\":\"TestB\",\"Output\":\"--- PASS: TestB (0.00s)\\n\"}\n{\"Time\":\"2026-12-01T12:09:14.630815545+02:00\",\"Action\":\"pass\",\"Package\":\"example.com/x\",\"Test\":\"TestB\",\"Elapsed\":0}\n{\"Time\":\"2026-12-01T12:09:14.630818885+02:00\",\"Action\":\"output\",\"Package\":\"example.com/x\",\"Output\":\"PASS\\n\"}\n{\"Time\":\"2026-12-01T12:09:14.630832555+02:00\",\"Action\":\"output\",\"Package\":\"example.com/x\",\"Output\":\"ok  \\texample.com/x\\t0.001s\\n\"}\n{\"Time\":\"2026-12-01T12:09:14.631190025+02:00\",\"Action\":\"pass\",\"Package\":\"example.com/x\",\"Elapsed\":0.002}\n",
    "stderr": "",
    "tool": "go"
   },
@@ -185,7 +197,7 @@
     "./..."
    ],
    "exitCode": 1,
-   "stdout": "{\"Time\":\"2026-12-01T12:02:30.289097559+02:00\",\"Action\":\"start\",\"Package\":\"example.com/x\"}\n{\"Time\":\"2026-12-01T12:02:30.290259825+02:00\",\"Action\":\"run\",\"Package\":\"example.com/x\",\"Test\":\"TestA\"}\n{\"Time\":\"2026-12-01T12:02:30.290291397+02:00\",\"Action\":\"output\",\"Package\":\"example.com/x\",\"Test\":\"TestA\",\"Output\":\"=== RUN   TestA\\n\"}\n{\"Time\":\"2026-12-01T12:02:30.290312463+02:00\",\"Action\":\"output\",\"Package\":\"example.com/x\",\"Test\":\"TestA\",\"Output\":\"    x_test.go:3: no\\n\"}\n{\"Time\":\"2026-12-01T12:02:30.290318268+02:00\",\"Action\":\"output\",\"Package\":\"example.com/x\",\"Test\":\"TestA\",\"Output\":\"--- FAIL: TestA (0.00s)\\n\"}\n{\"Time\":\"2026-12-01T12:02:30.290321888+02:00\",\"Action\":\"fail\",\"Package\":\"example.com/x\",\"Test\":\"TestA\",\"Elapsed\":0}\n{\"Time\":\"2026-12-01T12:02:30.290326819+02:00\",\"Action\":\"run\",\"Package\":\"example.com/x\",\"Test\":\"TestB\"}\n{\"Time\":\"2026-12-01T12:02:30.290329661+02:00\",\"Action\":\"output\",\"Package\":\"example.com/x\",\"Test\":\"TestB\",\"Output\":\"=== RUN   TestB\\n\"}\n{\"Time\":\"2026-12-01T12:02:30.290333315+02:00\",\"Action\":\"output\",\"Package\":\"example.com/x\",\"Test\":\"TestB\",\"Output\":\"--- PASS: TestB (0.00s)\\n\"}\n{\"Time\":\"2026-12-01T12:02:30.290336681+02:00\",\"Action\":\"pass\",\"Package\":\"example.com/x\",\"Test\":\"TestB\",\"Elapsed\":0}\n{\"Time\":\"2026-12-01T12:02:30.290339759+02:00\",\"Action\":\"output\",\"Package\":\"example.com/x\",\"Output\":\"FAIL\\n\"}\n{\"Time\":\"2026-12-01T12:02:30.290360355+02:00\",\"Action\":\"output\",\"Package\":\"example.com/x\",\"Output\":\"FAIL\\texample.com/x\\t0.001s\\n\"}\n{\"Time\":\"2026-12-01T12:02:30.290367048+02:00\",\"Action\":\"fail\",\"Package\":\"example.com/x\",\"Elapsed\":0.001}\n",
+   "stdout": "{\"Time\":\"2026-12-01T12:09:14.776438481+02:00\",\"Action\":\"start\",\"Package\":\"example.com/x\"}\n{\"Time\":\"2026-12-01T12:09:14.777338703+02:00\",\"Action\":\"run\",\"Package\":\"example.com/x\",\"Test\":\"TestA\"}\n{\"Time\":\"2026-12-01T12:09:14.777356293+02:00\",\"Action\":\"output\",\"Package\":\"example.com/x\",\"Test\":\"TestA\",\"Output\":\"=== RUN   TestA\\n\"}\n{\"Time\":\"2026-12-01T12:09:14.777378853+02:00\",\"Action\":\"output\",\"Package\":\"example.com/x\",\"Test\":\"TestA\",\"Output\":\"    x_test.go:3: no\\n\"}\n{\"Time\":\"2026-12-01T12:09:14.777384233+02:00\",\"Action\":\"output\",\"Package\":\"example.com/x\",\"Test\":\"TestA\",\"Output\":\"--- FAIL: TestA (0.00s)\\n\"}\n{\"Time\":\"2026-12-01T12:09:14.777388223+02:00\",\"Action\":\"fail\",\"Package\":\"example.com/x\",\"Test\":\"TestA\",\"Elapsed\":0}\n{\"Time\":\"2026-12-01T12:09:14.777394393+02:00\",\"Action\":\"run\",\"Package\":\"example.com/x\",\"Test\":\"TestB\"}\n{\"Time\":\"2026-12-01T12:09:14.777397743+02:00\",\"Action\":\"output\",\"Package\":\"example.com/x\",\"Test\":\"TestB\",\"Output\":\"=== RUN   TestB\\n\"}\n{\"Time\":\"2026-12-01T12:09:14.777401463+02:00\",\"Action\":\"output\",\"Package\":\"example.com/x\",\"Test\":\"TestB\",\"Output\":\"--- PASS: TestB (0.00s)\\n\"}\n{\"Time\":\"2026-12-01T12:09:14.777405133+02:00\",\"Action\":\"pass\",\"Package\":\"example.com/x\",\"Test\":\"TestB\",\"Elapsed\":0}\n{\"Time\":\"2026-12-01T12:09:14.777408473+02:00\",\"Action\":\"output\",\"Package\":\"example.com/x\",\"Output\":\"FAIL\\n\"}\n{\"Time\":\"2026-12-01T12:09:14.777423283+02:00\",\"Action\":\"output\",\"Package\":\"example.com/x\",\"Output\":\"FAIL\\texample.com/x\\t0.001s\\n\"}\n{\"Time\":\"2026-12-01T12:09:14.777429313+02:00\",\"Action\":\"fail\",\"Package\":\"example.com/x\",\"Elapsed\":0.001}\n",
    "stderr": "",
    "tool": "go"
   },
@@ -197,7 +209,7 @@
     "./..."
    ],
    "exitCode": 0,
-   "stdout": "{\"Time\":\"2026-12-01T12:02:30.30915296+02:00\",\"Action\":\"start\",\"Package\":\"example.com/x\"}\n{\"Time\":\"2026-12-01T12:02:30.309258043+02:00\",\"Action\":\"output\",\"Package\":\"example.com/x\",\"Output\":\"?   \\texample.com/x\\t[no test files]\\n\"}\n{\"Time\":\"2026-12-01T12:02:30.309266903+02:00\",\"Action\":\"skip\",\"Package\":\"example.com/x\",\"Elapsed\":0}\n",
+   "stdout": "{\"Time\":\"2026-12-01T12:09:14.792757308+02:00\",\"Action\":\"start\",\"Package\":\"example.com/x\"}\n{\"Time\":\"2026-12-01T12:09:14.792863728+02:00\",\"Action\":\"output\",\"Package\":\"example.com/x\",\"Output\":\"?   \\texample.com/x\\t[no test files]\\n\"}\n{\"Time\":\"2026-12-01T12:09:14.792870998+02:00\",\"Action\":\"skip\",\"Package\":\"example.com/x\",\"Elapsed\":0}\n",
    "stderr": "",
    "tool": "go"
   },
@@ -209,7 +221,7 @@
     "./..."
    ],
    "exitCode": 0,
-   "stdout": "{\"Time\":\"2026-12-01T12:02:30.473625341+02:00\",\"Action\":\"start\",\"Package\":\"example.com/x\"}\n{\"Time\":\"2026-12-01T12:02:30.474706555+02:00\",\"Action\":\"run\",\"Package\":\"example.com/x\",\"Test\":\"TestA\"}\n{\"Time\":\"2026-12-01T12:02:30.474723083+02:00\",\"Action\":\"output\",\"Package\":\"example.com/x\",\"Test\":\"TestA\",\"Output\":\"=== RUN   TestA\\n\"}\n{\"Time\":\"2026-12-01T12:02:30.474739789+02:00\",\"Action\":\"output\",\"Package\":\"example.com/x\",\"Test\":\"TestA\",\"Output\":\"    x_test.go:3: later\\n\"}\n{\"Time\":\"2026-12-01T12:02:30.474744162+02:00\",\"Action\":\"output\",\"Package\":\"example.com/x\",\"Test\":\"TestA\",\"Output\":\"--- SKIP: TestA (0.00s)\\n\"}\n{\"Time\":\"2026-12-01T12:02:30.474745789+02:00\",\"Action\":\"skip\",\"Package\":\"example.com/x\",\"Test\":\"TestA\",\"Elapsed\":0}\n{\"Time\":\"2026-12-01T12:02:30.474748497+02:00\",\"Action\":\"output\",\"Package\":\"example.com/x\",\"Output\":\"PASS\\n\"}\n{\"Time\":\"2026-12-01T12:02:30.47488098+02:00\",\"Action\":\"output\",\"Package\":\"example.com/x\",\"Output\":\"ok  \\texample.com/x\\t0.001s\\n\"}\n{\"Time\":\"2026-12-01T12:02:30.47580966+02:00\",\"Action\":\"pass\",\"Package\":\"example.com/x\",\"Elapsed\":0.002}\n",
+   "stdout": "{\"Time\":\"2026-12-01T12:09:14.928569512+02:00\",\"Action\":\"start\",\"Package\":\"example.com/x\"}\n{\"Time\":\"2026-12-01T12:09:14.929479814+02:00\",\"Action\":\"run\",\"Package\":\"example.com/x\",\"Test\":\"TestA\"}\n{\"Time\":\"2026-12-01T12:09:14.929499654+02:00\",\"Action\":\"output\",\"Package\":\"example.com/x\",\"Test\":\"TestA\",\"Output\":\"=== RUN   TestA\\n\"}\n{\"Time\":\"2026-12-01T12:09:14.929518944+02:00\",\"Action\":\"output\",\"Package\":\"example.com/x\",\"Test\":\"TestA\",\"Output\":\"    x_test.go:3: later\\n\"}\n{\"Time\":\"2026-12-01T12:09:14.929524924+02:00\",\"Action\":\"output\",\"Package\":\"example.com/x\",\"Test\":\"TestA\",\"Output\":\"--- SKIP: TestA (0.00s)\\n\"}\n{\"Time\":\"2026-12-01T12:09:14.929528474+02:00\",\"Action\":\"skip\",\"Package\":\"example.com/x\",\"Test\":\"TestA\",\"Elapsed\":0}\n{\"Time\":\"2026-12-01T12:09:14.929533254+02:00\",\"Action\":\"output\",\"Package\":\"example.com/x\",\"Output\":\"PASS\\n\"}\n{\"Time\":\"2026-12-01T12:09:14.929546554+02:00\",\"Action\":\"output\",\"Package\":\"example.com/x\",\"Output\":\"ok  \\texample.com/x\\t0.001s\\n\"}\n{\"Time\":\"2026-12-01T12:09:14.929864945+02:00\",\"Action\":\"pass\",\"Package\":\"example.com/x\",\"Elapsed\":0.001}\n",
    "stderr": "",
    "tool": "go"
   },
@@ -221,7 +233,7 @@
     "./..."
    ],
    "exitCode": 1,
-   "stdout": "{\"ImportPath\":\"example.com/x [example.com/x.test]\",\"Action\":\"build-output\",\"Output\":\"# example.com/x [example.com/x.test]\\n\"}\n{\"ImportPath\":\"example.com/x [example.com/x.test]\",\"Action\":\"build-output\",\"Output\":\"./x.go:2:23: cannot use \\\"s\\\" (untyped string constant) as int value in return statement\\n\"}\n{\"ImportPath\":\"example.com/x [example.com/x.test]\",\"Action\":\"build-fail\"}\n{\"Time\":\"2026-12-01T12:02:30.524663468+02:00\",\"Action\":\"start\",\"Package\":\"example.com/x\"}\n{\"Time\":\"2026-12-01T12:02:30.524720164+02:00\",\"Action\":\"output\",\"Package\":\"example.com/x\",\"Output\":\"FAIL\\texample.com/x [build failed]\\n\"}\n{\"Time\":\"2026-12-01T12:02:30.524727763+02:00\",\"Action\":\"fail\",\"Package\":\"example.com/x\",\"Elapsed\":0,\"FailedBuild\":\"example.com/x [example.com/x.test]\"}\n",
+   "stdout": "{\"ImportPath\":\"example.com/x [example.com/x.test]\",\"Action\":\"build-output\",\"Output\":\"# example.com/x [example.com/x.test]\\n\"}\n{\"ImportPath\":\"example.com/x [example.com/x.test]\",\"Action\":\"build-output\",\"Output\":\"./x.go:2:23: cannot use \\\"s\\\" (untyped string constant) as int value in return statement\\n\"}\n{\"ImportPath\":\"example.com/x [example.com/x.test]\",\"Action\":\"build-fail\"}\n{\"Time\":\"2026-12-01T12:09:14.974735518+02:00\",\"Action\":\"start\",\"Package\":\"example.com/x\"}\n{\"Time\":\"2026-12-01T12:09:14.974786698+02:00\",\"Action\":\"output\",\"Package\":\"example.com/x\",\"Output\":\"FAIL\\texample.com/x [build failed]\\n\"}\n{\"Time\":\"2026-12-01T12:09:14.974793668+02:00\",\"Action\":\"fail\",\"Package\":\"example.com/x\",\"Elapsed\":0,\"FailedBuild\":\"example.com/x [example.com/x.test]\"}\n",
    "stderr": "",
    "tool": "go"
   },
@@ -248,7 +260,7 @@
    ],
    "exitCode": 1,
    "stdout": "",
-   "stderr": "test_a (test_a.T) ... FAIL\ntest_b (test_a.T) ... ok\n\n======================================================================\nFAIL: test_a (test_a.T)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"/tmp/qfix-M8jZfs/test_a.py\", line 3, in test_a\n    def test_a(self): self.assertEqual(1, 2)\nAssertionError: 1 != 2\n\n----------------------------------------------------------------------\nRan 2 tests in 0.000s\n\nFAILED (failures=1)\n",
+   "stderr": "test_a (test_a.T) ... FAIL\ntest_b (test_a.T) ... ok\n\n======================================================================\nFAIL: test_a (test_a.T)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"/tmp/qfix-WQLnjb/test_a.py\", line 3, in test_a\n    def test_a(self): self.assertEqual(1, 2)\nAssertionError: 1 != 2\n\n----------------------------------------------------------------------\nRan 2 tests in 0.000s\n\nFAILED (failures=1)\n",
    "tool": "python3"
   },
   "py-skip": {
@@ -287,7 +299,7 @@
    ],
    "exitCode": 1,
    "stdout": "",
-   "stderr": "ERROR\n\n======================================================================\nERROR: setUpClass (test_a.T)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"/tmp/qfix-X7AiAH/test_a.py\", line 4, in setUpClass\n    def setUpClass(cls): raise RuntimeError(\"nope\")\nRuntimeError: nope\n\n----------------------------------------------------------------------\nRan 0 tests in 0.000s\n\nFAILED (errors=1)\n",
+   "stderr": "ERROR\n\n======================================================================\nERROR: setUpClass (test_a.T)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"/tmp/qfix-dAwYIy/test_a.py\", line 4, in setUpClass\n    def setUpClass(cls): raise RuntimeError(\"nope\")\nRuntimeError: nope\n\n----------------------------------------------------------------------\nRan 0 tests in 0.000s\n\nFAILED (errors=1)\n",
    "tool": "python3"
   },
   "py-load-error": {
@@ -300,7 +312,7 @@
    ],
    "exitCode": 1,
    "stdout": "",
-   "stderr": "test_a (unittest.loader._FailedTest) ... ERROR\n\n======================================================================\nERROR: test_a (unittest.loader._FailedTest)\n----------------------------------------------------------------------\nImportError: Failed to import test module: test_a\nTraceback (most recent call last):\n  File \"/usr/lib/python3.10/unittest/loader.py\", line 436, in _find_test_path\n    module = self._get_module_from_name(name)\n  File \"/usr/lib/python3.10/unittest/loader.py\", line 377, in _get_module_from_name\n    __import__(name)\n  File \"/tmp/qfix-ywkabv/test_a.py\", line 1, in <module>\n    import nonexistent_module_xyz\nModuleNotFoundError: No module named 'nonexistent_module_xyz'\n\n\n----------------------------------------------------------------------\nRan 1 test in 0.000s\n\nFAILED (errors=1)\n",
+   "stderr": "test_a (unittest.loader._FailedTest) ... ERROR\n\n======================================================================\nERROR: test_a (unittest.loader._FailedTest)\n----------------------------------------------------------------------\nImportError: Failed to import test module: test_a\nTraceback (most recent call last):\n  File \"/usr/lib/python3.10/unittest/loader.py\", line 436, in _find_test_path\n    module = self._get_module_from_name(name)\n  File \"/usr/lib/python3.10/unittest/loader.py\", line 377, in _get_module_from_name\n    __import__(name)\n  File \"/tmp/qfix-HkNrDO/test_a.py\", line 1, in <module>\n    import nonexistent_module_xyz\nModuleNotFoundError: No module named 'nonexistent_module_xyz'\n\n\n----------------------------------------------------------------------\nRan 1 test in 0.000s\n\nFAILED (errors=1)\n",
    "tool": "python3"
   },
   "tsc-clean": {
@@ -334,7 +346,7 @@
     "."
    ],
    "exitCode": 1,
-   "stdout": "error TS5081: Cannot find a tsconfig.json file at the current directory: /tmp/qfix-wOlFpt/tsconfig.json.\n",
+   "stdout": "error TS5081: Cannot find a tsconfig.json file at the current directory: /tmp/qfix-62P07s/tsconfig.json.\n",
    "stderr": "",
    "tool": "tsc"
   },
@@ -346,7 +358,7 @@
     "."
    ],
    "exitCode": 2,
-   "stdout": "error TS18003: No inputs were found in config file '/tmp/qfix-2yYnuj/tsconfig.json'. Specified 'include' paths were '[\"src/**/*.ts\"]' and 'exclude' paths were '[]'.\n",
+   "stdout": "error TS18003: No inputs were found in config file '/tmp/qfix-oK9Z5v/tsconfig.json'. Specified 'include' paths were '[\"src/**/*.ts\"]' and 'exclude' paths were '[]'.\n",
    "stderr": "",
    "tool": "tsc"
   },
@@ -370,7 +382,7 @@
     "json"
    ],
    "exitCode": 0,
-   "stdout": "[{\"filePath\":\"/tmp/qfix-Uc9NmS/a.js\",\"messages\":[],\"suppressedMessages\":[],\"errorCount\":0,\"fatalErrorCount\":0,\"warningCount\":0,\"fixableErrorCount\":0,\"fixableWarningCount\":0,\"usedDeprecatedRules\":[]},{\"filePath\":\"/tmp/qfix-Uc9NmS/b.js\",\"messages\":[],\"suppressedMessages\":[],\"errorCount\":0,\"fatalErrorCount\":0,\"warningCount\":0,\"fixableErrorCount\":0,\"fixableWarningCount\":0,\"usedDeprecatedRules\":[]},{\"filePath\":\"/tmp/qfix-Uc9NmS/eslint.config.js\",\"messages\":[],\"suppressedMessages\":[],\"errorCount\":0,\"fatalErrorCount\":0,\"warningCount\":0,\"fixableErrorCount\":0,\"fixableWarningCount\":0,\"usedDeprecatedRules\":[]}]\n",
+   "stdout": "[{\"filePath\":\"/tmp/qfix-YXMFVb/a.js\",\"messages\":[],\"suppressedMessages\":[],\"errorCount\":0,\"fatalErrorCount\":0,\"warningCount\":0,\"fixableErrorCount\":0,\"fixableWarningCount\":0,\"usedDeprecatedRules\":[]},{\"filePath\":\"/tmp/qfix-YXMFVb/b.js\",\"messages\":[],\"suppressedMessages\":[],\"errorCount\":0,\"fatalErrorCount\":0,\"warningCount\":0,\"fixableErrorCount\":0,\"fixableWarningCount\":0,\"usedDeprecatedRules\":[]},{\"filePath\":\"/tmp/qfix-YXMFVb/eslint.config.js\",\"messages\":[],\"suppressedMessages\":[],\"errorCount\":0,\"fatalErrorCount\":0,\"warningCount\":0,\"fixableErrorCount\":0,\"fixableWarningCount\":0,\"usedDeprecatedRules\":[]}]\n",
    "stderr": "",
    "tool": "eslint"
   },
@@ -382,7 +394,7 @@
     "json"
    ],
    "exitCode": 1,
-   "stdout": "[{\"filePath\":\"/tmp/qfix-3iBVy3/a.js\",\"messages\":[{\"ruleId\":\"no-undef\",\"severity\":2,\"message\":\"'missing' is not defined.\",\"line\":1,\"column\":18,\"messageId\":\"undef\",\"endLine\":1,\"endColumn\":25}],\"suppressedMessages\":[],\"errorCount\":1,\"fatalErrorCount\":0,\"warningCount\":0,\"fixableErrorCount\":0,\"fixableWarningCount\":0,\"source\":\"export const a = missing;\\n\",\"usedDeprecatedRules\":[]},{\"filePath\":\"/tmp/qfix-3iBVy3/b.js\",\"messages\":[],\"suppressedMessages\":[],\"errorCount\":0,\"fatalErrorCount\":0,\"warningCount\":0,\"fixableErrorCount\":0,\"fixableWarningCount\":0,\"usedDeprecatedRules\":[]},{\"filePath\":\"/tmp/qfix-3iBVy3/eslint.config.js\",\"messages\":[],\"suppressedMessages\":[],\"errorCount\":0,\"fatalErrorCount\":0,\"warningCount\":0,\"fixableErrorCount\":0,\"fixableWarningCount\":0,\"usedDeprecatedRules\":[]}]\n",
+   "stdout": "[{\"filePath\":\"/tmp/qfix-yglJbp/a.js\",\"messages\":[{\"ruleId\":\"no-undef\",\"severity\":2,\"message\":\"'missing' is not defined.\",\"line\":1,\"column\":18,\"messageId\":\"undef\",\"endLine\":1,\"endColumn\":25}],\"suppressedMessages\":[],\"errorCount\":1,\"fatalErrorCount\":0,\"warningCount\":0,\"fixableErrorCount\":0,\"fixableWarningCount\":0,\"source\":\"export const a = missing;\\n\",\"usedDeprecatedRules\":[]},{\"filePath\":\"/tmp/qfix-yglJbp/b.js\",\"messages\":[],\"suppressedMessages\":[],\"errorCount\":0,\"fatalErrorCount\":0,\"warningCount\":0,\"fixableErrorCount\":0,\"fixableWarningCount\":0,\"usedDeprecatedRules\":[]},{\"filePath\":\"/tmp/qfix-yglJbp/eslint.config.js\",\"messages\":[],\"suppressedMessages\":[],\"errorCount\":0,\"fatalErrorCount\":0,\"warningCount\":0,\"fixableErrorCount\":0,\"fixableWarningCount\":0,\"usedDeprecatedRules\":[]}]\n",
    "stderr": "",
    "tool": "eslint"
   },
@@ -394,7 +406,7 @@
     "json"
    ],
    "exitCode": 1,
-   "stdout": "[{\"filePath\":\"/tmp/qfix-E76UFN/a.js\",\"messages\":[{\"ruleId\":null,\"fatal\":true,\"severity\":2,\"message\":\"Parsing error: Unexpected token =\",\"line\":1,\"column\":14}],\"suppressedMessages\":[],\"errorCount\":1,\"fatalErrorCount\":1,\"warningCount\":0,\"fixableErrorCount\":0,\"fixableWarningCount\":0,\"source\":\"export const = ;\\n\",\"usedDeprecatedRules\":[]},{\"filePath\":\"/tmp/qfix-E76UFN/eslint.config.js\",\"messages\":[],\"suppressedMessages\":[],\"errorCount\":0,\"fatalErrorCount\":0,\"warningCount\":0,\"fixableErrorCount\":0,\"fixableWarningCount\":0,\"usedDeprecatedRules\":[]}]\n",
+   "stdout": "[{\"filePath\":\"/tmp/qfix-h5xgJ8/a.js\",\"messages\":[{\"ruleId\":null,\"fatal\":true,\"severity\":2,\"message\":\"Parsing error: Unexpected token =\",\"line\":1,\"column\":14}],\"suppressedMessages\":[],\"errorCount\":1,\"fatalErrorCount\":1,\"warningCount\":0,\"fixableErrorCount\":0,\"fixableWarningCount\":0,\"source\":\"export const = ;\\n\",\"usedDeprecatedRules\":[]},{\"filePath\":\"/tmp/qfix-h5xgJ8/eslint.config.js\",\"messages\":[],\"suppressedMessages\":[],\"errorCount\":0,\"fatalErrorCount\":0,\"warningCount\":0,\"fixableErrorCount\":0,\"fixableWarningCount\":0,\"usedDeprecatedRules\":[]}]\n",
    "stderr": "",
    "tool": "eslint"
   },
@@ -406,7 +418,7 @@
     "json"
    ],
    "exitCode": 0,
-   "stdout": "[{\"filePath\":\"/tmp/qfix-JOawTt/eslint.config.js\",\"messages\":[],\"suppressedMessages\":[],\"errorCount\":0,\"fatalErrorCount\":0,\"warningCount\":0,\"fixableErrorCount\":0,\"fixableWarningCount\":0,\"usedDeprecatedRules\":[]}]\n",
+   "stdout": "[{\"filePath\":\"/tmp/qfix-wzpBzG/eslint.config.js\",\"messages\":[],\"suppressedMessages\":[],\"errorCount\":0,\"fatalErrorCount\":0,\"warningCount\":0,\"fixableErrorCount\":0,\"fixableWarningCount\":0,\"usedDeprecatedRules\":[]}]\n",
    "stderr": "",
    "tool": "eslint"
   },

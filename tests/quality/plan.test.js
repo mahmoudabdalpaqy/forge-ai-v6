@@ -117,3 +117,9 @@ test('LIVE seam, plan to runner to parser: a real tree with an empty file under 
   assert.equal(wrong.result.state, 'inconclusive');
   assert.ok(wrong.result.findings.some((f) => f.kind === 'test-files-list-mismatch'));
 });
+
+test('a promotion aimed at an already declared command with different text is reported, not silently dropped', () => {
+  const p = plan({ 'package.json': pj({ scripts: { test: 'node --test' } }) }, { projectId: 'p1', now: 1, promotions: [{ name: 'test', actor: 'u', reason: 'r', projectId: 'p1', commandText: 'something else', manifestPath: 'package.json', manifestSha256: 'h', expiresAt: 9 }] });
+  assert.equal(p.checks[0].spec.source, 'declared');
+  assert.ok(p.findings.some((f) => f.kind === 'promotion-ignored'));
+});

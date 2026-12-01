@@ -215,3 +215,15 @@ test('r1 carry: a supplied test-file list is normalised (./ and cwd prefix) and,
     assert.ok(p.findings.some((x) => x.kind === 'test-files-list-mismatch'));
   }
 });
+
+test('slice 3 review B1: a PARTIAL test-file list never turns an empty file into a passing test; an unlisted entry with a path separator stays a file entry, a bare "app.js" stays a test', () => {
+  const f = fx('node-glob-empty-and-helper');
+  const partial = parseNodeTap(f.text, { testFiles: ['tests/a.test.js'] });
+  assert.equal(partial.counts.total, 0, 'a.test.js is listed but empty; helper.js is unlisted and must not count as a test');
+  assert.equal(judgeCounts({ exitCode: 0, counts: partial.counts }).state, 'inconclusive');
+  assert.ok(partial.findings.some((x) => x.kind === 'test-files-list-incomplete' && /helper\.js/.test(x.message)));
+  const both = fx('node-title-and-empty');
+  assert.equal(parseNodeTap(both.text, { testFiles: ['b.test.js'] }).counts.total, 1, 'bare app.js has no separator: still a test');
+  assert.equal(parseNodeTap(f.text, { testFiles: ['tests/a.test.js'], cwd: '/run/tree' }).counts.total, 0);
+  assert.equal(parseNodeTap('TAP version 13\n# Subtest: /run/tree/tests/a.test.js\nok 1 - /run/tree/tests/a.test.js\n1..1\n# tests 1\n# pass 1\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n', { testFiles: ['tests/a.test.js'], cwd: '/run/tree' }).counts.total, 0, 'cwd-prefixed entry name matches the relative list (normalisation pin)');
+});

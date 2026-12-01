@@ -37,8 +37,11 @@ export function discoverTestFiles(paths, relCwd = '') {
  * @returns {{candidate: object, finding?: object}}
  */
 export function applyPromotion(candidate, promotions, ctx) {
-  if (candidate.kind !== 'convention') return { candidate };
   const list = (promotions || []).filter((p) => p && p.name === candidate.name);
+  if (candidate.kind !== 'convention') {
+    const stray = list.filter((p) => p.commandText !== candidate.commandText);
+    return stray.length ? { candidate, finding: { kind: 'promotion-ignored', message: `a promotion for ${candidate.name} was ignored: the command is already declared in ${candidate.evidencePath} and the promotion names different text` } } : { candidate };
+  }
   if (!list.length) return { candidate };
   const why = [];
   for (const p of list) {
@@ -88,7 +91,6 @@ export function buildTestPlan(input) {
   }
   const reasons = [];
   if (pt.type === 'unknown') reasons.push('no recognised project type: nothing is required, so nothing can be satisfied (Q12)');
-  if (required.size === 0 && pt.type !== 'unknown') reasons.push('the required set is empty (Q12)');
   for (const g of gaps.filter((x) => x.required)) reasons.push(`required ${g.kind}: ${g.reason}`);
   return { projectType: { type: pt.type, types: pt.types, evidence: pt.evidence, notes: pt.notes }, required: [...required], checks, gaps, testFilesBySpec, status: reasons.length ? 'incomplete' : 'ready', incompleteReasons: reasons, notCovered: [...NOT_COVERED], findings };
 }

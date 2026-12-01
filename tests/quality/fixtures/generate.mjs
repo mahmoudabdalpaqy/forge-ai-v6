@@ -34,6 +34,7 @@ rec('node-stdout-forgery', mk({ 'a.test.js': T + "test('x', () => { process.stdo
 rec('node-space-dir-empty', mk({ 'package.json': '{"type":"module"}\n', 'test files/a.test.js': "import test from 'node:test';\n" }), nodeTap, 'node');
 rec('node-title-filename', mk({ 'package.json': '{"type":"module"}\n', 'a.test.js': "import test from 'node:test';\ntest('app.js', () => {});\n" }), nodeTap, 'node');
 rec('node-title-and-empty', mk({ 'package.json': '{"type":"module"}\n', 'a.test.js': "import test from 'node:test';\ntest('app.js', () => {});\n", 'b.test.js': "import test from 'node:test';\n" }), nodeTap, 'node');
+rec('node-glob-empty-and-helper', mk({ 'package.json': '{"type":"module"}\n', 'tests/a.test.js': "import test from 'node:test';\n", 'tests/helper.js': 'export const x = 1;\n' }), [...nodeTap, 'tests/*.js'], 'node');
 rec('node-space-dir-real', mk({ 'package.json': '{"type":"module"}\n', 'test files/a.test.js': "import test from 'node:test';\ntest('t', () => {});\n", 'test files/b.test.js': "import test from 'node:test';\n" }), nodeTap, 'node');
 rec('node-no-files', mk({ 'readme.txt': 'x' }), [...nodeTap, 'nothing/**/*.test.js'], 'node');
 
