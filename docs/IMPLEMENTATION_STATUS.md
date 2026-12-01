@@ -435,7 +435,7 @@ sentence that is not in the tree. Slices 10(a)-(d), each with its own gate and r
 - Tests (`tests/tool-runtime/retrieval.test.js`, 8): 200 synthetic tools inside a 3,072-token budget with at most 12 described
   and no description cut; a caller asking for 50 still gets 12; a small budget drops candidates and names them; reserved tokens
   shrink the room and a zero room describes nothing; the record does not drift and is replaced by the next plan; the `[net]` and
-  risk markers; the ranking is lexical and deterministic. Mutation table `scripts/mutations/p7-slice10c.mjs`: 10/10 killed.
+  risk markers; the ranking is lexical and deterministic. Mutation table `scripts/mutations/p7-slice10c.mjs`: 11/11 killed.
 - 10(b) review notes applied in the same tree: the guarded runner now REFUSES a registry with no `configure()` at construction;
   the doc records that a never-settling tool blocks later guarded runs (the serial chain has no timeout) and that the redirect
   refusal reads `response.url`.
@@ -461,6 +461,12 @@ sentence that is not in the tree. Slices 10(a)-(d), each with its own gate and r
 - 10(c) bookkeeping corrected in the same tree: the retrieval tests are 8 (not 6) and that table is 11/11 (not 6/6), including
   two rows for the Unicode hardening the reviewer asked about - C1 controls, U+2028/U+2029 line and paragraph separators, and
   bidi overrides U+202A-202E and U+2066-2069 are normalised to a space like any other control character.
+- 10(d) part 2: with the flag on, the registry's own `Forge.tools.run` is REROUTED to the guarded path, so a direct call from
+  V5 code cannot bypass the guard (the guard wraps the ORIGINAL run through a two-method facade, so rerouting cannot feed it its
+  own output). `uninstall()` puts the original run back. `refresh()` re-reads the mode and rebuilds the guard, so a mode change
+  does not need a reinstall - the flag and the mode are still read at install, and a change takes a refresh, the same rule the
+  model port follows with a reload. Tests: 8 in wiring.test.js, including a direct call denied in local-only with zero fetches,
+  the original run restored on uninstall, and refresh turning a denial into an allowed call with exactly one fetch.
 - NOT proved: nothing in the shipped page calls `installToolRuntime` yet, so the flag is on for nobody; the UI half (tier, risk,
   egress, enabled count, "what was sent") is not written, because its strings wait on the user's Arabic/English decision.
 

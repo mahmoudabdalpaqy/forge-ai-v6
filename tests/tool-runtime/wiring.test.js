@@ -83,3 +83,32 @@ test('wiring: this file draws nothing - no DOM, no panel, no strings for the use
   }
   assert.equal(/export function .*render/i.test(src), false);
 });
+
+test('part 2: while installed, the page\'s own Forge.tools.run is the guarded path - a direct call cannot bypass it', async () => {
+  const calls = [];
+  const ctx = page({ [FLAG]: 'on', 'forge.model.mode': 'local-only' });
+  const originalRun = ctx.Forge.tools.run;
+  const api = installToolRuntime({ Forge: ctx.Forge, store: ctx.localStorage, records: TOOL_RECORDS, fetchImpl: async (u) => { calls.push(String(u)); return { ok: true, status: 200, json: async () => ({}) }; } });
+  assert.notEqual(ctx.Forge.tools.run, originalRun, 'the registry run is rerouted, not merely shadowed');
+  const direct = await ctx.Forge.tools.run('github.repo', { repo: 'x/y' });
+  assert.equal(direct.ok, false);
+  assert.equal(direct.code, 'E_TOOL_EGRESS_DENIED');
+  assert.equal(calls.length, 0, 'a direct call reaches no network in local-only');
+  assert.equal(api.uninstall(), true);
+  assert.equal(ctx.Forge.tools.run, originalRun, 'uninstall puts the original run back');
+});
+
+test('part 2: refresh() re-reads the mode, so a change does not need a reinstall', async () => {
+  const calls = [];
+  const ctx = page({ [FLAG]: 'on', 'forge.model.mode': 'local-only' });
+  const api = installToolRuntime({ Forge: ctx.Forge, store: ctx.localStorage, records: TOOL_RECORDS, fetchImpl: async (u) => { calls.push(String(u)); return { ok: true, status: 200, json: async () => ({ full_name: 'x/y' }) }; } });
+  assert.equal(api.mode, 'local-only');
+  const denied = await ctx.Forge.tools.run('github.repo', { repo: 'x/y' });
+  assert.equal(denied.code, 'E_TOOL_EGRESS_DENIED');
+  ctx.localStorage.setItem('forge.model.mode', 'fallback-online');
+  assert.equal(api.refresh(), 'fallback-online');
+  assert.equal(api.mode, 'fallback-online');
+  const allowed = await ctx.Forge.tools.run('github.repo', { repo: 'x/y' });
+  assert.equal(allowed.ok, true, JSON.stringify(allowed));
+  assert.equal(calls.length, 1, 'exactly the one fetch the tool makes');
+});
