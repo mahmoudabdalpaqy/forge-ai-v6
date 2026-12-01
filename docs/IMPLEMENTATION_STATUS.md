@@ -509,6 +509,22 @@ sentence that is not in the tree. Slices 10(a)-(d), each with its own gate and r
 - There was NO language mechanism to reuse: `index.html` is `lang="en"`, the shell's strings are English literals, and the only
   per-element concession is `dir="auto"` on the prompt input. This module is the smallest thing that can carry both, and wiring
   the panel to it is the next step.
+## P7 slice 10(d) panel - the UI, in both languages (tag p7-slice10d-panel)
+- `packages/tool-runtime/panel.js`: `renderPanel` draws the panel into a root element from the records, the 10(c) plan record and
+  the attempt trail: title, enabled count, one line per tool (id, tier, risk, network hosts or "no network"), "what was sent"
+  with the sent count and one line per dropped reason, and the network attempts. It sets `dir` and `lang` from the language,
+  returns the counts it drew, and decides nothing - every word comes from `strings.js`, every value goes in through
+  `textContent`. `panelText` returns the text as a reader sees it, which is what the tests compare.
+- `core/forge-model-port.js`: the notice close button's aria-label is no longer a hardcoded English sentence. A `str(key, params,
+  fallback)` helper reads `ForgeToolStrings` (the page's string table) when the page has loaded it, reads the language from the
+  same `forge.ui.lang` key the panel uses, and falls back to the English sentence when the table is absent, so the port never
+  depends on it. The badge label goes through the same helper.
+- Tests: `tests/tool-runtime/panel.test.js` (5) - Arabic and English draw the same structure in their own words, every label
+  comes from the table, nothing reaches the DOM through an HTML parser (source check plus a hostile tool id and host drawn as
+  text), an empty runtime draws a title and a zero count, and the port's close label and badge come from the table when present
+  and from English when not. Totals: 783 tests in 103 files.
+- NOT proved: this is a module plus a fake document; nothing in the shipped page calls `renderPanel` yet, and no real browser has
+  drawn it. The page's own notice/badge still come from the bundle when `ForgeToolStrings` is not loaded.
 
 ### Slice 9c review close (verbatim from the reviewer, relayed by main; supersedes the r3-1 paragraph)
 

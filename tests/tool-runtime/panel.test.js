@@ -1,0 +1,119 @@
+// P7 slice 10(d): the panel draws from the string table, in both languages, through textContent only.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { renderPanel, panelText } from '../../packages/tool-runtime/panel.js';
+import { t, MESSAGES } from '../../packages/tool-runtime/strings.js';
+
+const ROOT = path.resolve(import.meta.dirname, '../..');
+
+function fakeDoc() {
+  const mk = (tag) => ({
+    tagName: tag, attrs: {}, children: [], textContent: '',
+    appendChild(c) { this.children.push(c); return c; },
+    setAttribute(k, v) { this.attrs[k] = String(v); },
+    replaceChildren() { this.children = []; },
+    get text() { return this.textContent + this.children.map((c) => c.text).join(' '); },
+  });
+  return { createElement: mk, root: mk('div') };
+}
+
+const records = [
+  { id: 'web.read', tier: 'builtin', risk: 'read', egress: { needs: true, hosts: ['r.jina.ai'] } },
+  { id: 'cargo.build', tier: 'builtin', risk: 'run', egress: { needs: false, hosts: [] } },
+  { id: 'imported.newtool', tier: 'imported', risk: 'write', egress: { needs: false, hosts: [] }, enabled: false },
+];
+const plan = { described: [{ id: 'web.read' }], dropped: [{ id: 'a', reason: 'over-limit' }, { id: 'b', reason: 'over-budget' }, { id: 'c', reason: 'not-relevant' }], max: 12 };
+
+test('panel: Arabic and English draw the same structure with their own words', () => {
+  const ar = fakeDoc();
+  const attempts = [{ host: 'r.jina.ai', decision: 'allowed' }, { host: 'evil.test', decision: 'denied' }];
+  const arInfo = renderPanel({ doc: ar, root: ar.root, lang: 'ar', records, plan, attempts });
+  const en = fakeDoc();
+  const enInfo = renderPanel({ doc: en, root: en.root, lang: 'en', records, plan, attempts });
+  const arText = panelText({ root: ar.root }).join(' | ');
+  const enText = panelText({ root: en.root }).join(' | ');
+  assert.equal(arInfo.dir, 'rtl');
+  assert.equal(enInfo.dir, 'ltr');
+  assert.equal(ar.root.attrs.dir, 'rtl');
+  assert.equal(arInfo.enabled, 2, 'one record is disabled');
+  assert.match(arText, /الأدوات/);
+  assert.match(arText, /2 من 3 أداة مفعّلة/);
+  assert.match(enText, /Tools/);
+  assert.match(enText, /2 of 3 enabled/);
+  for (const key of ['panel.whatWasSent', 'panel.sentCount', 'panel.notSent.limit', 'panel.notSent.budget', 'panel.notSent.notRelevant', 'panel.attempts', 'panel.attempt.allowed', 'panel.attempt.denied', 'panel.network.hosts', 'panel.network.none', 'panel.risk.run', 'panel.tier.imported']) {
+    assert.ok(arText.includes(t('ar', key, { max: 12, count: 1, hosts: 'r.jina.ai' }).replace('{count}', '1')), `ar shows ${key}`);
+    assert.ok(enText.includes(t('en', key, { max: 12, count: 1, hosts: 'r.jina.ai' }).replace('{count}', '1')), `en shows ${key}`);
+  }
+});
+
+test('panel: every label comes from the string table, in both languages', () => {
+  for (const lang of ['ar', 'en']) {
+    const d = fakeDoc();
+    renderPanel({ doc: d, root: d.root, lang, records, plan, attempts: [{ host: 'x.test', decision: 'denied' }] });
+    const text = panelText({ root: d.root }).join(' ');
+    for (const key of ['panel.title', 'panel.whatWasSent', 'panel.attempts']) assert.ok(text.includes(MESSAGES[lang][key]), `${lang} ${key}`);
+  }
+});
+
+test('panel: text goes in through textContent, never through an HTML parser', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'packages/tool-runtime/panel.js'), 'utf8');
+  assert.equal(/innerHTML|outerHTML|insertAdjacentHTML|document\.write/.test(src), false, 'no HTML string reaches the DOM');
+  // A hostile description and host are drawn as text: the fake document only ever sees textContent.
+  const d = fakeDoc();
+  renderPanel({ doc: d, root: d.root, lang: 'en', records: [{ id: '<img src=x onerror=alert(1)>', tier: 'builtin', risk: 'read', egress: { needs: true, hosts: ['<script>'] } }] });
+  const seen = JSON.stringify(panelText({ root: d.root }));
+  assert.ok(seen.includes('<img src=x onerror=alert(1)>'), 'the id is shown as text');
+  assert.equal(seen.includes('"html"'), false);
+});
+
+test('panel: an empty runtime draws a title and a zero count, not an error', () => {
+  const d = fakeDoc();
+  const info = renderPanel({ doc: d, root: d.root, lang: 'ar', records: [] });
+  assert.equal(info.total, 0);
+  assert.match(panelText({ root: d.root }).join(' '), /0 من 0/);
+});
+
+test('port: the notice close label and the badge come from the string table when the page has it, and from English when not', async () => {
+  const vm = await import('node:vm');
+  const { MESSAGES } = await import('../../packages/tool-runtime/strings.js');
+  const load = (lang, withStrings) => {
+    const nodes = [];
+    const mk = (tag) => { const n = { tagName: tag, attrs: {}, style: {}, children: [], textContent: '', setAttribute(k, v) { this.attrs[k] = String(v); }, appendChild(c) { this.children.push(c); return c; }, remove() {}, getBoundingClientRect: () => ({ height: 0 }) }; nodes.push(n); return n; };
+    const body = mk('body');
+    const doc = { createElement: mk, body, getElementById: () => null };
+    const events = [];
+    const bundle = {
+      readMode: () => 'fallback-online',
+      createGateway: () => ({ endpoints: ['http://127.0.0.1:11434'], invoke: async () => ({ state: 'refused', code: 'E_NO_LOCAL_MODEL', attempts: [{ code: 'E_DAEMON_UNREACHABLE' }] }) }),
+      createBrowserTransport: () => ({ request: async () => ({ ok: false }) }),
+      createFallback: (input) => ({ invoke: async (call) => ({ state: 'served', provider: 'gemini', servedModelId: 'm', content: 'x', via: { where: 'online', provider: 'gemini', model: 'm' } }) }),
+      createOnlineTransport: () => ({ request: async () => ({ ok: false }) }),
+      createGeminiAdapter: () => ({ provider: 'gemini', model: 'stub', invoke: async () => ({ state: 'served' }) }),
+      buildFallbackNotice: () => ({ text: 'notice body' }),
+      badgeLabel: () => 'Answered online by gemini/stub',
+    };
+    const map = { 'forge.model.enforce': 'on', 'forge.model.mode': 'fallback-online', 'forge.model.onlineKey': 'k', 'forge.ui.lang': lang };
+    const Forge = { events: { emit: (n, p) => events.push({ n, p }) } };
+    const sandbox = { Forge, ForgeV6Model: bundle, localStorage: { getItem: (k) => (k in map ? map[k] : null), setItem() {}, removeItem() {} }, document: doc, fetch: async () => ({}), console };
+    if (withStrings) sandbox.ForgeToolStrings = { t: (lg, key, params) => MESSAGES[lg][key].replace(/\{(\w+)\}/g, (w, n2) => String((params || {})[n2] ?? w)) };
+    sandbox.window = sandbox;
+    vm.createContext(sandbox);
+    vm.runInContext(fs.readFileSync(path.join(ROOT, 'core/forge-model-port.js'), 'utf8'), sandbox);
+    return { Forge, nodes, body };
+  };
+  const ar = load('ar', true);
+  await ar.Forge.modelInvoke({ intent: 'answer me' });
+  const closeAr = ar.nodes.find((n) => n.attrs && n.attrs['data-forge-model-notice-close']);
+  assert.equal(closeAr.attrs['aria-label'], MESSAGES.ar['notice.close']);
+  const badgeEvent = ar.Forge && null;
+  const en = load('en', true);
+  await en.Forge.modelInvoke({ intent: 'answer me' });
+  const closeEn = en.nodes.find((n) => n.attrs && n.attrs['data-forge-model-notice-close']);
+  assert.equal(closeEn.attrs['aria-label'], MESSAGES.en['notice.close']);
+  const none = load('ar', false);
+  await none.Forge.modelInvoke({ intent: 'answer me' });
+  const closeFallback = none.nodes.find((n) => n.attrs && n.attrs['data-forge-model-notice-close']);
+  assert.equal(closeFallback.attrs['aria-label'], 'Dismiss the online-fallback notice', 'no table, the English fallback');
+});

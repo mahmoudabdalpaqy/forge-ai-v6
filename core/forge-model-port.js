@@ -91,7 +91,7 @@
     close.type = 'button';
     close.textContent = '\u00d7';
     close.setAttribute('data-forge-model-notice-close', '1');
-    close.setAttribute('aria-label', 'Dismiss the online-fallback notice');
+    close.setAttribute('aria-label', str('notice.close', null, 'Dismiss the online-fallback notice'));
     close.style.cssText = 'float:right;margin-left:8px;border:0;background:transparent;cursor:pointer;font:inherit';
     close.onclick = function () {
       try { el.remove(); } catch (e) { el.parentNode && el.parentNode.removeChild(el); }
@@ -103,6 +103,19 @@
     ui.notice = el;
     restack();
     return el;
+  }
+
+  /**
+   * A string the page can translate. The string table is `ForgeToolStrings` (packages/tool-runtime/strings.js), which the page
+   * loads when it loads the tool panel; when it is absent - a page that has not adopted it, or a test - the English fallback is
+   * used, so this port never depends on it being there. The language is the same stored key the panel reads.
+   */
+  function str(key, params, fallback) {
+    var S = root.ForgeToolStrings;
+    if (!S || typeof S.t !== 'function') return fallback;
+    var lang = 'ar';
+    try { var raw = readSetting('forge.ui.lang'); if (raw === 'en' || raw === 'ar') lang = raw; } catch (e) { lang = 'ar'; }
+    try { return S.t(lang, key, params); } catch (e) { return fallback; }
   }
 
   /** A settings value, read defensively: a store that throws is a store that says nothing. */
@@ -213,7 +226,7 @@
           state.onlineCount += 1;
           try {
             if (Forge.events && Forge.events.emit) {
-              var badge = typeof bundle.badgeLabel === 'function' ? bundle.badgeLabel({ provider: via.provider, model: via.model }) : null;
+              var badge = str('badge.online', { provider: via.provider }, typeof bundle.badgeLabel === 'function' ? bundle.badgeLabel({ provider: via.provider, model: via.model }) : null);
               // The badge goes with every online answer; the NOTICE (the "what leaves your machine" paragraph) is
               // first-per-session, so it is not repeated on every reply.
               Forge.events.emit('model:served-online', { badge: badge, provider: via.provider, model: via.model, cause: cause });
