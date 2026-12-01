@@ -1111,6 +1111,58 @@ var ForgeV6Model = (() => {
   // packages/model/online-adapters.js
   var DEFAULT_ONLINE_MODEL = "gemini-2.0-flash";
   var DEFAULT_ONLINE_BASE = "https://generativelanguage.googleapis.com";
+  var ONLINE_PROFILE_ID = DEFAULT_PROFILE_ID;
+  function resolveOnlineProfile(input) {
+    const i = input || {};
+    return resolveProfile({
+      modelId: i.model || DEFAULT_ONLINE_MODEL,
+      capabilities: i.capabilities,
+      measured: i.measured,
+      profileId: i.profileId || ONLINE_PROFILE_ID
+    });
+  }
+  function planOnlineRequest(input) {
+    const i = (
+      /** @type {any} */
+      input || {}
+    );
+    const profile = i.profile;
+    if (!profile || !profile.modelId || !profile.contextWindow || !profile.maxOutput || typeof profile.contextWindow.value !== "number" || typeof profile.maxOutput.value !== "number") {
+      throw new Error("online plan: a resolved profile is required (contextWindow and maxOutput must carry a numeric value)");
+    }
+    const messages = Array.isArray(i.messages) ? i.messages : [];
+    const systemTexts = [];
+    const contents = [];
+    for (const m of messages) {
+      const message = (
+        /** @type {any} */
+        m || {}
+      );
+      const role = typeof message.role === "string" ? message.role : "user";
+      const text = String(message.content === void 0 || message.content === null ? "" : message.content);
+      if (role === "system") {
+        systemTexts.push(text);
+        continue;
+      }
+      contents.push({ role: role === "assistant" ? "model" : "user", parts: [{ text }] });
+    }
+    const estimate = estimateTokens(messages);
+    const contextValue = profile.contextWindow.value;
+    const outputValue = profile.maxOutput.value;
+    const budget = contextValue - outputValue;
+    if (estimate > budget) {
+      return refused(
+        "E_CONTEXT_BUDGET",
+        `the conversation is an estimated ${estimate} tokens, over the ${budget} the online profile allows (${contextValue} context minus ${outputValue} output, profile ${profile.profileId}); the runtime refuses before sending rather than truncate`,
+        { estimate, budget, contextWindow: contextValue, maxOutput: outputValue, profileId: profile.profileId, estimateLabel: "estimate" }
+      );
+    }
+    const asked = Number(i.maxOutputTokens);
+    const cap = Number.isFinite(asked) && asked > 0 ? Math.min(asked, outputValue) : outputValue;
+    const body = { contents, generationConfig: { maxOutputTokens: cap } };
+    if (systemTexts.length) body.systemInstruction = { parts: [{ text: systemTexts.join("\n\n") }] };
+    return Object.freeze({ ok: true, estimate, budget, profileId: profile.profileId, estimateLabel: "estimate", body: Object.freeze(body) });
+  }
   function createGeminiAdapter(deps) {
     const d = (
       /** @type {any} */
@@ -1119,6 +1171,7 @@ var ForgeV6Model = (() => {
     if (!d.transport || typeof d.transport.request !== "function") throw new Error("gemini adapter: a transport is required");
     const baseUrl = String(d.baseUrl || DEFAULT_ONLINE_BASE).replace(/\/+$/, "");
     const model = String(d.model || DEFAULT_ONLINE_MODEL).trim();
+    const profile = resolveOnlineProfile({ model, capabilities: d.capabilities, measured: d.measured, profileId: d.profileId });
     const apiKey = typeof d.apiKey === "string" ? d.apiKey.trim() : "";
     const maxOutputTokens = Number.isFinite(Number(d.maxOutputTokens)) && Number(d.maxOutputTokens) > 0 ? Number(d.maxOutputTokens) : 1024;
     return {
@@ -1135,11 +1188,12 @@ var ForgeV6Model = (() => {
           return refused("E_CLOUD_DISABLED", "online fallback is on but no key is configured for the online provider, so nothing was sent", { provider: "gemini" });
         }
         const messages = Array.isArray(c.messages) ? c.messages : [];
-        const contents = messages.map((m) => ({
-          role: m && m.role === "assistant" ? "model" : "user",
-          parts: [{ text: String(m && m.content || "") }]
-        }));
-        const body = JSON.stringify({ contents, generationConfig: { maxOutputTokens } });
+        const plan = (
+          /** @type {any} */
+          planOnlineRequest({ profile, messages, maxOutputTokens })
+        );
+        if (!plan.ok) return plan;
+        const body = JSON.stringify(plan.body);
         const res = await d.transport.request({
           url: `${baseUrl}/v1beta/models/${encodeURIComponent(model)}:generateContent`,
           method: "POST",

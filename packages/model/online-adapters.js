@@ -5,9 +5,69 @@
 // free tier's terms stay as they are. The transport underneath owns the host allowlist; this adapter never widens it.
 
 import { served, refused, unavailable, unverified } from './contract.js';
+import { resolveProfile, estimateTokens, DEFAULT_PROFILE_ID } from './profiles.js';
 
 export const DEFAULT_ONLINE_MODEL = 'gemini-2.0-flash';
 export const DEFAULT_ONLINE_BASE = 'https://generativelanguage.googleapis.com';
+/** The online path starts from the same conservative profile the local path uses; a wider window needs evidence. */
+export const ONLINE_PROFILE_ID = DEFAULT_PROFILE_ID;
+
+/**
+ * The online profile: the budget the request is planned against, before anything leaves the machine. Nothing here trusts
+ * the provider's marketing numbers: the window comes from the profile table unless a caller injects measured or declared
+ * values, exactly as on the local side.
+ * @param {{model?: string, capabilities?: any, measured?: any, profileId?: string}} [input]
+ */
+export function resolveOnlineProfile(input) {
+  const i = input || {};
+  return resolveProfile({
+    modelId: i.model || DEFAULT_ONLINE_MODEL,
+    capabilities: i.capabilities,
+    measured: i.measured,
+    profileId: i.profileId || ONLINE_PROFILE_ID,
+  });
+}
+
+/**
+ * Plan the online request, or refuse it as E_CONTEXT_BUDGET before a body exists. System messages become the provider's
+ * system instruction and are never turned into a user turn; `contents` carries the conversation only.
+ * @param {{profile: any, messages?: any[], maxOutputTokens?: number}} input
+ */
+export function planOnlineRequest(input) {
+  const i = /** @type {any} */ (input || {});
+  const profile = i.profile;
+  if (!profile || !profile.modelId || !profile.contextWindow || !profile.maxOutput
+    || typeof profile.contextWindow.value !== 'number' || typeof profile.maxOutput.value !== 'number') {
+    throw new Error('online plan: a resolved profile is required (contextWindow and maxOutput must carry a numeric value)');
+  }
+  const messages = Array.isArray(i.messages) ? i.messages : [];
+  const systemTexts = [];
+  const contents = [];
+  for (const m of messages) {
+    const message = /** @type {any} */ (m || {});
+    const role = typeof message.role === 'string' ? message.role : 'user';
+    const text = String(message.content === undefined || message.content === null ? '' : message.content);
+    if (role === 'system') {
+      systemTexts.push(text);
+      continue;
+    }
+    contents.push({ role: role === 'assistant' ? 'model' : 'user', parts: [{ text }] });
+  }
+  const estimate = estimateTokens(messages);
+  const contextValue = profile.contextWindow.value;
+  const outputValue = profile.maxOutput.value;
+  const budget = contextValue - outputValue;
+  if (estimate > budget) {
+    return refused('E_CONTEXT_BUDGET',
+      `the conversation is an estimated ${estimate} tokens, over the ${budget} the online profile allows (${contextValue} context minus ${outputValue} output, profile ${profile.profileId}); the runtime refuses before sending rather than truncate`,
+      { estimate, budget, contextWindow: contextValue, maxOutput: outputValue, profileId: profile.profileId, estimateLabel: 'estimate' });
+  }
+  const asked = Number(i.maxOutputTokens);
+  const cap = Number.isFinite(asked) && asked > 0 ? Math.min(asked, outputValue) : outputValue;
+  const body = { contents, generationConfig: { maxOutputTokens: cap } };
+  if (systemTexts.length) body.systemInstruction = { parts: [{ text: systemTexts.join('\n\n') }] };
+  return Object.freeze({ ok: true, estimate, budget, profileId: profile.profileId, estimateLabel: 'estimate', body: Object.freeze(body) });
+}
 
 /**
  * @param {{transport: {request: Function}, baseUrl?: string, model?: string, apiKey?: string, maxOutputTokens?: number}} deps
@@ -17,6 +77,8 @@ export function createGeminiAdapter(deps) {
   if (!d.transport || typeof d.transport.request !== 'function') throw new Error('gemini adapter: a transport is required');
   const baseUrl = String(d.baseUrl || DEFAULT_ONLINE_BASE).replace(/\/+$/, '');
   const model = String(d.model || DEFAULT_ONLINE_MODEL).trim();
+  // Resolved once: the profile is a property of the model, and the budget must not depend on the call.
+  const profile = resolveOnlineProfile({ model, capabilities: d.capabilities, measured: d.measured, profileId: d.profileId });
   const apiKey = typeof d.apiKey === 'string' ? d.apiKey.trim() : '';
   const maxOutputTokens = Number.isFinite(Number(d.maxOutputTokens)) && Number(d.maxOutputTokens) > 0 ? Number(d.maxOutputTokens) : 1024;
 
@@ -32,11 +94,11 @@ export function createGeminiAdapter(deps) {
         return refused('E_CLOUD_DISABLED', 'online fallback is on but no key is configured for the online provider, so nothing was sent', { provider: 'gemini' });
       }
       const messages = Array.isArray(c.messages) ? c.messages : [];
-      const contents = messages.map((m) => ({
-        role: m && m.role === 'assistant' ? 'model' : 'user',
-        parts: [{ text: String((m && m.content) || '') }],
-      }));
-      const body = JSON.stringify({ contents, generationConfig: { maxOutputTokens } });
+      // Planned against the online profile first: an over-window conversation is refused here, so no body and no request
+      // ever exist for it.
+      const plan = /** @type {any} */ (planOnlineRequest({ profile, messages, maxOutputTokens }));
+      if (!plan.ok) return plan;
+      const body = JSON.stringify(plan.body);
       const res = await d.transport.request({
         url: `${baseUrl}/v1beta/models/${encodeURIComponent(model)}:generateContent`,
         method: 'POST',

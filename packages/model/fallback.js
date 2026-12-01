@@ -143,6 +143,8 @@ export function createFallback(input) {
         { attempts: localTrail, localStopped: cause, via: { where: 'online', provider: null, model: null } });
     }
     if (!provider || typeof provider.invoke !== 'function') {
+      // Reachable only from online-only: the fallback-online path checks for a provider BEFORE marking anything down, so a
+      // missing provider there returns the local result instead of reaching this branch.
       return refused('E_CLOUD_DISABLED',
         'online fallback is on but no online provider is configured, so nothing was sent; this is not a local failure',
         { attempts: localTrail, localStopped: cause, via: { where: 'online', provider: null, model: null } });

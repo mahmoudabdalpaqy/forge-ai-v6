@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { served, refused, unavailable } from '../../packages/model/contract.js';
 import { classifyOnlineUrl, createOnlineTransport, createOnlineDenyAll, ONLINE_PROVIDER_HOSTS } from '../../packages/model/online-transport.js';
-import { createGeminiAdapter } from '../../packages/model/online-adapters.js';
+import { createGeminiAdapter, planOnlineRequest, resolveOnlineProfile } from '../../packages/model/online-adapters.js';
 import { buildFallbackNotice, badgeLabel } from '../../packages/model/notice.js';
 import { createFallback, MODE_KEY } from '../../packages/model/fallback.js';
 
@@ -185,7 +185,7 @@ test('fallback-on corpus: online failing too leaves both attempts in order, and 
   assert.equal(deny.attempts.length, 1, 'a cancel adds no online attempt');
 });
 
-test('fallback-on corpus: the online profile is used, not the local one, and a too-large conversation is a clear refusal', async () => {
+test('fallback-on corpus: the online output cap is what is sent, and a provider 400 is a named unavailability', async () => {
   const stub = await geminiStub(() => ({ status: 200, body: JSON.stringify({ candidates: [{ content: { parts: [{ text: 'ok' }] } }], modelVersion: 'gemini-2.0-flash' }) }));
   try {
     const online = createGeminiAdapter({ transport: stubTransport(stub.base), apiKey: 'k', model: 'gemini-2.0-flash', maxOutputTokens: 512 });
@@ -233,4 +233,146 @@ test('fallback: via.model is the served id only, never the configured one', asyn
   const named = { provider: 'gemini', invoke: async () => ({ state: 'served', code: null, reason: null, content: 'x', servedModelId: 'gemini-2.0-flash-001' }) };
   const fb2 = createFallback({ gateway: { invoke: async () => localStop }, store: memStore('fallback-online'), onlineFactory: () => named });
   assert.equal((await fb2.invoke({ messages: [] })).via.model, 'gemini-2.0-flash-001', 'the served id is what is reported');
+});
+
+test('online profile: an over-window conversation is refused as E_CONTEXT_BUDGET before any request exists', async () => {
+  let requests = 0;
+  const stub = await geminiStub(() => { requests += 1; return { status: 200, body: JSON.stringify({ candidates: [{ content: { parts: [{ text: 'x' }] } }], modelVersion: 'gemini-2.0-flash' }) }; });
+  try {
+    const adapter = createGeminiAdapter({ transport: stubTransport(stub.base), apiKey: 'k' });
+    const huge = 'x'.repeat(200000);
+    const r = await adapter.invoke({ messages: [{ role: 'user', content: huge }] });
+    assert.equal(r.state, 'refused');
+    assert.equal(r.code, 'E_CONTEXT_BUDGET');
+    assert.match(r.reason, /over the \d+ the online profile allows/, 'the reason says the profile is what refused it');
+    assert.match(r.reason, /before sending/);
+    assert.equal(requests, 0, 'nothing was sent: the refusal happens before the body exists');
+  } finally {
+    await stub.close();
+  }
+
+  // Between the budget and the raw window: ~3,500 estimated tokens fits a 4,096 window but not 4,096 minus the 1,024 output
+  // cap, so this case pins that the output cap is subtracted from the budget rather than ignored.
+  const between = await geminiStub(() => { requests += 1; return { status: 200, body: JSON.stringify({ candidates: [{ content: { parts: [{ text: 'x' }] } }], modelVersion: 'gemini-2.0-flash' }) }; });
+  try {
+    const adapter = createGeminiAdapter({ transport: stubTransport(between.base), apiKey: 'k' });
+    const mid = await adapter.invoke({ messages: [{ role: 'user', content: 'y'.repeat(12600) }] });
+    assert.equal(mid.code, 'E_CONTEXT_BUDGET', 'the output cap is part of the budget');
+    assert.equal(requests, 0);
+  } finally {
+    await between.close();
+  }
+
+  // A short conversation on the same adapter still goes out: the budget refuses the oversized one only.
+  const small = await geminiStub(() => ({ status: 200, body: JSON.stringify({ candidates: [{ content: { parts: [{ text: 'ok' }] } }], modelVersion: 'gemini-2.0-flash' }) }));
+  try {
+    const adapter = createGeminiAdapter({ transport: stubTransport(small.base), apiKey: 'k' });
+    const r2 = await adapter.invoke({ messages: [{ role: 'user', content: 'short' }] });
+    assert.equal(r2.state, 'served');
+    assert.equal(small.seen.length, 1);
+  } finally {
+    await small.close();
+  }
+});
+
+test('online profile: a resolved online profile is required to plan, and the plan is what the adapter sends', async () => {
+  assert.throws(() => planOnlineRequest({ messages: [] }), /a resolved profile is required/);
+  const profile = resolveOnlineProfile({ model: 'gemini-2.0-flash' });
+  assert.equal(profile.profileId, 'conservative-4k', 'the online path starts from the same conservative profile as local');
+  const plan = planOnlineRequest({ profile, messages: [{ role: 'user', content: 'hi' }] });
+  assert.equal(plan.ok, true);
+  assert.equal(plan.body.generationConfig.maxOutputTokens, profile.maxOutput.value);
+  const capped = planOnlineRequest({ profile, messages: [{ role: 'user', content: 'hi' }], maxOutputTokens: 64 });
+  assert.equal(capped.body.generationConfig.maxOutputTokens, 64, 'a smaller cap is honored');
+  const over = planOnlineRequest({ profile, messages: [{ role: 'user', content: 'x'.repeat(200000) }] });
+  assert.equal(over.code, 'E_CONTEXT_BUDGET');
+});
+
+test('gemini adapter: a system message becomes the system instruction, never a user turn', async () => {
+  const stub = await geminiStub(() => ({ status: 200, body: JSON.stringify({ candidates: [{ content: { parts: [{ text: 'ok' }] } }], modelVersion: 'gemini-2.0-flash' }) }));
+  try {
+    const adapter = createGeminiAdapter({ transport: stubTransport(stub.base), apiKey: 'k' });
+    const r = await adapter.invoke({
+      messages: [
+        { role: 'system', content: 'You are the coder brain.' },
+        { role: 'user', content: 'do the thing' },
+        { role: 'assistant', content: 'done' },
+        { role: 'user', content: 'and again' },
+      ],
+    });
+    assert.equal(r.state, 'served');
+    const body = JSON.parse(stub.seen[0].body);
+    assert.equal(body.contents.length, 3, 'the conversation turns only');
+    assert.equal(body.contents[0].parts[0].text, 'do the thing');
+    assert.equal(body.contents[1].role, 'model', 'an assistant turn is a model turn');
+    assert.ok(body.systemInstruction, 'the system text is carried as the system instruction');
+    assert.match(JSON.stringify(body.systemInstruction), /coder brain/);
+    assert.equal(JSON.stringify(body.contents).includes('coder brain'), false, 'the system text is not also a user turn');
+  } finally {
+    await stub.close();
+  }
+});
+
+test('online transport: the host rule is an exact match, not a suffix or a prefix', () => {
+  assert.equal(classifyOnlineUrl('https://evilgenerativelanguage.googleapis.com/x').code, 'E_ONLINE_HOST_REFUSED');
+  assert.equal(classifyOnlineUrl('https://generativelanguage.googleapis.com.evil.test/x').code, 'E_ONLINE_HOST_REFUSED');
+  assert.equal(classifyOnlineUrl('https://evil.test/generativelanguage.googleapis.com').code, 'E_ONLINE_HOST_REFUSED');
+  assert.equal(classifyOnlineUrl('https://generativelanguage.googleapis.com./x').code, 'E_ONLINE_HOST_REFUSED', 'a trailing dot is a different host');
+  assert.equal(classifyOnlineUrl('https://GENERATIVELANGUAGE.googleapis.com/x').ok, true, 'case is the same host');
+  assert.equal(classifyOnlineUrl('https://generativelanguage.googleapis.com:443/x').ok, true, 'the https port is allowed');
+});
+
+test('online-only with no provider configured: a refusal that names the missing provider, with the skip on the record', async () => {
+  let localCalls = 0;
+  const fb = createFallback({
+    gateway: { invoke: async () => { localCalls += 1; return served({ endpoint: 'http://127.0.0.1:11434', requestedModelId: 'llama3', servedModelId: 'llama3', content: 'local' }); } },
+    store: memStore('online-only'),
+  });
+  const r = await fb.invoke({ messages: [{ role: 'user', content: 'x' }] });
+  assert.equal(r.state, 'refused');
+  assert.equal(r.code, 'E_CLOUD_DISABLED');
+  assert.match(r.reason, /no online provider is configured/);
+  assert.equal(localCalls, 0, 'online-only never touches the local model');
+  assert.equal(r.attempts.length, 1, 'the local skip is on the record');
+  assert.equal(r.attempts[0].step, 'skip');
+  assert.equal(r.localSkipped, 'online-only');
+});
+
+test('composed: the adapter through the real transport to an injected fetch serves on the provider host only', async () => {
+  const seen = [];
+  const fakeFetch = async (url, init) => {
+    seen.push({ url: String(url), headers: init && init.headers, redirect: init && init.redirect });
+    return { ok: true, status: 200, text: async () => JSON.stringify({ candidates: [{ content: { parts: [{ text: 'composed' }] } }], modelVersion: 'gemini-2.0-flash' }) };
+  };
+  const transport = createOnlineTransport({ fetchImpl: fakeFetch });
+  const adapter = createGeminiAdapter({ transport, apiKey: 'k' });
+  const r = await adapter.invoke({ messages: [{ role: 'user', content: 'hi' }] });
+  assert.equal(r.state, 'served');
+  assert.equal(seen.length, 1);
+  assert.match(seen[0].url, /^https:\/\/generativelanguage\.googleapis\.com\//, 'the real transport builds the provider URL');
+  assert.equal(seen[0].headers['x-goog-api-key'], 'k');
+  assert.equal(seen[0].redirect, 'manual', 'the transport never follows a redirect');
+
+  const loopback = createGeminiAdapter({ transport: createOnlineTransport({ fetchImpl: fakeFetch }), baseUrl: 'https://127.0.0.1', apiKey: 'k' });
+  const r2 = await loopback.invoke({ messages: [{ role: 'user', content: 'hi' }] });
+  assert.equal(r2.state, 'refused');
+  assert.equal(r2.code, 'E_ONLINE_HOST_REFUSED', 'a configured base URL cannot widen the fixed host set');
+});
+
+test('notice: the first line is a neutral frame with the real cause inside it, never a false "did not answer"', () => {
+  const cors = buildFallbackNotice({ cause: 'E_CORS', provider: 'gemini', model: 'gemini-2.0-flash' });
+  assert.equal(/did not answer/i.test(cors.title), false, 'a CORS block is not the daemon failing to answer');
+  assert.match(cors.title, /The local model could not be used/);
+  assert.match(cors.title, /CORS|browser blocked|may be running/, 'the cause sentence is inside the frame');
+  assert.match(cors.title, /gemini\/gemini-2\.0-flash/, 'the title names where the reply came from');
+
+  const down = buildFallbackNotice({ cause: 'local-down', provider: 'gemini', downSince: '2026-12-01T14:00:00Z' });
+  assert.match(down.title, /still marked down/);
+  assert.match(down.title, /2026-12-01/);
+
+  const only = buildFallbackNotice({ cause: 'online-only', provider: 'gemini' });
+  assert.match(only.title, /online model only/);
+
+  const unknown = buildFallbackNotice({ cause: 'E_SOMETHING_NEW', provider: 'gemini' });
+  assert.equal(/did not answer/i.test(unknown.title), false, 'even an unknown cause keeps the neutral frame');
 });

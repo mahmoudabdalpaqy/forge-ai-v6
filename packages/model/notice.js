@@ -38,8 +38,10 @@ export function buildFallbackNotice(input) {
     title = `This reply comes from ${destination}, because the app is set to use the online model only.`;
   } else {
     const explained = i.cause ? explainCode(i.cause) : null;
-    const why = explained ? explained.text : 'the local model did not answer';
-    title = `The local model did not answer - ${why} - so this reply comes from ${destination}.`;
+    // A neutral frame with the cause inside it: "the local model did not answer" is false for a CORS block, where the
+    // daemon may be running fine and the browser refused the read.
+    const why = explained ? explained.text : 'it is not usable for this request';
+    title = `The local model could not be used - ${why} - so this reply comes from ${destination}.`;
   }
   const lines = [title, NOTICE_SENT, NOTICE_NOT_SENT, NOTICE_FREE_TIER];
   return { title, lines, text: lines.join('\n') };

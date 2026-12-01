@@ -358,3 +358,26 @@ free-tier line dropped, and the notice always blaming a downed daemon.
 Limits: the port does not yet choose the fallback modes (it still installs the gateway only) and the badge is a string plus a
 `model:fallback`-shaped result, not a rendered element - both are slice 9c, with the mode-scoped rewording of the remaining
 documents.
+
+### Slice 9a review close (verbatim from the reviewer, relayed by main)
+
+P7 slice 9a closed. Verified tree: commit 4953ac0, tag p7-slice9b (parent a3218ee); slice 9a's code is reviewed inside it. Rebuilt and run: 699 tests across 93 files pass, lint no new findings, syntax 256/256, build and check:dist clean, V5 runtime gate PASS, threat gate exit 0, bundle fingerprint clean. Independent probe 63/63 against the real gateway over loopback stubs: the thirteen measured local shapes classify exactly as the ordered rule says, a guard refusal anywhere in the trail spends nothing, a caller cancel never falls back while a wedged daemon does, both trails appear in order on one result, via names the served model only, local-only never constructs the online side, online-only skips local with the skip on the record, a stop marks the endpoint down and a successful health probe puts it back, and with no provider configured the local refusal is returned with its reason and local is never abandoned. A throwing provider or factory is a contract result, not a rejection. Mutation table 12 run, 10 killed, one stale and one equivalent. Limits unchanged: the wrapper proves this runtime's decisions, not that a provider is honest or reachable, and nothing here has touched a real key or the real provider.
+
+### Slice 9b review round 1 - findings fixed
+
+- B1 (online profile/budget not implemented): the adapter now resolves an online profile with `resolveOnlineProfile`
+  (the same conservative profile table the local path uses, `conservative-4k`, unless measured or declared values are
+  injected) and plans every request with `planOnlineRequest`, which estimates with `estimateTokens` and refuses
+  `E_CONTEXT_BUDGET` with a reason naming the profile and the budget BEFORE any body or request exists. The old test was
+  retitled to what it actually checks (output cap sent; a provider 400 is a named unavailability) and a real over-window
+  test was added (200,000 characters: refused, zero requests).
+- B2 (system messages became user turns): system messages now become `systemInstruction`; `contents` carries the
+  conversation turns only, with an assistant turn mapped to the provider's model role.
+- B3 (CORS notice contradicted itself): the first line is now a neutral frame - "The local model could not be used -
+  <cause> - so this reply comes from <provider/model>." - with the cause sentence inside it.
+- N1: online-only with no provider is pinned (refused `E_CLOUD_DISABLED`, the skip trail on the record, local never called).
+- N2: the host rule is pinned as an exact match (a suffix trick, a prefix path and a trailing dot are all different hosts).
+- N3: `goOnline`'s no-provider branch says it is reachable only from online-only.
+- N4: a committed adapter-through-real-transport test drives `createOnlineTransport` with an injected `fetchImpl` (no
+  network): the request lands on the provider host with the key in the header and `redirect: 'manual'`, and a loopback
+  base URL is refused by the fixed host set.
