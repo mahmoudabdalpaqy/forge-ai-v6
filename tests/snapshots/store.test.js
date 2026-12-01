@@ -252,6 +252,104 @@ test('snapshots: a file the step CREATED and declared is removed by a restore, a
   assert.equal(files['new.js'], 'brand new', 'undoing the removal brings the file back');
 });
 
+test('snapshots: undoing a conversation restore puts the dropped messages back in their places, in order', async () => {
+  const s = store();
+  const hist = [
+    { id: 'm1', role: 'user', content: 'build a page' },
+    { id: 'm2', role: 'assistant', content: 'done' },
+  ];
+  await s.capture({ stepId: 'st', files: { 'a.js': 'v1' }, boundary: { messageId: 'm2' } });
+  hist.push({ id: 'm3', role: 'assistant', content: 'step output one' });
+  hist.push({ id: 'm4', role: 'user', content: 'and make it blue' });
+  hist.push({ id: 'm5', role: 'assistant', content: 'step output two' });
+  const snaps = [];
+  const cut = await s.restore({ stepId: 'st', scope: 'conversation', conversation: { hist, snaps } });
+  assert.deepEqual(hist.map((m) => m.id), ['m1', 'm2', 'm4']);
+  assert.equal(cut.returned.count, 0, 'nothing came back: that restore only cut');
+  // The copy taken first holds the messages the restore removed, each with the position it held in the transcript.
+  const before = await s.get('before-restore:st');
+  assert.deepEqual(before.conversation.messages.map((x) => [x.at, x.message.id]), [[2, 'm3'], [4, 'm5']]);
+  // Undoing it puts them back where they were: the transcript is exactly what it was before the restore, in order.
+  const back = await s.restore({ stepId: 'before-restore:st', scope: 'conversation', conversation: { hist, snaps } });
+  assert.equal(back.ok, true);
+  assert.deepEqual(hist.map((m) => m.id), ['m1', 'm2', 'm3', 'm4', 'm5'], 'the ids come back in their original order');
+  assert.equal(back.returned.count, 2);
+  assert.deepEqual([...back.returned.ids], ['m3', 'm5']);
+  // And the journal says what the undo put back, like every other restore.
+  const journal = await s.journal();
+  assert.deepEqual(journal[journal.length - 1].returned, { count: 2, ids: ['m3', 'm5'] });
+});
+
+test('snapshots: an undo does not add a second copy of a message that is already back in the transcript', async () => {
+  // The splice rule, on its own: a copy holding two messages, one of which is already in the transcript where it belongs. The
+  // undo puts back only the one that is missing, and says so.
+  const s = store();
+  await s.capture({
+    stepId: 'before-restore:st',
+    kind: 'before-restore',
+    files: { 'a.js': 'v1' },
+    boundary: { messageId: 'm2' },
+    conversation: { messages: [{ at: 2, message: { id: 'm4', role: 'user', content: 'mine' } }, { at: 3, message: { id: 'm5', role: 'assistant', content: 'output' } }] },
+  });
+  const hist = [
+    { id: 'm1', role: 'user', content: 'x' },
+    { id: 'm2', role: 'assistant', content: 'y' },
+    { id: 'm4', role: 'user', content: 'mine' },
+    { id: 'm5', role: 'assistant', content: 'output' },
+  ];
+  const snaps = [];
+  const back = await s.restore({ stepId: 'before-restore:st', scope: 'conversation', conversation: { hist, snaps } });
+  assert.equal(back.ok, true);
+  assert.deepEqual(hist.map((m) => m.id), ['m1', 'm2', 'm4', 'm5']);
+  assert.equal(hist.filter((m) => m.id === 'm4').length, 1, 'the message that was already there is not duplicated');
+  assert.deepEqual([...back.returned.ids], ['m5'], 'only the missing one came back');
+  assert.equal(back.returned.count, 1);
+});
+
+test('snapshots: a before-restore copy with no conversation is refused, never reported as a restore', async () => {
+  // Two shapes of the same gap: a copy made by the version before this rule (no `kind`, no `conversation`, only the name), and
+  // one that says it is an undo copy but holds nothing. Neither can undo a conversation, and neither may say ok.
+  const db = memoryDb();
+  const s = createSnapshotStore({ db });
+  db.data.snapshots.set('before-restore:st', {
+    id: 'before-restore:st', stepId: 'before-restore:st', at: 1, order: 1, entries: [], written: null, deleted: null,
+    created: null, boundary: { messageId: 'm1' }, status: 'complete',
+  });
+  const hist = [{ id: 'm1', role: 'user', content: 'x' }, { id: 'm2', role: 'assistant', content: 'y' }];
+  const snaps = [];
+  const out = await s.restore({ stepId: 'before-restore:st', scope: 'conversation', conversation: { hist, snaps } });
+  assert.equal(out.ok, false, 'a copy that cannot undo anything does not report success');
+  assert.deepEqual(out.refused.map((r) => r.why), ['no-conversation']);
+  assert.equal(out.returned, null);
+  assert.deepEqual(hist.map((m) => m.id), ['m1', 'm2'], 'the transcript is untouched');
+  assert.equal(snaps.length, 0, 'and so is V5 undo stack');
+
+  const s2 = store();
+  await s2.capture({ stepId: 'undo-marked', kind: 'before-restore', files: { 'a.js': 'v1' }, boundary: { messageId: 'm1' } });
+  const hist2 = [{ id: 'm1', role: 'user', content: 'x' }, { id: 'm2', role: 'assistant', content: 'y' }];
+  const out2 = await s2.restore({ stepId: 'undo-marked', scope: 'both', files: { 'a.js': 'v1' }, conversation: { hist: hist2, snaps: [] } });
+  assert.equal(out2.ok, false);
+  assert.deepEqual(out2.refused.map((r) => r.why), ['no-conversation']);
+  assert.deepEqual(hist2.map((m) => m.id), ['m1', 'm2'], 'the copy cannot undo a conversation, so nothing is touched');
+});
+
+test('snapshots: a second restore of the same step does not throw away the messages the first one dropped', async () => {
+  const s = store();
+  const hist = [{ id: 'm1', role: 'user', content: 'x' }, { id: 'm2', role: 'assistant', content: 'y' }];
+  await s.capture({ stepId: 'st', files: { 'a.js': 'v1' }, boundary: { messageId: 'm2' } });
+  hist.push({ id: 'm3', role: 'assistant', content: 'one' });
+  hist.push({ id: 'm4', role: 'assistant', content: 'two' });
+  const snaps = [];
+  await s.restore({ stepId: 'st', scope: 'conversation', conversation: { hist, snaps } });
+  assert.deepEqual(hist.map((m) => m.id), ['m1', 'm2']);
+  // The same step restored again: this one drops nothing, but it must not wipe the undo copy the first one left behind.
+  const again = await s.restore({ stepId: 'st', scope: 'conversation', conversation: { hist, snaps } });
+  assert.equal(again.dropped.count, 0);
+  const back = await s.restore({ stepId: 'before-restore:st', scope: 'conversation', conversation: { hist, snaps } });
+  assert.deepEqual([...back.returned.ids], ['m3', 'm4'], 'the messages the first restore dropped are still undoable');
+  assert.deepEqual(hist.map((m) => m.id), ['m1', 'm2', 'm3', 'm4']);
+});
+
 test('snapshots: a capture whose write throws gives the in-flight flag back, so the next restore is not refused forever', async () => {
   const flag = { v: false };
   const db = memoryDb();

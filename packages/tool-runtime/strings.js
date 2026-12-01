@@ -72,6 +72,8 @@ export const MESSAGES = Object.freeze({
     'snap.removed': 'اتشال {count} ملف كانت الخطوة عملتهم',
     'snap.incomplete': 'النسخة دي مش كاملة: {paths}',
     'snap.dropped': 'اتشال من المحادثة {count} رسالة',
+    'snap.returned': 'رجعت {count} رسالة لمكانها',
+    'snap.refused.noConversation': 'النسخة دي مش فيها رسايل المحادثة، فمش هنقدر نرجّعها',
 
     'notice.close': 'إغلاق',
     'notice.title': 'الرد ده جاي من برّه جهازك',
@@ -127,6 +129,8 @@ export const MESSAGES = Object.freeze({
     'snap.removed': '{count} files the step created were removed',
     'snap.incomplete': 'this copy is incomplete: {paths}',
     'snap.dropped': '{count} messages were removed from the conversation',
+    'snap.returned': '{count} messages came back to where they were',
+    'snap.refused.noConversation': 'this copy does not hold the messages that were removed, so the conversation cannot be restored',
 
     'notice.close': 'Close',
     'notice.title': 'This reply came from outside your machine',

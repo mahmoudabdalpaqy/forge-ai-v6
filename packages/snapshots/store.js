@@ -20,7 +20,7 @@ export const LIMITS = Object.freeze({
 /** Why an entry or a path is not there. Closed, so a caller cannot invent a reason a panel has no words for. */
 export const ENTRY_STATUS = Object.freeze(['captured', 'not-captured']);
 export const NOT_CAPTURED_REASONS = Object.freeze(['file-too-large', 'snapshot-cap', 'quota']);
-export const REFUSED = Object.freeze(['changed', 'deleted', 'not-captured', 'in-flight', 'no-boundary', 'boundary-missing', 'no-snapshot']);
+export const REFUSED = Object.freeze(['changed', 'deleted', 'not-captured', 'in-flight', 'no-boundary', 'boundary-missing', 'no-snapshot', 'no-conversation']);
 export const SCOPES = Object.freeze(['files', 'conversation', 'both']);
 
 /** The stores inside the one database. */
@@ -98,7 +98,9 @@ export function createSnapshotStore(input) {
 
     /**
      * Take the copy that a step's restore will come back to. Call it BEFORE the step writes.
-     * @param {{stepId: string, files: Record<string, string>, boundary?: {messageId?: string|null}}} req
+     * `kind` marks the copy a restore takes to undo itself (`'before-restore'`); `conversation.messages` carries the messages
+     * that restore removed, each with the position it held, so undoing it can put them back.
+     * @param {{stepId: string, files: Record<string, string>, kind?: string, boundary?: {messageId?: string|null}, conversation?: {messages: Array<{at: number, message: any}>}|null}} req
      */
     async capture(req) {
       const r = /** @type {any} */ (req || {});
@@ -154,7 +156,13 @@ export function createSnapshotStore(input) {
         entries,
         written: null,
         deleted: null,
+        created: null,
+        kind: typeof r.kind === 'string' && r.kind ? r.kind : 'step',
         boundary: r.boundary && typeof r.boundary === 'object' ? { messageId: r.boundary.messageId ?? null } : null,
+        // The messages a restore removed, in place, so undoing it can put them back where they were. Null on a step's own copy.
+        conversation: r.conversation && Array.isArray(r.conversation.messages)
+          ? { messages: r.conversation.messages.map((m) => ({ at: Number.isInteger(m && m.at) ? m.at : 0, message: (m && m.message) || null })) }
+          : null,
         status: incomplete ? 'incomplete' : 'complete',
       };
       await db.put('snapshots', snapshot);
@@ -230,7 +238,7 @@ export function createSnapshotStore(input) {
      */
     async restore(req) {
       const r = /** @type {any} */ (req || {});
-      const refuseAll = (why) => Object.freeze({ ok: false, scope: r.scope, restored: Object.freeze([]), removed: Object.freeze([]), refused: Object.freeze([{ path: null, why }]), dropped: null });
+      const refuseAll = (why) => Object.freeze({ ok: false, scope: r.scope, restored: Object.freeze([]), removed: Object.freeze([]), refused: Object.freeze([{ path: null, why }]), dropped: null, returned: null });
       if (!SCOPES.includes(r.scope)) throw err('E_SCOPE', `snapshots: ${JSON.stringify(r.scope)} is not a scope`);
       if (inflight.get()) return refuseAll('in-flight');
       const snapshot = await db.get('snapshots', r.stepId);
@@ -241,15 +249,34 @@ export function createSnapshotStore(input) {
       if (r.scope === 'conversation' || r.scope === 'both') {
         const conv = r.conversation;
         if (!conv || !Array.isArray(conv.hist) || !Array.isArray(conv.snaps)) return refuseAll('no-boundary');
+        // A copy taken to undo a conversation restore must hold the messages it removed: without them it cannot undo anything,
+        // and returning success would be a lie about a transcript that never comes back.
+        const held = snapshot.conversation && Array.isArray(snapshot.conversation.messages) ? snapshot.conversation.messages : null;
+        // Only a copy taken to undo a restore can undo a conversation, and only if it holds the messages that restore removed.
+        // A copy made before this rule existed carries no `kind`, so the name it was stored under is the other half of the test.
+        const undoCopy = snapshot.kind === 'before-restore' || String(snapshot.stepId || '').startsWith('before-restore:');
+        if (undoCopy && !held) return refuseAll('no-conversation');
         const boundaryId = snapshot.boundary && snapshot.boundary.messageId;
         if (!boundaryId) return refuseAll('no-boundary');
         const cut = conv.hist.findIndex((m) => m && m.id === boundaryId);
         if (cut < 0) return refuseAll('boundary-missing');
         const after = conv.hist.slice(cut + 1);
-        // The user's own messages survive the cut; the step's model output does not.
+        // The user's own messages survive the cut; the step's model output does not - and every message dropped is recorded with
+        // the position it held, so this restore can itself be undone.
         const keep = after.filter((m) => m && m.role === 'user');
-        const drop = after.filter((m) => !(m && m.role === 'user'));
-        conversationPlan = { hist: conv.hist.slice(0, cut + 1).concat(keep), drop };
+        const drop = after.map((m, k) => ({ at: cut + 1 + k, message: m })).filter((x) => !(x.message && x.message.role === 'user'));
+        const next = conv.hist.slice(0, cut + 1).concat(keep);
+        // Messages this copy holds go back where they were, in order, and only if they are not already there.
+        const returned = [];
+        for (const entry of [...(held || [])].sort((a, b) => (a.at || 0) - (b.at || 0))) {
+          const message = entry && entry.message;
+          if (!message || !message.id) continue;
+          if (next.some((m) => m && m.id === message.id)) continue;
+          const at = Math.max(0, Math.min(Number.isInteger(entry.at) ? entry.at : next.length, next.length));
+          next.splice(at, 0, message);
+          returned.push(message.id);
+        }
+        conversationPlan = { hist: next, drop: drop.map((x) => x.message), dropAt: drop, returned };
       }
 
       // ---- the files plan: computed, not applied. Every path is decided before a single byte of the project changes.
@@ -310,7 +337,25 @@ export function createSnapshotStore(input) {
       const beforeId = `before-restore:${r.stepId}`;
       const beforeFiles = {};
       for (const key of Object.keys(files || {})) beforeFiles[key] = files[key];
-      await api.capture({ stepId: beforeId, files: beforeFiles, boundary: snapshot.boundary });
+      // One slot per step, so a second restore of the same step must not throw away what the first one dropped: the slot keeps
+      // every message it already held, in order, and adds what this restore is about to drop.
+      const priorCopy = await db.get('snapshots', beforeId);
+      const heldBefore = priorCopy && priorCopy.conversation && Array.isArray(priorCopy.conversation.messages) ? priorCopy.conversation.messages : [];
+      const keptMessages = [];
+      const seenIds = new Set();
+      for (const entry of [...heldBefore, ...(conversationPlan ? conversationPlan.dropAt : [])]) {
+        const id = entry && entry.message ? entry.message.id : null;
+        if (id && seenIds.has(id)) continue;
+        if (id) seenIds.add(id);
+        keptMessages.push(entry);
+      }
+      await api.capture({
+        stepId: beforeId,
+        kind: 'before-restore',
+        files: beforeFiles,
+        boundary: snapshot.boundary,
+        conversation: conversationPlan ? { messages: keptMessages } : null,
+      });
       const writtenForBefore = [];
       const deletedForBefore = [];
       const createdForBefore = [];
@@ -339,6 +384,7 @@ export function createSnapshotStore(input) {
         if (a.content === null) { delete files[a.path]; removed.push(a.path); } else { files[a.path] = a.content; restored.push(a.path); }
       }
       let dropped = null;
+      let returned = null;
       if (conversationPlan && r.conversation) {
         const hist = r.conversation.hist;
         const snaps = r.conversation.snaps;
@@ -347,11 +393,12 @@ export function createSnapshotStore(input) {
         // describing different states is the bug this check exists for.
         snaps.push(JSON.parse(JSON.stringify(conversationPlan.hist)));
         dropped = Object.freeze({ count: conversationPlan.drop.length, ids: Object.freeze(conversationPlan.drop.map((m) => (m && m.id) || null)) });
+        returned = Object.freeze({ count: conversationPlan.returned.length, ids: Object.freeze([...conversationPlan.returned]) });
       }
 
-      const record = { id: `${r.stepId}:${now()}`, stepId: r.stepId, at: now(), scope: r.scope, restored: [...restored], removed: [...removed], refused: refused.map((x) => ({ ...x })), dropped, before: beforeId };
+      const record = { id: `${r.stepId}:${now()}`, stepId: r.stepId, at: now(), scope: r.scope, restored: [...restored], removed: [...removed], refused: refused.map((x) => ({ ...x })), dropped, returned, before: beforeId };
       await db.put('journal', record);
-      return Object.freeze({ ok: true, scope: r.scope, restored: Object.freeze([...restored]), removed: Object.freeze([...removed]), refused: Object.freeze(refused.map((x) => Object.freeze({ ...x }))), dropped, before: beforeId });
+      return Object.freeze({ ok: true, scope: r.scope, restored: Object.freeze([...restored]), removed: Object.freeze([...removed]), refused: Object.freeze(refused.map((x) => Object.freeze({ ...x }))), dropped, returned, before: beforeId });
     },
   };
   return Object.freeze(api);

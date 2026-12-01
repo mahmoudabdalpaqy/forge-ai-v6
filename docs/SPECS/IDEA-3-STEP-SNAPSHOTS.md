@@ -70,10 +70,23 @@ restore({ stepId, scope, files, conversation }) -> { restored: [...], refused: [
   leaves the two out of step is a bug, not a rough edge.
 - `both`: files first, then conversation, as one journaled action.
 
-### 3.3 A restore is itself reversible
+### 3.3 A restore is itself reversible, the conversation included
 Before restoring, the current state is captured as a snapshot named `before-restore:<stepId>`. A restore that turns out to be
 the wrong one is undone the same way. A restore is written to the journal with time, scope and step, so the panel and the
 transcript both say what happened.
+
+That promise has to hold for the conversation too, and files alone do not carry it: the cut removes message objects, so the
+copy has to hold them. The copy of a restore that touched the conversation carries `conversation: { messages: [{ at, message }] }`
+- every message the restore dropped, with the position it held in the transcript.
+- Undoing it splices those messages back at their recorded positions, in order, and skips any id already present, so a message
+  that is somehow back is never duplicated. The undo reports what came back as `returned: { count, ids }`, and the journal
+  records the same, so the transcript can say how many messages returned.
+- A conversation restore from a copy with no `conversation` field (a copy made before this rule, or one taken for a files-only
+  restore) is **refused** with `no-conversation` and `ok: false` - never `ok: true` over a transcript that cannot come back.
+  The copy is recognised as an undo copy by its `kind` or, for older ones, by the `before-restore:` name it is stored under.
+- One slot per step: a second restore of the same step keeps the messages the earlier one dropped (union by message id), so
+  restoring the same step twice does not destroy the undo. A files-only restore of that step replaces the slot, and the
+  conversation undo of it is then refused rather than approximated.
 
 ### 3.4 Fail-closed rules
 - A file that changed on disk since the snapshot (hash differs and it is not part of the step) is **refused**, not
@@ -96,6 +109,8 @@ New string keys in the existing table (plain words, both languages):
 - `snap.dropped`: `اتشال من المحادثة {count} رسالة` / `{count} messages were removed from the conversation`
 - `snap.removed`: `اتشال {count} ملف كانت الخطوة عملتهم` / `{count} files the step created were removed`
 - `snap.refused.deleted`: `الملف ده اتمسح بعد النسخة، فمش هنجيبه تاني` / `this file was deleted after the copy, so it is not being brought back`
+- `snap.returned`: `رجعت {count} رسالة لمكانها` / `{count} messages came back to where they were`
+- `snap.refused.noConversation`: `النسخة دي مش فيها رسايل المحادثة، فمش هنقدر نرجّعها` / `this copy does not hold the messages that were removed, so the conversation cannot be restored`
 
 ## 4. Decisions taken (reviewer's recommendations, adopted)
 - A snapshot is taken only for steps that can write. A read-only step is skipped and the reason is recorded, so a missing
@@ -125,6 +140,10 @@ New string keys in the existing table (plain words, both languages):
 - `snapshots: a capture whose write throws gives the in-flight flag back, so the next restore is not refused forever`
 - `snapshots: a written path recorded without its content is refused at record time, not at restore time`
 - `snapshots: a declared creation with no content is refused at record time`
+- `snapshots: undoing a conversation restore puts the dropped messages back in their places, in order`
+- `snapshots: an undo does not add a second copy of a message that is already back in the transcript`
+- `snapshots: a before-restore copy with no conversation is refused, never reported as a restore`
+- `snapshots: a second restore of the same step does not throw away the messages the first one dropped`
 - `snapshots: restore both ...` asserts the CONTENT the undo puts back, not only that the restore ran
 
 ## 6. Mutations
@@ -136,7 +155,10 @@ running with no undo stack to update; an unknown boundary approximated instead o
 step never touched left unreported; the pre-restore copy taken from the state after the change; the restore not recorded on its
 own copy; a created file reported as an incomplete copy; a declared creation not removed; a failed capture keeping the in-flight
 flag; a written path recorded with no hash; a created path removed without checking it is still the step's file; a re-created
-path overwritten instead of refused; a declared creation accepted with no content.
+path overwritten instead of refused; a declared creation accepted with no content; the dropped messages not held by the restore's copy; the undo copy not spliced
+back; the splice ignoring the position a message held; the splice adding a message that is already back; a copy that cannot undo
+a conversation reporting success; an older undo copy recognised only by a marker it does not carry; a second restore of the same
+step wiping the undo copy; the messages an undo put back not reported; a refusal reporting a returned count instead of nothing.
 
 ## 7. Effort
 Two slices: (a) the store, capture and the three scopes with an in-memory IndexedDB double that can be made to fail a quota;
