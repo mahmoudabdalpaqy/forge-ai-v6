@@ -33,10 +33,33 @@ test('strings: no internal code or file name reaches a person', () => {
 
 test('strings: a value is filled in, an unknown key is an error, and a missing value is left visible', () => {
   assert.equal(t('en', 'panel.enabled', { enabled: 3, total: 82 }), '3 of 82 enabled');
-  assert.equal(t('ar', 'panel.enabled', { enabled: 3, total: 82 }), '3 من 82 مفعّلة');
+  assert.equal(t('ar', 'panel.enabled', { enabled: 3, total: 82 }), '3 من 82 أداة مفعّلة');
   assert.throws(() => t('en', 'panel.nope'), /not a key/);
   assert.throws(() => t('ar', 'panel.nope'), /not a key/);
   assert.equal(t('en', 'panel.network.hosts', {}), 'reaches {hosts}', 'a value nobody supplied stays visible rather than printing undefined');
+});
+
+test('r1: a missing or non-text value is never printed - the placeholder stays, and an object is an error', () => {
+  assert.equal(t('en', 'panel.network.hosts', { hosts: undefined }), 'reaches {hosts}');
+  assert.equal(t('en', 'panel.network.hosts', { hosts: null }), 'reaches {hosts}');
+  assert.equal(t('en', 'panel.network.hosts', { hosts: 'r.jina.ai' }), 'reaches r.jina.ai');
+  assert.equal(t('en', 'panel.enabled', { enabled: 0, total: 82 }), '0 of 82 enabled', 'zero is a value, not a missing one');
+  assert.equal(t('en', 'panel.enabled', { enabled: false, total: 82 }), 'false of 82 enabled');
+  assert.throws(() => t('en', 'panel.network.hosts', { hosts: { a: 1 } }), /not text/);
+  assert.throws(() => t('en', 'panel.network.hosts', { hosts: ['a'] }), /not text/);
+  assert.equal(t('en', 'panel.network.hosts', { hosts: '$& $1' }), 'reaches $& $1', 'a replacement pattern is inert');
+});
+
+test('r2/r3/r4: no plural agreement, both close labels exist, and the notice names the tool descriptions too', () => {
+  assert.equal(t('ar', 'panel.sentCount', { count: 5 }), 'عدد الأدوات المُرسلة: 5');
+  assert.equal(t('ar', 'panel.sentCount', { count: 1 }), 'عدد الأدوات المُرسلة: 1', 'the same wording works for one and many');
+  assert.equal(t('en', 'panel.sentCount', { count: 5 }), 'Tools sent: 5');
+  for (const key of ['panel.close', 'notice.close']) {
+    assert.equal(typeof MESSAGES.ar[key], 'string', key);
+    assert.equal(typeof MESSAGES.en[key], 'string', key);
+  }
+  assert.match(t('ar', 'notice.body', { provider: 'gemini' }), /وصف الأدوات/, 'the notice names the tool descriptions');
+  assert.match(t('en', 'notice.body', { provider: 'gemini' }), /descriptions of the tools/);
 });
 
 test('strings: the language is read from one key, and anything unrecognised is Arabic', () => {

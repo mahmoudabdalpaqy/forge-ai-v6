@@ -498,6 +498,14 @@ sentence that is not in the tree. Slices 10(a)-(d), each with its own gate and r
   test that fails if a key exists in one language only); the Arabic is Arabic and the English carries none; no internal code,
   file name, `undefined` or `null` reaches a person; values fill in, an unknown key throws, an unsupplied value stays visible;
   the language comes from one key with Arabic for anything unrecognised; direction follows the language.
+- 10(d) strings r1 (reviewer's four findings): `t()` treats null and undefined as unsupplied (the placeholder stays visible, so
+  nobody reads "reaches undefined"), accepts only string, number and boolean, and THROWS on anything else (`[object Object]` is
+  not a host). The Arabic count phrase is agreement-free ("عدد الأدوات المُرسلة: {count}") instead of "أُرسلت 5 أداة". `notice.close`
+  and `panel.close` exist in both languages, for the notice's aria-label that is hardcoded English today in
+  `core/forge-model-port.js` (it will use `notice.close` when the UI is written). The notice body now names the described tool
+  list among what leaves the machine, because since 10(c) the request carries it. The module header states that these strings are
+  plain text and must be set with `textContent`, never `innerHTML`: the values filled in (host names, provider and model names,
+  tool descriptions) are untrusted.
 - There was NO language mechanism to reuse: `index.html` is `lang="en"`, the shell's strings are English literals, and the only
   per-element concession is `dir="auto"` on the prompt input. This module is the smallest thing that can carry both, and wiring
   the panel to it is the next step.

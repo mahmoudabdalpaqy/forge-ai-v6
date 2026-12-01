@@ -2,6 +2,9 @@
 // (2026-12-01 18:14, +201131579463): "عربي وانجليزي حسب الاختيار" - Arabic and English, by choice - so every key exists in both,
 // Arabic is the default, and a key that exists in one language only fails the test.
 //
+// These are PLAIN TEXT. Set them with textContent, never innerHTML: the values filled in are untrusted (a host name, a provider
+// or model name, a tool description), and a string table is not a place to hand anyone an HTML parser.
+//
 // The shell has no language mechanism to reuse: index.html is lang="en" and its strings are English literals. This module is the
 // smallest thing that can carry both languages: a flat key table, a reader for the stored choice, and a formatter. It draws
 // nothing and touches no DOM.
@@ -23,7 +26,7 @@ export const DIRECTION = Object.freeze({ ar: 'rtl', en: 'ltr' });
 export const MESSAGES = Object.freeze({
   ar: Object.freeze({
     'panel.title': 'الأدوات',
-    'panel.enabled': '{enabled} من {total} مفعّلة',
+    'panel.enabled': '{enabled} من {total} أداة مفعّلة',
     'panel.tier': 'النوع',
     'panel.tier.builtin': 'مدمجة',
     'panel.tier.imported': 'مضافة',
@@ -35,16 +38,18 @@ export const MESSAGES = Object.freeze({
     'panel.network.hosts': 'تتصل بـ {hosts}',
     'panel.network.none': 'بدون شبكة',
     'panel.whatWasSent': 'ما أُرسل للنموذج',
-    'panel.sentCount': 'أُرسلت {count} أداة',
-    'panel.notSent.limit': 'لم تُرسل: العدد المسموح {max}',
+    'panel.sentCount': 'عدد الأدوات المُرسلة: {count}',
+    'panel.notSent.limit': 'لم تُرسل: الحد الأقصى {max}',
     'panel.notSent.budget': 'لم تُرسل: المساحة لا تكفي',
     'panel.notSent.notRelevant': 'لم تُرسل: لا علاقة لها بالطلب',
     'panel.attempts': 'محاولات الشبكة',
     'panel.attempt.allowed': 'تم الاتصال',
     'panel.attempt.denied': 'مرفوض',
-    'badge.online': 'الرد من {provider} أونلاين',
+    'badge.online': 'الرد جاي من {provider} أونلاين',
+    'panel.close': 'إغلاق',
+    'notice.close': 'إغلاق',
     'notice.title': 'الرد ده جاي من برّه جهازك',
-    'notice.body': 'جهازك مش قادر يجاوب، فالرد ده جاي من {provider} أونلاين. اللي بيتبعت: كلامك، والسياق اللي الطلب محتاجه.',
+    'notice.body': 'جهازك مش قادر يجاوب، فالرد ده جاي من {provider} أونلاين. اللي بيتبعت: كلامك، والسياق اللي الطلب محتاجه، ووصف الأدوات اللي النموذج شافها.',
   }),
   en: Object.freeze({
     'panel.title': 'Tools',
@@ -60,7 +65,7 @@ export const MESSAGES = Object.freeze({
     'panel.network.hosts': 'reaches {hosts}',
     'panel.network.none': 'no network',
     'panel.whatWasSent': 'What was sent to the model',
-    'panel.sentCount': '{count} tools sent',
+    'panel.sentCount': 'Tools sent: {count}',
     'panel.notSent.limit': 'Not sent: the limit is {max}',
     'panel.notSent.budget': 'Not sent: no room left',
     'panel.notSent.notRelevant': 'Not sent: not related to the request',
@@ -68,8 +73,10 @@ export const MESSAGES = Object.freeze({
     'panel.attempt.allowed': 'connected',
     'panel.attempt.denied': 'refused',
     'badge.online': 'Answered online by {provider}',
+    'panel.close': 'Close',
+    'notice.close': 'Close',
     'notice.title': 'This reply came from outside your machine',
-    'notice.body': 'Your machine could not answer, so this reply came from {provider} online. What was sent: your words, and the context the request needed.',
+    'notice.body': 'Your machine could not answer, so this reply came from {provider} online. What was sent: your words, the context the request needed, and the descriptions of the tools the model looked at.',
   }),
 });
 
@@ -98,7 +105,15 @@ export function t(lang, key, params) {
   const text = table[key];
   if (typeof text !== 'string') throw new Error(`strings: ${JSON.stringify(key)} is not a key in ${LANGS.includes(lang) ? lang : DEFAULT_LANG}`);
   if (!params) return text;
-  return text.replace(/\{(\w+)\}/g, (whole, name) => (Object.prototype.hasOwnProperty.call(params, name) ? String(params[name]) : whole));
+  return text.replace(/\{(\w+)\}/g, (whole, name) => {
+    if (!Object.prototype.hasOwnProperty.call(params, name)) return whole;
+    const value = /** @type {any} */ (params)[name];
+    // A missing value is left visible, never printed: "reaches undefined" and "reaches [object Object]" are worse than a
+    // placeholder a person can see is wrong. Only a value that can be shown as it is gets shown.
+    if (value === null || value === undefined) return whole;
+    if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return String(value);
+    throw new Error(`strings: ${JSON.stringify(name)} for ${JSON.stringify(key)} is ${typeof value}, which is not text`);
+  });
 }
 
 /** Every key in both languages, sorted: what a panel builds its labels from. */
