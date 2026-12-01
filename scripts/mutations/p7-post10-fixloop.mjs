@@ -29,6 +29,7 @@ const M = [
   ['the attempt cap is not clamped to the total budget', LOOP, '  const attemptCap = Math.min(attemptMs, totalMs);', '  const attemptCap = attemptMs;'],
   ['an attempt is started that cannot fit the total budget', LOOP, '    if (totalMs - spent < attemptCap) return stop', '    if (false) return stop'],
   ['the repeated reason does not name the failure', LOOP, '      return stop(\'repeated\', `the same failure came back: ${unitIds(result)}`);', '      return stop(\'repeated\', \'the same failure came back\');'],
+  ['a partial write on a refused patch is not recorded', LOOP, '      record({ digest, written: applied && Array.isArray(applied.written) ? applied.written : [] });', '      record({ digest });'],
   ['the trail write for a patch is removed', APPLY, '        note({ attempt, path, ok: true });\n', ''],
   ['the loop starts without a guarded write path', LOOP, '  if (!isGuardedApply(i.apply)) {', '  if (false) {'],
   ['a refused write is treated as applied', LOOP, "    if (!applied || applied.ok !== true) {", '    if (false) {'],

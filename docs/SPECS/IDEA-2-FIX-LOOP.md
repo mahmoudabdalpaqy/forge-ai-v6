@@ -80,22 +80,26 @@ records it, and waits for the user. A loop that could write under the strictest 
 New string keys, in the same table the panel already uses (plain words, both languages):
 - `fixloop.attempt`: `المحاولة {n} من {max}` / `Attempt {n} of {max}`
 - `fixloop.stopped.pass`: `نجح` / `passed`
-- `fixloop.stopped.max`: `وصلنا 3 محاولات والمشكلة لسه موجودة` / `stopped after 3 attempts, still failing`
+- `fixloop.stopped.max`: `وصلنا {max} محاولات والمشكلة لسه موجودة` / `stopped after {max} attempts, still failing`
 - `fixloop.stopped.repeated`: `نفس المشكلة رجعت، فوقفنا` / `the same failure came back, so we stopped`
 - `fixloop.stopped.budget`: `خلص الوقت المخصص للمحاولات` / `the time set aside for attempts ran out`
 - `fixloop.refused.noModel`: `مفيش موديل متاح يقترح إصلاح` / `no model available to propose a fix`
 - `fixloop.stopped.inconclusive`: `مش عارفين نقيس النتيجة، فوقفنا` / `the result could not be measured, so we stopped`
 - `fixloop.title`: `محاولات الإصلاح` / `Fix attempts`
 - `fixloop.stillFailing`: `لسه فاشل: {ids}` / `still failing: {ids}`
-- `fixloop.changes.kept`: `تعديلات آخر محاولة لسه في مكانها` / `the last attempt's changes are still in place`
+- `fixloop.changes.kept`: `التعديلات اللي اتعملت لحد دلوقتي لسه في مكانها` / `the changes made so far are still in place`
 Drawn through `textContent`, from the table, like every other panel string. `{max}` in the attempt line and in the `max` stop
 line comes from the loop's own result (`maxAttempts` travels with every result), never from a literal in the counter: a counter
 that hard-codes 3 keeps saying 3 the day the cap changes.
 
-**The line about changes follows the write, not the stop reason.** The per-attempt cap is tested after the patch is applied, so
-an attempt that overran its cap has still written its patch. A budget stop therefore never reads as "nothing changed": when any
-attempt recorded a write, the changes line says the last attempt's changes are still in place, and no sentence in the table may
-claim anything about the files. A test walks every `fixloop.*` string in both languages and fails on that claim.
+**The line about changes follows the write, not the stop reason, and it names no attempt.** The per-attempt cap is tested after
+the patch is applied, so an attempt that overran its cap has still written its patch; a budget stop therefore never reads as
+"nothing changed". The sentence is about every write the run made, not about the last attempt, because the last attempt is often
+not the one that wrote: on the main success path attempt 1 fails and writes while attempt 2 passes and writes nothing, and a
+refused write can follow a good one. So the line says the changes made so far are still in place, and no sentence in the table
+may claim anything about the files - a test walks every `fixloop.*` string in both languages and fails on that claim. A refused
+patch that wrote some files before the refusal records what it wrote, so a half-applied patch is visible rather than assumed
+away.
 
 The counter is a text producer (`fixLoopLines(result, lang)`, `fixLoopText`), not a renderer: the panel sets the lines it is
 handed, and chat can show the same block. `window.ForgeFixLoop` carries it in the tools bundle, so the page reaches it without a
@@ -114,8 +118,8 @@ second bundle or a second script tag.
 - Slice 1 runs the loop only on the user's request. After a failed check the app OFFERS it ("shall I try to fix it?") and
   starts nothing on its own.
 - A failed attempt's patch is KEPT, and the state is snapshotted first (idea 3), because reverting blindly hides what the
-  proposer tried. The final state is labelled plainly: what still fails, and that the last attempt's changes are still in
-  place.
+  proposer tried. The final state is labelled plainly: what still fails, and that the changes the run made are still on disk -
+  without saying which attempt made them, because on the success path the last attempt changed nothing.
 - No preset auto-applies a patch; under ask-all the loop always waits (section 3.4).
 
 ## 5. Tests (named, each fails on the old code)
@@ -139,6 +143,8 @@ second bundle or a second script tag.
 - `fixloop: an error speaks in the loop's own words, and an unknown stop reason is an error`
 - `fixloop: a budget stop after a write that landed does not read as "nothing changed"`
 - `fixloop: a run that wrote nothing says nothing about changes`
+- `fixloop: a pass after a writing attempt still says the changes are on disk, and blames no attempt for them`
+- `fixloop: a refused patch that wrote some files first reports those writes instead of hiding them`
 - `fixloop: the last check result is what is reported as still failing, and a pass reports none`
 - `fixloop: the lines are plain text a chat can show, in both languages`
 - `the fix loop section draws the lines it was handed, in both languages, as text` (tests/tool-runtime/panel.test.js)
@@ -146,7 +152,8 @@ second bundle or a second script tag.
 ## 6. Mutations (each must be killed by the test above it)
 `judgeCounts` replaced by `exitCode === 0`; the counter drawn from a literal instead of the table; the max in the counter a
 literal three; the budget stop drawn with the pass sentence; a landed write not reported; the still-failing line dropped; the
-no-model refusal losing its sentence; the panel not drawing the lines it was handed; the digest compared only
+no-model refusal losing its sentence; a partial write on a refused patch not recorded; the panel not drawing the lines it was
+handed; the digest compared only
 with the previous attempt (A, B, A survives); the inconclusive branch merged into fail; the clamp removed; the per-attempt and
 total caps removed; `apply` called directly instead of through the guarded path; the trail write for a patch removed; an
 unavailable proposer reported as error instead of refused; the counter drawn from a literal instead of the table.

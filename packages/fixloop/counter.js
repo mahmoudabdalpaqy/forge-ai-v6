@@ -83,6 +83,9 @@ export function fixLoopLines(result, lang) {
     const failing = stillFailing(result, lang);
     if (failing) lines.push(failing);
   }
+  // The sentence is about every write this run made, not about the last attempt: attempt 1 can fail and write, attempt 2 pass
+  // and write nothing, and the files on disk are still attempt 1's. Attributing it to "the last attempt" would be false there,
+  // and false again when a later write is refused.
   const wrote = attemptsOf(result).some((a) => a && Array.isArray(a.written) && a.written.length > 0);
   if (wrote) lines.push(t(lang, 'fixloop.changes.kept'));
   return lines;

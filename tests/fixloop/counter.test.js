@@ -3,7 +3,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fixLoopLines, fixLoopText, attemptLabel, stopLabel } from '../../packages/fixloop/counter.js';
-import { STOPPED, NO_PROPOSER, MAX_ATTEMPTS } from '../../packages/fixloop/loop.js';
+import { STOPPED, NO_PROPOSER, MAX_ATTEMPTS, runFixLoop } from '../../packages/fixloop/loop.js';
+import { createFixApplier } from '../../packages/fixloop/apply.js';
 import { t, MESSAGES, LANGS } from '../../packages/tool-runtime/strings.js';
 
 /** A result shaped exactly like runFixLoop's, so nothing here depends on a field the loop does not produce. */
@@ -12,6 +13,11 @@ function result(over) {
 }
 const wrote = { attempt: 1, state: 'fail', written: ['src/a.js'] };
 const failed = { state: 'fail', failures: [{ id: 't1', message: 'expected 2 got 3' }, { id: 't2', message: 'boom' }] };
+
+// Check results in the quality vocabulary, from the real runner's shape: the loop reads `state`, and only the judge passes.
+const failWith = (ids) => ({ id: 'p6:test', kind: 'test', state: 'fail', reason: 'failed', exitCode: 1, counts: { unit: 'executed test', total: 2, passed: 1, failed: 1, skipped: 0 }, failures: ids.map((id) => ({ id, message: 'boom' })) });
+const passRes = () => ({ id: 'p6:test', kind: 'test', state: 'pass', reason: 'all passed', exitCode: 0, counts: { unit: 'executed test', total: 2, passed: 2, failed: 0, skipped: 0 } });
+const patchOf = (...paths) => ({ files: paths.map((path) => ({ path, content: 'ok' })) });
 
 test('fixloop: the counter says "attempt 2 of 3" in both languages, through the string table', () => {
   const r = result({ attempts: [{ attempt: 1 }, { attempt: 2 }], stopped: 'pass', reason: 'the check passed' });
@@ -85,6 +91,37 @@ test('fixloop: a budget stop after a write that landed does not read as "nothing
       assert.equal(claims.test(value), false, `${lang} ${key} claims something about the files: ${value}`);
     }
   }
+});
+
+test('fixloop: a pass after a writing attempt still says the changes are on disk, and blames no attempt for them', async () => {
+  // The main success path: attempt 1 fails and writes, attempt 2 passes and writes nothing. "The last attempt's changes" would
+  // be a false sentence here - the last attempt changed nothing - so the line is about the run's writes, not the last attempt.
+  let n = 0;
+  const runtime = { run: async () => ({ ok: true }) };
+  const r = await runFixLoop({
+    check: async () => (n++ === 0 ? failWith(['a.test']) : passRes()),
+    propose: async () => ({ patch: patchOf('src/a.js') }),
+    apply: createFixApplier({ runtime }),
+  });
+  assert.equal(r.stopped, 'pass');
+  assert.deepEqual(r.attempts.map((a) => a.written || null), [['src/a.js'], null], 'attempt 1 wrote, attempt 2 wrote nothing');
+  const lines = fixLoopLines(r, 'en');
+  assert.ok(lines.includes(t('en', 'fixloop.changes.kept')), 'the files on disk are still attempt 1\'s, and the reader is told');
+  assert.equal(lines.some((l) => /last attempt/i.test(l)), false, 'no line blames the last attempt for changes it did not make');
+});
+
+test('fixloop: a refused patch that wrote some files first reports those writes instead of hiding them', async () => {
+  // A two-file patch where the second file is refused: the first file IS on disk, so the record must say so.
+  let call = 0;
+  const runtime = { run: async () => { call += 1; return call === 1 ? { ok: true } : { ok: false, reason: 'host not in the record' }; } };
+  const r = await runFixLoop({
+    check: async () => failWith(['a.test']),
+    propose: async () => ({ patch: patchOf('one.js', 'two.js') }),
+    apply: createFixApplier({ runtime }),
+  });
+  assert.equal(r.stopped, 'error');
+  assert.deepEqual(r.attempts[0].written, ['one.js'], 'the file written before the refusal is in the record');
+  assert.ok(fixLoopLines(r, 'en').includes(t('en', 'fixloop.changes.kept')));
 });
 
 test('fixloop: a run that wrote nothing says nothing about changes', () => {

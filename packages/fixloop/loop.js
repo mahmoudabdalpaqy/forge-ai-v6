@@ -141,8 +141,9 @@ export async function runFixLoop(input) {
       return stop('error', `applying the patch threw: ${e && e.message ? e.message : String(e)}`);
     }
     if (!applied || applied.ok !== true) {
-      // A refused write is not a success: the loop stops rather than checking code that was never written.
-      record({ digest });
+      // A refused write is not a success: the loop stops rather than checking code that was never written. What the applier
+      // did write before the refusal is kept in the record, so a half-applied patch is visible rather than assumed away.
+      record({ digest, written: applied && Array.isArray(applied.written) ? applied.written : [] });
       return stop('error', (applied && applied.reason) || 'the guarded write path refused the patch');
     }
     record({ digest, written: applied.written });
