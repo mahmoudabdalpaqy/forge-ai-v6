@@ -73,6 +73,20 @@ if (fs.existsSync(indexPath)) {
 }
 for (const extra of ['helper/forge-helper.cjs', 'tests/helper/helper.test.js', 'tests/helper/helper-fixes.test.js', 'tests/helper/helper-safety.test.js']) if (!files.includes(extra)) files.push(extra);
 
+// Auto-discover new V6 code so a new module cannot sit outside the syntax gate:
+// every .js/.mjs/.cjs under packages/, scripts/ and tests/ (excluding vendored/generated dirs).
+function walkDir(dir) {
+  const out = [];
+  if (!fs.existsSync(path.join(root, dir))) return out;
+  for (const ent of fs.readdirSync(path.join(root, dir), { withFileTypes: true })) {
+    const rel = dir + '/' + ent.name;
+    if (ent.isDirectory()) { if (!['node_modules', 'dist', 'vendor', '.git'].includes(ent.name)) out.push(...walkDir(rel)); }
+    else if (/\.(js|mjs|cjs)$/.test(ent.name)) out.push(rel);
+  }
+  return out;
+}
+for (const d of ['packages', 'scripts', 'tests']) for (const f of walkDir(d)) if (!files.includes(f)) files.push(f);
+
 let failed = 0;
 for (const rel of files) {
   const full = path.join(root, rel);

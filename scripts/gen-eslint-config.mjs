@@ -106,6 +106,15 @@ export default [
     }
   },
 ${blocks.join('\n')}
+  {
+    // V6 packages: ES modules, pure (no browser or Node globals). Any DOM/Node use is a no-undef error.
+    files: ["packages/**/*.js"],
+    languageOptions: { ecmaVersion: 2022, sourceType: "module", globals: {} },
+    rules: {
+      "no-undef": "error", "no-redeclare": "error", "no-unreachable": "error", "no-dupe-keys": "error",
+      "no-constant-condition": "error", "no-fallthrough": "error", "no-unused-vars": "error"
+    }
+  },
 ];
 `);
 console.log('files:', perFile.length, 'total globals:', seen.size, 'parse failures:', perFile.filter(p => p.defs.size === 0).map(p => p.file));
