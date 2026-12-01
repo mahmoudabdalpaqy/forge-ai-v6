@@ -1,5 +1,5 @@
 // P7 post-10, idea 2, slice 2: what the loop says to a person - "attempt 2 of 3", why it stopped, what is still failing,
-// and whether the last attempt's changes are still on disk - in Arabic and English, from the string table the panel already
+// and whether the changes made so far are still on disk - in Arabic and English, from the string table the panel already
 // uses. This module draws nothing: it returns plain lines that the panel sets with textContent and that chat can show as text.
 //
 // What this proves: every stop reason has a sentence in both languages, and the sentence about changes follows what the loop
