@@ -1,6 +1,6 @@
 # ADR-P5-05: the threat model is a maintained document with a named test per threat
 
-Status: DRAFT - proposed (builder's call, not the user's own words).
+Status: IMPLEMENTED in P5 slice 5 (tests/architecture/escape-suite.test.js; the living-document gate keeps docs/THREAT_MODEL.md and the suite from drifting). The suite proves the app-side contract only. (Design text below as accepted.)
 
 ## Context
 The spec asks for a threat model plus escape, approval-race and process-cancellation tests. A threat model that is not

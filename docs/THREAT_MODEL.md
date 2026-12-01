@@ -56,20 +56,23 @@ source of decisions when the flag is on: met for the censused surface; as shippe
   pinned; every token-carrying call re-checks the CURRENT url against the pin before the network; client-side token
   expiry. Test: "origin pinning and client-side token expiry keep the token off the wrong host" - including direct
   localStorage tampering, proven to send zero requests.
-- T4 hidden kill failure: helper.run swallows kill errors and reports "cancelled". Landed (slice 3):
+- T4 hidden kill failure: helper.run swallows kill errors and reports 'cancelled'. Landed (slice 3):
   Forge.helperTrust.emergencyStop() refuses run + helper writes (reads stay open), kills every seen running id, and a
   FAILED kill rejects with E_HELPER_KILL_FAILED naming the ids, fires helper:estop-kill-failed, and is never reported
-  as "cancelled"; a kill failing inside run()'s timeout path replaces the quiet message when the flag is on. Tests:
+  as 'cancelled'; a kill failing inside run()'s timeout path replaces the quiet message when the flag is on. Tests:
   "emergency stop refuses run+writes, keeps reads and the stop button open, and a failed kill is loud" and "a kill
   that fails inside run()'s own timeout path replaces the quiet 'cancelled'". Limit, stated: page unload does not
   cancel a running command - the helper outlives the page.
-- T5 path traversal past a scoped path. Existing: permission-guard validateScopedPath tests; escape cases added with
-  the slice-5 suite.
+- T5 path traversal past a scoped path. Defence: permission-guard validateScopedPath. Test: "escape T5: path
+  traversal past a scoped path is blocked, inside and outside the scope" - absolute paths, drive letters, UNC, ~/,
+  file:, dot segments, control chars, and a clean path outside the brain's scope, through validateScopedPath and the
+  authorize path the tools use.
 - T6 approval race: double-approve, approve-after-expiry, approve-wrong-id. Landed (slice 3): one-time scope-bound
   tokens + named tests in "the stub helper refuses page-driven approvals and approval races" and "the app-side
   execution-token protocol".
 - T7 token replay outside the page: a copied execution token used again. Landed (slice 3): one-time, scope-bound
-  tokens; a spent token redeems for nothing (E_TOKEN_SPENT), proven app-side and against the stub. Claim stays
+  tokens; a spent token redeems for nothing (E_TOKEN_SPENT), proven app-side and against the stub. Test: "escape
+  T6/T7: token reuse, expiry, scope mismatch and the wrong command id all redeem for nothing". Claim stays
   bounded: prevents OUTSIDE replay of a spent token; says nothing about page-driven approval (T2).
 - T8 forged initiator: "autonomous" vs "user-initiated" is caller-asserted today (fromContent and friends); page code
   can forge it. Definitions in docs/P5_DESIGN.md; the initiator is treated as untrusted input in every P5 decision,
@@ -88,7 +91,8 @@ source of decisions when the flag is on: met for the censused surface; as shippe
   concurrency".
 - T11 project-state confusion through the bridge: writeFile/deleteFile mutate in-browser state under guard checks;
   a brain with a granted permission edits what the user sees. Integrity row: every bridge write is guard-checked and
-  audited (existing); the OS is not involved (boundary 4).
+  audited (existing); the OS is not involved (boundary 4). Test: "the workspace bridge asks the guard behaviourally,
+  and a deny is enforced".
 
 ## Cannot defend against (each row is a boundary of every claim)
 - Code already running in the page with the user's privileges (T1, T2, T8): it can flip flags, call approve, forge
