@@ -138,3 +138,25 @@ test('P3 planning panel: the title field follows the spec when it changes outsid
     rt.destroy();
   }
 });
+
+test('P3 planning panel: its look is one scoped style, every selector rooted at #plan-root, injected once', () => {
+  const rt = createForgeRuntime();
+  try {
+    const styles = rt.document.head.children.filter((c) => c.tagName === 'STYLE' && c.id === 'plan-style');
+    assert.equal(styles.length, 1, 'exactly one plan style element');
+    const css = styles[0].textContent;
+    // Nothing here may reach a V5 element: every rule selector is rooted at the panel's own id.
+    const selectors = css.split('}').map((chunk) => chunk.split('{')[0].trim()).filter(Boolean)
+      .flatMap((chunk) => chunk.split(',').map((x) => x.trim()))
+      .filter((sel) => !sel.startsWith('@'));
+    assert.ok(selectors.length > 0, 'the style has rules');
+    for (const sel of selectors) assert.match(sel, /^#plan-root\b/, `selector is scoped: ${sel}`);
+    // The panel owns a surface, which is what stops the fixed V5 background art reading as an overlap.
+    assert.match(css, /#plan-root\{[^}]*background:/);
+    // Re-mounting does not stack a second copy.
+    rt.run(`Forge.v6Planning.panel.mount(document.querySelector('#plan-host'))`);
+    assert.equal(rt.document.head.children.filter((c) => c.id === 'plan-style').length, 1);
+  } finally {
+    rt.destroy();
+  }
+});

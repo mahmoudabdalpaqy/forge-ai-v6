@@ -64,13 +64,19 @@ const page = path.join(ROOT, 'dist/shot-plan.html');
 fs.writeFileSync(page, html);
 
 fs.mkdirSync(OUT, { recursive: true });
-for (const state of ['spec', 'run']) {
-  const png = path.join(OUT, `p3-ui-plan-${state}.png`);
-  const profile = path.join('/tmp', `forge-shot-${state}-${process.pid}`);
+// Desktop and a narrow phone width: the panel is the only thing that changes, the app chrome is V5's own.
+const SHOTS = [
+  { name: 'spec', state: 'spec', width: 1180, height: 1500 },
+  { name: 'run', state: 'run', width: 1180, height: 1500 },
+  { name: 'run-narrow', state: 'run', width: 420, height: 1000 },
+];
+for (const shot of SHOTS) {
+  const png = path.join(OUT, `p3-ui-plan-${shot.name}.png`);
+  const profile = path.join('/tmp', `forge-shot-${shot.name}-${process.pid}`);
   execFileSync(CHROME, [
     '--headless=new', '--disable-gpu', '--no-sandbox', '--hide-scrollbars', '--allow-file-access-from-files',
-    '--force-device-scale-factor=1', '--window-size=1180,1500', '--virtual-time-budget=6000',
-    `--user-data-dir=${profile}`, `--screenshot=${png}`, `file://${page}?state=${state}`,
+    '--force-device-scale-factor=1', `--window-size=${shot.width},${shot.height}`, '--virtual-time-budget=6000',
+    `--user-data-dir=${profile}`, `--screenshot=${png}`, `file://${page}?state=${shot.state}`,
   ], { stdio: 'ignore' });
-  console.log(`ui-shot: wrote ${path.relative(ROOT, png)}`);
+  console.log(`ui-shot: wrote ${path.relative(ROOT, png)} (${shot.width}x${shot.height})`);
 }

@@ -1256,6 +1256,27 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     const root = doc.createElement("div");
     root.id = "plan-root";
     root.className = "pad";
+    const CSS = [
+      "#plan-root{max-width:960px;margin:10px auto 24px;background:#0d1219;border:1px solid #2a3040;border-radius:14px;padding:14px 16px 18px;box-shadow:0 10px 34px rgba(0,0,0,.38)}",
+      "#plan-root h3{margin:0 0 10px;font-size:16px}",
+      "#plan-root .row{margin:12px 0 4px;font-weight:600;color:#cfe0ff}",
+      "#plan-root ul{margin:4px 0 8px;padding-left:18px}",
+      "#plan-root li{margin:3px 0;line-height:1.4}",
+      "#plan-root input{max-width:100%;margin:2px 6px 2px 0}",
+      "#plan-root button{margin:2px 6px 2px 0}",
+      "#plan-root .small{color:#9fb0cc}",
+      "@media (max-width:560px){#plan-root{margin:8px 6px 16px;padding:10px 10px 14px;border-radius:10px}#plan-root input{width:100%;margin:2px 0 6px}#plan-root button{margin:2px 4px 6px 0}}"
+    ].join("\n");
+    try {
+      const hasStyle = typeof doc.getElementById === "function" && doc.getElementById("plan-style");
+      if (doc.head && typeof doc.head.appendChild === "function" && !hasStyle) {
+        const style = doc.createElement("style");
+        style.id = "plan-style";
+        style.textContent = CSS;
+        doc.head.appendChild(style);
+      }
+    } catch {
+    }
     const el = (tag, props, text) => {
       const n = doc.createElement(tag);
       if (props) {

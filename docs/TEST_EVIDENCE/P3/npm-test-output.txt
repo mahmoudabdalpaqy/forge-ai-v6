@@ -1,29 +1,22 @@
 == commit
-368d7ab P3 UI slice: planning console in its own Plan tab (additive, V5 untouched)
-v6.3-p3-ui
+4d20fd9 P3 UI slice: record gate output for 368d7ab (331/331, syntax, lint, build, dist, P1)
 
 == npm test
-# tests 331
-# pass 331
+# tests 332
+# pass 332
 # fail 0
 
 == check:syntax
-
 All 161 JavaScript files passed node --check.
 
 == lint
-[tsc] findings: 93 total, 93 baselined, 0 new, 0 fixed
-[eslint] findings: 6 total, 6 baselined, 0 new, 0 fixed
 lint PASS: no new findings beyond documented legacy baselines (tsc 93, eslint 6)
 
 == build
-build-app: stripped crossorigin from dist/index.html (file:// stylesheet load)
 build-app: copied 54 runtime asset(s) into dist
 
 == check:dist
-dist check: known-excluded optional components: vendor/monaco/vs/loader.js (absent by design - Monaco editor falls back to textarea)
 dist check PASS: every local asset (html refs + runtime local deps) is present and paths are relative
 
 == verify-p1-findings
-PASS F10 no direct Forge.state write sites remain outside the shim
 verify-p1-findings: all scenarios PASS

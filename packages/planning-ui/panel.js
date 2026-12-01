@@ -16,6 +16,31 @@ export function createPlanningPanel({ doc, controller }) {
   root.id = 'plan-root';
   root.className = 'pad';
 
+  // Scoped look for this panel only (every selector starts at #plan-root), injected once. The V5 background art is
+  // position:fixed at z-index 0 behind #app, so it shows through any transparent tab and its widgets read as
+  // overlapping this panel's rows; a surface of its own fixes that, and the width/margins keep the console from
+  // stretching into a mostly empty page. No V5 rule is touched.
+  const CSS = [
+    '#plan-root{max-width:960px;margin:10px auto 24px;background:#0d1219;border:1px solid #2a3040;border-radius:14px;padding:14px 16px 18px;box-shadow:0 10px 34px rgba(0,0,0,.38)}',
+    '#plan-root h3{margin:0 0 10px;font-size:16px}',
+    '#plan-root .row{margin:12px 0 4px;font-weight:600;color:#cfe0ff}',
+    '#plan-root ul{margin:4px 0 8px;padding-left:18px}',
+    '#plan-root li{margin:3px 0;line-height:1.4}',
+    '#plan-root input{max-width:100%;margin:2px 6px 2px 0}',
+    '#plan-root button{margin:2px 6px 2px 0}',
+    '#plan-root .small{color:#9fb0cc}',
+    '@media (max-width:560px){#plan-root{margin:8px 6px 16px;padding:10px 10px 14px;border-radius:10px}#plan-root input{width:100%;margin:2px 0 6px}#plan-root button{margin:2px 4px 6px 0}}',
+  ].join('\n');
+  try {
+    const hasStyle = typeof doc.getElementById === 'function' && doc.getElementById('plan-style');
+    if (doc.head && typeof doc.head.appendChild === 'function' && !hasStyle) {
+      const style = doc.createElement('style');
+      style.id = 'plan-style';
+      style.textContent = CSS;
+      doc.head.appendChild(style);
+    }
+  } catch { /* a document without a usable head still gets the panel, just unstyled */ }
+
   /** @param {string} tag @param {Record<string, any>} [props] @param {string} [text] */
   const el = (tag, props, text) => {
     const n = doc.createElement(tag);

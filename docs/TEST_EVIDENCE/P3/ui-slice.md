@@ -32,8 +32,21 @@ a new tab, a new bundle, two script tags, and gate wiring. No V5 file was rewrit
 - Boundary test: `packages/planning-ui` may import `packages/planning` and `packages/contracts` and nothing else; the
   panel performs no raw `innerHTML` write.
 
+## The background overlap: what it was, what was fixed
+The first screenshots showed the decorative sparkline / bar-chart / donut widgets sitting on top of the
+"Commit spec version" button and the Clarifications row. That is NOT a z-order defect from the panel: `visuals.js`
+puts `#forge-bg` at `position:fixed; inset:0; z-index:0; pointer-events:none` and `#app` above it at `z-index:1`, so the
+artwork is behind every tab. It read as an overlap because the panel had no surface of its own and the art is drawn at
+fixed viewport positions, so a long panel lands right on it (the same art shows through the Chat and Settings tabs at
+the same size - see the comparison shots taken while investigating).
+Fixed on our side, additively: `panel.js` injects one scoped `<style id="plan-style">` whose every selector starts at
+`#plan-root` - a solid surface, 960px max width centred, tighter row spacing, full-width inputs and stacked buttons
+under 560px. A test asserts the style is injected once and that no selector escapes `#plan-root`, so it cannot reach a
+V5 element. No V5 rule, file or function was changed.
+
 ## Screenshots (real pixels, real build)
-`p3-ui-plan-spec.png` and `p3-ui-plan-run.png` are produced by `node docs/TEST_EVIDENCE/P3/ui-shot.mjs` after
+`p3-ui-plan-spec.png`, `p3-ui-plan-run.png` and `p3-ui-plan-run-narrow.png` (420x1000) are produced by
+`node docs/TEST_EVIDENCE/P3/ui-shot.mjs` after
 `npm run build`: it copies `dist/index.html`, appends one driver script that dismisses the app's own how-it-works
 dialog, clicks the app's own Plan tab, and drives the real bundle (spec, tasks, plan, run, done) - then screenshots
 with headless Chrome at 1180x1500. They show the panel inside the real app chrome, with the readiness blocker
