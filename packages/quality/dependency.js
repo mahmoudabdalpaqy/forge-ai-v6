@@ -3,7 +3,11 @@
 // user-supplied local advisory list it matches exact installed versions; WITHOUT one it says "no advisory database available" and
 // makes NO vulnerability claim. Covers package.json (+ package-lock.json) and requirements.txt. Nothing is called secure.
 const GIT_OR_URL = /^(?:git\+|git:|github:|gitlab:|bitbucket:|https?:|ssh:|file:|link:)|^[\w.-]+\/[\w.-]+(?:#.*)?$/i;
-const WILD = /^(?:\*|x|latest|next|)$|^[<>]=?\s*\d.*\s*$|^v?\d+(?:\.\d+)?\.[x*](?:\.[x*])?$|^[x*]\.|\|\|\s*\*/i;
+// An alternative (split on "||") is open when it is a wildcard word, an x-range (1.x, 1.*, x.y) or a lower bound with no upper bound.
+// ">=1.0.0 <2.0.0" has an upper bound and is a normal range; "^" and "~" ranges are bounded too.
+const WILD_WORD = /^(?:\*|x|latest|next|)$/i;
+const X_RANGE = /^v?\d+(?:\.\d+)?\.[x*](?:\.[x*])?$|^[x*]\./i;
+const isOpenRange = (v) => String(v).split('||').some((alt) => { const a = alt.trim(); return WILD_WORD.test(a) || X_RANGE.test(a) || (/^[>]=?\s*\d/.test(a) && !/[<^~]/.test(a)); });
 const ALIAS_OR_WORKSPACE = /^(?:npm:|workspace:|catalog:|patch:)/i;
 // Messages carry the dependency NAME and a source KIND only, never the spec text: a spec can hold a token (review B3).
 const SECTIONS = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'];
@@ -38,7 +42,7 @@ export function checkDependencies(input) {
           const v = String(spec).trim();
           if (ALIAS_OR_WORKSPACE.test(v)) { add('fail', 'unpinned-source', path, `${sec}.${name} is an alias, workspace or patch protocol spec, not a plain registry version`); bad++; }
           else if (GIT_OR_URL.test(v) && !/^\d/.test(v)) { add('fail', 'unpinned-source', path, `${sec}.${name} comes from a git, http, file or repository shorthand source, not a registry version`); bad++; }
-          else if (WILD.test(v)) { add('fail', 'wildcard-version', path, `${sec}.${name} accepts any or an open-ended range of versions`); bad++; }
+          else if (isOpenRange(v)) { add('fail', 'wildcard-version', path, `${sec}.${name} accepts any or an open-ended range of versions`); bad++; }
         }
       }
       const lockPath = `${dir}package-lock.json`;
@@ -74,7 +78,7 @@ export function checkDependencies(input) {
         const line = raw.replace(/\s+#.*$/, '').trim();
         if (!line || line.startsWith('#') || line.startsWith('-')) continue;
         if (/^(?:git\+|https?:|ssh:|file:)/i.test(line)) { add('fail', 'unpinned-source', path, `line ${i + 1}: a git, http or file requirement`); bad++; }
-        else if (!/==\s*[\w.]+/.test(line)) { add('fail', 'unpinned-requirement', path, `line ${i + 1}: "${line.split(/[<>=!~ ;]/)[0]}" is not pinned with ==`); bad++; }
+        else if (!/==\s*[\w.]+/.test(line)) { add('fail', 'unpinned-requirement', path, `requirement on line ${i + 1} is not pinned with == (text not printed)`); bad++; }
       }
       manifests.push({ path, ok: bad === 0 });
     }
@@ -93,6 +97,6 @@ export function dependencyResult(id, r) {
   const findings = r.findings.map((f) => ({ kind: f.kind, message: `${f.path ? f.path + ': ' : ''}${f.message}` }));
   const base = { id, kind: 'dependency', adapter: 'exit-only', source: 'declared', findings, counts };
   if (r.manifests.length === 0 && unexamined === 0) return { ...base, state: 'inconclusive', exitCode: 0, reason: 'no supported manifest (package.json, requirements.txt) was examined (Q1); other ecosystems are not covered' };
-  if (failed) return { ...base, state: 'fail', exitCode: 1, reason: `${failed} of ${r.manifests.length} manifest(s) have a hygiene failure` };
+  if (failed) return { ...base, state: 'fail', exitCode: 1, reason: `${failed} of ${counts.total} manifest(s) have a hygiene failure or could not be examined` };
   return { ...base, state: 'pass', exitCode: 0, reason: `${r.manifests.length} manifest(s) pass offline hygiene checks; ${r.findings.some((f) => f.kind === 'advisory-none') ? ADVISORY_NONE : 'advisories checked only against the supplied local list'}` };
 }

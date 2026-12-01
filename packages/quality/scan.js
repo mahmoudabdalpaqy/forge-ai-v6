@@ -59,7 +59,7 @@ export function secretFileReason(p) {
  */
 export function entryApplies(entry, hit) {
   if (!entry || !String(entry.actor || '').trim() || !String(entry.reason || '').trim() || !['project', 'user'].includes(entry.declaredBy)) return { ok: false, why: 'entry has no actor, reason or declaredBy' };
-  if (String(entry.path).split('/').includes('..') || hit.path.split('/').includes('..')) return { ok: false, why: 'a path with a .. segment is never matched' };
+  if (hit.path.split('/').includes('..')) return { ok: false, why: 'a path with a .. segment is never matched' };
   const pathOk = entry.path === hit.path || (String(entry.path).endsWith('/') && hit.path.startsWith(entry.path));
   if (!pathOk) return { ok: false, why: 'another path' };
   if (entry.rule !== hit.rule && entry.rule !== '*') return { ok: false, why: 'another rule' };

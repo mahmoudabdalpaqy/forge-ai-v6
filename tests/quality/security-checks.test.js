@@ -210,6 +210,7 @@ test('r1 B3: dependency findings never print a spec: a token inside a git source
   assert.equal(res.state, 'fail');
   assert.ok(r.findings.some((f) => f.kind === 'unpinned-source') && r.findings.some((f) => f.kind === 'lockfile-inconsistent'));
   assert.ok(!dump(r).includes(tok) && !dump(res).includes(tok) && !dump(r).includes('github.com/x/y'), 'no spec text anywhere');
+  for (const frag of [tok.slice(0, 12), tok.slice(4, 16), 'user:', 'git+https', '^1.0.0-']) assert.ok(!dump(r).includes(frag) && !dump(res).includes(frag), `no fragment of a spec: ${frag}`);
 });
 
 test('r1 B4: files that could not be examined reach the result as not-scanned findings with their REAL reason, for all three kinds', () => {
@@ -244,16 +245,16 @@ test('r1 N4/N5: a lockfile whose consistency could not be checked (no packages r
   const v1 = JSON.stringify({ lockfileVersion: 1, dependencies: { a: { version: '9.9.9' } } });
   const r = checkDependencies({ files: { 'package.json': pkg({ a: '^1.0.0' }), 'package-lock.json': v1 }, advisories: [{ name: 'a', version: '1.0.0', id: 'L' }] });
   assert.equal(dependencyResult('d', r).state, 'fail');
-  assert.ok(r.findings.some((f) => f.kind === 'lockfile-not-checkable'));
+  assert.equal(r.findings.find((f) => f.kind === 'lockfile-not-checkable').severity, 'fail');
   assert.ok(r.findings.some((f) => f.kind === 'advisory-list' && /NO lockfile could be compared/.test(f.message)));
   assert.ok(!r.findings.some((f) => /matched exact installed versions/.test(f.message)));
 });
 
 test('r1 N6: open ranges and indirect sources are flagged: 1.x, 1.*, x.y, workspace:*, npm: aliases, || *; ordinary ^ and ~ ranges are not', () => {
   const kinds = (spec) => checkDependencies({ files: { 'package.json': pkg({ a: spec }), 'package-lock.json': lock({ a: spec }) } }).findings.map((f) => f.kind);
-  for (const spec of ['1.x', '1.*', '1.2.x', 'x.1', '^1.0.0 || *']) assert.ok(kinds(spec).includes('wildcard-version'), spec);
+  for (const spec of ['1.x', '1.*', '1.2.x', 'x.1', '^1.0.0 || *', '* || 1.0.0', '1.0.0 || >=2.0.0']) assert.ok(kinds(spec).includes('wildcard-version'), spec);
   for (const spec of ['workspace:*', 'npm:other@^1.0.0', 'patch:a@1.0.0']) assert.ok(kinds(spec).includes('unpinned-source'), spec);
-  for (const spec of ['^1.2.3', '~1.2', '1.2.3', '>=1.0.0 <2.0.0']) assert.ok(!kinds(spec).some((k) => ['wildcard-version', 'unpinned-source'].includes(k)) || spec.startsWith('>='), spec);
+  for (const spec of ['^1.2.3', '~1.2', '1.2.3', '>=1.0.0 <2.0.0', '^1.0.0 || ^2.0.0', '1.0.0 - 2.0.0']) assert.ok(!kinds(spec).some((k) => ['wildcard-version', 'unpinned-source'].includes(k)), `bounded range is not flagged: ${spec}`);
 });
 
 test('r1 N7/N8: more spellings are found (globalThis.eval, vm.runInNewContext, setTimeout("code"), Python exec, PHP eval, Function("...")), and only rules that applied to an examined file count as evaluated', () => {
@@ -282,4 +283,25 @@ test('r1 N9: the real-path containment check and the maxFiles cap are each pinne
   assert.ok(capped.skipped.some((s) => /stopped at 2 files/.test(s.reason)));
   const r = secretScanResult('s', scanSecrets({ files: capped.files, skipped: capped.skipped }));
   assert.ok(r.findings.some((f) => f.kind === 'not-scanned' && /stopped at 2 files/.test(f.message)), 'the cap reaches the result');
+});
+
+test('r1 B5: a requirements.txt line holding a token prints no part of it, and an unexaminable manifest reads sensibly', () => {
+  const tok = 'ghp_' + 'A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8';
+  const r = checkDependencies({ files: { 'requirements.txt': `${tok}\nflask==2.0.1\n` } });
+  const res = dependencyResult('d', r);
+  assert.equal(res.state, 'fail');
+  assert.ok(r.findings.some((f) => f.kind === 'unpinned-requirement' && /line 1/.test(f.message)));
+  for (const frag of [tok, tok.slice(0, 8), tok.slice(0, 4)]) assert.ok(!dump(r).includes(frag) && !dump(res).includes(frag), `no fragment of the requirement text: ${frag}`);
+  const only = dependencyResult('d', checkDependencies({ files: {}, skipped: [{ path: 'package.json', reason: 'unreadable' }] }));
+  assert.equal(only.state, 'fail');
+  assert.doesNotMatch(only.reason, /1 of 0/);
+});
+
+test('r1 R8: a stat failure on a file is listed as unreadable and does not abort the read path', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'qst-'));
+  fs.writeFileSync(path.join(root, 'a.js'), 'x\n'); fs.writeFileSync(path.join(root, 'b.js'), 'y\n');
+  const out = readTreeForScan(root, { stat: (p) => { if (p.endsWith('b.js')) throw new Error('EIO'); return fs.statSync(p); } });
+  assert.equal(out.files['a.js'], 'x\n');
+  assert.equal(out.files['b.js'], null);
+  assert.ok(out.skipped.some((s) => s.path === 'b.js' && s.reason === 'unreadable'));
 });

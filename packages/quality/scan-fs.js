@@ -22,7 +22,7 @@ export function readTreeForScan(root, opts = {}) {
       let real; try { real = realpath(full); } catch { skipped.push({ path: r, reason: 'unreadable' }); continue; }
       if (real !== realRoot && !real.startsWith(realRoot + path.sep)) { skipped.push({ path: r, reason: 'resolves outside the root' }); continue; }
       let st; let buf;
-      try { st = fs.statSync(full); } catch { files[r] = null; skipped.push({ path: r, reason: 'unreadable' }); continue; }
+      try { st = (opts.stat || fs.statSync)(full); } catch { files[r] = null; skipped.push({ path: r, reason: 'unreadable' }); continue; }
       if (st.size > maxBytes) { files[r] = null; skipped.push({ path: r, reason: `larger than the ${maxBytes} byte cap` }); continue; }
       try { buf = fs.readFileSync(full); } catch { files[r] = null; skipped.push({ path: r, reason: 'unreadable' }); continue; }
       if (buf.includes(0)) { skipped.push({ path: r, reason: 'binary' }); continue; }
