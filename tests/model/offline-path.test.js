@@ -53,7 +53,13 @@ test('offline: the full V6 model path makes zero non-loopback attempts, case by 
   assert.equal((await run('truncation', ROUTES({ ...ANSWER, usage: { prompt_tokens: 8192 } }))).r.code, 'E_TRUNCATED');
   assert.equal((await run('capability gap', ROUTES(ANSWER), [{ role: 'user', content: 'hi' }], { requiredCapabilities: ['tools'] })).r.code, 'E_CAPABILITY_REQUIRED');
   assert.equal((await run('over budget', ROUTES(ANSWER), [{ role: 'user', content: 'x'.repeat(40000) }])).r.code, 'E_CONTEXT_BUDGET');
-  assert.equal((await run('redirect', { 'GET /api/tags': [302, '', { location: 'https://example.com/api/tags' }] })).r.code, 'E_NO_LOCAL_MODEL');
+  const redirectRun = await run('redirect', { 'GET /api/tags': [302, '', { location: 'https://example.com/api/tags' }] });
+  assert.equal(redirectRun.r.code, 'E_NO_LOCAL_MODEL');
+  // The no-model sentence carries what each attempt meant, so copy built from it cannot call a redirect a daemon that
+  // is not running (slice 6 r1). The refusal names the redirect and never the "nothing is listening" wording.
+  assert.match(redirectRun.r.reason, /redirect/i);
+  assert.match(redirectRun.r.reason, /refuses to follow it/i);
+  assert.doesNotMatch(redirectRun.r.reason, /nothing is listening/i);
   // A daemon that accepts the connection and never answers: the deadline is the only way out.
   const wedged = http.createServer(() => {});
   await new Promise((r) => wedged.listen(0, '127.0.0.1', r));
@@ -127,12 +133,13 @@ test('offline: a base URL the parser cannot read at all is still counted, with a
   assert.equal(capture.nonLoopback().length, 1, 'and it is counted as non-loopback, fail-closed');
 });
 
-test('offline: a CORS refusal is unavailable E_CORS and stays loopback', async () => {
+test('offline: a CORS refusal reaches the caller as refused E_NO_LOCAL_MODEL, with E_CORS kept in the attempt trail, and stays loopback', async () => {
   const capture = createCaptureTransport(createBrowserTransport({ fetchImpl: async () => { throw new TypeError('Failed to fetch'); } }));
   const r = await createGateway({ transport: capture, endpoints: [{ kind: 'ollama', baseUrl: 'http://127.0.0.1:11434' }] })
     .invoke({ messages: [{ role: 'user', content: 'hi' }] });
   assert.equal(r.state, 'refused');
   assert.equal(r.code, 'E_NO_LOCAL_MODEL');
+  assert.equal(capture.attempts.some((a) => a.code === 'E_CORS'), true, 'the cause is not lost: E_CORS is in the attempt trail');
   assert.deepEqual(capture.nonLoopback(), []);
   assert.equal(capture.attempts.every((a) => isLoopbackHost(a.host)), true);
 });

@@ -9,6 +9,7 @@
 import { served, refused, unavailable, unverified } from './contract.js';
 import { createOllamaAdapter, createLmStudioAdapter, requireCapabilities } from './adapters.js';
 import { resolveProfile, planChatRequest, checkTruncation, checkModelIdentity } from './profiles.js';
+import { explainAttempt } from './explain.js';
 
 /** The only kinds this gateway knows. There is no cloud kind to name, which is what makes a cloud branch impossible. */
 export const LOCAL_KINDS = Object.freeze(['ollama', 'lmstudio']);
@@ -59,8 +60,10 @@ export function createGateway(input) {
         `the local daemon did not answer within ${timeoutMs} ms; that is a slow or wedged daemon, not a refusal of the request`,
         { attempts, timeoutMs });
     }
+    // The trail names the code AND says what it means, because a later copy layer reads this sentence: a capability gap
+    // and a redirect must never read as "the daemon is not running" (slice 6 r1).
     const summary = attempts.length
-      ? attempts.map((a) => `${a.kind}/${a.step}: ${a.code || a.state}`).join('; ')
+      ? attempts.map((a) => `${a.kind}/${a.step}: ${a.code || a.state} - ${explainAttempt(a).text}`).join('; ')
       : 'no local endpoint was tried';
     return refused('E_NO_LOCAL_MODEL',
       `no local model answered (${summary}); there is no cloud fallback in this runtime`,
