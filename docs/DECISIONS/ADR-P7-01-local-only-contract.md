@@ -22,7 +22,8 @@ source of truth. `served` requires the served model id and the evidence used to 
 `E_EMPTY_ANSWER` (`unverified`), never `served`.
 `docs/MODEL_RUNTIME.md` lists threat rows M1-M10 and is gated by the SAME module as the P5 and P6 documents
 (`scripts/threat-gate.mjs`, a P7 config): every row cites a real test title, is PLANNED with its slice, or is in the
-explicit cannot-defend set (M7 only). `PLANNED.P7` must be empty at the phase close, and a test asserts it - mirroring
+explicit cannot-defend/carry set: M7 (a loopback daemon that proxies to cloud) and M10 (a statement about V5's cloud code
+that P7 may not touch without the user's approval - the P6 Q9 pattern), each with its reason in code. `PLANNED.P7` must be empty at the phase close, and a test asserts it - mirroring
 the P6 empty-set test, which stays.
 
 ## Consequences

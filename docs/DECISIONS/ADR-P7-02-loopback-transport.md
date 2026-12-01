@@ -29,6 +29,7 @@ end-to-end cases run against a real `http.createServer` stub on `127.0.0.1`.
   that is not a literal loopback address"; in the Node harness, "zero non-loopback attempts on the V6 model path", read
   from the capture log. DNS pinning and proxy refusal are harness-only proofs.
 - Multi-device use is out by construction; V5's tunnel advice (app.js:221) is not a V6 feature.
-- A proxy-only environment cannot run the V6 path; that is the intended refusal, visible as `E_PROXY`.
+- In the Node harness a proxy-only environment is refused as `E_PROXY`; in the page a proxy is invisible to the runtime,
+  which can neither detect nor refuse one, and the close wording must not imply proxy safety in the shipped app.
 - Loopback is not safety: the daemon behind it is trusted (M7), and any other page in the same browser can reach it. P7
   neither causes nor prevents that second fact.

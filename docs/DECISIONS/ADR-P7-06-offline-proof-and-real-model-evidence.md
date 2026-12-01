@@ -23,7 +23,10 @@ Slice 7 is different in kind: real-model evidence needs a daemon on the user's m
 harness needs no new code on his machine: the same suite and the same script produce it.
 
 ## Consequences
-- Slices 1-6 are provable here; slice 7 is blocked on the user's hardware, not on the builder's willingness.
+- Slices 1-6 are provable here; slice 7 is blocked on the user's hardware, not on the builder's willingness, and slice 8
+  is blocked on his word.
+- The close wording's truncation clause carries the tolerance: truncation is detected from the daemon's reported
+  prompt-token count when the shortfall against a labelled estimate exceeds 25%; a smaller truncation is not detected.
 - A stub is evidence for the runtime's behaviour, never for a model's; the two are labelled separately.
 - The phase report may never read "P7 closed" or "P7 passed". It reads: "build and gates complete; exit criterion open
   pending the user's local daemon", names the two pieces of evidence still owed, and confirms no new code is needed.

@@ -1,8 +1,12 @@
 # P7 - Local Model Runtime: design (DRAFT r2)
 
-Status: DRAFT for review, revised after design review 1 (R1-R7 applied). Nothing here is implemented. P6 is closed
-(tag p6-closed). Scope calls in this document are the build's, not the user's instructions; where a call is the build's,
+Status: ACCEPTED by design review round 2 (tag p7-design-r1), with corrections S1-S5 applied before slice 1 code.
+Nothing here is implemented yet. P6 is closed (tag p6-closed). Scope calls in this document are the build's, not the user's instructions; where a call is the build's,
 it says so. The user's own words for this build are quoted in "What P7 changes, and what it does not".
+
+## Design acceptance (review round 2, verbatim)
+
+"P7 design accepted (DRAFT r2, tag p7-design-r1) after design review round 2, with S1-S5 applied before slice 1 code. The runtime is one injected transport in two enforcement profiles - the page refuses any host that is not a literal loopback address, hostnames included, and never follows a redirect; the Node harness adds proxy refusal and DNS pinning and produces the capture evidence - one closed vocabulary with a 20-code table that no constructor can escape, Ollama and LM Studio adapters with declared capabilities and CORS as a user-side step, profiles with a labelled token estimate and a budget that refuses rather than truncates, truncation detected from the daemon's reported prompt tokens beyond a stated tolerance, a V6 gateway with no cloud branch or consent flag or fallback, the V6 brain port behind forge.model.enforce, and a capture/deny harness proving zero non-loopback attempts on the V6 model path. Cloud is removed from the V6 path in P7; V5's own cloud path is a named migration slice (slice 8) that runs only on the user's explicit approval, and until then the record says the shipped app still carries it. P7 cannot close its exit criterion here: the build and gates complete in this environment, and real-model evidence stays open until his local daemon exists. Not claimed: the honesty of the daemon (M7) or of other pages reaching it, proxy safety in the page, model quality, multi-device use, any model or OS not run, and Windows under EXCEPTION-001."
 
 Scope from the V6 spec (P7, "Local Model Runtime"; phase exit: every inference is local, proven; no cloud request):
 1. Redesign the Model Gateway for strict local-only.
@@ -52,6 +56,9 @@ Claims are split by environment and never blurred:
   tests, and the only host rule a page can honestly own.
 - In the Node harness: "zero non-loopback attempts on the V6 model path", asserted from the capture log.
 DNS pinning and proxy refusal are proven in the Node harness only, and the close wording says so.
+Record: the page profile is proven by unit tests over `classifyBaseUrl` and by asserting the options passed to the
+injected transport - not by a real browser run. "Redirects refused" in the page is an assertion about the options the
+runtime sets; real-browser behaviour is unexercised.
 
 ## The decision that shapes P7
 Strict local-only is a narrowing with a cost the user will feel. V5's own Settings note tells the user to reach a PC from
@@ -80,8 +87,8 @@ The user's own words for this build, WhatsApp 2026-12-01 01:38:46 (wamid.HBgMMjA
 ## Threat rows (docs/MODEL_RUNTIME.md, written in slice 1 with its own doc gate)
 - M1 cloud fallback on local failure - refuse, never switch. Slice 5.
 - M2 a key or prompt reaching a non-loopback host. Slice 2.
-- M3 escape through a redirect, DNS rebinding, a proxy variable, or a non-literal host. Slice 2 (page: literal-IP rule;
-  harness: redirect, proxy, capture).
+- M3 escape through a redirect, DNS rebinding, a proxy variable, or a non-literal host. Slice 2 (page: literal-IP rule and
+  `redirect: 'error'`; harness: proxy, DNS pinning, capture).
 - M4 silent model substitution. Slice 3/4.
 - M5 silent context truncation. Slice 4.
 - M6 capability misdeclaration. Slice 3.
@@ -89,7 +96,9 @@ The user's own words for this build, WhatsApp 2026-12-01 01:38:46 (wamid.HBgMMjA
   any other page in the same browser can reach the same daemon.
 - M8 an empty or truncated answer read as success. Slice 5.
 - M9 a stream that hangs or is cancelled. Slice 5.
-- M10 the V5 cloud path still reachable on the V5 path after the V6 cutover. Slice 8, gated on the user's approval.
+- M10 the V5 cloud path still reachable on the V5 path after the V6 cutover. STATED CARRY, not planned: it is a statement
+  about V5's code that P7 may not touch without the user's approval, so it sits in the cannot-defend/carry set with its
+  reason (the P6 Q9 pattern) and slice 8 stays gated on his word. Because of that, PLANNED.P7 can genuinely empty at close.
 The doc gate mirrors P6: every row cites a real test title, is PLANNED with its slice, or is in the explicit
 cannot-defend set (M7 only), and `PLANNED.P7` must be empty at the phase close, asserted by a test.
 
@@ -141,7 +150,8 @@ network claim checked rather than asserted. Slice 7 needs the user's machine. Sl
 the same rules plus proxy-variable refusal and DNS pinning are proven, and the capture log shows zero non-loopback
 attempts on the V6 model path. Ollama and LM Studio adapters discover models and capabilities, health checks run per
 endpoint, profiles bound the context and a prompt over budget is refused, with truncation detected from the daemon's own
-reported prompt-token count. The V6 gateway has no cloud branch, no consent flag and no fallback, and the V6 brain port
+reported prompt-token count when the shortfall against a labelled estimate exceeds 25% (a smaller truncation is not
+detected, and the wording says so). The V6 gateway has no cloud branch, no consent flag and no fallback, and the V6 brain port
 is wired behind `forge.model.enforce`. Not claimed: the honesty of the local daemon (M7) or of any other page reaching
 it, model quality, multi-device use, and any model not run here. The shipped app still carries V5's cloud path until the
 slice 8 migration runs with the user's approval, so 'no cloud request' is met on the V6 model path only."

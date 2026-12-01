@@ -1,0 +1,24 @@
+# Model runtime threat rows (P7)
+
+The rows P7 has to answer, one per way a local-only model runtime can quietly stop being local or quietly report success
+it does not have. The gate is the same module as the P5 threat model and the P6 quality model
+(`scripts/threat-gate.mjs`, `P7_CONFIG`), checked by `tests/quality/model-runtime-doc.test.js`: a row is defended only
+with a `Test: "<exact substring of a real title>"` marker, PLANNED only when its id is in the explicit planned set with
+that slice, and undefended only when its id is in the explicit cannot-defend/carry set with a reason in code. The phase
+close asserts `PLANNED.P7` is empty.
+
+## Rows
+- M1 cloud fallback on local failure: a local call fails and something answers from a cloud provider. The runtime refuses instead. PLANNED slice 5.
+- M2 a key or a prompt reaching a non-loopback host: the request goes somewhere other than the local daemon. PLANNED slice 2.
+- M3 escape through a redirect, a DNS-rebinding name, a proxy variable or a non-literal host. Page: literal-IP rule and redirect refused; harness: proxy, DNS pinning, capture. PLANNED slice 2.
+- M4 silent model substitution: a different model than the one requested answers and nothing says so. PLANNED slice 3.
+- M5 silent context truncation: a prompt over the budget is cut and the answer is presented as complete. PLANNED slice 4.
+- M6 capability misdeclaration: tools, streaming or a context size claimed by a daemon that does not serve it. PLANNED slice 3.
+- M7 a loopback daemon that itself proxies to cloud: the runtime cannot see behind loopback. CANNOT DEFEND - the daemon is the user's to trust, and any other page in the same browser can reach it too; P7 neither causes nor prevents that.
+- M8 an empty or truncated answer read as success. PLANNED slice 5.
+- M9 a stream that hangs or is cancelled and leaves a run in limbo. PLANNED slice 5.
+- M10 the V5 cloud path still reachable on the V5 path: CANNOT DEFEND in P7 - a statement about V5's code that P7 may not touch without the user's approval (the P6 Q9 pattern); slice 8 is gated on his word, so this is a stated carry, not a planned defence.
+
+## What these rows do not cover
+Model quality, speed, GPU behaviour, multi-device use, and anything on a model or OS not run here. Windows stays deferred
+under EXCEPTION-001.

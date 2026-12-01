@@ -1,5 +1,5 @@
-// The living-document gate for threat / false-success rows (P5 ADR-P5-05, extended by P6 ADR-P6-01).
-// ONE module: the P5 threat model and the P6 quality model both go through it.
+// The living-document gate for threat / false-success rows (P5 ADR-P5-05, extended by P6 ADR-P6-01 and P7 ADR-P7-01).
+// ONE module: the P5 threat model, the P6 quality model and the P7 model runtime rows all go through it.
 //
 // A row is UNDEFENDED only when its id is in the explicit cannot-defend set below (one reason per row, in code) AND its
 // doc row carries the `CANNOT DEFEND` marker. The free-text downgrade that used to count ("doc line", "No code defence")
@@ -17,6 +17,10 @@ export const CANNOT_DEFEND = {
   P6: {
     Q9: 'page code, or hostile project code running in the page, can write a passing result, edit a saved pack or make the gate return pass; the pack hash is computed by the same code (same actor as P5 T1)',
   },
+  P7: {
+    M7: 'a loopback daemon can itself proxy to a cloud provider; the runtime cannot see behind loopback, and any other page in the same browser can reach the same daemon - the user trusts the daemon, P7 neither causes nor prevents it',
+    M10: 'V5 cloud code stays reachable on the V5 path: a statement about code P7 may not touch without the user\'s explicit approval (the P6 Q9 pattern), so it is a stated carry, not a planned defence',
+  },
 };
 
 /**
@@ -27,6 +31,7 @@ export const CANNOT_DEFEND = {
 export const PLANNED = {
   P5: {},
   P6: {},
+  P7: { M1: 5, M2: 2, M3: 2, M4: 3, M5: 4, M6: 3, M8: 5, M9: 5 },
 };
 
 export function extractTestTitles(source) {
@@ -101,4 +106,5 @@ export function checkRows(doc, titles, cfg) {
 
 const range = (p, n) => Array.from({ length: n }, (_, i) => `${p}${i + 1}`);
 export const P5_CONFIG = { idPattern: /^T\d+/g, minRows: 11, requiredIds: range('T', 11), cannotDefend: CANNOT_DEFEND.P5 };
+export const P7_CONFIG = { idPattern: /^M\d+/g, minRows: 10, requiredIds: range('M', 10), exact: true, cannotDefend: CANNOT_DEFEND.P7, planned: PLANNED.P7 };
 export const P6_CONFIG = { idPattern: /^Q\d+/g, minRows: 14, requiredIds: range('Q', 14), exact: true, cannotDefend: CANNOT_DEFEND.P6, planned: PLANNED.P6 };
