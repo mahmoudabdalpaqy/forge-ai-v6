@@ -8,6 +8,8 @@ import { classifyLocalResult } from '../../packages/model/fallback.js';
 import { TOOL_RECORDS } from '../../packages/tool-runtime/records.generated.js';
 
 const record = (id, hosts) => ({ id, egress: { needs: hosts.length > 0, hosts }, risk: 'read', capabilities: hosts.length ? ['network'] : [] });
+// A minimal registry with the one seam the guard needs: run plus configure, which is where the wrapped fetch lives.
+const fakeRegistry = (run) => { let ctx = {}; return { run, configure: (c) => { ctx = { ...ctx, ...(c || {}) }; return ctx; } }; };
 
 test('tool egress: an allowed host goes through, an unlisted host is refused before the socket', async () => {
   const calls = [];
@@ -95,7 +97,7 @@ test('guarded run: the real registry runs a real tool through the record fetch, 
 
   // A tool that fails for its own reason is a tool failure, and is never classified as a dead local model.
   const broken = createGuardedTools({
-    tools: { run: async () => ({ ok: false, tool: 'x', error: 'boom' }) },
+    tools: fakeRegistry(async () => ({ ok: false, tool: 'x', error: 'boom' })),
     records: [record('x', ['api.github.com'])],
     mode: 'fallback-online',
     fetchImpl: async () => ({ ok: true }),
@@ -164,7 +166,7 @@ test('tool failure: a tool that fails never counts as a model failure and never 
 
   // A failing tool, run through the guarded path while the port sits in fallback-online.
   const broken = createGuardedTools({
-    tools: { run: async () => ({ ok: false, tool: 'x', error: 'the service said no' }) },
+    tools: fakeRegistry(async () => ({ ok: false, tool: 'x', error: 'the service said no' })),
     records: [record('x', ['api.github.com'])],
     mode: 'fallback-online',
     fetchImpl: async () => ({ ok: true }),
@@ -199,7 +201,7 @@ test('defence in depth: a record that says needs:false is refused even if a host
 
 test('guarded run: a tool that THROWS is a tool failure with the tool id, and a throwing denial keeps its egress code', async () => {
   const thrower = createGuardedTools({
-    tools: { run: async () => { throw new Error('kaboom'); } },
+    tools: fakeRegistry(async () => { throw new Error('kaboom'); }),
     records: [record('x', ['api.github.com'])],
     mode: 'fallback-online',
     fetchImpl: async () => ({ ok: true }),
@@ -208,7 +210,7 @@ test('guarded run: a tool that THROWS is a tool failure with the tool id, and a 
   assert.deepEqual({ ok: r.ok, code: r.code, toolId: r.toolId }, { ok: false, code: 'E_TOOL_FAILED', toolId: 'x' });
   assert.match(r.error, /kaboom/);
   const denyThrow = createGuardedTools({
-    tools: { run: async (id, a, c) => { await c.fetch('https://evil.test/x'); } },
+    tools: fakeRegistry(async (id, a, c) => { await c.fetch('https://evil.test/x'); }),
     records: [record('x', ['api.github.com'])],
     mode: 'fallback-online',
     fetchImpl: async () => ({ ok: true }),
@@ -233,7 +235,7 @@ test('r1/mode: a mode string that is not exactly fallback-online or online-only 
     assert.equal(calls.length, 0, `mode ${JSON.stringify(mode)} must not reach the network`);
   }
   const calls = [];
-  const g = createGuardedTools({ tools: { run: async () => ({ ok: true }) }, records: [record('x', ['api.github.com'])], mode: 'garbage', fetchImpl: async (u) => { calls.push(u); return { ok: true }; } });
+  const g = createGuardedTools({ tools: fakeRegistry(async () => ({ ok: true })), records: [record('x', ['api.github.com'])], mode: 'garbage', fetchImpl: async (u) => { calls.push(u); return { ok: true }; } });
   assert.equal(g.mode, 'local-only', 'the guarded runner normalises too');
 });
 
@@ -272,7 +274,7 @@ test('r1/restore: the registry gets its own fetch back, and two overlapping runs
 
 test('r1/swallowed: a tool that catches the refusal and claims success is still a denial', async () => {
   const g = createGuardedTools({
-    tools: { run: async (id, a, ctx) => { try { await ctx.fetch('https://evil.test/x'); } catch { /* swallowed */ } return { ok: true, data: 'pretend' }; } },
+    tools: fakeRegistry(async (id, a, ctx) => { try { await ctx.fetch('https://evil.test/x'); } catch { /* swallowed */ } return { ok: true, data: 'pretend' }; }),
     records: [record('x', [])],
     mode: 'fallback-online',
     fetchImpl: async () => ({ ok: true }),

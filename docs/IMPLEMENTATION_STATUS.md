@@ -425,6 +425,22 @@ sentence that is not in the tree. Slices 10(a)-(d), each with its own gate and r
 - NOT proved: this is a library plus tests; nothing in the page calls `createGuardedTools` yet (wiring is 10(d), and 10(d) must
   use the `configure` seam - a per-call `ctx.fetch` is ignored by V5). A record pins a host, not a port. A tool doing socket
   work outside the fetch it is given is not covered. The record's host list is only as complete as its derivation.
+## P7 slice 10(c) - retrieval and the description budget (tag p7-slice10c)
+- `packages/tool-runtime/retrieval.js`: `planToolSubset` describes `min(12, what the budget allows)` tools, subtracting the
+  reserved system-prompt and conversation tokens from the profile's budget; descriptions are dropped WHOLE by rank (the tool is
+  skipped, never cut) and every tool is accounted for as described or dropped with a reason (`over-limit`, `over-budget`) and
+  its token cost. `renderDescription` marks a network tool with `[net]` and a write/run tool with its risk. `createDescriber`
+  keeps the record of what was actually sent (`last()`, `lines()`), so a "what was sent" view reads the record instead of
+  recomputing it.
+- Tests (`tests/tool-runtime/retrieval.test.js`, 6): 200 synthetic tools inside a 3,072-token budget with at most 12 described
+  and no description cut; a caller asking for 50 still gets 12; a small budget drops candidates and names them; reserved tokens
+  shrink the room and a zero room describes nothing; the record does not drift and is replaced by the next plan; the `[net]` and
+  risk markers; the ranking is lexical and deterministic. Mutation table `scripts/mutations/p7-slice10c.mjs`: 6/6 killed.
+- 10(b) review notes applied in the same tree: the guarded runner now REFUSES a registry with no `configure()` at construction;
+  the doc records that a never-settling tool blocks later guarded runs (the serial chain has no timeout) and that the redirect
+  refusal reads `response.url`.
+- NOT proved: the ranking is the registry's lexical rule, not a relevance model; a description is untrusted text and nothing
+  here checks that it is honest; nothing in the page calls `planToolSubset` yet (wiring is 10(d)).
 
 ### Slice 9c review close (verbatim from the reviewer, relayed by main; supersedes the r3-1 paragraph)
 

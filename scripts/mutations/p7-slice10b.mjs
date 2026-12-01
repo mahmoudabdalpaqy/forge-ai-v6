@@ -31,6 +31,7 @@ const M = [
   ['a swallowed refusal counts as success', GR, "if (deniedHere() && !(result && result.ok === false)) {", 'if (false) {'],
   ['guarded runs are no longer serialised', GR, "return serial(() => runOnce(id, args, ctx));", "return runOnce(id, args, ctx);"],
   ['a redirect off the record is handed to the tool', EG, "if (landed && landed !== host && !hosts.includes(landed)) {", 'if (false) {'],
+  ['a registry without configure() is accepted', GR, "if (typeof tools.configure !== 'function') throw new Error('guarded tools: the registry must expose configure()", "if (false) throw new Error('guarded tools: the registry must expose configure()"],
 ];
 
 const out = [];

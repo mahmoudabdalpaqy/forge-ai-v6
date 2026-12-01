@@ -13,6 +13,9 @@ export function createGuardedTools(input) {
   const i = /** @type {any} */ (input || {});
   const tools = i.tools;
   if (!tools || typeof tools.run !== 'function') throw new Error('guarded tools: a tool registry is required');
+  // The wrapped fetch is installed through configure(). A registry without it cannot be guarded at all, so this is refused at
+  // construction rather than discovered as a tool that quietly used the page's fetch.
+  if (typeof tools.configure !== 'function') throw new Error('guarded tools: the registry must expose configure(), which is where the wrapped fetch is installed');
   if (typeof i.fetchImpl !== 'function') throw new Error('guarded tools: a fetch implementation is required');
   const records = new Map();
   for (const r of Array.isArray(i.records) ? i.records : []) records.set(r.id, r);

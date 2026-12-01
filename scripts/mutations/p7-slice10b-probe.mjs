@@ -131,10 +131,17 @@ function loadRegistry(sandboxFetch) {
 // 9. attempts() is a copy, not the live trail
 {
   const log = [];
-  const g = createGuardedTools({ tools: { run: async () => ({ ok: true }) }, records: [rec('x', [])], mode: 'fallback-online', fetchImpl: async () => ({ ok: true }), log });
+  const g = createGuardedTools({ tools: { run: async () => ({ ok: true }), configure: (c) => ({ ...(c || {}) }) }, records: [rec('x', [])], mode: 'fallback-online', fetchImpl: async () => ({ ok: true }), log });
   const got = g.attempts();
   got.push({ forged: true });
   ck('attempts() hands back a copy', g.attempts().length === 0, JSON.stringify(g.attempts()));
+}
+
+// 9b. a registry with no configure() is refused at construction, not discovered later
+{
+  let threw = '';
+  try { createGuardedTools({ tools: { run: async () => ({ ok: true }) }, records: [rec('x', [])], mode: 'fallback-online', fetchImpl: async () => ({ ok: true }) }); } catch (e) { threw = String(e && e.message); }
+  ck('a registry without configure() is refused at construction', /configure/.test(threw), threw || 'no throw');
 }
 
 // 10. the model port's counters never move for a tool denial, and do move for a real online failure
