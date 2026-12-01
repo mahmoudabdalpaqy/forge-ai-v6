@@ -351,6 +351,16 @@ P7 slice 9b closed. Verified tree: tarball forge-p7-slice9b-r1-full-2bfc6dc9.tgz
   spy), and an unknown mode through the real readMode. tests/model/port-modes.test.js adds the window and P4 pin clauses.
 - The reviewer's probes and mutation scripts are committed under scripts/mutations/ so the counts can be re-run.
 
+## P7 slice 9c r3-2 UI follow-ups (from the close review's second pass)
+- The badge now clears the notice by the notice's MEASURED height (`getBoundingClientRect().height + 12`) instead of a fixed
+  96px, and it carries a higher z-index than the notice, so it is painted above rather than under it. The fixed offset put
+  the badge inside the notice at 380x700, where the notice wraps to ~236px.
+- The test asserts the outcome, not a constant: the badge's bottom edge sits at or above the notice's top edge in a 700px
+  viewport, with the offset equal to the measured height plus 12.
+- Section 2 of the slice 10 design is corrected: the durable part of his 01:38 instruction is "no paid API"; his 15:35:31
+  and 15:36:08 messages narrowed the model rule, and tool-egress default-deny now rests on our app-level local-only proof
+  and on the fact that his permission was about the model, never about tools shipping his code out.
+
 ## P7 slice 10 design (DRAFT r2, for review - nothing built)
 `docs/SLICE10_TOOL_RUNTIME_DESIGN.md`: a declarative per-tool record (risk, capability, egress with a host set, bounded
 description, tier, provenance); the runtime table authoritative, with imported manifests allowed to narrow only and a

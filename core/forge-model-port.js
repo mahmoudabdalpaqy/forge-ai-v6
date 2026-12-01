@@ -48,7 +48,7 @@
     el.setAttribute('data-forge-model-badge', '1');
     el.setAttribute('role', 'status');
     el.setAttribute('aria-live', 'polite');
-    el.style.cssText = 'position:fixed;right:12px;bottom:' + (ui.notice ? '96px' : '12px') + ';z-index:2147483000;'
+    el.style.cssText = 'position:fixed;right:12px;bottom:12px;z-index:2147483001;'
       + 'font:12px/1.4 system-ui,sans-serif;background:#111;color:#fff;padding:4px 8px;border-radius:6px;opacity:.85;'
       + 'pointer-events:none;max-width:60ch';
     d.body.appendChild(el);
@@ -56,10 +56,20 @@
     return el;
   }
 
-  /** Keep the badge clear of the notice on a narrow screen: the notice sits at the bottom, the badge above it. */
+  /**
+   * Keep the badge clear of the notice on a narrow screen. The notice's height is MEASURED, not assumed: a fixed offset
+   * put the badge inside the notice at 380px wide, because the notice wraps to many more lines there than on a desktop.
+   * The badge also sits above the notice in paint order, so even a measurement of zero cannot hide it.
+   */
   function restack() {
     if (!ui.badge) return;
-    try { ui.badge.style.bottom = ui.notice ? '96px' : '12px'; } catch (e) { /* the position is cosmetic */ }
+    var offset = 12;
+    if (ui.notice) {
+      var h = 0;
+      try { h = ui.notice.getBoundingClientRect ? Number(ui.notice.getBoundingClientRect().height) || 0 : 0; } catch (e) { h = 0; }
+      offset = h > 0 ? h + 12 : 96;
+    }
+    try { ui.badge.style.bottom = offset + 'px'; } catch (e) { /* the position is cosmetic */ }
   }
 
   function noticeEl(notice) {

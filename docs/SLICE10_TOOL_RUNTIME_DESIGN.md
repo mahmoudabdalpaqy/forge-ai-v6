@@ -26,13 +26,22 @@ names a tool count.
   decision in front of `Forge.tools.run` on a risk -> permission map.
 
 ## 2. Why tool egress is denied by default
-The draft leaned on a sentence it attributed to the V6 spec. That sentence is not in the tree, so the design does not rest
-on it. The default-deny is justified by two things that are in the record instead:
-- The user's own instruction of 2026-12-01 01:38 (`wamid.HBgMMjAxMTMxNTc5NDYzFQIAEhggQUNENkVGODFFQTRBRDE1MEE5OUUwREI3MjlDREEyMDEA`):
-  no paid API, no cloud model, no cloud fallback, and the app keeps working with no external attempt.
-- Our own local-only proof: the model path proves zero external attempts. A tool that ships code to wandbox.run under a
-  mode called `local-only` makes that proof false for the app as a whole, which is a defect regardless of what any spec
-  sentence says.
+The draft leaned on a sentence it attributed to the V6 spec; that sentence is not in the tree, so the design does not rest
+on it. It then leaned on the user's 01:38:46 message as authority for "no cloud model, no cloud fallback" - but he narrowed
+that himself the same day: at 15:35:31 (`wamid.HBgMMjAxMTMxNTc5NDYzFQIAEhggQUM3Mjg3QjU4MTdCRTcyMjIxNkE2MTUzNTRBQUFFNTYA`) he
+kept the online models and cancelled the V5 cloud-removal slice, and at 15:36:08
+(`wamid.HBgMMjAxMTMxNTc5NDYzFQIAEhggQUM4RUI4RUE3NDA0OEJBNjhDQzFCRDY0QzYzODJFNzUA`) he asked for an automatic online fallback
+when the local model is down. The durable part of the 01:38 instruction is narrower: no paid API, and the app keeps working
+with no external attempt when it can.
+
+So the default-deny for TOOL egress rests on two things that are actually in the record:
+- Our own app-level local-only proof. The model path proves zero external attempts. A tool that ships code to wandbox.run
+  under a mode called `local-only` makes that proof false for the app as a whole. That is a defect whatever any sentence
+  says, and it is the strongest reason here.
+- His permission was about the MODEL, never about tools. The 15:36 permission to fall back online when the local model is
+  down is a statement about model inference; it says nothing about a tool sending his code, his files or his prompts to a
+  third party. Treating the two as one permission would be inventing an approval he never gave.
+
 If the reviewer wants the spec doc itself in the tree for slice 10, say so and I will add it; until then this section is
 the justification.
 

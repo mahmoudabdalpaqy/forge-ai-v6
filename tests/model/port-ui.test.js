@@ -35,6 +35,9 @@ function fakeDocument() {
         setAttribute(k, v) { this.attrs[k] = String(v); },
         appendChild(el) { this.children.push(el); el.parentNode = this; },
         remove() { if (this.parentNode) this.parentNode.removeChild(this); },
+        // A phone-width notice wraps to ~236px; the number is what the layout would measure, and the test asserts the
+        // OUTCOME (the badge clears it), not a constant.
+        getBoundingClientRect() { return { top: 452, bottom: 688, height: 236, width: 356 }; },
       };
     },
   };
@@ -106,7 +109,15 @@ test('port ui: the badge sits above the notice, and the notice carries a labelle
   await Forge.modelInvoke({ intent: 'do the thing' });
   const badge = doc.body.children.find((c) => c.id === 'forge-model-badge');
   const notice = doc.body.children.find((c) => c.id === 'forge-model-notice');
-  assert.equal(badge.style.bottom, '96px', 'the badge moves up while the notice is showing');
+  // The outcome, not a constant: in a 700px viewport the badge's bottom edge must sit at or above the notice's top edge
+  // (the notice occupies y 452..688 at phone width, which is where the fixed 96px offset put the badge inside it).
+  const viewport = 700;
+  const noticeTop = 452;
+  const badgeBottomPx = Number(String(badge.style.bottom).replace('px', ''));
+  const badgeBottomEdge = viewport - badgeBottomPx;
+  assert.ok(badgeBottomEdge <= noticeTop, 'the badge clears the notice (badge bottom edge ' + badgeBottomEdge + ' <= notice top ' + noticeTop + ')');
+  assert.match(badge.style.cssText, /z-index:2147483001/, 'and it is painted above the notice, not under it');
+  assert.equal(badge.style.bottom, '248px', 'the offset is the measured notice height (236) plus 12');
   assert.equal(badge.attrs.role, 'status');
   assert.equal(badge.attrs['aria-live'], 'polite');
   assert.equal(notice.attrs.role, 'status');
