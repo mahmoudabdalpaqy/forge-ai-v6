@@ -19,10 +19,18 @@ function fakeDoc() {
   return { createElement: mk, root: mk('div') };
 }
 
+// Real producers only: two records from the generated table (origin 'builtin') and one that went through validateManifest,
+// which is what writes origin 'imported'. A fabricated tier proves nothing about what the panel can ever see.
+import { TOOL_RECORDS } from '../../packages/tool-runtime/records.generated.js';
+import { validateManifest } from '../../packages/tool-runtime/manifest.js';
+const importedRecord = validateManifest({
+  records: [{ id: 'added.tool', risk: 'write', capabilities: [], egress: { needs: false, hosts: [] }, description: 'does a thing', args: {} }],
+  builtins: TOOL_RECORDS,
+}).accepted[0];
 const records = [
-  { id: 'web.read', tier: 'builtin', risk: 'read', egress: { needs: true, hosts: ['r.jina.ai'] } },
-  { id: 'cargo.build', tier: 'builtin', risk: 'run', egress: { needs: false, hosts: [] } },
-  { id: 'imported.newtool', tier: 'imported', risk: 'write', egress: { needs: false, hosts: [] }, enabled: false },
+  TOOL_RECORDS.find((r) => r.id === 'web.read'),
+  { ...TOOL_RECORDS.find((r) => r.id === 'cargo.build'), enabled: false },
+  importedRecord,
 ];
 const plan = { described: [{ id: 'web.read' }], dropped: [{ id: 'a', reason: 'over-limit' }, { id: 'b', reason: 'over-budget' }, { id: 'c', reason: 'not-relevant' }], max: 12 };
 
@@ -46,6 +54,20 @@ test('panel: Arabic and English draw the same structure with their own words', (
     assert.ok(arText.includes(t('ar', key, { max: 12, count: 1, hosts: 'r.jina.ai' }).replace('{count}', '1')), `ar shows ${key}`);
     assert.ok(enText.includes(t('en', key, { max: 12, count: 1, hosts: 'r.jina.ai' }).replace('{count}', '1')), `en shows ${key}`);
   }
+});
+
+test('origin: the app\'s own 82 records draw "built in", and only a manifest record draws "added"', () => {
+  const d = fakeDoc();
+  renderPanel({ doc: d, root: d.root, lang: 'en', records: TOOL_RECORDS });
+  const text = panelText({ root: d.root }).join(' | ');
+  assert.equal(text.includes(MESSAGES.en['panel.tier.imported']), false, 'nothing from the registry is "added"');
+  assert.equal(text.includes(MESSAGES.en['panel.tier.builtin']), true);
+  const imp = fakeDoc();
+  renderPanel({ doc: imp, root: imp.root, lang: 'ar', records: [importedRecord] });
+  const impText = panelText({ root: imp.root }).join(' | ');
+  assert.equal(impText.includes(MESSAGES.ar['panel.tier.imported']), true, 'a manifest record is "مضافة"');
+  assert.equal(importedRecord.origin, 'imported');
+  assert.equal(importedRecord.provenance, 'manifest import');
 });
 
 test('panel: every label comes from the string table, in both languages', () => {

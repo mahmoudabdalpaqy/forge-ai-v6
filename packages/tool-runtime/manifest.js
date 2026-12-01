@@ -110,6 +110,9 @@ export function recordFromDefinition(def) {
     args: Object.freeze(argTypes),
     capabilities: Object.freeze([...new Set(capabilities)].sort()),
     egress: Object.freeze({ needs: allHosts.length > 0, hosts: allHosts }),
+    // Where the record came from. A built-in comes from the app's own registry; an imported one comes from a manifest, and only
+    // validateManifest marks it that way - a field a producer actually writes, not a value the panel has to guess.
+    origin: 'builtin',
     provenance: 'core/forge-tools.js registration',
   });
 }
@@ -200,7 +203,9 @@ export function validateManifest(input) {
         continue;
       }
     }
-    accepted.push(record);
+    // An accepted manifest record is imported by definition: this is the marker the panel reads, written here because this is
+    // the only place that knows the record came from outside the app's registry.
+    accepted.push(Object.freeze({ ...record, origin: 'imported', provenance: 'manifest import' }));
   }
   return Object.freeze({ ok: refused.length === 0, accepted: Object.freeze(accepted), refused: Object.freeze(refused) });
 }

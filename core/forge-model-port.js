@@ -76,7 +76,7 @@
     var d = doc();
     if (!d) return null;
     if (ui.notice && ui.notice.parentNode) {
-      ui.notice.textContent = notice.text;
+      ui.notice.textContent = str('notice.body', { provider: notice.provider }, notice.text);
       return ui.notice;
     }
     var el = d.createElement('div');
@@ -86,7 +86,7 @@
     el.setAttribute('aria-live', 'polite');
     el.style.cssText = 'position:fixed;left:12px;right:12px;bottom:12px;z-index:2147483000;font:12px/1.5 system-ui,sans-serif;'
       + 'background:#fffbe6;color:#111;border:1px solid #e0c96a;padding:8px 10px;border-radius:6px;max-width:52ch;white-space:pre-wrap';
-    el.textContent = notice.text;
+    el.textContent = str('notice.body', { provider: notice.provider }, notice.text);
     var close = d.createElement('button');
     close.type = 'button';
     close.textContent = '\u00d7';

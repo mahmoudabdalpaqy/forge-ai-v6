@@ -38,8 +38,15 @@ export function renderPanel(input) {
   for (const r of records) {
     const item = el(doc, 'li');
     item.appendChild(el(doc, 'span', String(r.id)));
-    item.appendChild(el(doc, 'span', t(lang, r.tier === 'imported' ? 'panel.tier.imported' : 'panel.tier.builtin')));
-    item.appendChild(el(doc, 'span', t(lang, `panel.risk.${r.risk}`)));
+    // The origin a producer actually writes (manifest.js sets 'imported' on every accepted manifest record); a record with no
+    // origin is one of the app's own.
+    item.appendChild(el(doc, 'span', t(lang, r.origin === 'imported' ? 'panel.tier.imported' : 'panel.tier.builtin')));
+    // A risk the vocabulary does not know is shown as it is rather than throwing halfway through the panel: a half-drawn panel is
+    // worse than one row that says something unexpected.
+    const riskKey = `panel.risk.${r.risk}`;
+    let riskLabel;
+    try { riskLabel = t(lang, riskKey); } catch { riskLabel = String(r.risk); }
+    item.appendChild(el(doc, 'span', riskLabel));
     const hosts = r.egress && r.egress.needs && Array.isArray(r.egress.hosts) ? r.egress.hosts : [];
     item.appendChild(el(doc, 'span', hosts.length ? t(lang, 'panel.network.hosts', { hosts: hosts.join(', ') }) : t(lang, 'panel.network.none')));
     list.appendChild(item);

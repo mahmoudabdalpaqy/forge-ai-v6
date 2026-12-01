@@ -523,6 +523,13 @@ sentence that is not in the tree. Slices 10(a)-(d), each with its own gate and r
   comes from the table, nothing reaches the DOM through an HTML parser (source check plus a hostile tool id and host drawn as
   text), an empty runtime draws a title and a zero count, and the port's close label and badge come from the table when present
   and from English when not. Totals: 783 tests in 103 files.
+- Panel r1 (reviewer's two findings): the "added" label could never appear, because the panel keyed on `tier === 'imported'` and
+  no producer emitted it. Records now carry an `origin` a producer actually writes - `recordFromDefinition` sets `builtin`, and
+  `validateManifest` sets `imported` with `provenance: 'manifest import'` on every accepted manifest record - and the panel reads
+  that. The test uses records a producer really emits (two from the generated table, one through `validateManifest`) and asserts
+  all 82 registry records draw "built in" while a manifest record draws "مضافة". The notice now draws in one language: its body
+  goes through `str('notice.body', {provider}, notice.text)`, so the bundle sentence is the fallback and V5 is unchanged. A risk
+  the vocabulary does not know is shown as it is instead of throwing halfway through a panel.
 - NOT proved: this is a module plus a fake document; nothing in the shipped page calls `renderPanel` yet, and no real browser has
   drawn it. The page's own notice/badge still come from the bundle when `ForgeToolStrings` is not loaded.
 
