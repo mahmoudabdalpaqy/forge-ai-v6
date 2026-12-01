@@ -5,7 +5,7 @@ import globals from "globals";
 export default [
   { ignores: ["node_modules/**", "dist/**", "vendor/**", "tests/**"] },
   {
-    files: ["app*.js", "core/**/*.js", "tools/**/*.js", "editor/**/*.js", "brain/**/*.js", "src/**/*.js"],
+    files: ["core/forge-bus.js","core/forge-storage.js","core/forge-state.js","core/forge-engine.js","core/forge-hardening.js","core/forge-tools.js","core/forge-agent.js","core/forge-helper-client.js","core/forge-roles.js","tools/web-tools.js","tools/pc-tools.js","tools/game-templates.js","tools/game-tools.js","app.js","app2.js","app3.js","app4.js","app5.js","app6.js","app7.js","app8.js","app9.js","app10.js","app11.js","app12.js","app13.js","app14.js","editor/editor-state.js","editor/diagnostics.js","editor/monaco-adapter.js","editor/ide-shell.js","brain/brain-contract.js","brain/permission-guard.js","brain/brain-memory.js","brain/model-gateway.js","brain/brain-registry.js","brain/capability-system.js","brain/brain-manager.js","brain/reference-brains.js","brain/brain-workflow.js","brain/brains-ui.js","brain/brain-factory.js","brain/factory-ui.js","brain/skill-registry.js","brain/skills-ui.js","app15.js","app16.js","visuals.js"], // exact loaded scripts from scripts/script-files.txt (no glob drift)
     languageOptions: { ecmaVersion: 2022, sourceType: "script", globals: { ...globals.browser,
         // Vendor CDN globals (DEBT, ADR-008 offline): app.js:146 injects jszip from jsDelivr when absent;
         // app2.js:30 loads pyodide from CDN. Must become vendored/optional before V6 ships offline.

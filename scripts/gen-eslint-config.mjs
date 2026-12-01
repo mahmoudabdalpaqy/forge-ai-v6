@@ -68,6 +68,7 @@ const hasUmdShim = f => /typeof module\s*!==\s*['"]undefined['"]/.test(readFileS
 writeFileSync('scripts/script-globals.txt',
   [...new Set(perFile.flatMap(p => [...p.defs]))].filter(n => !HOST_ONLY.test(n)).sort().join('\n') + '\n');
 
+const FILES_JSON = JSON.stringify(files);
 const blocks = [];
 const seen = new Set();
 for (const { file, defs } of perFile) {
@@ -89,7 +90,7 @@ import globals from "globals";
 export default [
   { ignores: ["node_modules/**", "dist/**", "vendor/**", "tests/**"] },
   {
-    files: ["app*.js", "core/**/*.js", "tools/**/*.js", "editor/**/*.js", "brain/**/*.js", "src/**/*.js"],
+    files: ${FILES_JSON}, // exact loaded scripts from scripts/script-files.txt (no glob drift)
     languageOptions: { ecmaVersion: 2022, sourceType: "script", globals: { ...globals.browser,
         // Vendor CDN globals (DEBT, ADR-008 offline): app.js:146 injects jszip from jsDelivr when absent;
         // app2.js:30 loads pyodide from CDN. Must become vendored/optional before V6 ships offline.

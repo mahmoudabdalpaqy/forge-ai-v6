@@ -3,4 +3,4 @@ CI clean-install: PASS (4536ms)   <- npm ci from package-lock.json (reproducible
 CI check:syntax: PASS (1402ms)    <- 74 JS files, node --check
 CI lint: PASS (3058ms)            <- two gates (tsc checkJs + eslint load-order-scoped), zero new findings
 CI unit-tests: PASS (22119ms)     <- 153/153 (131 legacy + 22 characterization)
-CI build: PASS (303ms)            <- vite, dist emitted
+CI build: PASS (303ms)            <- vite toolchain runs; dist = index.html + CSS only, NOT runnable app proof
