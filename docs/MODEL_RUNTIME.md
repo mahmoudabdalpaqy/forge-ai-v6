@@ -16,7 +16,7 @@ close asserts `PLANNED.P7` is empty.
 - M6 capability misdeclaration: tools, streaming or a context size claimed by a daemon that does not serve it. Test: "adapters: a capability the daemon did not declare is refused as E_CAPABILITY_REQUIRED, never assumed", "adapters: a daemon that reports no capabilities leaves every field unverified"
 - M7 a loopback daemon that itself proxies to cloud: the runtime cannot see behind loopback. CANNOT DEFEND - the daemon is the user's to trust, and any other page in the same browser can reach it too; P7 neither causes nor prevents that.
 - M8 an empty or truncated answer read as success. Test: "gateway: an empty answer is E_EMPTY_ANSWER and a cut prompt is E_TRUNCATED, never served"
-- M9 a stream that hangs or is cancelled and leaves a run in limbo. Test: "gateway: its own timeout is an unavailable E_STREAM_TIMEOUT, and a caller abort is a refused E_CANCELLED"
+- M9 a stream that hangs or is cancelled and leaves a run in limbo. Test: "gateway: its own timeout is an unavailable E_STREAM_TIMEOUT at any step, and a caller cancel is a refused E_CANCELLED", "gateway: a daemon wedged before chat is an unavailable E_STREAM_TIMEOUT, never E_NO_LOCAL_MODEL", "gateway: a caller cancel that arrives first sends nothing at all"
 - M10 the V5 cloud path still reachable on the V5 path: CANNOT DEFEND in P7 - a statement about V5's code that P7 may not touch without the user's approval (the P6 Q9 pattern); slice 8 is gated on his word, so this is a stated carry, not a planned defence.
 
 ## What these rows do not cover

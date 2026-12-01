@@ -41,3 +41,24 @@ reaches it through a generated bundle.
   the browser transport refuses every non-literal-loopback host even then.
 - Not claimed: that the daemon is honest (M7), that a model is good, or that the page profile behaves the same in a real
   browser as in these tests (R1: the page profile is proven by unit tests over the transport's rules and options).
+
+## Slice 5, review round 1
+- F1: cancellation is real. `discover`, `capabilities`, `chat` and `health` take an optional per-call `init` whose signal
+  reaches `call()`, where it is combined with the adapter's own deadline (`AbortSignal.any`, with an `addEventListener`
+  fallback for runtimes without it). The gateway refuses at entry when the caller's signal is already aborted, so a cancel
+  that arrives first sends nothing at all, and it stops the loop when a cancelled discovery was the caller's cancel. A
+  mid-flight cancel now settles in tens of milliseconds instead of waiting for the deadline.
+- F2: a daemon wedged before chat - it accepts the connection and never answers discovery - is `unavailable`
+  `E_STREAM_TIMEOUT`, not `refused` `E_NO_LOCAL_MODEL`. When the attempt trail holds a timeout-cancel and the caller did
+  not abort, the answer is the wedged-daemon one, which is the whole point of N4.
+- N1: the cross-endpoint fallback for a requested model is pinned - a model only the second endpoint lists is served
+  there, and the first endpoint never answers a chat.
+- N2, recorded for slice 6: the port reduces a call to one user message built from `call.intent`, so a brain's role and
+  identity are not carried into the prompt. Whether the prompt should carry them (and in what shape) is a slice 6 decision,
+  not something this wiring should invent.
+- N3: the port refuses a missing or blank intent as a caller error instead of sending an empty prompt.
+- N4: the arithmetic in the P1 characterization comment is corrected to 53 V5 + 12 V6 = 65.
+- N5, deliberate and recorded: a `capabilities` refusal returns immediately while a `discover` refusal falls through to
+  the next endpoint. The first says something about the installed model (it cannot satisfy the requirement, or the daemon
+  does not list it), which is an answer worth returning; the second says only that this endpoint cannot be used, which is
+  what the next endpoint is for.

@@ -83,6 +83,19 @@ test('gateway: a local failure is refused as E_NO_LOCAL_MODEL and nothing else i
   assert.equal(DEFAULT_ENDPOINTS.every((e) => e.baseUrl.startsWith('http://127.0.0.1:')), true);
 });
 
+test('gateway: a model only the second endpoint lists is served there, in the given order', async () => {
+  const first = await stub(ollamaRoutes({ 'GET /api/tags': { models: [{ name: 'llama3:8b' }] } }));
+  const second = await stub({ 'GET /v1/models': { data: [{ id: 'qwen2.5' }] }, 'POST /v1/chat/completions': { model: 'qwen2.5', choices: [{ message: { content: 'from lmstudio' } }], usage: { prompt_tokens: 12 } } });
+  try {
+    const r = await createGateway({ transport: harness(), endpoints: [{ kind: 'ollama', baseUrl: first.base }, { kind: 'lmstudio', baseUrl: second.base }] })
+      .invoke({ messages: [{ role: 'user', content: 'hi' }], modelId: 'qwen2.5' });
+    assert.equal(r.state, 'served');
+    assert.equal(r.servedModelId, 'qwen2.5');
+    assert.equal(r.content, 'from lmstudio');
+    assert.equal(first.seen.filter((u) => u.startsWith('POST /v1/chat')).length, 0, 'the first endpoint never answered a chat');
+  } finally { await first.close(); await second.close(); }
+});
+
 test('gateway: a substituted model is refused, a daemon that names no model is E_NO_MODEL_ID, and a declared alias is allowed', async () => {
   const swapped = await stub(ollamaRoutes({ 'POST /v1/chat/completions': { model: 'some-other-model', choices: [{ message: { content: 'x' } }], usage: { prompt_tokens: 12 } } }));
   try {
@@ -130,37 +143,68 @@ test('gateway: an empty answer is E_EMPTY_ANSWER and a cut prompt is E_TRUNCATED
   } finally { await short.close(); }
 });
 
-test('gateway: its own timeout is an unavailable E_STREAM_TIMEOUT, and a caller abort is a refused E_CANCELLED', async () => {
-  const srv = http.createServer(() => {});
-  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
-  const base = `http://127.0.0.1:${srv.address().port}`;
-  const deadRoutes = { 'GET /api/tags': { models: [{ name: 'llama3:8b' }] }, 'POST /api/show': { capabilities: ['completion'] } };
-  await new Promise((r) => srv.close(r));
+test('gateway: its own timeout is an unavailable E_STREAM_TIMEOUT at any step, and a caller cancel is a refused E_CANCELLED', async () => {
   // A daemon that answers discovery but never answers the chat call.
   const hang = http.createServer((req, res) => {
     if (req.url === '/api/tags') { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ models: [{ name: 'llama3:8b' }] })); return; }
     if (req.url === '/api/show') { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ capabilities: ['completion'] })); return; }
-    // never answers
   });
   await new Promise((r) => hang.listen(0, '127.0.0.1', r));
   const hangBase = `http://127.0.0.1:${hang.address().port}`;
   try {
-    const gw = createGateway({ transport: harness(), endpoints: [{ kind: 'ollama', baseUrl: hangBase }], timeoutMs: 120 });
-    const timedOut = await gw.invoke({ messages: [{ role: 'user', content: 'hi' }] });
+    const timedOut = await createGateway({ transport: harness(), endpoints: [{ kind: 'ollama', baseUrl: hangBase }], timeoutMs: 120 })
+      .invoke({ messages: [{ role: 'user', content: 'hi' }] });
     assert.equal(timedOut.state, 'unavailable', 'a wedged daemon is not a refusal');
     assert.equal(timedOut.code, 'E_STREAM_TIMEOUT');
     assert.match(timedOut.reason, /not a refusal/);
     assert.equal(isResult(timedOut), true);
-    // The same cancel, with the caller's own abort already signalled, is the caller's refusal, not the daemon's fault.
-    const aborted = { aborted: true };
-    const cancelled = await createGateway({ transport: harness(), endpoints: [{ kind: 'ollama', baseUrl: hangBase }], timeoutMs: 120 }).invoke({ messages: [{ role: 'user', content: 'hi' }], signal: aborted });
+
+    // A real mid-flight abort: the call settles fast and does not wait for the timeout.
+    const controller = new AbortController();
+    const started = Date.now();
+    const pending = createGateway({ transport: harness(), endpoints: [{ kind: 'ollama', baseUrl: hangBase }], timeoutMs: 8000 })
+      .invoke({ messages: [{ role: 'user', content: 'hi' }], signal: controller.signal });
+    setTimeout(() => controller.abort(), 30);
+    const cancelled = await pending;
     assert.equal(cancelled.state, 'refused');
     assert.equal(cancelled.code, 'E_CANCELLED');
-    assert.match(cancelled.reason, /caller cancelled/);
+    assert.ok(Date.now() - started < 2000, 'a cancel settles in milliseconds, not at the 8s deadline');
   } finally {
     hang.closeAllConnections();
     await new Promise((r) => hang.close(r));
-    void base; void deadRoutes;
+  }
+});
+
+test('gateway: a caller cancel that arrives first sends nothing at all', async () => {
+  const s = await stub(ollamaRoutes());
+  try {
+    const controller = new AbortController();
+    controller.abort();
+    const r = await createGateway({ transport: harness(), endpoints: [{ kind: 'ollama', baseUrl: s.base }] })
+      .invoke({ messages: [{ role: 'user', content: 'hi' }], signal: controller.signal });
+    assert.equal(r.state, 'refused');
+    assert.equal(r.code, 'E_CANCELLED');
+    assert.deepEqual(s.seen, [], 'not one request reached the daemon');
+    assert.match(r.reason, /before it started/, 'the entry guard answers, not an adapter: no endpoint was even tried');
+    assert.deepEqual(r.attempts, []);
+  } finally { await s.close(); }
+});
+
+test('gateway: a daemon wedged before chat is an unavailable E_STREAM_TIMEOUT, never E_NO_LOCAL_MODEL', async () => {
+  // Accepts the connection and never answers discovery: the exact shape that read as a policy refusal before.
+  const wedged = http.createServer(() => {});
+  await new Promise((r) => wedged.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${wedged.address().port}`;
+  try {
+    const r = await createGateway({ transport: harness(), endpoints: [{ kind: 'ollama', baseUrl: base }], timeoutMs: 120 })
+      .invoke({ messages: [{ role: 'user', content: 'hi' }] });
+    assert.equal(r.state, 'unavailable');
+    assert.equal(r.code, 'E_STREAM_TIMEOUT');
+    assert.match(r.reason, /not a refusal/);
+    assert.equal(isResult(r), true);
+  } finally {
+    wedged.closeAllConnections();
+    await new Promise((r) => wedged.close(r));
   }
 });
 

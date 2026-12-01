@@ -56,6 +56,8 @@ test('model port: with the flag on, a port invoke is answered by the gateway and
   assert.equal(calls[0].messages[0].role, 'user');
   assert.equal(calls[0].messages[0].content, 'summarise this');
   assert.equal(typeof Forge.modelPort.status().endpoints, 'number');
+  assert.throws(() => Forge.modelInvoke({}), /an intent is required/, 'an empty prompt is a caller error');
+  assert.throws(() => Forge.modelInvoke({ intent: '   ' }), /an intent is required/);
 });
 
 test('model port: the bundle the page loads exports the gateway and the browser transport', async () => {

@@ -126,13 +126,22 @@ var ForgeV6Model = (() => {
     }
     if (typeof deps.baseUrl !== "string" || deps.baseUrl.trim() === "") throw new Error("model adapter: a base URL is required");
   }
-  function call(deps, path, init = {}) {
+  function call(deps, path, init = {}, callerSignal = null) {
     const url = String(deps.baseUrl).replace(/\/+$/, "") + path;
     const timeoutMs = Number(deps.timeoutMs || 0);
-    if (!timeoutMs) return deps.transport.request({ url, ...init });
+    if (!timeoutMs) return deps.transport.request({ url, ...init, ...callerSignal ? { signal: callerSignal } : {} });
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
-    return deps.transport.request({ url, signal: controller.signal, ...init }).finally(() => clearTimeout(timer));
+    let signal = controller.signal;
+    if (callerSignal) {
+      if (typeof AbortSignal !== "undefined" && typeof AbortSignal.any === "function") {
+        signal = AbortSignal.any([controller.signal, callerSignal]);
+      } else if (typeof callerSignal.addEventListener === "function") {
+        if (callerSignal.aborted) controller.abort();
+        else callerSignal.addEventListener("abort", () => controller.abort(), { once: true });
+      }
+    }
+    return deps.transport.request({ url, ...init, signal }).finally(() => clearTimeout(timer));
   }
   function transportFailure(res, what) {
     const code = res && res.code ? res.code : "E_HEALTH_FAILED";
@@ -166,8 +175,8 @@ var ForgeV6Model = (() => {
     return { ok: true };
   }
   function chatCall(deps) {
-    return async function chat(body) {
-      const res = await call(deps, "/v1/chat/completions", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    return async function chat(body, signal) {
+      const res = await call(deps, "/v1/chat/completions", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }, signal);
       if (!res.ok) return transportFailure(res, "chat");
       const httpBad = httpFailure(res, "chat");
       if (httpBad) return httpBad;
@@ -183,8 +192,8 @@ var ForgeV6Model = (() => {
     requireTransport(deps);
     return {
       id: "ollama",
-      async discover() {
-        const res = await call(deps, "/api/tags");
+      async discover(signal) {
+        const res = await call(deps, "/api/tags", {}, signal);
         if (!res.ok) return transportFailure(res, "discovery");
         const httpBad = httpFailure(res, "discovery");
         if (httpBad) return httpBad;
@@ -195,8 +204,8 @@ var ForgeV6Model = (() => {
         return { ok: true, endpoint: res.url, models };
       },
       /** @param {string} model */
-      async capabilities(model) {
-        const res = await call(deps, "/api/show", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ model }) });
+      async capabilities(model, signal) {
+        const res = await call(deps, "/api/show", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ model }) }, signal);
         if (!res.ok) return transportFailure(res, `capabilities(${model})`);
         const httpBad = httpFailure(res, `capabilities(${model})`);
         if (httpBad) return httpBad;
@@ -218,13 +227,13 @@ var ForgeV6Model = (() => {
         };
       },
       chat: chatCall(deps),
-      async health() {
+      async health(signal) {
         const started = Date.now();
-        const res = await call(deps, "/v1/models");
+        const res = await call(deps, "/v1/models", {}, signal);
         if (!res.ok) return transportFailure(res, "health");
         const httpBad = httpFailure(res, "health");
         if (httpBad) return httpBad;
-        const versionRes = await call(deps, "/api/version");
+        const versionRes = await call(deps, "/api/version", {}, signal);
         const versionBody = versionRes.ok ? parseJson(versionRes) : null;
         return { ok: true, endpoint: res.url, latencyMs: Date.now() - started, version: versionBody && versionBody.version ? String(versionBody.version) : null };
       }
@@ -234,8 +243,8 @@ var ForgeV6Model = (() => {
     requireTransport(deps);
     return {
       id: "lmstudio",
-      async discover() {
-        const res = await call(deps, "/v1/models");
+      async discover(signal) {
+        const res = await call(deps, "/v1/models", {}, signal);
         if (!res.ok) return transportFailure(res, "discovery");
         const httpBad = httpFailure(res, "discovery");
         if (httpBad) return httpBad;
@@ -251,8 +260,8 @@ var ForgeV6Model = (() => {
         return { ok: true, endpoint: res.url, models };
       },
       /** @param {string} model */
-      async capabilities(model) {
-        const res = await call(deps, "/v1/models");
+      async capabilities(model, signal) {
+        const res = await call(deps, "/v1/models", {}, signal);
         if (!res.ok) return transportFailure(res, `capabilities(${model})`);
         const httpBad = httpFailure(res, `capabilities(${model})`);
         if (httpBad) return httpBad;
@@ -275,9 +284,9 @@ var ForgeV6Model = (() => {
         };
       },
       chat: chatCall(deps),
-      async health() {
+      async health(signal) {
         const started = Date.now();
-        const res = await call(deps, "/v1/models");
+        const res = await call(deps, "/v1/models", {}, signal);
         if (!res.ok) return transportFailure(res, "health");
         const httpBad = httpFailure(res, "health");
         if (httpBad) return httpBad;
@@ -503,6 +512,13 @@ var ForgeV6Model = (() => {
     const aliases = Array.isArray(f.aliases) ? f.aliases.filter((a) => typeof a === "string" && a.trim()).map((a) => a.trim()) : [];
     const requiredCapabilities = Array.isArray(f.requiredCapabilities) ? f.requiredCapabilities : null;
     function noModel(attempts) {
+      if (attempts.some((a) => a.code === "E_CANCELLED")) {
+        return unavailable(
+          "E_STREAM_TIMEOUT",
+          `the local daemon did not answer within ${timeoutMs} ms; that is a slow or wedged daemon, not a refusal of the request`,
+          { attempts, timeoutMs }
+        );
+      }
       const summary = attempts.length ? attempts.map((a) => `${a.kind}/${a.step}: ${a.code || a.state}`).join("; ") : "no local endpoint was tried";
       return refused(
         "E_NO_LOCAL_MODEL",
@@ -514,13 +530,20 @@ var ForgeV6Model = (() => {
       const c = call2 || {};
       const requestedModelId = typeof c.modelId === "string" && c.modelId.trim() ? c.modelId.trim() : null;
       const attempts = [];
+      const cancel = c.signal || null;
+      if (c.signal && c.signal.aborted) {
+        return refused("E_CANCELLED", "the caller cancelled the request before it started", { attempts });
+      }
       for (const entry of adapters) {
         const adapter = entry.adapter;
         const discovered = (
           /** @type {any} */
-          await adapter.discover()
+          await adapter.discover(cancel)
         );
         if (!discovered.ok) {
+          if (discovered.code === "E_CANCELLED" && c.signal && c.signal.aborted) {
+            return refused("E_CANCELLED", "the caller cancelled the request", { endpoint: discovered.url, attempts });
+          }
           attempts.push({ kind: entry.kind, step: "discover", state: discovered.state, code: discovered.code });
           continue;
         }
@@ -539,7 +562,7 @@ var ForgeV6Model = (() => {
         }
         const capabilities = (
           /** @type {any} */
-          await adapter.capabilities(modelId)
+          await adapter.capabilities(modelId, cancel)
         );
         if (!capabilities.ok) {
           if (capabilities.state === "unavailable") {
@@ -563,7 +586,7 @@ var ForgeV6Model = (() => {
         if (plan.ok !== true) return Object.freeze({ ...plan, attempts });
         const reply = (
           /** @type {any} */
-          await adapter.chat(plan.body)
+          await adapter.chat(plan.body, cancel)
         );
         if (!reply.ok) {
           if (reply.code === "E_CANCELLED") {

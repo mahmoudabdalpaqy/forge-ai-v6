@@ -15,8 +15,9 @@ test('the shipped app installs forge.v6 at startup', () => {
   try {
     const F = rt.ctx.Forge;
     // 53 V5 scripts (48 + core/forge-broker.js + P5 slice 3's core/forge-exec-token.js, core/forge-sandbox.js and
-    // core/forge-helper-trust.js + P5 slice 4's core/forge-policy.js) + 9 V6 scripts: core bundle, core loader,
-    // planning bundle, planning loader, brains bundle, brains wiring, collab bundle, handoff wiring, harness.
+    // core/forge-helper-trust.js + P5 slice 4's core/forge-policy.js + P5 review round 1's core/forge-helper-paths.js)
+    // + 12 V6 scripts: core bundle, core loader, planning bundle, planning loader, brains bundle, brains wiring,
+    // collab bundle, handoff wiring, harness, and P7 slice 5's model bundle and model port. 53 + 12 = 65.
     // P7 slice 5 adds two V6 scripts: the model bundle and the port wiring that installs Forge.modelInvoke behind
     // forge.model.enforce. V5 is untouched: 53 V5 scripts still, plus 12 V6 scripts.
     assert.equal(rt.scripts.length, 65, '53 V5 scripts + the 12 V6 scripts index.html loads (P7 slice 5 added the model bundle and its port wiring)');

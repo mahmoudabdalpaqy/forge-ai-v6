@@ -45,7 +45,11 @@
       return state;
     }
     Forge.modelInvoke = function (call) {
-      var intent = call && call.intent ? String(call.intent) : '';
+      // N3: an empty prompt is a caller error, not a request to the daemon.
+      if (!call || typeof call.intent !== 'string' || call.intent.trim() === '') {
+        throw new Error('model port: an intent is required (this port does not send an empty prompt)');
+      }
+      var intent = call.intent;
       return gateway.invoke({ messages: [{ role: 'user', content: intent }] }).then(function (result) {
         try { Forge.events && Forge.events.emit && Forge.events.emit('model:invoke', { state: result && result.state, code: result && result.code }); } catch (e) { /* the event is not the answer */ }
         return result;

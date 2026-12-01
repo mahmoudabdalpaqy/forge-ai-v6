@@ -53,6 +53,12 @@ export function createGateway(input) {
 
   /** @param {any} attempts */
   function noModel(attempts) {
+    // A daemon that never answered our own deadline is a wedged daemon, not a policy refusal - the caller did not cancel.
+    if (attempts.some((a) => a.code === 'E_CANCELLED')) {
+      return unavailable('E_STREAM_TIMEOUT',
+        `the local daemon did not answer within ${timeoutMs} ms; that is a slow or wedged daemon, not a refusal of the request`,
+        { attempts, timeoutMs });
+    }
     const summary = attempts.length
       ? attempts.map((a) => `${a.kind}/${a.step}: ${a.code || a.state}`).join('; ')
       : 'no local endpoint was tried';
@@ -70,10 +76,17 @@ export function createGateway(input) {
     const c = call || {};
     const requestedModelId = typeof c.modelId === 'string' && c.modelId.trim() ? c.modelId.trim() : null;
     const attempts = [];
+    const cancel = c.signal || null;
+    if (c.signal && c.signal.aborted) {
+      return refused('E_CANCELLED', 'the caller cancelled the request before it started', { attempts });
+    }
     for (const entry of adapters) {
       const adapter = entry.adapter;
-      const discovered = /** @type {any} */ (await adapter.discover());
+      const discovered = /** @type {any} */ (await adapter.discover(cancel));
       if (!discovered.ok) {
+        if (discovered.code === 'E_CANCELLED' && c.signal && c.signal.aborted) {
+          return refused('E_CANCELLED', 'the caller cancelled the request', { endpoint: discovered.url, attempts });
+        }
         attempts.push({ kind: entry.kind, step: 'discover', state: discovered.state, code: discovered.code });
         continue;
       }
@@ -91,7 +104,7 @@ export function createGateway(input) {
         modelId = ids[0];
       }
 
-      const capabilities = /** @type {any} */ (await adapter.capabilities(modelId));
+      const capabilities = /** @type {any} */ (await adapter.capabilities(modelId, cancel));
       if (!capabilities.ok) {
         if (capabilities.state === 'unavailable') {
           attempts.push({ kind: entry.kind, step: 'capabilities', state: capabilities.state, code: capabilities.code });
@@ -108,7 +121,7 @@ export function createGateway(input) {
       const plan = /** @type {any} */ (planChatRequest({ profile, adapter: entry.kind, messages: c.messages }));
       if (plan.ok !== true) return Object.freeze({ ...plan, attempts });
 
-      const reply = /** @type {any} */ (await adapter.chat(plan.body));
+      const reply = /** @type {any} */ (await adapter.chat(plan.body, cancel));
       if (!reply.ok) {
         // The adapter cannot tell its own timeout from a caller abort (N4). The gateway can: it knows whether the caller
         // aborted, so a wedged daemon is reported as an unavailable daemon and never as a refusal of the request.

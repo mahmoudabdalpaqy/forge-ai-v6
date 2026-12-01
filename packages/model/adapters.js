@@ -1,4 +1,4 @@
-/* global AbortController, setTimeout, clearTimeout */
+/* global AbortController, AbortSignal, setTimeout, clearTimeout */
 // P7 slice 3 (ADR-P7-03): Ollama and LM Studio adapters - discovery, capabilities, health.
 // Everything goes through the injected transport, so the loopback rule cannot be bypassed by choosing an adapter.
 // Capabilities are a closed record with a provenance per field: 'declared' by the daemon, or 'unverified'. Nothing is
@@ -23,13 +23,22 @@ function requireTransport(deps) {
 }
 
 /** @param {{transport: {request: Function}, baseUrl: string, timeoutMs?: number}} deps */
-function call(deps, path, init = {}) {
+function call(deps, path, init = {}, callerSignal = null) {
   const url = String(deps.baseUrl).replace(/\/+$/, '') + path;
   const timeoutMs = Number(deps.timeoutMs || 0);
-  if (!timeoutMs) return deps.transport.request({ url, ...init });
+  if (!timeoutMs) return deps.transport.request({ url, ...init, ...(callerSignal ? { signal: callerSignal } : {}) });
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
-  return deps.transport.request({ url, signal: controller.signal, ...init }).finally(() => clearTimeout(timer));
+  let signal = controller.signal;
+  if (callerSignal) {
+    if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.any === 'function') {
+      signal = AbortSignal.any([controller.signal, callerSignal]);
+    } else if (typeof callerSignal.addEventListener === 'function') {
+      if (callerSignal.aborted) controller.abort();
+      else callerSignal.addEventListener('abort', () => controller.abort(), { once: true });
+    }
+  }
+  return deps.transport.request({ url, ...init, signal }).finally(() => clearTimeout(timer));
 }
 
 /**
@@ -83,8 +92,8 @@ export function requireCapabilities(record, needed) {
 
 /** A chat completion over the same transport. A plain object like every other adapter answer: never a contract result. */
 function chatCall(deps) {
-  return async function chat(body) {
-    const res = await call(deps, '/v1/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  return async function chat(body, signal) {
+    const res = await call(deps, '/v1/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }, signal);
     if (!res.ok) return transportFailure(res, 'chat');
     const httpBad = httpFailure(res, 'chat');
     if (httpBad) return httpBad;
@@ -102,8 +111,8 @@ export function createOllamaAdapter(deps) {
   requireTransport(deps);
   return {
     id: 'ollama',
-    async discover() {
-      const res = await call(deps, '/api/tags');
+    async discover(signal) {
+      const res = await call(deps, '/api/tags', {}, signal);
       if (!res.ok) return transportFailure(res, 'discovery');
       const httpBad = httpFailure(res, 'discovery');
       if (httpBad) return httpBad;
@@ -117,8 +126,8 @@ export function createOllamaAdapter(deps) {
       return { ok: true, endpoint: res.url, models };
     },
     /** @param {string} model */
-    async capabilities(model) {
-      const res = await call(deps, '/api/show', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model }) });
+    async capabilities(model, signal) {
+      const res = await call(deps, '/api/show', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model }) }, signal);
       if (!res.ok) return transportFailure(res, `capabilities(${model})`);
       const httpBad = httpFailure(res, `capabilities(${model})`);
       if (httpBad) return httpBad;
@@ -138,13 +147,13 @@ export function createOllamaAdapter(deps) {
       };
     },
     chat: chatCall(deps),
-    async health() {
+    async health(signal) {
       const started = Date.now();
-      const res = await call(deps, '/v1/models');
+      const res = await call(deps, '/v1/models', {}, signal);
       if (!res.ok) return transportFailure(res, 'health');
       const httpBad = httpFailure(res, 'health');
       if (httpBad) return httpBad;
-      const versionRes = await call(deps, '/api/version');
+      const versionRes = await call(deps, '/api/version', {}, signal);
       const versionBody = versionRes.ok ? parseJson(versionRes) : null;
       return { ok: true, endpoint: res.url, latencyMs: Date.now() - started, version: versionBody && versionBody.version ? String(versionBody.version) : null };
     },
@@ -156,8 +165,8 @@ export function createLmStudioAdapter(deps) {
   requireTransport(deps);
   return {
     id: 'lmstudio',
-    async discover() {
-      const res = await call(deps, '/v1/models');
+    async discover(signal) {
+      const res = await call(deps, '/v1/models', {}, signal);
       if (!res.ok) return transportFailure(res, 'discovery');
       const httpBad = httpFailure(res, 'discovery');
       if (httpBad) return httpBad;
@@ -175,8 +184,8 @@ export function createLmStudioAdapter(deps) {
       return { ok: true, endpoint: res.url, models };
     },
     /** @param {string} model */
-    async capabilities(model) {
-      const res = await call(deps, '/v1/models');
+    async capabilities(model, signal) {
+      const res = await call(deps, '/v1/models', {}, signal);
       if (!res.ok) return transportFailure(res, `capabilities(${model})`);
       const httpBad = httpFailure(res, `capabilities(${model})`);
       if (httpBad) return httpBad;
@@ -197,9 +206,9 @@ export function createLmStudioAdapter(deps) {
       };
     },
     chat: chatCall(deps),
-    async health() {
+    async health(signal) {
       const started = Date.now();
-      const res = await call(deps, '/v1/models');
+      const res = await call(deps, '/v1/models', {}, signal);
       if (!res.ok) return transportFailure(res, 'health');
       const httpBad = httpFailure(res, 'health');
       if (httpBad) return httpBad;
