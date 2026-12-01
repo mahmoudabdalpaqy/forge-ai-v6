@@ -46,7 +46,11 @@ endpoint and a deny-all transport. And the wedged-daemon row shows the second tr
 The rule, in order, first match wins. Anything unrecognised means NO external attempt: the default is fail-closed, because
 the default spends money and sends his words out.
 
-0. Mode is `local-only`: no external attempt, ever. Nothing below is reached.
+0a. Mode is `local-only`: no external attempt, ever. Nothing below is reached, no online transport is constructed and no
+   key is read.
+0b. Mode is `online-only`: the local attempt is skipped entirely and the skip is recorded on the result (`localSkipped:
+   'online-only'`); exactly one online attempt follows. The mirror guarantee holds both ways: `online-only` makes zero
+   local attempts, `local-only` reads no key and makes zero external attempts.
 1. Top-level `refused` `E_CANCELLED` with an empty trail: the caller cancelled. NO. (The top-level code is authoritative
    for a cancel; a trail `E_CANCELLED` under `E_STREAM_TIMEOUT` is the adapter's deadline and is NOT a cancel.)
 2. Top-level `unavailable` `E_STREAM_TIMEOUT`: the local daemon is wedged past the deadline. YES.
@@ -84,6 +88,8 @@ Decided, as recommended: session-sticky "local is down" state, in memory only.
   per 60 seconds while the endpoint is down. On success the endpoint returns to service and the next call tries local first
   again, so a daemon he starts mid-session is picked up without a reload.
 - The state is per endpoint and never persisted: a reload tries local first, once.
+- When the local attempt is skipped because the endpoint is marked down, the result records it in the trail as
+  "local skipped: down since HH:MM", so a fallback caused by a skip is distinguishable from a fresh failure.
 - Settings show it plainly: "local: down since 15:41 - online in use", so the state is visible, not a hidden cache.
 
 ## 3. The online call does not inherit the local model's identity (review 1, R3)
@@ -123,9 +129,29 @@ task read a file, that file's contents and its path are in the conversation. Cor
 - On the free tier's data use: Google's Gemini API pricing page (fetched 2026-12-01) says content sent on the free tier may
   be used to improve Google's products, while the paid tier says it is not used for that. The provider here is the free
   tier, so the notice says the free-tier sentence. Main is telling him this separately.
+- The notice's first line is cause-specific, taken from the same plain-words layer as everything else: a CORS block says
+  "the page could not read the local model's answer" (the daemon may be running), an unreachable endpoint says nothing is
+  listening, a wedged daemon says it did not answer in time. A user who reads "the local model is down" when the browser
+  blocked the read would go and restart a daemon that had been running all along.
 - The event `model:fallback` fires with the local cause and the destination.
+- Settings also carry a session counter of online calls, so the cost of the fallback is visible at a glance rather than
+  discovered later.
+- Which object the port calls: `core/forge-model-port.js` calls `packages/model/fallback.js` (`invokeWithFallback`), which
+  calls the gateway. One line in this note and one line in the port, so nobody has to guess the chain.
 
-## 6. Provider, key and cost
+## 6. The online transport's allowlist is a fixed set (design review 2, F1)
+"An allowlist of the configured host" guards nothing: if the configuration can choose the host, the configuration is the
+allowlist. The rule is therefore fixed in code and the configuration must MATCH it, exactly the shape the local path uses
+for literal loopback:
+- `ONLINE_PROVIDER_HOSTS = ['generativelanguage.googleapis.com']` - the free Gemini path only, hard-coded.
+- The configured online base URL must be https on one of those hosts, with no userinfo and no path tricks; anything else is
+  refused before any socket opens, with its own refusal (not a local one), so an online attempt to an unlisted host is a
+  named refusal and a test.
+- The online transport gets its own deny-all variant and its own capture, so the fallback path can be proven with no real
+  network, no key and no quota.
+- Adding a host is a code change with a test and, because it changes where his words go, his explicit approval.
+
+## 7. Provider, key and cost
 - Provider: his existing free Gemini path only (decided by his 15:43 delegation). No new provider, no paid tier.
 - Keys: V5's existing storage, entered in the app's settings, never in chat, never in a URL, never in a log.
 - No spend, stated precisely: nothing in this design enables billing. The free tier has a quota, and if that quota runs out

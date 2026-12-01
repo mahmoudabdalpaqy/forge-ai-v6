@@ -28,10 +28,16 @@ var ForgeV6Model = (() => {
     DEFAULT_TIMEOUT_MS: () => DEFAULT_TIMEOUT_MS,
     EXPLANATIONS: () => EXPLANATIONS,
     LOCAL_KINDS: () => LOCAL_KINDS,
+    LOCAL_STOPPED: () => LOCAL_STOPPED,
+    MODES: () => MODES,
+    MODE_KEY: () => MODE_KEY,
+    SECURITY_REFUSALS: () => SECURITY_REFUSALS,
     STATES: () => STATES,
     checkModelIdentity: () => checkModelIdentity,
     checkTruncation: () => checkTruncation,
+    classifyLocalResult: () => classifyLocalResult,
     createBrowserTransport: () => createBrowserTransport,
+    createFallback: () => createFallback,
     createGateway: () => createGateway,
     createLmStudioAdapter: () => createLmStudioAdapter,
     createOllamaAdapter: () => createOllamaAdapter,
@@ -40,6 +46,7 @@ var ForgeV6Model = (() => {
     explainCode: () => explainCode,
     isResult: () => isResult,
     planChatRequest: () => planChatRequest,
+    readMode: () => readMode,
     refused: () => refused,
     requireCapabilities: () => requireCapabilities,
     resolveProfile: () => resolveProfile,
@@ -782,6 +789,162 @@ var ForgeV6Model = (() => {
   function createBrowserTransport(deps) {
     const request = baseRequest(deps, "browser");
     return { profile: "browser", request };
+  }
+
+  // packages/model/fallback.js
+  var MODES = Object.freeze(["local-only", "fallback-online", "online-only"]);
+  var MODE_KEY = "forge.model.mode";
+  var DEFAULT_PROBE_INTERVAL_MS = 6e4;
+  var SECURITY_REFUSALS = Object.freeze([
+    "E_REDIRECT",
+    "E_NON_LOOPBACK",
+    "E_EGRESS_DENIED",
+    "E_PROXY",
+    "E_BAD_URL",
+    "E_CLOUD_DISABLED"
+  ]);
+  var LOCAL_STOPPED = Object.freeze(["E_DAEMON_UNREACHABLE", "E_HEALTH_FAILED", "E_CORS"]);
+  var SPECIFIC_NEVER = Object.freeze({
+    E_CANCELLED: "the caller cancelled the request",
+    E_CAPABILITY_REQUIRED: "the installed model lacks a capability this request needs",
+    E_CAPABILITY_UNVERIFIED: "the daemon did not say whether the model has the capability",
+    E_CONTEXT_BUDGET: "the request does not fit the local model window",
+    E_MODEL_MISMATCH: "the daemon answered with a different model than the one asked for",
+    E_EMPTY_ANSWER: "the local model answered with an empty message",
+    E_TRUNCATED: "the local answer looks cut off",
+    E_NO_MODEL_ID: "the daemon did not say which model answered",
+    E_NO_USAGE: "the daemon reported no token counts"
+  });
+  function readMode(store) {
+    let raw = null;
+    try {
+      const s = store || null;
+      raw = s && typeof s.getItem === "function" ? s.getItem(MODE_KEY) : null;
+    } catch {
+      raw = null;
+    }
+    const value = typeof raw === "string" ? raw.trim() : "";
+    return MODES.includes(value) ? (
+      /** @type {any} */
+      value
+    ) : "local-only";
+  }
+  function classifyLocalResult(result) {
+    const r = result || {};
+    const code = typeof r.code === "string" && r.code.trim() !== "" ? r.code.trim() : null;
+    const trail = Array.isArray(r.attempts) ? r.attempts : [];
+    const trailCodes = trail.map((a) => a && typeof a.code === "string" ? a.code : null).filter(Boolean);
+    if (r.state === "served") return { fallback: false, cause: null, why: "the local model answered" };
+    if (code === "E_CANCELLED") return { fallback: false, cause: "E_CANCELLED", why: "the caller cancelled the request" };
+    if (code === "E_STREAM_TIMEOUT") return { fallback: true, cause: "E_STREAM_TIMEOUT", why: "the local daemon did not answer in time" };
+    if (code === "E_NO_LOCAL_MODEL") {
+      const security = trailCodes.find((c) => SECURITY_REFUSALS.includes(c));
+      if (security) return { fallback: false, cause: security, why: `the local path refused with ${security}, which is a guard and not a stop` };
+      const stopped = trailCodes.find((c) => LOCAL_STOPPED.includes(c));
+      if (stopped) return { fallback: true, cause: stopped, why: "the local model is not usable" };
+      return { fallback: false, cause: code, why: "the local endpoints answered but none was usable for this request" };
+    }
+    if (code && Object.prototype.hasOwnProperty.call(SPECIFIC_NEVER, code)) {
+      return { fallback: false, cause: code, why: SPECIFIC_NEVER[code] };
+    }
+    return { fallback: false, cause: code, why: "unrecognised local result: no external attempt is spent on it" };
+  }
+  function isoOrUnknown(value) {
+    try {
+      return new Date(Number(value)).toISOString();
+    } catch {
+      return "unknown";
+    }
+  }
+  function createFallback(input) {
+    const f = (
+      /** @type {any} */
+      input || {}
+    );
+    const gateway = f.gateway;
+    if (!gateway || typeof gateway.invoke !== "function") {
+      throw new Error("model fallback: a gateway is required (the fallback wraps the gateway, it does not replace it)");
+    }
+    const onlineFactory = typeof f.onlineFactory === "function" ? f.onlineFactory : null;
+    const store = f.store || null;
+    const now = typeof f.now === "function" ? f.now : () => Date.now();
+    const probeIntervalMs = Number.isFinite(Number(f.probeIntervalMs)) && Number(f.probeIntervalMs) > 0 ? Number(f.probeIntervalMs) : DEFAULT_PROBE_INTERVAL_MS;
+    const healthProbe = typeof f.healthProbe === "function" ? f.healthProbe : null;
+    const state = { downSince: null, lastProbeAt: null, onlineCalls: 0, localCalls: 0, onlineBuilt: false };
+    let online = null;
+    function onlineOnce() {
+      if (online) return online;
+      if (!onlineFactory) return null;
+      online = onlineFactory() || null;
+      state.onlineBuilt = online !== null;
+      return online;
+    }
+    async function goOnline(call2, localTrail, cause) {
+      const provider = onlineOnce();
+      if (!provider || typeof provider.invoke !== "function") {
+        return refused(
+          "E_CLOUD_DISABLED",
+          "online fallback is on but no online provider is configured, so nothing was sent; this is not a local failure",
+          { attempts: localTrail, localStopped: cause, via: { where: "online", provider: null, model: null } }
+        );
+      }
+      state.onlineCalls += 1;
+      const result = await provider.invoke(call2);
+      const r = result || {};
+      const trail = [...localTrail, ...Array.isArray(r.attempts) ? r.attempts : []];
+      return Object.freeze({
+        ...r,
+        attempts: trail,
+        localStopped: cause,
+        via: { where: "online", provider: r.provider || provider.provider || null, model: r.servedModelId || r.model || provider.model || null }
+      });
+    }
+    async function invoke(call2) {
+      const mode = readMode(store);
+      if (mode === "local-only") {
+        state.localCalls += 1;
+        return gateway.invoke(call2);
+      }
+      if (mode === "online-only") {
+        const skipTrail = [{ kind: "local", step: "skip", state: "skipped", code: null }];
+        const result = await goOnline(call2, skipTrail, "online-only");
+        return Object.freeze({ ...result, localSkipped: "online-only" });
+      }
+      if (state.downSince !== null) {
+        const due = state.lastProbeAt === null || now() - state.lastProbeAt >= probeIntervalMs;
+        if (healthProbe && due) {
+          state.lastProbeAt = now();
+          let healthy = false;
+          try {
+            healthy = await healthProbe() === true;
+          } catch {
+            healthy = false;
+          }
+          if (healthy) state.downSince = null;
+        }
+      }
+      if (state.downSince !== null) {
+        const skipTrail = [{ kind: "local", step: "skip", state: "skipped", code: null, note: `local skipped: down since ${isoOrUnknown(state.downSince)}` }];
+        return goOnline(call2, skipTrail, "local-down");
+      }
+      state.localCalls += 1;
+      const local = await gateway.invoke(call2);
+      const verdict = classifyLocalResult(local);
+      if (!verdict.fallback) return local;
+      state.downSince = now();
+      return goOnline(call2, Array.isArray(local && local.attempts) ? local.attempts : [], verdict.cause);
+    }
+    return Object.freeze({
+      mode: () => readMode(store),
+      state: () => Object.freeze({
+        downSince: state.downSince,
+        onlineCalls: state.onlineCalls,
+        localCalls: state.localCalls,
+        onlineBuilt: state.onlineBuilt,
+        probeIntervalMs
+      }),
+      invoke
+    });
   }
   return __toCommonJS(browser_entry_exports);
 })();

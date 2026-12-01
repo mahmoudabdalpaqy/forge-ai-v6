@@ -6,3 +6,4 @@ export { createOllamaAdapter, createLmStudioAdapter, requireCapabilities } from 
 export { resolveProfile, estimateTokens, planChatRequest, checkTruncation, checkModelIdentity } from './profiles.js';
 export { STATES, CODES, ALL_CODES, stateOfCode, served, refused, unavailable, unverified, isResult } from './contract.js';
 export { explainCode, explainAttempt, EXPLANATIONS, COPY_CATEGORIES } from './explain.js';
+export { createFallback, classifyLocalResult, readMode, MODES, MODE_KEY, SECURITY_REFUSALS, LOCAL_STOPPED } from './fallback.js';

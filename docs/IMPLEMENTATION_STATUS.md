@@ -303,3 +303,30 @@ Note, dated 2026-12-01 15:39, added below the verbatim block and not inside it: 
 stale. He declined slice 8 at 15:35 (keep the online models), and a later relayed request asks for an automatic online
 fallback, which is proposed in ADR-P7-09 and `docs/P7_FALLBACK_DESIGN.md` and is not authorized yet. The reviewer's
 wording is preserved exactly as sent; this note is the correction of record.
+
+### P7 fallback design r3 close record (review, verbatim)
+
+"P7 fallback design accepted (r3, 2026-12-01), with two text fixes before slice 9a: the online transport's allowlist is a fixed provider host set rather than the configured host, and the ordered trigger rule gains its online-only step. Verified tree: commit 2454ad7, tag p7-fallback-design-r3 (parent 1a5c521), docs only; 675 tests across 91 files pass, lint no new findings, syntax 250/250, build and check:dist clean, V5 runtime gate PASS, threat gate exit 0, bundle fingerprint clean. Code and tests are byte-identical to the r1 tree. The reviewer's conflation probe was re-run on this tree and its thirteen-row output is reproduced in the note; the trigger rule is ordered, trail-aware only under the aggregate E_NO_LOCAL_MODEL, security refusals win over availability, a cancel is top-level E_CANCELLED with an empty trail, and an unrecognised code means no external attempt. R2's sticky local-down state, R3's online profile and identity, and R4's corrected notice including the free-tier data-use line are all in the note. Provenance is exact: the 15:35:31, 15:36:08, 15:43:08 and 01:38:46 messages are quoted with their full ids, and the superseded paragraph is dated. Not verified by execution, because nothing is built: every pin in section 1, the zero-external-attempt rule for each NEVER cause, the local-only inertness proof and the P4 mode clause are promises until slices 9a and 9b land, and I will mutation-check them there before anything runs near his key."
+
+## P7 slice 9a
+The fallback wrapper (ADR-P7-09): `packages/model/fallback.js`. The mode is read on every call - `local-only`,
+`fallback-online`, `online-only`, with an unset, unknown or throwing store resolving to `local-only`, the safe mode.
+`classifyLocalResult` is the ordered rule, keyed on the shapes the gateway MEASUREDLY returns: six local failures arrive as
+the aggregate `E_NO_LOCAL_MODEL` with the cause only in the attempt trail, so the rule reads the trail only under that
+aggregate, and security refusals in the trail win over availability, which is what stops a redirect, a non-loopback endpoint
+and a deny-all transport from ever spending an external call. A caller cancel is the top-level `E_CANCELLED` with an empty
+trail; a trail `E_CANCELLED` under `E_STREAM_TIMEOUT` is the adapter's own deadline and falls back, which is the trap the
+reviewer's probe exposed. Anything unrecognised spends nothing. `local-only` never calls the online factory and never reads a
+key - proven by construction, not by promise - and `online-only` skips the local attempt entirely and records the skip.
+A stopped endpoint is marked down in session memory, later calls skip it with `local skipped: down since <time>` on the
+result, a read-only health probe runs before the first call after the probe interval and returns the endpoint to service on
+success. An online answer carries `via: {where, provider, model}` and the local cause; when online fails too, both attempts
+are on one result in order and it is `unavailable`, never a plain local failure. No provider configured is `refused`
+`E_CLOUD_DISABLED` with a reason saying it is not a local failure.
+Tests: `tests/model/fallback.test.js`, 11 tests, every shape taken from the probe's measured output rather than invented.
+Mutation table 9 run, 9 killed: a cancel falling back, a trail `E_CANCELLED` read as a cancel (in its reachable form - the
+first attempt at this mutation was dead code and was rewritten rather than counted), security refusals no longer winning,
+`local-only` building the online side, a marked-down endpoint re-tried, the probe never clearing the down state, an
+unrecognised code falling back, the `via` marker dropped, and `online-only` still running the local attempt.
+Limits: no online transport yet, so every online answer in these tests comes from a stub; the gateway's own behaviour is
+unchanged; and the pins for the online path (fixed provider host set, deny-all, notice, `ONLINE_UNAVAILABLE`) are slice 9b.

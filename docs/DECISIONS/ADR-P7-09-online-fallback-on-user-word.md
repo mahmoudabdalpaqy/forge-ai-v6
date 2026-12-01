@@ -84,6 +84,13 @@ not carry them alone:
   products (the paid tier says it does not), and he is being told that separately.
 - `ONLINE_UNAVAILABLE` ships with its plain sentence and category in the same slice; the exact-coverage test in
   `tests/model/explain.test.js` makes a code without one a build failure.
+- Design review 2 (F1): the online transport's allowlist is a FIXED host set in code (`generativelanguage.googleapis.com`
+  for the free Gemini path), and the configured base URL must match it; anything else is refused before any socket opens,
+  the same shape as the local literal-loopback refusal, with its own refusal and its own deny-all test. A configured host
+  cannot be its own allowlist. Adding a host is a code change with a test and his explicit approval.
+- Design review 2 (F2): the ordered rule gains its `online-only` step - local skipped entirely, the skip recorded, exactly
+  one online attempt - with the mirror guarantee that `online-only` makes zero local attempts while `local-only` reads no key
+  and makes zero external attempts.
 - "No spend" is stated precisely: the free tier's quota can run out, and then the call fails closed - no paid retry, no key
   switch, no silent upgrade.
 
@@ -114,3 +121,13 @@ per call, never after a cancel, and always recorded with its destination.
   old unconditional sentence must name its mode or it is wrong.
 - The online path is new code that touches other people's services; it gets its own transport, its own allowlist, its
   own deny-all test, and its own review before it runs anywhere near his keys.
+
+## Implemented in slice 9a
+`packages/model/fallback.js` with `readMode`, `classifyLocalResult`, `createFallback`, and the constants the rule is built
+from (`MODES`, `SECURITY_REFUSALS`, `LOCAL_STOPPED`). The ordered rule is implemented as designed: mode first (`local-only`
+returns the gateway result untouched and never builds the online side), then the top-level cancel, then the wedged daemon,
+then the aggregate `E_NO_LOCAL_MODEL` classified from its trail with security refusals winning, then the specific codes,
+then fail-closed for anything unrecognised. The sticky local-down state, the health probe, the skip record, the `via`
+marker and the both-trails result are in. `tests/model/fallback.test.js` pins each of them against the measured shapes.
+Not yet: the online transport and its fixed host set, the notice, `ONLINE_UNAVAILABLE` with its explain entry, and the
+fallback-on corpus - all slice 9b, which may not touch his key or make a real external call.
