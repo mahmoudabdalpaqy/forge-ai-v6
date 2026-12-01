@@ -518,14 +518,10 @@ export const TOOL_RECORDS = Object.freeze([
       "kind": "string",
       "color": "string"
     },
-    "capabilities": [
-      "network"
-    ],
+    "capabilities": [],
     "egress": {
-      "needs": true,
-      "hosts": [
-        "www.w3.org"
-      ]
+      "needs": false,
+      "hosts": []
     },
     "provenance": "core/forge-tools.js registration"
   },
@@ -1620,7 +1616,6 @@ export const TOOL_RECORDS = Object.freeze([
     "egress": {
       "needs": true,
       "hosts": [
-        "example.com",
         "r.jina.ai"
       ]
     },

@@ -14,7 +14,7 @@ export const MAX_DESCRIPTION_CHARS = 240;
 export const MANIFEST_CODES = Object.freeze([
   'E_TOOL_ID_DUPLICATE', 'E_TOOL_ID_INVALID', 'E_TOOL_RISK_UNKNOWN', 'E_TOOL_RISK_LOWERED',
   'E_TOOL_CAPABILITY_UNKNOWN', 'E_TOOL_CAPABILITY_WIDENED', 'E_TOOL_EGRESS_WIDENED', 'E_TOOL_EGRESS_HOST_INVALID',
-  'E_TOOL_DESC_TOO_LONG', 'E_TOOL_ARGS_INVALID',
+  'E_TOOL_DESC_TOO_LONG', 'E_TOOL_ARGS_INVALID', 'E_TOOL_HOST_OUTSIDE_CEILING',
 ]);
 
 /** @param {string} code @param {string} reason @param {Record<string, unknown>} [extra] */
@@ -27,13 +27,56 @@ function text(value) {
   return typeof value === 'string' ? value.trim() : '';
 }
 
-/** The hosts a function actually names, taken from its own source. A tool that reaches the network says so by doing it. */
+/**
+ * The network helpers a V5 tool actually calls. A host counts only when a URL literal is an argument to one of these, so a
+ * string that merely looks like a URL (an SVG namespace, a licence link in a message) is not a request. A new helper added to
+ * tools/ has to be named here, and the guard test in tests/tool-runtime/manifest.test.js fails if a tool carries an http
+ * literal that is neither a network-call argument nor a namespace declaration.
+ */
+export const NETWORK_CALLS = Object.freeze(['fetch', 'getJson', 'getText']);
+
+/** @param {string} src @param {number} open index of the '(' that opens the argument list @returns {number} index just past its ')' */
+function closeOf(src, open) {
+  let depth = 0;
+  for (let i = open; i < src.length; i += 1) {
+    const ch = src[i];
+    if (ch === '"' || ch === "'" || ch === '`') {
+      const quote = ch;
+      i += 1;
+      while (i < src.length && src[i] !== quote) { if (src[i] === '\\') i += 1; i += 1; }
+      continue;
+    }
+    if (ch === '(') depth += 1;
+    else if (ch === ')') { depth -= 1; if (depth === 0) return i + 1; }
+  }
+  return src.length;
+}
+
+/** Every argument span of a call to one of NETWORK_CALLS, as source text. */
+export function networkCallSpans(src) {
+  const text = typeof src === 'string' ? src : '';
+  const spans = [];
+  const call = /([A-Za-z_$][A-Za-z0-9_$]*)\s*\(/g;
+  let m;
+  while ((m = call.exec(text)) !== null) {
+    if (!NETWORK_CALLS.includes(m[1])) continue;
+    const open = m.index + m[0].length - 1;
+    spans.push(text.slice(open, closeOf(text, open)));
+  }
+  return spans;
+}
+
+/** The hosts a function actually requests, taken from the arguments of its own network calls. */
 export function hostsInSource(fn) {
   const src = typeof fn === 'function' ? String(fn) : '';
   const hosts = new Set();
-  const re = /https?:\/\/([A-Za-z0-9.-]+)/g;
-  let m;
-  while ((m = re.exec(src)) !== null) hosts.add(m[1].toLowerCase());
+  // A host counts only where a string literal STARTS with the URL: the host actually contacted. A URL embedded later in the
+  // path (r.jina.ai/https://example.com) is data for that service, not a second request.
+  const re = /['"`]https?:\/\/([A-Za-z0-9.-]+)/g;
+  for (const span of networkCallSpans(src)) {
+    let m;
+    while ((m = re.exec(span)) !== null) hosts.add(m[1].toLowerCase());
+  }
   return Object.freeze([...hosts].sort());
 }
 
@@ -86,6 +129,9 @@ export function validateRecord(record) {
   const egress = r.egress && typeof r.egress === 'object' ? r.egress : { needs: false, hosts: [] };
   if (egress.needs === true && (!Array.isArray(egress.hosts) || egress.hosts.length === 0)) {
     return refusal('E_TOOL_EGRESS_HOST_INVALID', `tool ${id} says it needs the network but names no host`);
+  }
+  if (egress.needs === false && Array.isArray(egress.hosts) && egress.hosts.length > 0) {
+    return refusal('E_TOOL_EGRESS_HOST_INVALID', `tool ${id} says it needs no network but names ${egress.hosts.length} host(s); the pair is inconsistent`);
   }
   for (const h of Array.isArray(egress.hosts) ? egress.hosts : []) {
     if (typeof h !== 'string' || !/^[a-z0-9.-]+$/.test(h)) return refusal('E_TOOL_EGRESS_HOST_INVALID', `tool ${id} names host ${JSON.stringify(h)}, which is not a plain host`);
@@ -140,6 +186,17 @@ export function validateManifest(input) {
       const extra = recordHosts.filter((h) => !builtinHosts.includes(h));
       if (extra.length) {
         refused.push(refusal('E_TOOL_EGRESS_WIDENED', `tool ${id} adds host ${extra.join(', ')}, which the runtime table does not allow`));
+        continue;
+      }
+    }
+    if (!builtin) {
+      // A brand-new id has no row to be checked against, so the ceiling does the work: the fixed host set the runtime itself
+      // reaches. A manifest cannot introduce a host the app never talks to.
+      const ceiling = new Set();
+      for (const b of builtins) for (const h of (b && b.egress && Array.isArray(b.egress.hosts)) ? b.egress.hosts : []) ceiling.add(h);
+      const outside = ((record.egress && Array.isArray(record.egress.hosts)) ? record.egress.hosts : []).filter((h) => !ceiling.has(h));
+      if (outside.length) {
+        refused.push(refusal('E_TOOL_HOST_OUTSIDE_CEILING', `tool ${id} is not a runtime tool and names host ${outside.join(', ')}, which is outside the runtime's fixed host set`));
         continue;
       }
     }

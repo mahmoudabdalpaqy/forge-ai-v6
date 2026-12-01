@@ -52,6 +52,9 @@ the justification.
 - The runtime's table is authoritative. An imported manifest may only NARROW: a smaller host set, a higher risk, a subset of
   capabilities. It cannot widen a host set, cannot lower a risk below the built-in value, cannot add a capability the
   built-in does not have, and cannot introduce an unknown capability at all. Each violation is a named refusal at load.
+- A NEW imported id has no built-in row to narrow, so its hosts are checked against the fixed host set the runtime's own
+  records reach (E_TOOL_HOST_OUTSIDE_CEILING at load), and again at the fetch in 10(b). A record that says needs:false and
+  names hosts is refused as inconsistent.
 - Load-time validation also refuses duplicate ids, unknown arg types, and a description over the cap.
 - The 82 records are GENERATED from the live registry, not typed by hand, and a test asserts the generated set equals the
   live registry exactly (ids, risk, args keys). A tool added to V5 without a record fails that test.

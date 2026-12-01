@@ -388,6 +388,18 @@ sentence that is not in the tree. Slices 10(a)-(d), each with its own gate and r
   egress, files+shell), every vocabulary violation has its code, and the narrow-only rule holds in both directions.
 - No behaviour change: nothing calls these records yet, no V5 file is edited, and no tool runs in any test.
 
+### 10(a) r1 - reviewer's two required changes (tag p7-slice10a-r1)
+- Egress is derived from network CALL SITES only (`NETWORK_CALLS` = fetch, getJson, getText), and a host counts only where a
+  string literal starts with the URL. `game.sprite` (an SVG namespace URI) is now needs:false with no network capability;
+  `web.read` is r.jina.ai only (example.com was a URL embedded in the path, data for that service). Still 16 network tools.
+- A NEW imported tool id may name only a host the runtime's own records already reach (E_TOOL_HOST_OUTSIDE_CEILING); the
+  ceiling is enforced at manifest load, and 10(b) additionally refuses an unlisted host at the fetch.
+- `needs:false` with a host list is refused as inconsistent (E_TOOL_EGRESS_HOST_INVALID).
+- `tests/tool-runtime/derivation.test.js` compares all 82 records against the live definitions and a hand-written table of
+  the 16 network tools and hosts WITHOUT going through `recordFromDefinition`, and fails if a tool carries an http literal
+  outside a network call. The reviewer's probe and mutation scripts are committed under `scripts/mutations/p7-slice10a-*`
+  (probe 26/26; table 19/19 killed, including 5 added for the new guards).
+
 ### Slice 9c review close (verbatim from the reviewer, relayed by main; supersedes the r3-1 paragraph)
 
 P7 slice 9c closed. Verified tree: tarball forge-p7-slice9c-r3-3-6e37e010.tgz (the builder's commit ff85d65, tag p7-slice9c-r3-3; the archive carries no git metadata, so the commit id is the builder's claim). Rebuilt and run: 723 tests across 96 files pass, syntax 263/263, lint no new findings, build and check:dist clean, V5 runtime gate PASS, threat gate exit 0, bundle fingerprint clean. The port reads the mode through the bundle's own readMode, with anything unrecognised as local-only. local-only builds no online side and reads no key at all: a getItem trap sees zero reads, and nothing reaches the provider host. fallback-online and online-only wrap the gateway, and with no key the local result comes back with the reason and nothing is sent. An online answer draws the badge and, once per session, the notice, and counts in onlineCount; a provider failure or an over-budget refusal draws nothing, claims nothing, and is reported as model:online-failed with onlineFailures moving instead. The key reaches the adapter and the provider header and appears in no status, event, element or result. A configured window and output cap reach the adapter as measured values. The badge is offset by the notice's measured height and painted above it, so both stay readable at phone width; both elements carry role=status and aria-live=polite, and the close button carries a real label; turning the flag off removes both, so no stale online claim is left on screen. My probe of 38 checks passes against the real bundle and the real port, a 16-entry mutation table judged by the three committed port tests kills 16, and the builder's own table reproduces at 10/10. In a real browser (Chrome, two viewports, zero external requests) the badge and the notice render, the notice dismisses and stays dismissed, and the two elements do not overlap at 380px or 1280px. Limits unchanged: nothing has touched a real key or the real provider, the online path is proven against stubs and an injected fetch, and the mode is read at load, so changing it takes a reload.
