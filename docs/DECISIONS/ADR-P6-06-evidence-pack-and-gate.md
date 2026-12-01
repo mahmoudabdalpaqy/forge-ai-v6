@@ -1,5 +1,5 @@
 # ADR-P6-06: evidence pack, waiver, quality gate, app9 preservation, repeatability
-Status: DRAFT r1 - proposed (revised after the first design review)
+Status: DRAFT r2 - proposed (revised after two design reviews)
 Phase: P6 (Quality Engine)
 Supersedes: none
 
@@ -12,3 +12,10 @@ The pack carries: request and spec version, plan version, model profile, changed
 ## Consequences
 - Stale, truncated, zero-evidence, vacuous and unwaived results cannot read as pass when the gate is invoked.
 - Gate and pack are computed in-page: forgeable by hostile project code (Q9, P5 T1).
+
+## r2 additions
+- A run checks one materialised tree (run directory, cleanup owner, hash scope; node_modules and global toolchains outside the hash).
+- The waiver and promotion channel is the desktop helper approval endpoint; without a paired helper they are unavailable and the run stays unverified.
+- The gate's no-inconclusive/not-run/error clause is waived per kind by a valid waiver.
+- "Apply anyway" is the V5 instance of the waiver (reason required, recorded, tree-bound; a waiver only via the helper endpoint, else an unverified write with the reason). `forge.gate==='off'` records gate not-run.
+- User-initiated export of manifest, artifacts and hashes. One real end-to-end re-run proves repeatability.

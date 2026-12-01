@@ -1,5 +1,5 @@
 # ADR-P6-01: a closed result vocabulary with a published state table, no success by default
-Status: DRAFT r1 - proposed (revised after the first design review)
+Status: DRAFT r2 - proposed (revised after two design reviews)
 Phase: P6 (Quality Engine)
 Supersedes: none
 
@@ -13,3 +13,8 @@ Five states: pass, fail, error, not-run, inconclusive, with the meaning and gate
 - A result that is not a positive, checked pass cannot satisfy a gate.
 - Adding a state is an ADR change.
 - Q9 (in-page forgery of pack or verdict) is a stated boundary cross-referenced to P5 T1, not a tested claim.
+
+## r2 additions
+- error = the command STARTED and failed (timeout, kill, spawn failure, unattributable nonzero exit); not-run = NOTHING started (no command, policy/estop refusal, tool not installed including a missing browser, gate not invoked). The two lists no longer overlap.
+- Q8 is defended by a named test (knob defaults off; a repeat run over a flaky fixture flips the verdict); the cannot-defend set stays P5 T1, T8 and P6 Q9.
+- The widened title scan lands in the same slice that first adds tests/quality; `npm test` uses node's own quoted glob and fails on zero tests.

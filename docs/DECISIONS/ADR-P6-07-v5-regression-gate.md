@@ -1,5 +1,5 @@
 # ADR-P6-07: the V5 regression gate with a coverage floor
-Status: DRAFT r1 - proposed (revised after the first design review)
+Status: DRAFT r2 - proposed (revised after two design reviews)
 Phase: P6 (Quality Engine)
 Supersedes: none
 
@@ -12,3 +12,6 @@ Every script in script-files.txt has an entry (owner file and a `Test: "..."` ma
 ## Consequences
 - Every migration is checked against V5 automatically.
 - It proves mapped entries exist and pass, not that the inventory is complete.
+
+## r2 additions
+- P6 closes with a minimum mapped set (facade, state-write path, the twelve storage keys, app9 gate, app13 click-test, editor save path) and states the real N.

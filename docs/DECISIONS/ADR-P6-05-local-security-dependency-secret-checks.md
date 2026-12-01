@@ -1,5 +1,5 @@
 # ADR-P6-05: local offline checks, a scan entry point, two hit kinds, a fixture policy
-Status: DRAFT r1 - proposed (revised after the first design review)
+Status: DRAFT r2 - proposed (revised after two design reviews)
 Phase: P6 (Quality Engine)
 Supersedes: none
 
@@ -12,3 +12,6 @@ A new scan module exports detect-mode matching over the P2 patterns (redact beha
 ## Consequences
 - Nothing is called secure; the checks can fail a run.
 - No network is used.
+
+## r2 additions
+- The allowlist is user-owned (actor and reason). A project-declared entry may only downgrade a hit inside a fixture/test/example path, never a production path; every downgrade is listed in the pack with rule and reason.

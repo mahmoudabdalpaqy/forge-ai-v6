@@ -1,5 +1,5 @@
 # ADR-P6-03: project-type rule and a rule-based Test Plan that lists gaps
-Status: DRAFT r1 - proposed (revised after the first design review)
+Status: DRAFT r2 - proposed (revised after two design reviews)
 Phase: P6 (Quality Engine)
 Supersedes: none
 
@@ -12,3 +12,6 @@ A pure project-type rule over detect's output and manifests (web-app, node-libra
 ## Consequences
 - Misdetection cannot become a pass (Q12).
 - The rule table is policy data and testable; it says nothing about test quality.
+
+## r2 additions
+- A `no-command-detected` gap can be waived (valid waiver) but never becomes pass.

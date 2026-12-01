@@ -1,5 +1,5 @@
 # ADR-P6-04: browser adapter, Node-harness scope, helper-side requirement
-Status: DRAFT r1 - proposed (revised after the first design review)
+Status: DRAFT r2 - proposed (revised after two design reviews)
 Phase: P6 (Quality Engine)
 Supersedes: none
 
@@ -12,3 +12,6 @@ An adapter interface (open, act, assert, capture) with an honest stub. The real 
 ## Consequences
 - The in-app adapter has no real browser path until the helper contract is extended; the close wording says so.
 - Windows deferred (the user's own message of 2026-12-01 07:49:27).
+
+## r2 additions
+- A missing browser is `not-run` (tool not installed), stated once.

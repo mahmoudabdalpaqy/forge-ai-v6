@@ -1,5 +1,5 @@
 # ADR-P6-02: own command resolver, pure adapters, injected runner, parser honesty
-Status: DRAFT r1 - proposed (revised after the first design review)
+Status: DRAFT r2 - proposed (revised after two design reviews)
 Phase: P6 (Quality Engine)
 Supersedes: none
 
@@ -12,3 +12,7 @@ P6 gets its own resolver (detect.js is not edited): every candidate per command 
 ## Consequences
 - The resolver regression test (both file orders) fails on detect.js output.
 - No quality code can execute outside `Forge.helper.run`; the P5 gates apply only when enabled, and the pack records whether they were.
+
+## r2 additions
+- A convention command becomes usable evidence only by PROMOTION: the user confirms it once through the desktop helper approval endpoint; it is recorded as declared with actor, reason and manifest evidence, tree-bound and expiring. Without a paired helper a non-Node project stays incomplete. Stated in the close wording.
+- A run checks ONE materialised tree; the adapter refuses a cwd outside it and each CheckSpec records resolved root and cwd (Q4).

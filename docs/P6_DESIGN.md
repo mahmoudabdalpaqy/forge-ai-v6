@@ -1,7 +1,7 @@
-# P6 - Quality Engine: design (DRAFT r1, no code)
+# P6 - Quality Engine: design (DRAFT r2, no code)
 
-Status: DRAFT for review, revised after the first design review (tag p6-design -> p6-design-r1; 15 required changes
-applied, each reproduced against the tree first). Nothing here is implemented. P5 is closed (tag p5-closed); no P6 code
+Status: DRAFT for review, revised after two design reviews (p6-design -> r1: 15 changes; r1 -> r2: 9 text-level changes plus the
+builder's product decision on convention commands). Nothing here is implemented. P5 is closed (tag p5-closed); no P6 code
 is merged before this design and its ADRs are accepted. The product-scope decisions below are the builder's calls under
 the main agent's instruction to keep moving through the phases; they are not the user's own words.
 
@@ -53,15 +53,28 @@ Scope from the V6 spec (P6, "Quality Engine"; phase exit: "every Run's result is
 - Secret checks exist only as redaction before indexing.
 - No machine check that a V5 function survives a migration.
 
+## What a run checks: one materialised tree (new in r2)
+A P6 run checks a MATERIALISED TREE: the project file map written to a run directory (default
+`<workspace>/.forge/runs/<run-id>/tree/`, or a user-chosen directory the user names), by a helper-run step so P5's
+path rules apply. V5's `app9.js` gate checks the in-page file map in memory; that stays V5's own subject and enters the
+pack only as its `static-gate` result. The materialised tree is the ONE subject: the tree hash, every CheckSpec's
+resolved root and cwd, every command, the secret scan's read path and the browser artifacts' served directory all refer to
+it. The tree hash covers the files in the tree and the files the run read; `node_modules`, a package manager cache and
+global toolchains live OUTSIDE the hash and are recorded by version only (a stated limit: a change there is not a tree
+change). Cleanup: the run directory under `.forge/runs/` is removed by the run's own close step on pass, fail or
+incomplete unless the user keeps it; a directory the user chose is never deleted by P6; a crash leaves the directory and
+the next start lists it for removal. Q4 defence: the CheckSpec records the resolved root and cwd, the adapter REFUSES a
+cwd outside the tree, and the hash covers read files.
+
 ## The result states (published; the vocabulary is closed - adding one is an ADR change)
 | state | meaning | gate effect |
 | --- | --- | --- |
 | pass | the command ran to completion, exit code and parsed counts agree, at least one test/check executed, none failed | satisfies the kind (subject to the other gate rules) |
 | fail | the command ran and reported failures, or the parsed counts show failures | blocks the kind |
-| error | the check could not run to a judgment because of an execution error: refused by policy/estop, tool missing, timeout, killed, spawn failure | blocks the kind; the pack records the cause (policy-refused and tool-missing are recorded as `not-run` with the cause, see below) |
-| not-run | nothing was attempted: no command detected (a Test Plan gap), refused before start (policy/estop/E_POLICY_NO_BOUNDARY), tool not installed, or the gate itself was not invoked | blocks a required kind; pack records the reason |
+| error | the command STARTED and the execution failed: timeout, kill, spawn failure, or a nonzero exit the parser cannot attribute | blocks the kind; the pack records the cause |
+| not-run | NOTHING started: no command detected (a Test Plan gap), policy/estop refusal (E_POLICY_NO_BOUNDARY), tool not installed (including a missing browser), or the gate not invoked | blocks a required kind unless it has a valid waiver; pack records the reason |
 | inconclusive | something ran but the result cannot be trusted as a pass: unparseable output, exit/parse disagreement (Q14), zero tests executed (Q1), all tests skipped (Q2), output truncated so the verdict is not whole (Q5), missing artifact | blocks a required kind; never reads as pass |
-Timeout and kill are `error`. Truncation is `inconclusive` unless the verdict lines survive in the kept head/tail AND exit
+Timeout and kill are `error` (the command started). A missing browser is `not-run`, stated once here. Truncation is `inconclusive` unless the verdict lines survive in the kept head/tail AND exit
 code and counts agree. Warnings (slice 5 static risk patterns, lint warnings) are FINDINGS attached to a result, never a
 state: there is no `pass-with-warnings`.
 
@@ -79,7 +92,8 @@ Each defended row names its test with the fixed `Test: "..."` marker; undefended
   of `tests/browser/brains-ui.playwright.mjs` is this threat and is not inherited.
 - Q7 convention guess: a command guessed from a manifest convention fails or passes for reasons unrelated to the
   project's real checks.
-- Q8 flaky pass: policy knob, default OFF (stated: no flake detection in the default path).
+- Q8 flaky pass: policy knob `repeatRuns`, default OFF (stated: no flake detection in the default path). Named test: the
+  knob defaults to off, and with it on a repeat run over a flaky fixture flips the verdict to `inconclusive`.
 - Q9 forged evidence: page code, or hostile project code running in the page, can write a passing result, edit a saved
   pack, OR make the gate return pass: the VERDICT is forgeable, not only the pack. CANNOT DEFEND in-page; its own row,
   cross-referenced to P5 T1 (same actor, different asset). The pack hash is computed by the same code, so it is
@@ -102,7 +116,7 @@ Pure data and validators, no I/O: the state table above, CheckSpec / CheckResult
 free-text downgrade (`doc line`) with an EXPLICIT cannot-defend id set, in code, one reason per row (T1, T8 for P5; Q9 and the
 fixed ids for P6); a row is undefended only if its id is in that set AND the doc row carries the reason, and the test fails if
 an id is in the set without a doc row or vice versa. Widen the title scan beyond `tests/architecture` to every test directory
-`npm test` runs, and make `npm test` auto-discover test directories (glob), with a probe that a new directory runs.
+`npm test` runs, and make `npm test` auto-discover test directories with node's own glob, QUOTED (`node --test "tests/**/*.test.js"`; an unquoted glob reaches node literally on cmd.exe, and a glob that matches nothing is itself a zero-evidence run, so the script fails on zero tests), with a probe that a new directory runs. The widened title scan lands in the SAME slice that first adds `tests/quality` (this slice), never later.
 
 ### Slice 2 - resolver and check adapters per toolchain (ADR-P6-02)
 **Resolver (P6's own, not detect.js):** keeps EVERY candidate per command name; `source` is split into
@@ -120,7 +134,11 @@ Parser honesty per toolchain:
   UNVERIFIED-AGAINST-REAL-TOOL (parser written from documented output only, labelled so in the code and the pack): pytest
   (not installed here; becomes verified only if pytest is installed and its version recorded), cargo, mvn, dotnet, javac.
 - A `convention` command passes or fails like any other but the pack marks it `convention` and it can never be the sole
-  evidence for a required kind (Q7; the builder's answer, confirmed by the main agent).
+  evidence for a required kind (Q7). Consequence stated openly: a Go, Python, C/C++ or dotnet project has no declared
+  command, so it stays `incomplete` until its commands are PROMOTED. Promotion (the product decision recorded below): the
+  user confirms a convention command once, through the same helper approval channel as a waiver; it is then recorded as
+  `declared` with actor, reason and the manifest evidence path, bound to the tree hash and an expiry like a waiver, and
+  listed in the pack. Without a paired helper there is no promotion channel and the project stays `incomplete`.
 
 ### Slice 3 - project type and Test Plan (ADR-P6-03)
 **Project type is a new rule** (not a detect.js field): a pure function over detect's languages/frameworks/commands and
@@ -150,9 +168,10 @@ records its result as an artifact; the V5 behaviour stays and is in the regressi
   kinds: a SECRET-FILE hit (discovery's secretNames/secretPatterns/secretDirs/secretExtensions say this file should not be
   in the project or the pack) and a CONTENT hit (a pattern match inside a readable file). Discovery SKIPS secret files for
   indexing, so the scan has its own read path that lists those files by name and, for content, reads them under the same
-  containment rules and size cap, but only to detect, never to retain. Fixture policy: files under test/fixture/example
-  paths, and values on an explicit allowlist the project declares in a recorded file, downgrade to `warn` findings with the
-  reason shown; they do not fail the check. Anything else fails. Values never reach logs, the pack or errors.
+  containment rules and size cap, but only to detect, never to retain. Fixture policy: the allowlist is USER-OWNED (recorded with actor and reason, through
+  the helper approval endpoint). A project-declared entry may only downgrade a hit that sits inside a fixture/test/example
+  path, never a production path (`src/` etc.); a downgraded hit becomes a `warn` finding and EVERY downgrade is listed in
+  the pack with its rule and reason. Anything else fails. Values never reach logs, the pack or errors.
 - **Dependency hygiene, offline:** lockfile present and consistent with the manifest, no unpinned git/http dependency, no
   wildcard version; comparison with a user-supplied local advisory file only if provided. Without one the report says "no
   advisory database available" and makes no vulnerability claim; `npm audit` style lookups are not run.
@@ -171,20 +190,27 @@ completed pack dropped first; a pack for an open run is never dropped); a repo-l
 `docs/TEST_EVIDENCE/P6/` (owned by this phase, written by scripts, never by the page). Captured output and artifacts go
 through the P2 redaction patterns BEFORE persistence; the redaction version is recorded; secrets cannot reach the pack by
 the scan's own path.
-**Waiver:** only a user action through the same rule as P5 approvals (a channel page code cannot drive: the user's
-confirmation, not an agent- or page-writable field), bound to one check id AND the tree hash AND an expiry, with reason
+**Waiver:** only a user action through the desktop helper's APPROVAL ENDPOINT, the one channel P5 names for approvals and
+the only one page code cannot drive. Without a paired helper a waiver (and a promotion) is UNAVAILABLE and the run stays
+`unverified`; no in-page confirmation counts, because any in-page confirmation can be synthesised by the same page code
+that Q9 says cannot be defended against. A waiver is bound to one check id AND the tree hash AND an expiry, with reason
 and actor recorded in the pack and reflected in the run label. A waiver written by the agent that failed the check, or
 bound to a different tree, or expired, makes the gate fail. A waiver changes a kind from blocking to waived; it never
-turns a result into `pass`.
+turns a result into `pass`. Q10 is therefore defended only when a helper is paired; when it is not, the defence is
+"no waiver is accepted", not a page confirmation.
 **Gate `qualityGate(plan, pack, tree)`:** `pass` only when every REQUIRED kind (and at least one required kind exists, Q12)
 has `pass` or a valid waiver, the pack tree hash equals the current tree hash (Q3), no required result is
-inconclusive / not-run / error, no required kind rests on `convention` evidence alone (Q7), and the pack says
+inconclusive / not-run / error UNLESS that kind has a valid waiver (a `no-command-detected` gap is the typical case), no required kind rests on `convention` evidence alone (Q7), and the pack says
 `gate: ran`. Otherwise `fail` or `incomplete` with reasons. A P3 task or run is labelled `verified` only on gate pass;
 a run that completes without a verdict is labelled `unverified` (Q13), including V5's gate-off path. V5's `app9.js`
 gate is PRESERVED unchanged and its outcome becomes one input (a `static-gate` result) to the pack when the V6 path runs;
-`forge.gate==='off'` and "Apply anyway" keep working for V5 but each writes an `unverified` record with a reason prompt.
+V5 behaviour is kept and given one rule each. "Apply anyway" becomes the V5 instance of the waiver: a reason is REQUIRED (not dismissible into a silent apply), recorded, and bound to the tree hash; it counts as a waiver only when confirmed through the helper approval endpoint, otherwise the patch is still applied as V5 does but is recorded as an `unverified` write with the reason. `forge.gate==='off'` keeps working and records `gate: not-run(forge.gate off)`, which labels the run unverified (Q13); no prompt is added.
+**Export:** a user-initiated export of the manifest, artifacts and hashes (V6 section 20's Quality & Delivery screen); the
+page never exports on its own.
 **Repeatability:** the pack records command line, cwd, environment allowlist and tool versions; a test runs the same tree
-and environment twice against recorded runners and requires the same verdict and the same output hashes; nondeterminism
+and environment twice against recorded runners and requires the same verdict and the same output hashes, AND one real end-to-end re-run: the same `node --test` fixture executed twice on
+the same materialised tree through the real runner gives the same verdict (so "repeatable" is proven beyond the gate's
+determinism over fixed input); nondeterminism
 sources the pack cannot remove (time, parallel ordering) are listed. Ownership: `docs/TEST_STRATEGY.md` is written in
 slice 1 and owned by P6 (what each gate proves and does not); the repo-level packs live in `docs/TEST_EVIDENCE/P6/`.
 
@@ -194,7 +220,7 @@ test marker or an explicit `unmapped: <owner, reason>`), EVERY global group in `
 listed unmapped with an owner, and the gate FAILS on a missing entry, not only a broken one. The marker resolver is
 defined: `Test: "<exact substring of a real test title>"`, matched against titles from every test directory npm test
 runs (the slice-1 widened scan). A V5 script or global missing from a built runtime fails; a removed characterization test
-fails. The count of unmapped entries is printed and capped in a committed baseline that can only shrink. app9's gate
+fails. The count of unmapped entries is printed and capped in a committed baseline that can only shrink, AND P6 must close with a minimum MAPPED set (the compatibility-critical surface): the facade, the state-write path, the twelve storage keys, app9's gate, app13's click-test and the editor save path. The close wording states the real N. app9's gate
 and app13's click-test automation are named entries. It runs inside `npm test`, so it runs after every migration. It
 proves mapped entries exist and pass; it does not claim the inventory is complete, and V5_FEATURE_INVENTORY.md stays
 marked a first pass.
@@ -211,8 +237,7 @@ toolchains on the builder (node, npm, go, python unittest, make/gcc/cmake; other
 Plan with a project-type rule that lists its gaps, a browser adapter proven in a Node-side harness with headless Chrome on
 Linux (the in-app adapter has no real browser path until the helper contract is extended), offline secret and
 dependency-hygiene checks, an evidence pack and a gate that, when invoked, refuses zero-evidence, stale, truncated, vacuous
-and unwaived results as pass, and a V5 regression manifest covering <N entries mapped of 49 scripts> with the rest listed
-as unmapped. The gate and the pack are computed in-page and hostile project code can forge both (Q9 / P5 T1); the evidence
+and unwaived results as pass, and a V5 regression manifest covering <real N> of the 49 scripts (at minimum the facade, state-write path, twelve storage keys, app9 gate, app13 click-test and editor save path) with the rest listed as unmapped. Non-Node projects stay incomplete until the user promotes their convention commands through a paired helper. The gate and the pack are computed in-page and hostile project code can forge both (Q9 / P5 T1); the evidence
 is tamper-evident for accidents only; P6 does not make a hostile project's run trustworthy, it makes a cooperative run's
 result inspectable. No vulnerability database, no flake detection in the default path, not a security audit. Windows and
 unverified toolchains untested."
@@ -236,6 +261,6 @@ checks, scan entry point, hit kinds, fixture policy. ADR-P6-06 pack schema + sto
 preservation + repeatability. ADR-P6-07 V5 regression manifest with coverage floor.
 
 ## Answers recorded from the main agent (builder's scope calls, not the user's words)
-Convention commands are weaker evidence, never the sole evidence for a required kind. The required-checks table ships
+Convention commands are weaker evidence, never the sole evidence for a required kind, unless the user promotes one (confirm once, recorded as declared with actor, reason and manifest evidence, tree-bound and expiring, like a waiver). The required-checks table ships
 conservative defaults and changes only through a recorded waiver with reason and actor. Repeat-run flake detection is a
 documented knob, default off.
