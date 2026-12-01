@@ -1,95 +1,111 @@
-# P7 slice 10 - the tool runtime at scale (design for review, r1)
+# P7 slice 10 - the tool runtime at scale (design for review, r2)
 
-Status: DRAFT r1, for review before any code. Nothing here is built yet.
+Status: DRAFT r2, for review before any code. Nothing here is built yet.
 Goal: the app can hold 200 or more tools without the model's context, the permission model or the UI collapsing, and with
-no V5 file edited. The user's words (2026-12-01 16:17, wamid...M0VCMDc1QjQyM0EwRTJGQUY1RjJERQA=): "خلى فيه امكانية اضافه
-ادوات كتيره زى ما كنا عايزين 200 اداة او اكتر" - make it possible to add many tools, 200 or more.
+no V5 file edited.
 
-## 1. What exists today, measured, not assumed
+Requirement, cited by its resolvable id: user message `wamid.HBgMMjAxMTMxNTc5NDYzFQIAEhgWM0VCMDc1QjQyM0EwRTJGQUY1RjJERQA=`
+(2026-12-01 16:17:16, +201131579463): "خلى فيه امكانية اضافه ادوات كتيره زى ما كنا عايزين 200 اداة او اكتر" - make it
+possible to add many tools, 200 or more. That number is his target, not a measured requirement, and nothing in the V6 spec
+names a tool count.
+
+## 1. What exists today, measured
 - `core/forge-tools.js` (V5, untouched): `register(def)` with id, args, desc, risk; kill switches, health, groups,
-  `describe()`, rule-based `select(text, {max})`. The registry is an id-keyed object plus an order array; I found no cap.
+  `describe()`, and rule-based `select(text, {max})` which is lexical retrieval already. The registry is an id-keyed object
+  plus an order array. No cap exists.
 - 82 tools are registered in the desktop preview build, 16 of which reach the internet (web.read, wiki.*, hn.top,
   stack.search, images.search, crossref.search, pypi/npm.info, github.*, weather.now, currency.rates, wandbox.run).
+- Description budget, measured by the reviewer: 82 descriptions are 5,979 characters, about 1,661 tokens, roughly 20 tokens
+  per tool. 200 tools at that rate is about 4,051 tokens; 12 retrieved tools is about 243 tokens. So the earlier draft's
+  "8-12k tokens" was wrong in the safe direction, and the real numbers change the design: a full 200-tool dump is not an
+  automatic budget failure for every profile, but it is already 1.3x the conservative 3,072-token online budget, and it
+  grows with the conversation. Retrieval is still the design, for a smaller reason than the draft claimed.
 - The tool record has no egress field: a tool that calls fetch is a raw egress site the P5 census records per file, not a
   per-tool decision.
-- `core/forge-broker.js` (P4, flag `forge.broker.enforce`, off by default) puts one decision in front of `Forge.tools.run`,
-  on a risk -> permission map, fail-closed.
-- The model path now has modes (ADR-P7-09). `local-only` today means "no MODEL egress"; a tool that ships code to
-  wandbox.run is still egress, so the mode as written does not mean what its name says.
+- `core/forge-broker.js` (P4, flag `forge.broker.enforce`, OFF by default and passing straight through when off) puts one
+  decision in front of `Forge.tools.run` on a risk -> permission map.
 
-## 2. The spec's own rule (grounding)
-The V6 spec says, in the local-only rule: any network connection from the app or from the EXECUTION TOOLS must be blocked
-by default. That settles the question this design would otherwise have to ask the user: tool egress is denied by default,
-per tool, and a tool that needs the network says so in its record and is enabled only by an explicit per-tool decision.
+## 2. Why tool egress is denied by default
+The draft leaned on a sentence it attributed to the V6 spec. That sentence is not in the tree, so the design does not rest
+on it. The default-deny is justified by two things that are in the record instead:
+- The user's own instruction of 2026-12-01 01:38 (`wamid.HBgMMjAxMTMxNTc5NDYzFQIAEhggQUNENkVGODFFQTRBRDE1MEE5OUUwREI3MjlDREEyMDEA`):
+  no paid API, no cloud model, no cloud fallback, and the app keeps working with no external attempt.
+- Our own local-only proof: the model path proves zero external attempts. A tool that ships code to wandbox.run under a
+  mode called `local-only` makes that proof false for the app as a whole, which is a defect regardless of what any spec
+  sentence says.
+If the reviewer wants the spec doc itself in the tree for slice 10, say so and I will add it; until then this section is
+the justification.
 
 ## 3. Design
 ### 3.1 A declarative tool record, with the runtime's table authoritative
-- Every tool carries a record: `id`, `args` schema, `risk` (read/write/run), `capability` (what it needs: files, shell,
-  network, browser), `egress: {needs: boolean, hosts: string[]}`, `description` (bounded), `group`, `tier`
-  (built-in / imported), and a `provenance` string.
-- The runtime's own table is authoritative. An imported manifest may only NARROW what the runtime allows: it can set a
-  smaller egress host set, never a larger one; it can raise risk, never lower it; it cannot add a host outside the fixed
-  set. A manifest that tries to widen is refused at load with a named code, and the refusal is on the record.
-- Load-time validation: duplicate ids refused, unknown args types refused, a description over the cap refused, an egress
-  record with a host outside the fixed set refused.
+- Record: `id`, `args` schema, `risk` (read/write/run), `capability` (files / shell / network / browser), `egress`
+  `{needs: boolean, hosts: string[]}`, `description` (bounded), `group`, `tier` (built-in / imported), `provenance`.
+- The runtime's table is authoritative. An imported manifest may only NARROW: a smaller host set, a higher risk, a subset of
+  capabilities. It cannot widen a host set, cannot lower a risk below the built-in value, cannot add a capability the
+  built-in does not have, and cannot introduce an unknown capability at all. Each violation is a named refusal at load.
+- Load-time validation also refuses duplicate ids, unknown arg types, and a description over the cap.
+- The 82 records are GENERATED from the live registry, not typed by hand, and a test asserts the generated set equals the
+  live registry exactly (ids, risk, args keys). A tool added to V5 without a record fails that test.
 
-### 3.2 Egress, per tool, per mode
-- `local-only` blocks tool egress as well as model egress. That is the spec's rule and it closes today's gap where
-  wandbox.run ships code out under a mode called local-only.
-- `fallback-online` and `online-only` do not open tool egress by themselves. Tool egress is a separate per-tool switch with
-  its own fixed host set, and the tool record is what names the hosts. A tool with `egress.needs` and no enabled switch is
-  refused with `E_TOOL_EGRESS_DENIED`, before its implementation runs.
-- A model being online never implies a tool may go online: the two decisions stay separate, because they leak different
-  things (the conversation vs the user's code and files).
+### 3.2 Egress is enforced where the fetch happens
+- The denial lives in the run path itself and is ALWAYS on, independent of `forge.broker.enforce`. The broker adds approval
+  on top; it is not the thing that denies.
+- A tool does not get the page's `fetch`. It gets a wrapped fetch that knows the tool's record: a host outside the record's
+  set is refused with `E_TOOL_EGRESS_DENIED` before the socket, and in `local-only` mode every host is refused, because
+  that mode means no network, tools included.
+- The census records the host actually contacted per tool call, not just the per-file site, so "which tool talked to what"
+  is in the evidence rather than inferred.
+- A model being online never opens tool egress: the two decisions stay separate, because they leak different things.
 
 ### 3.3 A tool failure is never a model stop
-- A denied-egress tool, a missing helper, a tool that throws: each is a TOOL result with its own code. It must never
-  surface as `E_NO_LOCAL_MODEL` or any model code, and never cause a fallback to the online model. Pinned by a test that
-  runs the fallback classifier over a tool failure and asserts it does not fall back.
+- A denied-egress tool, a missing helper, a tool that throws: each is a TOOL result with its own code. Tested against the
+  REAL fallback classifier with the REAL tool-failure shape, asserting it does not fall back.
+- Also pinned: a tool failure inside a turn that was served online must not bump `onlineFailures` and must not emit
+  `model:online-failed` - those belong to the model path, not to tools.
 
-### 3.4 Retrieval instead of a full dump
-- `describe()` currently renders every enabled tool. At 200 tools that is roughly 8-12k tokens of tool list on every call,
-  which exceeds even a generous online budget and is hopeless on the conservative local profile.
-- Retrieval stays lexical and local: the existing `select(text, {max})` ranking, extended with a token budget, so the
-  described subset fits the profile. Top-k (default 12, configurable) and a hard cap on described characters.
-- No embedding retriever that calls a provider in this slice. If one is ever wanted, it is egress and gets the fixed-host
-  treatment, not a quiet exception.
+### 3.4 Retrieval and the budget
+- The described subset is `min(12, what the budget allows)`. The budget comes from the SAME resolved profile the request is
+  planned against (`forge.model.onlineWindow` / `onlineMaxOutput` for the online path, the local profile for local), minus
+  the system prompt and the conversation so far.
+- Whole descriptions are dropped by rank until the subset fits. Never truncate mid-description: a half-sentence description
+  is worse than a missing tool.
+- `describe()` RECORDS the subset it actually sent, so the "what was sent" view reads the record rather than recomputing it
+  (a recomputation can drift from what the model saw).
+- Retrieval stays lexical and local: the existing ranking, no embedding retriever calling a provider. If one is ever
+  wanted, it is egress and gets the fixed-host treatment.
 
 ### 3.5 Descriptions are untrusted text
-- A tool description is data written by whoever wrote the tool, not an instruction. It is never promoted to a system
-  message or a systemInstruction; it goes into a delimited block with a per-description length cap and the block says what
-  it is.
-- This matters more at 200 tools, where an imported manifest is the easy way in.
+- A description is data written by whoever wrote the tool. It is never promoted to a system message or systemInstruction;
+  it goes in a delimited block with a per-description length cap, and the block says what it is.
+- The rendered line carries an egress marker (a small "net" tag) whenever the tool has `egress.needs`, so a description
+  that says "reads a page" cannot quietly sit next to one that says "runs your code locally".
 
 ### 3.6 UI
-- The tool panel shows, per tool: tier, risk, egress (and hosts when it has any), enabled state, and the count of enabled
-  tools against the total. A second view shows exactly which descriptions were sent on the last call, so "what the model
-  saw" is inspectable.
+- Per tool: tier, risk, capability, egress and hosts, enabled state. Header: enabled count against total.
+- A "what was sent" view reads the describe() record: exactly which descriptions went out on the last call, and which were
+  dropped for budget.
+- File-reading tools are marked as feeding the conversation, because that is what makes the notice's "contents and paths of
+  files this task has read" sentence true.
 
 ## 4. Slices, each with its own gate and review
-- 10(a) Manifest and validation: the record shape, load-time validation, the narrow-only rule, the runtime table as the
-  authority. No behaviour change for existing tools: 82 records derived from the current registry, validated, and a test
-  that the derived set matches the live registry exactly.
-- 10(b) Egress per tool per mode: the per-tool switch, the fixed host set, `E_TOOL_EGRESS_DENIED`, local-only blocking tool
-  egress, and the census gaining a per-tool egress row instead of only per-file sites.
-- 10(c) Retrieval and budget: lexical top-k with a token budget, the described-subset record, the tests that 200 synthetic
-  tools stay inside the budget, and the model's prompt measured against the profile.
-- 10(d) UI and the "what was sent" view.
-- Cross-cutting test from the start: a tool failure never classifies as a model stop (3.3), because that is the one place
-  where the two new subsystems can hurt each other.
+- 10(a) Manifest and validation: record shape, generated 82, equality test, narrow-only rule, named refusals.
+- 10(b) Egress enforcement: the wrapped fetch, always-on denial, local-only blocking all tool egress, the census gaining a
+  per-tool-call host row.
+- 10(c) Retrieval and budget: min(12, budget), whole-description dropping, the describe() record, 200 synthetic tools inside
+  the budget.
+- 10(d) UI and the "what was sent" view, egress markers.
+- Cross-cutting from the start: 3.3, the tool-failure classification tests, because that is where the two subsystems can
+  hurt each other.
 
 ## 5. Not claimed
-- That 200 tools are all useful, or that any particular one works against its real service. The count is the user's target,
-  not a measured requirement.
-- That the registry's current health checks are meaningful at 200 tools: health per tool is a separate question, and 10(a)
-  will say what it can and cannot verify.
-- Any change to V5 files: the design is additive, and if a V5 edit ever turns out to be unavoidable it is named and
-  justified before it is made.
+- That 200 tools are all useful, or that any one works against its real service. The count is his target.
+- That per-tool health is meaningful at 200 tools: 10(a) says what it can and cannot verify.
+- Any V5 edit. If one ever turns out to be unavoidable, it is named and justified before it is made.
 
-## 6. Open questions for the reviewer
-1. Should the per-tool egress switch live in the broker (one decision point) or beside the registry (per-tool record)? The
-   design above puts the record beside the registry and the DECISION in the broker, so there is still one decision point.
-2. Is top-k 12 the right default, or should it be the smaller of 12 and what the profile's budget allows after the system
-   prompt? The design says the second, with 12 as the ceiling.
-3. The spec's local-only wording covers "execution tools". Does it also cover a tool that only reads a local file? The
-   design reads it as network only, and says so.
+## 6. The three open questions, answered per the review
+1. Where the denial lives: in the run path, always on, independent of `forge.broker.enforce`; the broker adds approval on
+   top. (Section 3.2.)
+2. Top-k: `min(12, budget allows)`, budget from the same resolved profile as the request, subtract system prompt and
+   conversation, drop whole descriptions by rank, never truncate, record the dropped ones. (Section 3.4.)
+3. Does "local-only" cover local file reads: no. Local-only means network. File-reading tools are marked in the panel as
+   feeding the conversation, which is what the notice already claims. (Section 3.6.)

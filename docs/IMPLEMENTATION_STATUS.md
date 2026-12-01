@@ -351,14 +351,17 @@ P7 slice 9b closed. Verified tree: tarball forge-p7-slice9b-r1-full-2bfc6dc9.tgz
   spy), and an unknown mode through the real readMode. tests/model/port-modes.test.js adds the window and P4 pin clauses.
 - The reviewer's probes and mutation scripts are committed under scripts/mutations/ so the counts can be re-run.
 
-## P7 slice 10 design (DRAFT r1, for review - nothing built)
-`docs/SLICE10_TOOL_RUNTIME_DESIGN.md`: a declarative per-tool record (risk, capability, egress with a fixed host set,
-bounded description, tier, provenance), the runtime table authoritative with imported manifests allowed to narrow only, tool
-egress denied by default in local-only (the V6 spec's own rule for execution tools) and never opened by the model being
-online, tool failures that can never classify as a model stop, lexical local retrieval with a token budget instead of a
-full description dump, descriptions treated as untrusted data and never promoted to a system instruction, and a UI that
-shows tier/risk/egress/enabled counts plus the descriptions actually sent. Slices 10(a)-(d), each with its own gate and
-review.
+## P7 slice 10 design (DRAFT r2, for review - nothing built)
+`docs/SLICE10_TOOL_RUNTIME_DESIGN.md`: a declarative per-tool record (risk, capability, egress with a host set, bounded
+description, tier, provenance); the runtime table authoritative, with imported manifests allowed to narrow only and a
+refusal for an unknown capability or a risk lowered below the built-in; egress enforced where the fetch happens, always on
+and independent of the broker flag, with local-only blocking tool egress too; tool failures that can never classify as a
+model stop, nor bump the online counters; `min(12, budget)` retrieval that drops whole descriptions by rank and records the
+subset actually sent; descriptions as untrusted delimited data, never a system instruction; and a UI with tier/risk/egress
+markers plus the "what was sent" view. r2 corrects the token arithmetic from measurement (82 descriptions = 5,979 chars,
+~1,661 tokens, ~20/tool; 200 tools ~4,051 tokens; 12 retrieved ~243 tokens), cites the user's 200+ requirement by its real
+message id, and justifies default-deny from the user's own instruction plus our local-only proof rather than from a spec
+sentence that is not in the tree. Slices 10(a)-(d), each with its own gate and review.
 
 ## P7 slice 9c part 1 - the port chooses the modes (tag p7-slice9c-part1)
 - `core/forge-model-port.js` reads `forge.model.mode` through the bundle's own `readMode` (anything unrecognised is

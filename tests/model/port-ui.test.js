@@ -100,3 +100,34 @@ test('port ui: with no document at all (a worker or a test), the port still answ
   assert.equal(r.state, 'served');
   assert.ok(events.some((e) => e.name === 'model:served-online'));
 });
+
+test('port ui: the badge sits above the notice, and the notice carries a labelled close button', async () => {
+  const { Forge, document: doc } = load({ 'forge.model.enforce': 'on', 'forge.model.mode': 'fallback-online', 'forge.model.onlineKey': KEY });
+  await Forge.modelInvoke({ intent: 'do the thing' });
+  const badge = doc.body.children.find((c) => c.id === 'forge-model-badge');
+  const notice = doc.body.children.find((c) => c.id === 'forge-model-notice');
+  assert.equal(badge.style.bottom, '96px', 'the badge moves up while the notice is showing');
+  assert.equal(badge.attrs.role, 'status');
+  assert.equal(badge.attrs['aria-live'], 'polite');
+  assert.equal(notice.attrs.role, 'status');
+  const close = notice.children.find((c) => c.attrs['data-forge-model-notice-close'] === '1');
+  assert.ok(close, 'the close button exists');
+  assert.equal(close.attrs['aria-label'], 'Dismiss the online-fallback notice', 'the button has a real label, not just a glyph');
+
+  // Dismissing puts the badge back at the bottom and leaves it alone after that.
+  close.onclick();
+  assert.equal(doc.body.children.includes(notice), false, 'the notice is gone');
+  assert.equal(badge.style.bottom, '12px', 'and the badge returns to the bottom');
+});
+
+test('port ui: turning the flag off removes both elements, so no stale "answered online" claim is left behind', async () => {
+  const values = { 'forge.model.enforce': 'on', 'forge.model.mode': 'fallback-online', 'forge.model.onlineKey': KEY };
+  const { Forge, document: doc } = load(values);
+  await Forge.modelInvoke({ intent: 'do the thing' });
+  assert.ok(doc.body.children.some((c) => c.id === 'forge-model-badge'), 'the badge is there while the flag is on');
+  values['forge.model.enforce'] = 'off';
+  Forge.modelPort.install();
+  assert.equal(doc.body.children.length, 0, 'both elements are removed when the port is turned off');
+  assert.equal(Forge.modelPort.status().installed, false);
+  assert.equal(Forge.modelInvoke, undefined);
+});

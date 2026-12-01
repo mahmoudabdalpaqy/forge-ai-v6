@@ -46,11 +46,20 @@
     var el = d.createElement('div');
     el.id = 'forge-model-badge';
     el.setAttribute('data-forge-model-badge', '1');
-    el.style.cssText = 'position:fixed;right:12px;bottom:12px;z-index:2147483000;font:12px/1.4 system-ui,sans-serif;'
-      + 'background:#111;color:#fff;padding:4px 8px;border-radius:6px;opacity:.85;pointer-events:none;max-width:60ch';
+    el.setAttribute('role', 'status');
+    el.setAttribute('aria-live', 'polite');
+    el.style.cssText = 'position:fixed;right:12px;bottom:' + (ui.notice ? '96px' : '12px') + ';z-index:2147483000;'
+      + 'font:12px/1.4 system-ui,sans-serif;background:#111;color:#fff;padding:4px 8px;border-radius:6px;opacity:.85;'
+      + 'pointer-events:none;max-width:60ch';
     d.body.appendChild(el);
     ui.badge = el;
     return el;
+  }
+
+  /** Keep the badge clear of the notice on a narrow screen: the notice sits at the bottom, the badge above it. */
+  function restack() {
+    if (!ui.badge) return;
+    try { ui.badge.style.bottom = ui.notice ? '96px' : '12px'; } catch (e) { /* the position is cosmetic */ }
   }
 
   function noticeEl(notice) {
@@ -63,18 +72,26 @@
     var el = d.createElement('div');
     el.id = 'forge-model-notice';
     el.setAttribute('data-forge-model-notice', '1');
-    el.style.cssText = 'position:fixed;left:12px;bottom:12px;z-index:2147483000;font:12px/1.5 system-ui,sans-serif;'
+    el.setAttribute('role', 'status');
+    el.setAttribute('aria-live', 'polite');
+    el.style.cssText = 'position:fixed;left:12px;right:12px;bottom:12px;z-index:2147483000;font:12px/1.5 system-ui,sans-serif;'
       + 'background:#fffbe6;color:#111;border:1px solid #e0c96a;padding:8px 10px;border-radius:6px;max-width:52ch;white-space:pre-wrap';
     el.textContent = notice.text;
     var close = d.createElement('button');
     close.type = 'button';
-    close.textContent = 'x';
+    close.textContent = '\u00d7';
     close.setAttribute('data-forge-model-notice-close', '1');
+    close.setAttribute('aria-label', 'Dismiss the online-fallback notice');
     close.style.cssText = 'float:right;margin-left:8px;border:0;background:transparent;cursor:pointer;font:inherit';
-    close.onclick = function () { try { el.remove(); } catch (e) { el.parentNode && el.parentNode.removeChild(el); } ui.notice = null; };
+    close.onclick = function () {
+      try { el.remove(); } catch (e) { el.parentNode && el.parentNode.removeChild(el); }
+      ui.notice = null;
+      restack();
+    };
     el.appendChild(close);
     d.body.appendChild(el);
     ui.notice = el;
+    restack();
     return el;
   }
 
