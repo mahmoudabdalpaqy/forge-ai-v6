@@ -40,7 +40,7 @@ const M = [
   // ---- the presets themselves: safe-auto may only turn asks into allows inside the project, and never a deny.
   ['safe-auto turns a command into an allow', PRESET, "    if (risk === 'run') return verdict('ask', 'run', preset);", "    if (risk === 'run') return verdict('allow', 'run', preset);"],
   ['safe-auto allows a write outside the project', PRESET, "      if (resolved && !resolved.ok) return verdict('ask', 'outside-project', preset);", '      void resolved;'],
-  ['safe-auto allows anything with egress', PRESET, "    if (egressNeeds || callHosts.length) return verdict('ask', 'egress', preset);", '    void egressNeeds;'],
+  ['safe-auto allows anything that leaves the machine', PRESET, '  const leavesMachine = egressNeeds || callHosts.length > 0;', '  const leavesMachine = false;'],
   ['safe-auto allows a write that names no path', PRESET, "      if (resolved && resolved.ok) return verdict('allow', 'project-write', preset);", "      return verdict('allow', 'project-write', preset);"],
   ['ask-all allows a write it should ask about', PRESET, "  if (preset === 'ask-all') return verdict('ask', 'ask-all', preset);", "  if (preset === 'ask-all') return verdict('allow', 'ask-all', preset);"],
 
@@ -53,9 +53,10 @@ const M = [
   ['an empty path resolves to the project root', PRESET, "  if (!parts.length) return Object.freeze({ ok: false, why: 'unresolvable' });", "  if (!parts.length) return Object.freeze({ ok: true, path: '.' });"],
 
   // ---- the desktop helper: a preset never authorises it.
-  ['a helper read inside the project asks even when the preset says otherwise', PRESET, "    if (inside && risk === 'read' && preset !== 'ask-all') return verdict('allow', 'helper-read', preset);", '    void inside;'],
+  ['a helper read inside the project asks even when the preset says otherwise', PRESET, "    if (inside && risk === 'read') return verdict('allow', 'helper-read', preset);", "    if (false) return verdict('allow', 'helper-read', preset);"],
+  ['ask-all lets a helper call run on its own', PRESET, "    if (preset === 'ask-all') return verdict('ask', 'helper-asks', preset);", "    if (preset === 'ask-all') return verdict('allow', 'helper-asks', preset);"],
   ['a helper read outside the project is allowed under safe-auto too', PRESET, "    if (preset === 'full-auto') return verdict('allow', 'helper-full-auto', preset);", "    return verdict('allow', 'helper-full-auto', preset);"],
-  ['a helper write is auto-allowed under safe-auto', PRESET, "    if (inside && risk === 'read' && preset !== 'ask-all')", "    if (inside && preset !== 'ask-all')"],
+  ['safe-auto asks before a helper write inside the project, unlike the write the app makes itself', PRESET, "    if (inside && risk === 'write') return verdict('allow', 'project-write', preset);", "    if (false) return verdict('allow', 'project-write', preset);"],
   ['the helper path is never resolved, so inside and outside read the same', PRESET, '    const inside = !!(resolved && resolved.ok);', '    const inside = true;'],
   ['the helper real-path check is skipped', PRESET, '    if (call.realPath !== undefined) {', '    if (false) {'],
   ['the helper stops asking and runs on its own', PRESET, "    return verdict('ask', 'helper-asks', preset);", "    return verdict('allow', 'helper-asks', preset);"],

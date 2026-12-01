@@ -105,9 +105,9 @@ export const MESSAGES = Object.freeze({
     'preset.askAll': 'يسألني قبل أي شيء',
     'preset.safeAuto': 'يعمل وحده داخل المشروع',
     'preset.fullAuto': 'كل ما يستطيعه التطبيق',
-    'preset.what.askAll': 'كل شيء يسأل قبل أن يعمل، ما عدا قراءة ملفات المشروع.',
-    'preset.what.safeAuto': 'يعمل وحده داخل المشروع وفي قراءته، ويسأل قبل الكتابة خارجه وقبل أوامر جهازك.',
-    'preset.what.fullAuto': 'يعمل وحده في كل شيء، ولا يسأل إلا فيما يصرف مالًا.',
+    'preset.what.askAll': 'كل شيء يسأل قبل أن يعمل، ما عدا قراءة ملفات المشروع داخل التطبيق.',
+    'preset.what.safeAuto': 'يعمل وحده داخل المشروع في القراءة والكتابة، ويسأل قبل الكتابة خارجه، وقبل أوامر جهازك، وقبل أي اتصال بالشبكة.',
+    'preset.what.fullAuto': 'يعمل وحده في كل ما تسمح به الأداة نفسها، ونافذة المساعد على جهازك تسأل هي قبل تنفيذ أي أمر.',
     'preset.moneyLine': 'المال لا يرفع عنه الإذن أي اختيار.',
     'preset.pendingTitle': 'الموافقات',
     'preset.pendingNone': 'لا شيء في الانتظار',
@@ -224,9 +224,9 @@ export const MESSAGES = Object.freeze({
     'preset.askAll': 'Ask me before anything',
     'preset.safeAuto': 'Work on its own inside the project',
     'preset.fullAuto': 'Everything the app can do',
-    'preset.what.askAll': 'Everything asks before it runs, except reading the project\'s files.',
-    'preset.what.safeAuto': 'Works on its own inside the project and for reading it; asks before writing outside it and before commands on your computer.',
-    'preset.what.fullAuto': 'Works on its own for everything, and asks only about what spends money.',
+    'preset.what.askAll': 'Everything asks before it runs, except reading the project\'s files inside the app.',
+    'preset.what.safeAuto': 'Works on its own inside the project, reading and writing, and asks before writing outside it, before commands on your computer, and before any network call.',
+    'preset.what.fullAuto': 'Works on its own for everything the tool itself permits, and the helper window on your computer still asks before it runs a command.',
     'preset.moneyLine': 'No permission lifts the money rule.',
     'preset.pendingTitle': 'Approvals',
     'preset.pendingNone': 'Nothing is waiting',
@@ -309,3 +309,48 @@ export function keys() {
 export function direction(lang) {
   return DIRECTION[LANGS.includes(lang) ? lang : DEFAULT_LANG];
 }
+
+/**
+ * What each preset's sentence PROMISES, clause by clause: the calls it is about, and what it says happens to them. The panel
+ * draws `preset.what.<preset>`; this table is that same sentence broken into its claims, and
+ * `tests/approvals/sentences-vs-engine.test.js` runs every claim through `decide()`. A clause that promises a run the engine
+ * asks about, or an ask the engine does not make, fails that test - so the row cannot drift away from the rule again.
+ *
+ * `expect` is the APP's own decision: 'run' (allow), 'ask', or 'refuse' (deny). `by: 'helper'` marks the one ask that is not the
+ * app's: the helper window asks before it runs a command, and this layer allows the call. Every sentence must be exactly its
+ * clauses joined by a space, and a test holds the drawn string to that.
+ */
+export const PRESET_SENTENCES = Object.freeze({
+  ar: {
+    'ask-all': [
+      { behs: ['readInside', 'writeInside', 'writeInsideHelper', 'writeOutside', 'run', 'egress'], expect: 'ask', text: 'كل شيء يسأل قبل أن يعمل،' },
+      { behs: ['readLocal'], expect: 'run', text: 'ما عدا قراءة ملفات المشروع داخل التطبيق.' },
+    ],
+    'safe-auto': [
+      { behs: ['readLocal', 'readInside', 'writeInside', 'writeInsideHelper'], expect: 'run', text: 'يعمل وحده داخل المشروع في القراءة والكتابة،' },
+      { behs: ['writeOutside'], expect: 'ask', text: 'ويسأل قبل الكتابة خارجه،' },
+      { behs: ['run'], expect: 'ask', text: 'وقبل أوامر جهازك،' },
+      { behs: ['egress'], expect: 'ask', text: 'وقبل أي اتصال بالشبكة.' },
+    ],
+    'full-auto': [
+      { behs: ['readLocal', 'readInside', 'writeInside', 'writeInsideHelper', 'writeOutside', 'egress'], expect: 'run', text: 'يعمل وحده في كل ما تسمح به الأداة نفسها،' },
+      { behs: ['run'], expect: 'run', by: 'helper', text: 'ونافذة المساعد على جهازك تسأل هي قبل تنفيذ أي أمر.' },
+    ],
+  },
+  en: {
+    'ask-all': [
+      { behs: ['readInside', 'writeInside', 'writeInsideHelper', 'writeOutside', 'run', 'egress'], expect: 'ask', text: 'Everything asks before it runs,' },
+      { behs: ['readLocal'], expect: 'run', text: "except reading the project's files inside the app." },
+    ],
+    'safe-auto': [
+      { behs: ['readLocal', 'readInside', 'writeInside', 'writeInsideHelper'], expect: 'run', text: 'Works on its own inside the project, reading and writing,' },
+      { behs: ['writeOutside'], expect: 'ask', text: 'and asks before writing outside it,' },
+      { behs: ['run'], expect: 'ask', text: 'before commands on your computer,' },
+      { behs: ['egress'], expect: 'ask', text: 'and before any network call.' },
+    ],
+    'full-auto': [
+      { behs: ['readLocal', 'readInside', 'writeInside', 'writeInsideHelper', 'writeOutside', 'egress'], expect: 'run', text: 'Works on its own for everything the tool itself permits,' },
+      { behs: ['run'], expect: 'run', by: 'helper', text: 'and the helper window on your computer still asks before it runs a command.' },
+    ],
+  },
+});

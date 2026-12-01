@@ -227,6 +227,7 @@ var ForgeV6Tools = (() => {
     if (record.enabled === false || call.enabled === false) return verdict("deny", "switched-off", preset);
     const risk = typeof record.risk === "string" ? record.risk : "";
     const egressNeeds = !!(record.egress && record.egress.needs === true);
+    const leavesMachine = egressNeeds || callHosts.length > 0;
     const tier = typeof record.tier === "string" ? record.tier : "";
     const localRead = risk === "read" && !egressNeeds && callHosts.length === 0;
     const wantsPath = risk === "write" || risk === "run" || HELPER_TIERS.includes(tier);
@@ -242,14 +243,17 @@ var ForgeV6Tools = (() => {
         if (!real.ok) return verdict("deny", "outside-helper-root", preset);
       }
       const inside = !!(resolved && resolved.ok);
-      if (inside && risk === "read" && preset !== "ask-all") return verdict("allow", "helper-read", preset);
+      if (preset === "ask-all") return verdict("ask", "helper-asks", preset);
       if (preset === "full-auto") return verdict("allow", "helper-full-auto", preset);
+      if (leavesMachine) return verdict("ask", "egress", preset);
+      if (inside && risk === "read") return verdict("allow", "helper-read", preset);
+      if (inside && risk === "write") return verdict("allow", "project-write", preset);
       return verdict("ask", "helper-asks", preset);
     }
     if (localRead) return verdict("allow", "read-local", preset);
     if (preset === "ask-all") return verdict("ask", "ask-all", preset);
     if (preset === "safe-auto") {
-      if (egressNeeds || callHosts.length) return verdict("ask", "egress", preset);
+      if (leavesMachine) return verdict("ask", "egress", preset);
       if (risk === "write") {
         if (resolved && !resolved.ok) return verdict("ask", "outside-project", preset);
         if (resolved && resolved.ok) return verdict("allow", "project-write", preset);
@@ -361,6 +365,11 @@ var ForgeV6Tools = (() => {
         return o ? o.done : void 0;
       });
     };
+    function grantedDecision(record, call) {
+      const recheck = decide({ record, call, preset: "full-auto" });
+      if (recheck.decision === "deny") return recheck;
+      return Object.freeze({ decision: "allow", why: "granted", preset: approval.preset ? approval.preset() : "ask-all" });
+    }
     async function runOnce(id, args, ctx, options) {
       const record = records.get(id) || null;
       if (!record) {
@@ -368,14 +377,12 @@ var ForgeV6Tools = (() => {
       }
       const a = args && typeof args === "object" ? args : {};
       const approved = !!(options && options.approved === true);
-      const decision = approved ? Object.freeze({ decision: "allow", why: "granted", preset: approval.preset ? approval.preset() : "ask-all" }) : approval.evaluate({
-        record,
-        call: {
-          path: a.path !== void 0 ? a.path : a.file,
-          hosts: record.egress && Array.isArray(record.egress.hosts) ? record.egress.hosts : [],
-          enabled: typeof tools.enabled === "function" ? tools.enabled(id) : void 0
-        }
-      });
+      const call = {
+        path: a.path !== void 0 ? a.path : a.file,
+        hosts: record.egress && Array.isArray(record.egress.hosts) ? record.egress.hosts : [],
+        enabled: typeof tools.enabled === "function" ? tools.enabled(id) : void 0
+      };
+      const decision = approved ? grantedDecision(record, call) : approval.evaluate({ record, call });
       if (decision.decision !== "allow") {
         if (decision.decision === "deny") {
           return Object.freeze({ ok: false, code: "E_TOOL_DENIED", toolId: id, why: decision.why, preset: decision.preset, error: `tool ${id} was not run: ${decision.why}` });
@@ -425,7 +432,10 @@ var ForgeV6Tools = (() => {
       pending: () => pending.slice(),
       /**
        * Answer a held call: grant runs it once and only once, refuse drops it. The entry leaves the list either way, so an answer
-       * cannot be replayed, and a granted entry carries no standing permission - the next call asks again.
+       * cannot be replayed, and a granted entry carries no standing permission - the next call asks again. A grant re-reads the
+       * record before it runs (see grantedDecision), so a tool switched off, or a record whose host list no longer reads, while the
+       * call waited does not run on the answer. Reachable from page code, so it is a convention and not a boundary: any script in
+       * the page can call it, exactly as it can call the registry itself.
        */
       resolvePending(pendingId, action) {
         const index = pending.findIndex((entry2) => entry2.id === pendingId);
@@ -759,9 +769,9 @@ var ForgeV6Tools = (() => {
       "preset.askAll": "\u064A\u0633\u0623\u0644\u0646\u064A \u0642\u0628\u0644 \u0623\u064A \u0634\u064A\u0621",
       "preset.safeAuto": "\u064A\u0639\u0645\u0644 \u0648\u062D\u062F\u0647 \u062F\u0627\u062E\u0644 \u0627\u0644\u0645\u0634\u0631\u0648\u0639",
       "preset.fullAuto": "\u0643\u0644 \u0645\u0627 \u064A\u0633\u062A\u0637\u064A\u0639\u0647 \u0627\u0644\u062A\u0637\u0628\u064A\u0642",
-      "preset.what.askAll": "\u0643\u0644 \u0634\u064A\u0621 \u064A\u0633\u0623\u0644 \u0642\u0628\u0644 \u0623\u0646 \u064A\u0639\u0645\u0644\u060C \u0645\u0627 \u0639\u062F\u0627 \u0642\u0631\u0627\u0621\u0629 \u0645\u0644\u0641\u0627\u062A \u0627\u0644\u0645\u0634\u0631\u0648\u0639.",
-      "preset.what.safeAuto": "\u064A\u0639\u0645\u0644 \u0648\u062D\u062F\u0647 \u062F\u0627\u062E\u0644 \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0648\u0641\u064A \u0642\u0631\u0627\u0621\u062A\u0647\u060C \u0648\u064A\u0633\u0623\u0644 \u0642\u0628\u0644 \u0627\u0644\u0643\u062A\u0627\u0628\u0629 \u062E\u0627\u0631\u062C\u0647 \u0648\u0642\u0628\u0644 \u0623\u0648\u0627\u0645\u0631 \u062C\u0647\u0627\u0632\u0643.",
-      "preset.what.fullAuto": "\u064A\u0639\u0645\u0644 \u0648\u062D\u062F\u0647 \u0641\u064A \u0643\u0644 \u0634\u064A\u0621\u060C \u0648\u0644\u0627 \u064A\u0633\u0623\u0644 \u0625\u0644\u0627 \u0641\u064A\u0645\u0627 \u064A\u0635\u0631\u0641 \u0645\u0627\u0644\u064B\u0627.",
+      "preset.what.askAll": "\u0643\u0644 \u0634\u064A\u0621 \u064A\u0633\u0623\u0644 \u0642\u0628\u0644 \u0623\u0646 \u064A\u0639\u0645\u0644\u060C \u0645\u0627 \u0639\u062F\u0627 \u0642\u0631\u0627\u0621\u0629 \u0645\u0644\u0641\u0627\u062A \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u062F\u0627\u062E\u0644 \u0627\u0644\u062A\u0637\u0628\u064A\u0642.",
+      "preset.what.safeAuto": "\u064A\u0639\u0645\u0644 \u0648\u062D\u062F\u0647 \u062F\u0627\u062E\u0644 \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0641\u064A \u0627\u0644\u0642\u0631\u0627\u0621\u0629 \u0648\u0627\u0644\u0643\u062A\u0627\u0628\u0629\u060C \u0648\u064A\u0633\u0623\u0644 \u0642\u0628\u0644 \u0627\u0644\u0643\u062A\u0627\u0628\u0629 \u062E\u0627\u0631\u062C\u0647\u060C \u0648\u0642\u0628\u0644 \u0623\u0648\u0627\u0645\u0631 \u062C\u0647\u0627\u0632\u0643\u060C \u0648\u0642\u0628\u0644 \u0623\u064A \u0627\u062A\u0635\u0627\u0644 \u0628\u0627\u0644\u0634\u0628\u0643\u0629.",
+      "preset.what.fullAuto": "\u064A\u0639\u0645\u0644 \u0648\u062D\u062F\u0647 \u0641\u064A \u0643\u0644 \u0645\u0627 \u062A\u0633\u0645\u062D \u0628\u0647 \u0627\u0644\u0623\u062F\u0627\u0629 \u0646\u0641\u0633\u0647\u0627\u060C \u0648\u0646\u0627\u0641\u0630\u0629 \u0627\u0644\u0645\u0633\u0627\u0639\u062F \u0639\u0644\u0649 \u062C\u0647\u0627\u0632\u0643 \u062A\u0633\u0623\u0644 \u0647\u064A \u0642\u0628\u0644 \u062A\u0646\u0641\u064A\u0630 \u0623\u064A \u0623\u0645\u0631.",
       "preset.moneyLine": "\u0627\u0644\u0645\u0627\u0644 \u0644\u0627 \u064A\u0631\u0641\u0639 \u0639\u0646\u0647 \u0627\u0644\u0625\u0630\u0646 \u0623\u064A \u0627\u062E\u062A\u064A\u0627\u0631.",
       "preset.pendingTitle": "\u0627\u0644\u0645\u0648\u0627\u0641\u0642\u0627\u062A",
       "preset.pendingNone": "\u0644\u0627 \u0634\u064A\u0621 \u0641\u064A \u0627\u0644\u0627\u0646\u062A\u0638\u0627\u0631",
@@ -877,9 +887,9 @@ var ForgeV6Tools = (() => {
       "preset.askAll": "Ask me before anything",
       "preset.safeAuto": "Work on its own inside the project",
       "preset.fullAuto": "Everything the app can do",
-      "preset.what.askAll": "Everything asks before it runs, except reading the project's files.",
-      "preset.what.safeAuto": "Works on its own inside the project and for reading it; asks before writing outside it and before commands on your computer.",
-      "preset.what.fullAuto": "Works on its own for everything, and asks only about what spends money.",
+      "preset.what.askAll": "Everything asks before it runs, except reading the project's files inside the app.",
+      "preset.what.safeAuto": "Works on its own inside the project, reading and writing, and asks before writing outside it, before commands on your computer, and before any network call.",
+      "preset.what.fullAuto": "Works on its own for everything the tool itself permits, and the helper window on your computer still asks before it runs a command.",
       "preset.moneyLine": "No permission lifts the money rule.",
       "preset.pendingTitle": "Approvals",
       "preset.pendingNone": "Nothing is waiting",
@@ -946,6 +956,40 @@ var ForgeV6Tools = (() => {
   function direction(lang) {
     return DIRECTION[LANGS.includes(lang) ? lang : DEFAULT_LANG];
   }
+  var PRESET_SENTENCES = Object.freeze({
+    ar: {
+      "ask-all": [
+        { behs: ["readInside", "writeInside", "writeInsideHelper", "writeOutside", "run", "egress"], expect: "ask", text: "\u0643\u0644 \u0634\u064A\u0621 \u064A\u0633\u0623\u0644 \u0642\u0628\u0644 \u0623\u0646 \u064A\u0639\u0645\u0644\u060C" },
+        { behs: ["readLocal"], expect: "run", text: "\u0645\u0627 \u0639\u062F\u0627 \u0642\u0631\u0627\u0621\u0629 \u0645\u0644\u0641\u0627\u062A \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u062F\u0627\u062E\u0644 \u0627\u0644\u062A\u0637\u0628\u064A\u0642." }
+      ],
+      "safe-auto": [
+        { behs: ["readLocal", "readInside", "writeInside", "writeInsideHelper"], expect: "run", text: "\u064A\u0639\u0645\u0644 \u0648\u062D\u062F\u0647 \u062F\u0627\u062E\u0644 \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0641\u064A \u0627\u0644\u0642\u0631\u0627\u0621\u0629 \u0648\u0627\u0644\u0643\u062A\u0627\u0628\u0629\u060C" },
+        { behs: ["writeOutside"], expect: "ask", text: "\u0648\u064A\u0633\u0623\u0644 \u0642\u0628\u0644 \u0627\u0644\u0643\u062A\u0627\u0628\u0629 \u062E\u0627\u0631\u062C\u0647\u060C" },
+        { behs: ["run"], expect: "ask", text: "\u0648\u0642\u0628\u0644 \u0623\u0648\u0627\u0645\u0631 \u062C\u0647\u0627\u0632\u0643\u060C" },
+        { behs: ["egress"], expect: "ask", text: "\u0648\u0642\u0628\u0644 \u0623\u064A \u0627\u062A\u0635\u0627\u0644 \u0628\u0627\u0644\u0634\u0628\u0643\u0629." }
+      ],
+      "full-auto": [
+        { behs: ["readLocal", "readInside", "writeInside", "writeInsideHelper", "writeOutside", "egress"], expect: "run", text: "\u064A\u0639\u0645\u0644 \u0648\u062D\u062F\u0647 \u0641\u064A \u0643\u0644 \u0645\u0627 \u062A\u0633\u0645\u062D \u0628\u0647 \u0627\u0644\u0623\u062F\u0627\u0629 \u0646\u0641\u0633\u0647\u0627\u060C" },
+        { behs: ["run"], expect: "run", by: "helper", text: "\u0648\u0646\u0627\u0641\u0630\u0629 \u0627\u0644\u0645\u0633\u0627\u0639\u062F \u0639\u0644\u0649 \u062C\u0647\u0627\u0632\u0643 \u062A\u0633\u0623\u0644 \u0647\u064A \u0642\u0628\u0644 \u062A\u0646\u0641\u064A\u0630 \u0623\u064A \u0623\u0645\u0631." }
+      ]
+    },
+    en: {
+      "ask-all": [
+        { behs: ["readInside", "writeInside", "writeInsideHelper", "writeOutside", "run", "egress"], expect: "ask", text: "Everything asks before it runs," },
+        { behs: ["readLocal"], expect: "run", text: "except reading the project's files inside the app." }
+      ],
+      "safe-auto": [
+        { behs: ["readLocal", "readInside", "writeInside", "writeInsideHelper"], expect: "run", text: "Works on its own inside the project, reading and writing," },
+        { behs: ["writeOutside"], expect: "ask", text: "and asks before writing outside it," },
+        { behs: ["run"], expect: "ask", text: "before commands on your computer," },
+        { behs: ["egress"], expect: "ask", text: "and before any network call." }
+      ],
+      "full-auto": [
+        { behs: ["readLocal", "readInside", "writeInside", "writeInsideHelper", "writeOutside", "egress"], expect: "run", text: "Works on its own for everything the tool itself permits," },
+        { behs: ["run"], expect: "run", by: "helper", text: "and the helper window on your computer still asks before it runs a command." }
+      ]
+    }
+  });
 
   // packages/tool-runtime/panel.js
   function el(doc, tag, text) {

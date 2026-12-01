@@ -1,7 +1,7 @@
 // P7 post-10, idea 4, slice 1: the approval preset, and the pure rule that decides one call before it runs.
 // What this proves: three named presets with exact, testable meanings; a decision for every call with the rule that produced it;
-// a spending floor no preset and no setting can lift; a project-write boundary that fails closed; and a trail entry for every
-// call a preset allows without asking. What this does NOT prove: that a tool tells the truth about what it spends, that a
+// a spending floor no preset and no setting can lift; a project-write boundary that fails closed; a helper rule that treats the
+// project folder as the sandbox for reads and writes alike; and a trail entry for every call a preset allows without asking. What this does NOT prove: that a tool tells the truth about what it spends, that a
 // record's host list is complete, or that a path the desktop helper resolves is the path judged here. Nothing in this module
 // runs a tool, calls a provider, uses a key, reads a setting store or touches the network: it is a function of its arguments.
 
@@ -165,6 +165,9 @@ export function decide(input) {
 
   const risk = typeof record.risk === 'string' ? record.risk : '';
   const egressNeeds = !!(record.egress && record.egress.needs === true);
+  // One rule for "this call leaves the machine", read by the app's own calls and by the helper's alike: safe-auto asks about it,
+  // and it is asked before the project-write allow, because a write that leaves the machine is not "inside the project".
+  const leavesMachine = egressNeeds || callHosts.length > 0;
   const tier = typeof record.tier === 'string' ? record.tier : '';
 
   // A plain local read is what V5 already runs without asking, under every preset.
@@ -182,10 +185,12 @@ export function decide(input) {
   }
 
   // 3. The desktop helper. It runs on the user's own computer, so its calls are judged by where they point: inside the project or
-  //    outside it. A read inside the project is the everyday case - a coding agent that asks before every file read is not a
-  //    product anyone uses - so safe-auto and full-auto allow it. Everything else on the helper asks under safe-auto and is only
-  //    auto-allowed under full-auto. A path that cannot be resolved, or that lands outside the root after a link, is refused
-  //    under every preset, and money was already refused above.
+  //    outside it. The project folder is the sandbox: under safe-auto, reads AND writes inside it run on their own - a coding
+  //    agent that asks before every file read or write is not a product anyone uses, and the same write made through the app
+  //    already runs. Everything else on the helper asks under safe-auto: a path outside the root, a command, and anything that
+  //    leaves the machine. Only full-auto allows those. ask-all asks about every helper call, a read inside the project
+  //    included - that is the preset the user chose, and the sentence in the panel says so. A path that cannot be resolved, or
+  //    that lands outside the root after a link, is refused under every preset, and money was already refused above.
   if (HELPER_TIERS.includes(tier)) {
     // A helper call that names the path it really resolved to (after the helper followed a symlink) is judged on that path too:
     // a link that lands outside the root is refused, whatever the preset.
@@ -194,8 +199,14 @@ export function decide(input) {
       if (!real.ok) return verdict('deny', 'outside-helper-root', preset);
     }
     const inside = !!(resolved && resolved.ok);
-    if (inside && risk === 'read' && preset !== 'ask-all') return verdict('allow', 'helper-read', preset);
+    if (preset === 'ask-all') return verdict('ask', 'helper-asks', preset);
+    // full-auto runs whatever the record permits. The helper window still asks before it runs a command, and that ask is the
+    // helper's own: this layer allows the call, and the helper is what stops it.
     if (preset === 'full-auto') return verdict('allow', 'helper-full-auto', preset);
+    // safe-auto: the sandbox is the project folder, and the network is never inside it.
+    if (leavesMachine) return verdict('ask', 'egress', preset);
+    if (inside && risk === 'read') return verdict('allow', 'helper-read', preset);
+    if (inside && risk === 'write') return verdict('allow', 'project-write', preset);
     return verdict('ask', 'helper-asks', preset);
   }
 
@@ -206,7 +217,7 @@ export function decide(input) {
   if (preset === 'safe-auto') {
     // Reads, and writes inside the project. Anything with egress asks first - checked before the project-write allow, because a
     // write that leaves the machine is not "inside the project" whatever its path says. Any command asks too.
-    if (egressNeeds || callHosts.length) return verdict('ask', 'egress', preset);
+    if (leavesMachine) return verdict('ask', 'egress', preset);
     if (risk === 'write') {
       if (resolved && !resolved.ok) return verdict('ask', 'outside-project', preset);
       if (resolved && resolved.ok) return verdict('allow', 'project-write', preset);

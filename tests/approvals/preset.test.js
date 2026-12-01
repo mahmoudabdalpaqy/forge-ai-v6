@@ -284,7 +284,8 @@ test('presets: a helper read inside the project is allowed under safe-auto and f
   for (const preset of ['safe-auto', 'full-auto']) {
     const answer = decide({ record: helper, call: { path: 'proj/a.txt' }, preset });
     assert.equal(answer.decision, 'allow', `${preset}: a file read on his own machine must not prompt every time`);
-    assert.equal(answer.why, 'helper-read');
+    // The reason names the rule that decided it: the sandbox under safe-auto, the preset itself under full-auto.
+    assert.equal(answer.why, preset === 'safe-auto' ? 'helper-read' : 'helper-full-auto');
   }
 });
 
@@ -303,18 +304,50 @@ test('presets: a helper read outside the project is asked under safe-auto and al
   }
 });
 
-test('presets: a helper write or command is asked under safe-auto and allowed under full-auto', () => {
+test('presets: a helper write inside the project runs on its own under safe-auto, exactly as the app\'s own write does', () => {
   const write = rec({ tier: 'pc', risk: 'write', capabilities: ['shell', 'files'] });
+  const appWrite = decide({ record: rec({ risk: 'write' }), call: { path: 'proj/a.txt' }, preset: 'safe-auto' });
+  const helperWrite = decide({ record: write, call: { path: 'proj/a.txt' }, preset: 'safe-auto' });
+  // The same write must not depend on which tier happens to handle it: a coding agent that asks before every file write is not a
+  // product anyone uses, and the project folder is the sandbox for both.
+  assert.equal(helperWrite.decision, appWrite.decision, 'the same write asks the same way whichever tier runs it');
+  assert.equal(helperWrite.decision, 'allow');
+  assert.equal(helperWrite.why, 'project-write');
+  // Outside the project it asks, and a path that cannot be read is refused.
+  const outside = decide({ record: write, call: { path: '../outside.txt' }, preset: 'safe-auto' });
+  assert.equal(outside.decision, 'ask');
+  assert.equal(outside.why, 'helper-asks');
+  assert.equal(decide({ record: write, call: { path: '' }, preset: 'safe-auto' }).why, 'unresolvable');
+  // ask-all asks about it - that is the preset the user chose - and full-auto runs it.
+  const askAll = decide({ record: write, call: { path: 'proj/a.txt' }, preset: 'ask-all' });
+  assert.equal(askAll.decision, 'ask');
+  assert.equal(askAll.why, 'helper-asks');
+  const auto = decide({ record: write, call: { path: 'proj/a.txt' }, preset: 'full-auto' });
+  assert.equal(auto.decision, 'allow');
+  assert.equal(auto.why, 'helper-full-auto');
+});
+
+test('presets: a helper command asks under safe-auto and is allowed under full-auto', () => {
   const command = rec({ tier: 'pc', risk: 'run', capabilities: ['shell', 'files'] });
-  for (const record of [write, command]) {
-    const asked = decide({ record, call: { path: 'proj/a.txt' }, preset: 'safe-auto' });
-    assert.equal(asked.decision, 'ask', `${record.risk}: safe-auto asks`);
-    assert.equal(asked.why, 'helper-asks');
-    const auto = decide({ record, call: { path: 'proj/a.txt' }, preset: 'full-auto' });
+  const asked = decide({ record: command, call: { path: 'proj/a.txt' }, preset: 'safe-auto' });
+  assert.equal(asked.decision, 'ask', 'safe-auto asks before a command');
+  assert.equal(asked.why, 'helper-asks');
+  const auto = decide({ record: command, call: { path: 'proj/a.txt' }, preset: 'full-auto' });
+  assert.equal(auto.decision, 'allow');
+  assert.equal(auto.why, 'helper-full-auto');
+  // A command that names no path at all still asks: the sandbox is a place, and a command is not confined to it.
+  assert.equal(decide({ record: command, call: {}, preset: 'safe-auto' }).decision, 'ask');
+});
+
+test('presets: a helper call that leaves the machine asks under safe-auto, whatever else it would be allowed', () => {
+  const read = rec({ tier: 'pc', risk: 'read', capabilities: ['shell', 'files'], egress: { needs: true, hosts: ['api.example.com'] } });
+  const write = rec({ tier: 'pc', risk: 'write', capabilities: ['shell', 'files'], egress: { needs: true, hosts: ['api.example.com'] } });
+  for (const record of [read, write]) {
+    const answer = decide({ record, call: { path: 'proj/a.txt', hosts: ['api.example.com'] }, preset: 'safe-auto' });
+    assert.equal(answer.decision, 'ask', `${record.risk}: a helper call that reaches the network asks`);
+    assert.equal(answer.why, 'egress');
+    const auto = decide({ record, call: { path: 'proj/a.txt', hosts: ['api.example.com'] }, preset: 'full-auto' });
     assert.equal(auto.decision, 'allow');
-    assert.equal(auto.why, 'helper-full-auto');
-    const outside = decide({ record, call: { path: '../outside.txt' }, preset: 'safe-auto' });
-    assert.equal(outside.decision, 'ask');
   }
 });
 

@@ -179,8 +179,9 @@ computer, and a coding agent that asks before every file read is not a product a
 now, and what the tests and mutation rows pin:
 - helper read inside the project: allowed under safe-auto and full-auto, asked under ask-all;
 - helper read outside the project: asked under safe-auto, allowed under full-auto;
-- helper write and helper command: asked under safe-auto, allowed under full-auto (a helper write outside the project stays asked
-  under safe-auto, like any outside write);
+- helper command: asked under safe-auto, allowed under full-auto;
+- helper write: asked under safe-auto at this point, and allowed inside the project by the correction in section 12 (a helper
+  write outside the project stays asked under safe-auto, like any outside write);
 - a path that cannot be resolved, or a real path after a link that lands outside the root, is refused under every preset;
 - the money floor is untouched: a spending record or a paid host is denied before any of this is read.
 
@@ -206,3 +207,36 @@ and it is what the app does.
   grant is one call, never a standing permission; a replay of the same id is `E_PENDING_UNKNOWN`.
 - `tests/browser/presets-panel.playwright.mjs` proves it in the real page at 380px in both languages: the row, a choice written
   to the store, a real `project.write` held, granted (and it actually wrote), then held again and refused (and it did not).
+
+## 12. Slice 3, the reviewer's blocking defect: the words and the rule, and a grant that re-reads the record
+The reviewer's verdict on `87cb11f` was that the row's sentences described behaviour the engine did not have. Both sides were
+wrong, and both are corrected here.
+
+**The rule: the project folder is the sandbox for writes too.** Under `safe-auto` a helper write inside the project now runs on
+its own, with `why: 'project-write'` - the same reason the app's own write gets. Before this, `tier: 'pc', risk: 'write'` asked
+while the identical write through the app ran, so whether a write prompted depended on which tier happened to handle it. A helper
+command still asks under `safe-auto`, a path outside the root still asks, and anything that leaves the machine asks from either
+tier: `egressNeeds || callHosts.length` is computed once as `leavesMachine` and read by both branches. Money is untouched.
+
+**The words: one sentence, one preset, and every claim decided.** Each preset's sentence is written as the truth about that
+preset and no other, and `PRESET_SENTENCES` in `packages/tool-runtime/strings.js` is the same sentence broken into clauses, each
+naming the calls it is about and the outcome it promises. `tests/approvals/sentences-vs-engine.test.js` runs every clause through
+`decide()` for a local read, a helper read inside, a write inside (app and helper), a write outside, a command, an egress read
+and a spending record, and fails when the engine answers differently. It also holds the drawn string to exactly its clauses,
+keeps the three sentences distinct, and requires any clause that says something asks while the engine allows it to name the helper
+as the one asking. The full-auto sentence says what is true - everything the tool permits runs, and the helper window still asks
+before it runs a command, which is the helper's ask and not the app's.
+
+**Money is a standing line, not a clause.** `preset.moneyLine` is drawn under every preset, so a user on ask-all reads it too;
+the sentence table never promises anything about money, and the test checks the spending record against the money line's claim
+under all three presets.
+
+**A grant re-reads the record.** `resolvePending(id, 'grant')` used to run the held call with an unconditional allow. It now goes
+through `grantedDecision`, which re-runs `decide()` with `preset: 'full-auto'` and the record as it is at answer time: a tool
+switched off while its call waited does not run (`why: 'switched-off'`), a host list that stopped reading is refused
+(`why: 'bad-hosts'`), and money stays refused. A grant is one call, never a standing permission, and it is not a way past the
+record either.
+
+**The known limit, in this spec's words.** `resolvePending` is reachable from page code, so it is a convention and not a boundary,
+exactly as `settings.js` says about its own surface: any script in the page can call it, just as it can call the registry itself.
+No later slice may lean on it as a boundary.

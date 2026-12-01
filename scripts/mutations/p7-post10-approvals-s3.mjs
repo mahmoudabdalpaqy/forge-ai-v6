@@ -10,7 +10,8 @@ const ROOT = path.dirname(path.dirname(path.dirname(fileURLToPath(import.meta.ur
 const SETTINGS = path.join(ROOT, 'packages/approvals/settings.js');
 const PANEL = path.join(ROOT, 'packages/tool-runtime/panel.js');
 const GUARD = path.join(ROOT, 'packages/tool-runtime/guarded-run.js');
-const FILES = [SETTINGS, PANEL, GUARD];
+const STRINGS = path.join(ROOT, 'packages/tool-runtime/strings.js');
+const FILES = [SETTINGS, PANEL, GUARD, STRINGS];
 const orig = Object.fromEntries(FILES.map((f) => [f, fs.readFileSync(f, 'utf8')]));
 const restore = () => { for (const [p, t] of Object.entries(orig)) fs.writeFileSync(p, t); };
 process.on('exit', restore);
@@ -19,6 +20,7 @@ const TESTS = [
   'tests/approvals/settings.test.js',
   'tests/approvals/run-wiring.test.js',
   'tests/tool-runtime/presets-panel.test.js',
+  'tests/approvals/sentences-vs-engine.test.js',
 ];
 
 const M = [
@@ -43,6 +45,16 @@ const M = [
   ['an answered call stays in the list, so it can be answered again', GUARD, '      pending.splice(index, 1);', '      void index;'],
   ['a refused call runs anyway', GUARD, "      if (action !== 'grant') return Promise.resolve(Object.freeze({ ok: true, granted: false, toolId: entry.toolId }));", '      void action;'],
   ['an unknown pending id is answered as if it existed', GUARD, "      if (index < 0) return Promise.resolve(Object.freeze({ ok: false, code: 'E_PENDING_UNKNOWN', error: `no held call with id ${pendingId}` }));", "      if (index < 0) return Promise.resolve(Object.freeze({ ok: true, granted: true, toolId: '' }));"],
+
+  // ---- a grant re-reads the record before it runs.
+  ['a grant ignores the record, so a tool switched off while its call waited still runs', GUARD, "    if (recheck.decision === 'deny') return recheck;", '    void recheck;'],
+  ['a grant re-checks without the call, so the enabled flag and the hosts are not read', GUARD, "    const recheck = decide({ record, call, preset: 'full-auto' });", "    const recheck = decide({ record, call: {}, preset: 'full-auto' });"],
+
+  // ---- the sentence and the rule it describes: one clause per claim, and every claim decided.
+  ['a preset sentence promises a run the engine asks about', STRINGS, "      { behs: ['writeOutside'], expect: 'ask', text: 'ويسأل قبل الكتابة خارجه،' },", "      { behs: ['writeOutside'], expect: 'run', text: 'ويسأل قبل الكتابة خارجه،' },"],
+  ['a preset sentence promises an ask the engine does not make', STRINGS, "      { behs: ['readLocal', 'readInside', 'writeInside', 'writeInsideHelper'], expect: 'run', text: 'يعمل وحده داخل المشروع في القراءة والكتابة،' },", "      { behs: ['readLocal', 'readInside', 'writeInside', 'writeInsideHelper'], expect: 'ask', text: 'يعمل وحده داخل المشروع في القراءة والكتابة،' },"],
+  ['the drawn sentence is not the clauses the test checks', STRINGS, "      { behs: ['readLocal'], expect: 'run', text: 'ما عدا قراءة ملفات المشروع داخل التطبيق.' },", "      { behs: ['readLocal'], expect: 'run', text: 'ما عدا قراءة ملفات المشروع.' },"],
+  ['the helper\'s own ask is written as the app\'s ask', STRINGS, "      { behs: ['run'], expect: 'run', by: 'helper', text: 'ونافذة المساعد على جهازك تسأل هي قبل تنفيذ أي أمر.' },", "      { behs: ['run'], expect: 'ask', by: 'helper', text: 'ونافذة المساعد على جهازك تسأل هي قبل تنفيذ أي أمر.' },"],
 ];
 
 try {

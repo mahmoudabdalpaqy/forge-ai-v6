@@ -122,12 +122,43 @@ try {
     await page.click('#forge-tools-panel [data-forge-presets] button[data-preset="safe-auto"]');
     await page.waitForFunction(() => localStorage.getItem('forge.approval.preset') === 'safe-auto');
     const afterPick = await page.evaluate(() => {
+      const S = window.ForgeToolStrings;
+      const lg = S.readLang(localStorage);
       const row = document.querySelector('#forge-tools-panel [data-forge-presets]');
-      return { current: [...row.querySelectorAll('button')].filter((b) => b.getAttribute('data-current') === '1').map((b) => b.getAttribute('data-preset')), stored: localStorage.getItem('forge.approval.preset') };
+      return {
+        current: [...row.querySelectorAll('button')].filter((b) => b.getAttribute('data-current') === '1').map((b) => b.getAttribute('data-preset')),
+        stored: localStorage.getItem('forge.approval.preset'),
+        text: row.innerText,
+        mine: S.t(lg, 'preset.what.safeAuto'),
+        others: [S.t(lg, 'preset.what.askAll'), S.t(lg, 'preset.what.fullAuto')],
+        money: S.t(lg, 'preset.moneyLine'),
+      };
     });
     assert.deepEqual(afterPick.current, ['safe-auto'], `${lang}: the row follows the choice`);
     assert.equal(afterPick.stored, 'safe-auto', `${lang}: the choice is stored under the one key`);
+    assert.ok(afterPick.text.includes(afterPick.mine), `${lang}: safe-auto draws its own sentence`);
+    for (const other of afterPick.others) assert.equal(afterPick.text.includes(other), false, `${lang}: safe-auto does not draw another preset's sentence`);
+    assert.ok(afterPick.text.includes(afterPick.money), `${lang}: the money line is drawn under safe-auto too`);
     await shot('safe-auto');
+
+    // Pick full-auto: its own sentence, its own shot, and the money line still under it - money is the one rule no choice moves.
+    await page.click('#forge-tools-panel [data-forge-presets] button[data-preset="full-auto"]');
+    await page.waitForFunction(() => localStorage.getItem('forge.approval.preset') === 'full-auto');
+    const fullAutoRow = await page.evaluate(() => {
+      const S = window.ForgeToolStrings;
+      const lg = S.readLang(localStorage);
+      const row = document.querySelector('#forge-tools-panel [data-forge-presets]');
+      return {
+        text: row.innerText,
+        mine: S.t(lg, 'preset.what.fullAuto'),
+        others: [S.t(lg, 'preset.what.askAll'), S.t(lg, 'preset.what.safeAuto')],
+        money: S.t(lg, 'preset.moneyLine'),
+      };
+    });
+    assert.ok(fullAutoRow.text.includes(fullAutoRow.mine), `${lang}: full-auto draws its own sentence`);
+    for (const other of fullAutoRow.others) assert.equal(fullAutoRow.text.includes(other), false, `${lang}: full-auto does not draw another preset's sentence`);
+    assert.ok(fullAutoRow.text.includes(fullAutoRow.money), `${lang}: the money line is drawn under full-auto too`);
+    await shot('full-auto');
 
     // Back to ask-all: a command must be held, and the held call must be visible with its two answers.
     await page.click('#forge-tools-panel [data-forge-presets] button[data-preset="ask-all"]');

@@ -20,13 +20,15 @@ const rec = (over = {}) => ({
   ...over,
 });
 
-/** A registry that records every call that actually reached the executor. */
+/** A registry that records every call that actually reached the executor, and can be switched off mid-test. */
 function registry() {
   const runs = [];
+  const state = { on: true };
   return {
     runs,
     configure() {},
-    enabled: () => true,
+    enabled: () => state.on,
+    setEnabled: (v) => { state.on = v; },
     async run(id, args) { runs.push({ id, args }); return { ok: true, tool: id }; },
   };
 }
@@ -161,6 +163,46 @@ test('run wiring: a denial never promises an approval it cannot give', () => {
   }
   // The held call is the one that asks for a decision, and it says so.
   assert.match(describeVerdict('en', { decision: 'ask', why: 'ask-all' }), /your approval/);
+});
+
+test('run wiring: a grant re-reads the record, so a tool switched off while its call waited does not run', async () => {
+  const tools = registry();
+  const g = createGuardedTools({
+    tools,
+    records: [rec({ id: 'b.write', risk: 'write' })],
+    approval: createPresetEngine({ preset: 'ask-all' }),
+    fetchImpl: async () => ({ ok: false, status: 599 }),
+    mode: 'local-only',
+  });
+  const held = await g.run('b.write', { path: 'src/a.js' });
+  assert.equal(held.code, 'E_TOOL_PENDING_APPROVAL', 'the write is held');
+  tools.setEnabled(false);
+  const granted = await g.resolvePending(held.pendingId, 'grant');
+  assert.equal(granted.granted, true);
+  assert.equal(granted.ok, false, 'the answer does not run a tool that was switched off while the call waited');
+  assert.equal(granted.result.why, 'switched-off');
+  assert.deepEqual(tools.runs, [], 'nothing reached the executor');
+  assert.equal(g.pending().length, 0, 'the answered call leaves the list either way');
+});
+
+test('run wiring: a grant re-reads the record, so a host list that stopped reading while the call waited is refused', async () => {
+  const tools = registry();
+  const record = rec({ id: 'b.read', risk: 'read', egress: { needs: true, hosts: ['api.example.com'] } });
+  const g = createGuardedTools({
+    tools,
+    records: [record],
+    approval: createPresetEngine({ preset: 'ask-all' }),
+    fetchImpl: async () => ({ ok: false, status: 599 }),
+    mode: 'local-only',
+  });
+  const held = await g.run('b.read', {});
+  assert.equal(held.code, 'E_TOOL_PENDING_APPROVAL', 'the egress read is held');
+  // The record's host list stops reading as a host list while the call waits: the grant must not run on the old answer alone.
+  record.egress.hosts = [''];
+  const granted = await g.resolvePending(held.pendingId, 'grant');
+  assert.equal(granted.ok, false);
+  assert.equal(granted.result.why, 'bad-hosts');
+  assert.deepEqual(tools.runs, [], 'nothing reached the executor');
 });
 
 test('run wiring: pending ids are stable and the list is capped', async () => {
