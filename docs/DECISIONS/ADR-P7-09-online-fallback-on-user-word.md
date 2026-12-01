@@ -23,7 +23,9 @@ Supersedes: the user's own instruction of 2026-12-01 01:38:46 (`wamid.HBgMMjAxMT
   record: "اه خليه لو المحل وقف يشتغل على الاونلاين يكمل ما يبداش من الاول." - yes, let it: if the local one stops, it works on
   online and continues, does not start from the beginning. It was his answer to main's question whether the switch should
   be automatic or his own manual choice, after main warned him that automatic means his prompts can leave the machine.
-- 2026-12-01 01:38:46, `wamid ...M0QjAA`: "لا يستخدم أي API مدفوع أو نموذج سحابي أو Cloud Fallback" - no paid API, no cloud
+- 2026-12-01 01:38:46,
+  `wamid.HBgMMjAxMTMxNTc5NDYzFQIAEhggQUNENkVGODFFQTRBRDE1MEE5OUUwREI3MjlDREEyMDEA`: "لا يستخدم أي API مدفوع أو نموذج سحابي أو
+  Cloud Fallback" - no paid API, no cloud
   model, no cloud fallback. This is the instruction the later word reverses, for this case, and it is quoted rather than
   deleted so the record shows what changed and when.
 Two of his own instructions now conflict. The later one governs the fallback mode; the earlier one still governs
@@ -61,6 +63,29 @@ choose, no prompt he must answer, unless money is involved.
    give; main is asking him, and until he answers the design does not choose one.
 6. If online fails too, the result carries both attempts in order - local first, then online - and reads as "local
    stopped, and online did not answer either", never as a plain local failure.
+
+## Decisions taken inside the accepted shape (design review 1)
+The reviewer accepted the shape and required four changes; these are the decisions, recorded here so the design note does
+not carry them alone:
+- Trigger keying: the wrapper classifies by the top-level code when it is specific, and by the most specific code in the
+  attempt trail only when the top-level code is the aggregate `E_NO_LOCAL_MODEL`. Security refusals in the trail
+  (`E_REDIRECT`, `E_NON_LOOPBACK`, `E_EGRESS_DENIED`, `E_PROXY`, `E_BAD_URL`, `E_CLOUD_DISABLED`) win over availability, so
+  a redirect, a non-loopback endpoint and a deny-all transport each produce zero external attempts. An unrecognised code
+  means no external attempt: the default is fail-closed. A cancel is the top-level `refused` `E_CANCELLED` with an empty
+  trail, never a trail `E_CANCELLED` under `E_STREAM_TIMEOUT` (that is the adapter's own deadline).
+- A dead endpoint is not re-waited on before every call: session-sticky "local is down" state, memory only, local attempt
+  skipped while down, a read-only health probe before the first call after 60 seconds and at most once a minute, back in
+  service on success, reset by a reload. Visible in settings.
+- The online call is planned against the online profile and carries the online model id and provider; the local model id is
+  never sent, and identity is checked against the online model, so a fallback is not `E_MODEL_MISMATCH` by construction. A
+  conversation larger than the online window is `E_CONTEXT_BUDGET`, never a silent cut.
+- The notice says what actually leaves: the whole conversation, including the contents and paths of files the task has read,
+  plus the request; keys and credentials do not. It also says the free tier may use content to improve the provider's
+  products (the paid tier says it does not), and he is being told that separately.
+- `ONLINE_UNAVAILABLE` ships with its plain sentence and category in the same slice; the exact-coverage test in
+  `tests/model/explain.test.js` makes a code without one a build failure.
+- "No spend" is stated precisely: the free tier's quota can run out, and then the call fails closed - no paid retry, no key
+  switch, no silent upgrade.
 
 ## What stays true, and what is retired
 Stays true: the local path's transport rules (literal loopback, redirects refused, hostnames refused); the gateway's

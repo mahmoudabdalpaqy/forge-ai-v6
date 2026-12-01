@@ -254,15 +254,33 @@ relayed by main (the transcript reached main, not this task): keep the online mo
 use online". Nothing is removed from V5 - the cloud adapters, the provider key flows and the cloud UI path stay exactly as
 they are - and the P7 record keeps saying that "no cloud request" is met on the V6 model path only. M10 stays a stated
 carry, now because he declined the migration rather than because it was still unasked.
-No automatic cloud fallback will be built. It is not a smaller version of slice 8: it would contradict his standing
-instruction of 2026-12-01 01:38 ("لا يستخدم أي API مدفوع أو نموذج سحابي أو Cloud Fallback", wamid ...M0QjAA) and the V6
-gateway's design, which has no cloud branch, no consent flag and no fallback branch to reach. His two instructions now
-conflict - keep the online models in case the local one is down, and no cloud fallback - and only he can settle it, so
-main has asked whether he wants an automatic fallback or a manual choice. Until he answers: no code changes on either
-side, V5's cloud path intact, the V6 path local-only, no fallback built.
+SUPERSEDED at 15:36; this paragraph is kept for the record. It said no automatic cloud fallback would be built and that his
+two instructions conflicted. He settled it - automatic fallback, same task, no restart (15:36:08 voice note, quoted in
+ADR-P7-09) - so an automatic online fallback is now being designed. What still holds from this paragraph: nothing that
+spends money is built, V5's cloud path stays intact, and no code changes until the design has been reviewed.
 This commit is documentation only - no code, no test and no bundle changed.
 
-## P7 online fallback (design only, 2026-12-01 15:36)
+## P7 online fallback (design r3, 2026-12-01 15:49)
+Design review 1 accepted the shape and required four changes; all four are applied in `docs/P7_FALLBACK_DESIGN.md` r3, and
+the decisions are recorded in ADR-P7-09 under "Decisions taken inside the accepted shape".
+R1, the trigger: the reviewer was right that the wrapper does not see the cause in the top-level code. Re-running his probe
+against this tree measured it - six local failures arrive as the aggregate `E_NO_LOCAL_MODEL` with the real cause only in
+the attempt trail (nothing listening, unhealthy, redirect, CORS, non-loopback, deny-all), and the wedged case arrives as
+`E_STREAM_TIMEOUT` with `E_CANCELLED` in the trail, so a trail `E_CANCELLED` is the adapter's deadline and never a cancel.
+The rule is now ordered: specific top-level code first, trail only under the aggregate, security refusals win over
+availability, a cancel is top-level `E_CANCELLED` with an empty trail, and anything unrecognised means no external attempt.
+Pins named for every NEVER cause, including redirect, non-loopback and deny-all at zero external attempts.
+R2: a dead endpoint is not re-waited on before every call - session-sticky local-down state, health probe before the first
+call after 60 seconds and at most once a minute, back in service on success, reset by reload, visible in settings.
+R3: the online call is planned against the online profile and carries the online model id and provider; identity is checked
+against the online model, so a fallback is not `E_MODEL_MISMATCH` by construction; a conversation larger than the online
+window is `E_CONTEXT_BUDGET`, never a silent cut.
+R4: the notice now says what actually leaves - the whole conversation, including the contents and paths of files the task
+has read - and adds that the free tier may use content to improve the provider's products (paid tier says it does not).
+Also corrected: the 01:38:46 message id, `ONLINE_UNAVAILABLE` shipping with its explain sentence and category in the same
+slice, the P4 byte-identical refusal pin gaining a mode clause, and "no spend" stating that the free quota can run out and
+the call then fails closed.
+## P7 online fallback (design, 2026-12-01 15:36 - first version, kept below as history)
 On the user's later word, an automatic online fallback is being designed: when the local model is not usable, the program
 continues the same task on an online model without restarting. `docs/DECISIONS/ADR-P7-09-online-fallback-on-user-word.md`
 records the decision and what it supersedes in part (ADR-002, ADR-P7-01, ADR-P7-05, ADR-P7-08);
