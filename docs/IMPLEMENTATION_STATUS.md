@@ -1,8 +1,10 @@
 # Implementation Status (V6 section 25 record)
 
 - Current Phase: P0
-- Phase Status: IN_PROGRESS (exit-gate review pending)
+- Phase Status: PASSED WITH RECORDED EXCEPTION (EXCEPTION-001: Windows validation deferred by the user to final qualification; not tested, not passed)
 - Current Commit: HEAD after round-3/round-4 fixes (local git, master — LOCAL ONLY, no remote/push per no-upload rule)
+- Architecture decisions: docs/DECISIONS/ADR-001..008.md (accepted decisions; where each is implemented vs still debt is stated per ADR)
+- P0 phase report (spec section 25 fields, verdict PENDING): docs/TEST_EVIDENCE/P0/PHASE-REPORT.md
 - Completed Tasks (evidence in docs/BASELINE.md, docs/TEST_EVIDENCE/P0/):
   - Baseline pin: pristine V5 extract + SHA-256 (10ed4f66...)
   - D1 package fix (esbuild range) + package-lock.json; npm ci reproducible
@@ -18,4 +20,4 @@
 - Decisions: D1 esbuild range; D2 lint gates (architecture-aware per reviewer); D3 clean.mjs
 - Risks: Windows validation gate OPEN (scripts are node-based by design — cross-platform DESIGN, not Windows-verified compatibility; actual Windows run unproven; validation bundle prepared for the user); reviewer round-4 on the current snapshot pending; no local model on this box (P7 gate item, not P0)
 - Next Atomic Task: P0 exit review — reviewer round-4 confirmation on the frozen snapshot, then user-visible baseline report, then V5.1 tag if gate passes
-- Exit Gate: PENDING (all P0 line-items done with evidence; awaiting reviewer round-4 confirmation + Windows gate decision which needs user's machine or stays open with exception)
+- Exit Gate: PASSED WITH RECORDED EXCEPTION - all P0 line items done with evidence and independently reviewed; Windows run DEFERRED BY USER until final qualification (docs/DECISIONS/EXCEPTION-001-windows-validation-deferred.md, user message 2026-12-01 07:49:27). Windows is NOT tested and NOT passed
