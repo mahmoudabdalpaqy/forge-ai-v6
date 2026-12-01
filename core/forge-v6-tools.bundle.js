@@ -481,43 +481,43 @@ var ForgeV6Tools = (() => {
       "fixloop.refused.withReason": "\u0627\u0644\u0625\u0635\u0644\u0627\u062D \u0627\u062A\u0631\u0641\u0636: {reason}",
       "fixloop.unavailable": "\u0627\u0644\u0625\u0635\u0644\u0627\u062D \u0627\u0644\u062A\u0644\u0642\u0627\u0626\u064A \u0645\u0634 \u062C\u0627\u0647\u0632 \u0647\u0646\u0627: {why}",
       "snap.step": "\u0646\u0633\u062E\u0629 \u0642\u0628\u0644 \u0627\u0644\u062E\u0637\u0648\u0629 {n}",
-      "snap.restore.files": "\u0631\u062C\u0651\u0639 \u0627\u0644\u0645\u0644\u0641\u0627\u062A",
-      "snap.restore.conversation": "\u0631\u062C\u0651\u0639 \u0627\u0644\u0645\u062D\u0627\u062F\u062B\u0629",
-      "snap.restore.both": "\u0631\u062C\u0651\u0639 \u0627\u0644\u0627\u062A\u0646\u064A\u0646",
-      "snap.refused.changed": "\u0627\u0644\u0645\u0644\u0641 \u062F\u0647 \u0627\u062A\u063A\u064A\u0651\u0631 \u0628\u0639\u062F \u0627\u0644\u0646\u0633\u062E\u0629\u060C \u0641\u0633\u0650\u0628\u0646\u0627\u0647",
-      "snap.refused.deleted": "\u0627\u0644\u0645\u0644\u0641 \u062F\u0647 \u0627\u062A\u0645\u0633\u062D \u0628\u0639\u062F \u0627\u0644\u0646\u0633\u062E\u0629\u060C \u0641\u0645\u0634 \u0647\u0646\u062C\u064A\u0628\u0647 \u062A\u0627\u0646\u064A",
-      "snap.refused.created": "\u0627\u0644\u0645\u0644\u0641 \u062F\u0647 \u0627\u062A\u0639\u0645\u0644 \u062C\u0648\u0647 \u0627\u0644\u062E\u0637\u0648\u0629 \u0646\u0641\u0633\u0647\u0627\u060C \u0641\u0633\u0650\u0628\u0646\u0627\u0647",
-      "snap.removed": "\u0627\u062A\u0634\u0627\u0644 {count} \u0645\u0644\u0641 \u0643\u0627\u0646\u062A \u0627\u0644\u062E\u0637\u0648\u0629 \u0639\u0645\u0644\u062A\u0647\u0645",
-      "snap.removed.one": "\u0627\u062A\u0634\u0627\u0644 \u0645\u0644\u0641 \u0648\u0627\u062D\u062F \u0643\u0627\u0646\u062A \u0627\u0644\u062E\u0637\u0648\u0629 \u0639\u0645\u0644\u062A\u0647",
-      "snap.removed.two": "\u0627\u062A\u0634\u0627\u0644\u0648\u0627 \u0645\u0644\u0641\u064A\u0646 \u0643\u0627\u0646\u062A \u0627\u0644\u062E\u0637\u0648\u0629 \u0639\u0645\u0644\u062A\u0647\u0645",
-      "snap.removed.few": "\u0627\u062A\u0634\u0627\u0644\u0648\u0627 {count} \u0645\u0644\u0641\u0627\u062A \u0643\u0627\u0646\u062A \u0627\u0644\u062E\u0637\u0648\u0629 \u0639\u0645\u0644\u062A\u0647\u0645",
-      "snap.incomplete": "\u0627\u0644\u0646\u0633\u062E\u0629 \u062F\u064A \u0645\u0634 \u0643\u0627\u0645\u0644\u0629: {paths}",
-      "snap.dropped": "\u0627\u062A\u0634\u0627\u0644 \u0645\u0646 \u0627\u0644\u0645\u062D\u0627\u062F\u062B\u0629 {count} \u0631\u0633\u0627\u0644\u0629",
-      "snap.dropped.one": "\u0627\u062A\u0634\u0627\u0644\u062A \u0631\u0633\u0627\u0644\u0629 \u0648\u0627\u062D\u062F\u0629 \u0645\u0646 \u0627\u0644\u0645\u062D\u0627\u062F\u062B\u0629",
-      "snap.dropped.two": "\u0627\u062A\u0634\u0627\u0644\u062A \u0631\u0633\u0627\u0644\u062A\u064A\u0646 \u0645\u0646 \u0627\u0644\u0645\u062D\u0627\u062F\u062B\u0629",
-      "snap.dropped.few": "\u0627\u062A\u0634\u0627\u0644\u062A {count} \u0631\u0633\u0627\u064A\u0644 \u0645\u0646 \u0627\u0644\u0645\u062D\u0627\u062F\u062B\u0629",
-      "snap.returned": "\u0631\u062C\u0639\u062A {count} \u0631\u0633\u0627\u0644\u0629 \u0644\u0645\u0643\u0627\u0646\u0647\u0627",
-      "snap.returned.one": "\u0631\u062C\u0639\u062A \u0631\u0633\u0627\u0644\u0629 \u0648\u0627\u062D\u062F\u0629 \u0644\u0645\u0643\u0627\u0646\u0647\u0627",
-      "snap.returned.two": "\u0631\u062C\u0639\u062A \u0631\u0633\u0627\u0644\u062A\u064A\u0646 \u0644\u0645\u0643\u0627\u0646\u0647\u0645",
-      "snap.returned.few": "\u0631\u062C\u0639\u062A {count} \u0631\u0633\u0627\u064A\u0644 \u0644\u0645\u0643\u0627\u0646\u0647\u0645",
-      "snap.title": "\u0627\u0644\u0631\u062C\u0648\u0639 \u0644\u0646\u0633\u062E\u0629 \u062E\u0637\u0648\u0629",
-      "snap.undo": "\u062A\u0631\u0627\u062C\u0639 \u0639\u0646 \u0627\u0644\u062A\u0631\u062C\u064A\u0639",
-      "snap.done.restored": "\u0627\u062A\u0631\u062C\u0651\u0639 {count} \u0645\u0644\u0641",
-      "snap.done.restored.one": "\u0627\u062A\u0631\u062C\u0651\u0639 \u0645\u0644\u0641 \u0648\u0627\u062D\u062F",
-      "snap.done.restored.two": "\u0627\u062A\u0631\u062C\u0651\u0639\u0648\u0627 \u0645\u0644\u0641\u064A\u0646",
-      "snap.done.restored.few": "\u0627\u062A\u0631\u062C\u0651\u0639\u062A {count} \u0645\u0644\u0641\u0627\u062A",
-      "snap.done.nothing": "\u0645\u0641\u064A\u0634 \u062D\u0627\u062C\u0629 \u0627\u062A\u063A\u064A\u0651\u0631\u062A",
-      "snap.failed": "\u0627\u0644\u062A\u0631\u062C\u064A\u0639 \u0645\u0627\u062D\u0635\u0644\u0634",
+      "snap.restore.files": "\u0627\u0633\u062A\u0631\u062C\u0627\u0639 \u0627\u0644\u0645\u0644\u0641\u0627\u062A",
+      "snap.restore.conversation": "\u0627\u0633\u062A\u0631\u062C\u0627\u0639 \u0627\u0644\u0645\u062D\u0627\u062F\u062B\u0629",
+      "snap.restore.both": "\u0627\u0633\u062A\u0631\u062C\u0627\u0639 \u0627\u0644\u0645\u0644\u0641\u0627\u062A \u0648\u0627\u0644\u0645\u062D\u0627\u062F\u062B\u0629",
+      "snap.refused.changed": "\u062A\u063A\u064A\u0651\u0631 \u0628\u0639\u062F \u0623\u062E\u0630 \u0627\u0644\u0646\u0633\u062E\u0629\u060C \u0641\u0644\u0645 \u0646\u0644\u0645\u0633\u0647",
+      "snap.refused.deleted": "\u062D\u064F\u0630\u0641 \u0628\u0639\u062F \u0623\u062E\u0630 \u0627\u0644\u0646\u0633\u062E\u0629\u060C \u0641\u0644\u0646 \u0646\u0639\u064A\u062F\u0647",
+      "snap.refused.created": "\u0623\u064F\u0646\u0634\u0626 \u062F\u0627\u062E\u0644 \u0627\u0644\u062E\u0637\u0648\u0629 \u0646\u0641\u0633\u0647\u0627\u060C \u0641\u0644\u0645 \u0646\u0644\u0645\u0633\u0647",
+      "snap.removed": "\u062A\u0645 \u062D\u0630\u0641 {count} \u0645\u0644\u0641\u064B\u0627 \u0623\u0646\u0634\u0623\u062A\u0647 \u0627\u0644\u062E\u0637\u0648\u0629",
+      "snap.removed.one": "\u062A\u0645 \u062D\u0630\u0641 \u0645\u0644\u0641 \u0648\u0627\u062D\u062F \u0623\u0646\u0634\u0623\u062A\u0647 \u0627\u0644\u062E\u0637\u0648\u0629",
+      "snap.removed.two": "\u062A\u0645 \u062D\u0630\u0641 \u0645\u0644\u0641\u064A\u0646 \u0623\u0646\u0634\u0623\u062A\u0647\u0645\u0627 \u0627\u0644\u062E\u0637\u0648\u0629",
+      "snap.removed.few": "\u062A\u0645 \u062D\u0630\u0641 {count} \u0645\u0644\u0641\u0627\u062A \u0623\u0646\u0634\u0623\u062A\u0647\u0627 \u0627\u0644\u062E\u0637\u0648\u0629",
+      "snap.incomplete": "\u0647\u0630\u0647 \u0627\u0644\u0646\u0633\u062E\u0629 \u063A\u064A\u0631 \u0643\u0627\u0645\u0644\u0629: {paths}",
+      "snap.dropped": "\u062A\u0645 \u062D\u0630\u0641 {count} \u0631\u0633\u0627\u0644\u0629 \u0645\u0646 \u0627\u0644\u0645\u062D\u0627\u062F\u062B\u0629",
+      "snap.dropped.one": "\u062A\u0645 \u062D\u0630\u0641 \u0631\u0633\u0627\u0644\u0629 \u0648\u0627\u062D\u062F\u0629 \u0645\u0646 \u0627\u0644\u0645\u062D\u0627\u062F\u062B\u0629",
+      "snap.dropped.two": "\u062A\u0645 \u062D\u0630\u0641 \u0631\u0633\u0627\u0644\u062A\u064A\u0646 \u0645\u0646 \u0627\u0644\u0645\u062D\u0627\u062F\u062B\u0629",
+      "snap.dropped.few": "\u062A\u0645 \u062D\u0630\u0641 {count} \u0631\u0633\u0627\u0626\u0644 \u0645\u0646 \u0627\u0644\u0645\u062D\u0627\u062F\u062B\u0629",
+      "snap.returned": "\u062A\u0645\u062A \u0625\u0639\u0627\u062F\u0629 {count} \u0631\u0633\u0627\u0644\u0629 \u0625\u0644\u0649 \u0645\u0643\u0627\u0646\u0647\u0627",
+      "snap.returned.one": "\u062A\u0645\u062A \u0625\u0639\u0627\u062F\u0629 \u0631\u0633\u0627\u0644\u0629 \u0648\u0627\u062D\u062F\u0629 \u0625\u0644\u0649 \u0645\u0643\u0627\u0646\u0647\u0627",
+      "snap.returned.two": "\u062A\u0645\u062A \u0625\u0639\u0627\u062F\u0629 \u0631\u0633\u0627\u0644\u062A\u064A\u0646 \u0625\u0644\u0649 \u0645\u0643\u0627\u0646\u0647\u0645\u0627",
+      "snap.returned.few": "\u062A\u0645\u062A \u0625\u0639\u0627\u062F\u0629 {count} \u0631\u0633\u0627\u0626\u0644 \u0625\u0644\u0649 \u0645\u0643\u0627\u0646\u0647\u0627",
+      "snap.title": "\u0627\u0644\u0631\u062C\u0648\u0639 \u0625\u0644\u0649 \u0646\u0633\u062E\u0629 \u0627\u0644\u062E\u0637\u0648\u0629",
+      "snap.undo": "\u0625\u0644\u063A\u0627\u0621 \u0627\u0644\u0625\u0631\u062C\u0627\u0639",
+      "snap.done.restored": "\u062A\u0645 \u0625\u0631\u062C\u0627\u0639 {count} \u0645\u0644\u0641\u064B\u0627",
+      "snap.done.restored.one": "\u062A\u0645 \u0625\u0631\u062C\u0627\u0639 \u0645\u0644\u0641 \u0648\u0627\u062D\u062F",
+      "snap.done.restored.two": "\u062A\u0645 \u0625\u0631\u062C\u0627\u0639 \u0645\u0644\u0641\u064A\u0646",
+      "snap.done.restored.few": "\u062A\u0645 \u0625\u0631\u062C\u0627\u0639 {count} \u0645\u0644\u0641\u0627\u062A",
+      "snap.done.nothing": "\u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621",
+      "snap.failed": "\u0644\u0645 \u064A\u062A\u0645 \u0627\u0644\u0625\u0631\u062C\u0627\u0639",
       "snap.refusedLine": "\u0627\u0644\u0645\u0644\u0641 {path}: {why}",
-      "snap.none": "\u0645\u0641\u064A\u0634 \u062E\u0637\u0648\u0629 \u0645\u062A\u0633\u062C\u0644\u0629 \u0644\u0633\u0647",
-      "snap.unavailable": "\u0627\u0644\u0646\u0633\u062E \u0645\u0634 \u0645\u062A\u0627\u062D \u0641\u064A \u0627\u0644\u0645\u062A\u0635\u0641\u062D \u062F\u0647",
-      "snap.refused.noSnapshot": "\u0645\u0641\u064A\u0634 \u0646\u0633\u062E\u0629 \u0645\u062D\u0641\u0648\u0638\u0629 \u0644\u0644\u062E\u0637\u0648\u0629 \u062F\u064A",
-      "snap.refused.notCaptured": "\u0627\u0644\u0646\u0633\u062E\u0629 \u062F\u064A \u0645\u0634 \u0643\u0627\u0645\u0644\u0629\u060C \u0641\u0627\u0644\u0645\u0644\u0641 \u062F\u0647 \u0645\u0634 \u0641\u064A\u0647\u0627",
-      "snap.refused.inFlight": "\u0641\u064A \u062E\u0637\u0648\u0629 \u0634\u063A\u0627\u0644\u0629 \u062F\u0644\u0648\u0642\u062A\u064A\u060C \u0627\u0633\u062A\u0646\u0649 \u062A\u062E\u0644\u0635",
-      "snap.refused.noBoundary": "\u0645\u0634 \u0639\u0627\u0631\u0641\u064A\u0646 \u0627\u0644\u0645\u062D\u0627\u062F\u062B\u0629 \u0643\u0627\u0646\u062A \u0648\u0627\u0642\u0641\u0629 \u0641\u064A\u0646 \u0648\u0642\u062A \u0627\u0644\u0646\u0633\u062E\u0629",
-      "snap.refused.boundaryMissing": "\u0627\u0644\u0631\u0633\u0627\u0644\u0629 \u0627\u0644\u0644\u064A \u0643\u0627\u0646\u062A \u0628\u062F\u0627\u064A\u0629 \u0627\u0644\u062E\u0637\u0648\u0629 \u0645\u0634 \u0645\u0648\u062C\u0648\u062F\u0629 \u0641\u064A \u0627\u0644\u0645\u062D\u0627\u062F\u062B\u0629",
-      "snap.refused.noConversation": "\u0627\u0644\u0646\u0633\u062E\u0629 \u062F\u064A \u0645\u0634 \u0641\u064A\u0647\u0627 \u0631\u0633\u0627\u064A\u0644 \u0627\u0644\u0645\u062D\u0627\u062F\u062B\u0629\u060C \u0641\u0645\u0634 \u0647\u0646\u0642\u062F\u0631 \u0646\u0631\u062C\u0651\u0639\u0647\u0627",
-      "snap.refused.notRecorded": "\u0627\u0644\u062E\u0637\u0648\u0629 \u062F\u064A \u0645\u0627\u062D\u062F\u0646\u0627\u0634 \u0641\u064A\u0647\u0627 \u0627\u0644\u0645\u0644\u0641\u0627\u062A \u0627\u0644\u0644\u064A \u0643\u062A\u0628\u062A\u0647\u0627\u060C \u0641\u0645\u0634 \u0647\u0646\u0644\u0645\u0633 \u062D\u0627\u062C\u0629",
+      "snap.none": "\u0644\u0627 \u062A\u0648\u062C\u062F \u062E\u0637\u0648\u0629 \u0645\u0633\u062C\u0651\u0644\u0629 \u0628\u0639\u062F",
+      "snap.unavailable": "\u0627\u0644\u0646\u0633\u062E \u063A\u064A\u0631 \u0645\u062A\u0627\u062D \u0641\u064A \u0647\u0630\u0627 \u0627\u0644\u0645\u062A\u0635\u0641\u062D",
+      "snap.refused.noSnapshot": "\u0644\u0627 \u062A\u0648\u062C\u062F \u0646\u0633\u062E\u0629 \u0645\u062D\u0641\u0648\u0638\u0629 \u0644\u0647\u0630\u0647 \u0627\u0644\u062E\u0637\u0648\u0629",
+      "snap.refused.notCaptured": "\u0647\u0630\u0647 \u0627\u0644\u0646\u0633\u062E\u0629 \u063A\u064A\u0631 \u0643\u0627\u0645\u0644\u0629\u060C \u0648\u0647\u0630\u0627 \u0627\u0644\u0645\u0644\u0641 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F \u0641\u064A\u0647\u0627",
+      "snap.refused.inFlight": "\u0647\u0646\u0627\u0643 \u062E\u0637\u0648\u0629 \u0642\u064A\u062F \u0627\u0644\u062A\u0646\u0641\u064A\u0630 \u0627\u0644\u0622\u0646\u060C \u0627\u0646\u062A\u0638\u0631 \u062D\u062A\u0649 \u062A\u0646\u062A\u0647\u064A",
+      "snap.refused.noBoundary": "\u0645\u0648\u0636\u0639 \u0627\u0644\u0645\u062D\u0627\u062F\u062B\u0629 \u0639\u0646\u062F \u0623\u062E\u0630 \u0627\u0644\u0646\u0633\u062E\u0629 \u063A\u064A\u0631 \u0645\u0639\u0631\u0648\u0641",
+      "snap.refused.boundaryMissing": "\u0627\u0644\u0631\u0633\u0627\u0644\u0629 \u0627\u0644\u062A\u064A \u0628\u062F\u0623\u062A \u0639\u0646\u062F\u0647\u0627 \u0627\u0644\u062E\u0637\u0648\u0629 \u0644\u0645 \u062A\u0639\u062F \u0641\u064A \u0627\u0644\u0645\u062D\u0627\u062F\u062B\u0629",
+      "snap.refused.noConversation": "\u0647\u0630\u0647 \u0627\u0644\u0646\u0633\u062E\u0629 \u0644\u0627 \u062A\u062D\u062A\u0641\u0638 \u0628\u0627\u0644\u0631\u0633\u0627\u0626\u0644 \u0627\u0644\u0645\u062D\u0630\u0648\u0641\u0629\u060C \u0641\u0644\u0627 \u064A\u0645\u0643\u0646 \u0625\u0631\u062C\u0627\u0639 \u0627\u0644\u0645\u062D\u0627\u062F\u062B\u0629",
+      "snap.refused.notRecorded": "\u0644\u0645 \u062A\u064F\u0633\u062C\u064E\u0651\u0644 \u0645\u0644\u0641\u0627\u062A \u0647\u0630\u0647 \u0627\u0644\u062E\u0637\u0648\u0629\u060C \u0641\u0644\u0646 \u0646\u0644\u0645\u0633 \u0634\u064A\u0626\u064B\u0627",
       "notice.close": "\u0625\u063A\u0644\u0627\u0642",
       "notice.title": "\u0627\u0644\u0631\u062F \u062F\u0647 \u062C\u0627\u064A \u0645\u0646 \u0628\u0631\u0651\u0647 \u062C\u0647\u0627\u0632\u0643",
       "notice.cause.down": "\u0627\u0644\u0645\u0648\u062F\u064A\u0644 \u0627\u0644\u0645\u062D\u0644\u064A \u0645\u0634 \u0634\u063A\u0627\u0644 \u062F\u0644\u0648\u0642\u062A\u064A\u060C \u0641\u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u062D\u0648\u0651\u0644 \u0644\u0644\u0631\u062F \u0623\u0648\u0646\u0644\u0627\u064A\u0646.",
@@ -807,6 +807,7 @@ var ForgeV6Tools = (() => {
         "needs": false,
         "hosts": []
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -828,6 +829,7 @@ var ForgeV6Tools = (() => {
         "needs": false,
         "hosts": []
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -849,6 +851,7 @@ var ForgeV6Tools = (() => {
         "needs": false,
         "hosts": []
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -870,6 +873,7 @@ var ForgeV6Tools = (() => {
         "needs": false,
         "hosts": []
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -891,6 +895,7 @@ var ForgeV6Tools = (() => {
         "needs": false,
         "hosts": []
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -912,6 +917,7 @@ var ForgeV6Tools = (() => {
         "needs": false,
         "hosts": []
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -935,6 +941,7 @@ var ForgeV6Tools = (() => {
         "needs": false,
         "hosts": []
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -956,6 +963,7 @@ var ForgeV6Tools = (() => {
         "needs": false,
         "hosts": []
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -977,6 +985,7 @@ var ForgeV6Tools = (() => {
         "needs": false,
         "hosts": []
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -999,6 +1008,7 @@ var ForgeV6Tools = (() => {
           "api.crossref.org"
         ]
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -1021,6 +1031,7 @@ var ForgeV6Tools = (() => {
           "open.er-api.com"
         ]
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -1042,6 +1053,7 @@ var ForgeV6Tools = (() => {
         "needs": false,
         "hosts": []
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -1063,6 +1075,7 @@ var ForgeV6Tools = (() => {
         "needs": false,
         "hosts": []
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -1086,6 +1099,7 @@ var ForgeV6Tools = (() => {
         "needs": false,
         "hosts": []
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -1107,6 +1121,7 @@ var ForgeV6Tools = (() => {
         "needs": false,
         "hosts": []
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -1128,6 +1143,7 @@ var ForgeV6Tools = (() => {
         "needs": false,
         "hosts": []
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -1151,6 +1167,7 @@ var ForgeV6Tools = (() => {
         "needs": false,
         "hosts": []
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -1170,6 +1187,7 @@ var ForgeV6Tools = (() => {
         "needs": false,
         "hosts": []
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -1191,6 +1209,7 @@ var ForgeV6Tools = (() => {
         "needs": false,
         "hosts": []
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -1212,6 +1231,7 @@ var ForgeV6Tools = (() => {
         "needs": false,
         "hosts": []
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -1234,6 +1254,7 @@ var ForgeV6Tools = (() => {
         "needs": false,
         "hosts": []
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -1255,6 +1276,7 @@ var ForgeV6Tools = (() => {
         "needs": false,
         "hosts": []
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -1277,6 +1299,7 @@ var ForgeV6Tools = (() => {
         "needs": false,
         "hosts": []
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -1295,6 +1318,7 @@ var ForgeV6Tools = (() => {
         "needs": false,
         "hosts": []
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -1317,6 +1341,7 @@ var ForgeV6Tools = (() => {
         "needs": false,
         "hosts": []
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -1336,6 +1361,7 @@ var ForgeV6Tools = (() => {
         "needs": false,
         "hosts": []
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -1352,6 +1378,7 @@ var ForgeV6Tools = (() => {
         "needs": false,
         "hosts": []
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -1373,6 +1400,7 @@ var ForgeV6Tools = (() => {
         "needs": false,
         "hosts": []
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -1396,6 +1424,7 @@ var ForgeV6Tools = (() => {
         "needs": false,
         "hosts": []
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -1417,6 +1446,7 @@ var ForgeV6Tools = (() => {
         "needs": false,
         "hosts": []
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -1438,6 +1468,7 @@ var ForgeV6Tools = (() => {
         "needs": false,
         "hosts": []
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -1460,6 +1491,7 @@ var ForgeV6Tools = (() => {
         "needs": false,
         "hosts": []
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -1481,6 +1513,7 @@ var ForgeV6Tools = (() => {
         "needs": false,
         "hosts": []
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -1502,6 +1535,7 @@ var ForgeV6Tools = (() => {
         "needs": false,
         "hosts": []
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -1523,6 +1557,7 @@ var ForgeV6Tools = (() => {
         "needs": false,
         "hosts": []
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -1544,6 +1579,7 @@ var ForgeV6Tools = (() => {
         "needs": false,
         "hosts": []
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -1568,6 +1604,7 @@ var ForgeV6Tools = (() => {
           "raw.githubusercontent.com"
         ]
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -1590,6 +1627,7 @@ var ForgeV6Tools = (() => {
           "api.github.com"
         ]
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -1612,6 +1650,7 @@ var ForgeV6Tools = (() => {
           "api.github.com"
         ]
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -1635,6 +1674,7 @@ var ForgeV6Tools = (() => {
           "api.github.com"
         ]
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -1656,6 +1696,7 @@ var ForgeV6Tools = (() => {
         "needs": false,
         "hosts": []
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -1677,6 +1718,7 @@ var ForgeV6Tools = (() => {
         "needs": false,
         "hosts": []
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -1698,6 +1740,7 @@ var ForgeV6Tools = (() => {
         "needs": false,
         "hosts": []
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -1719,6 +1762,7 @@ var ForgeV6Tools = (() => {
         "needs": false,
         "hosts": []
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -1740,6 +1784,7 @@ var ForgeV6Tools = (() => {
         "needs": false,
         "hosts": []
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -1762,6 +1807,7 @@ var ForgeV6Tools = (() => {
         "needs": false,
         "hosts": []
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -1785,6 +1831,7 @@ var ForgeV6Tools = (() => {
         "needs": false,
         "hosts": []
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -1806,6 +1853,7 @@ var ForgeV6Tools = (() => {
         "needs": false,
         "hosts": []
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -1828,6 +1876,7 @@ var ForgeV6Tools = (() => {
         "needs": false,
         "hosts": []
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -1852,6 +1901,7 @@ var ForgeV6Tools = (() => {
         "needs": false,
         "hosts": []
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -1872,6 +1922,7 @@ var ForgeV6Tools = (() => {
           "hacker-news.firebaseio.com"
         ]
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -1894,6 +1945,7 @@ var ForgeV6Tools = (() => {
           "api.openverse.org"
         ]
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -1912,6 +1964,7 @@ var ForgeV6Tools = (() => {
         "needs": false,
         "hosts": []
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -1934,6 +1987,7 @@ var ForgeV6Tools = (() => {
         "needs": false,
         "hosts": []
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -1957,6 +2011,7 @@ var ForgeV6Tools = (() => {
         "needs": false,
         "hosts": []
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -1978,6 +2033,7 @@ var ForgeV6Tools = (() => {
         "needs": false,
         "hosts": []
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -1999,6 +2055,7 @@ var ForgeV6Tools = (() => {
         "needs": false,
         "hosts": []
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -2021,6 +2078,7 @@ var ForgeV6Tools = (() => {
           "registry.npmjs.org"
         ]
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -2042,6 +2100,7 @@ var ForgeV6Tools = (() => {
         "needs": false,
         "hosts": []
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -2064,6 +2123,7 @@ var ForgeV6Tools = (() => {
         "needs": false,
         "hosts": []
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -2085,6 +2145,7 @@ var ForgeV6Tools = (() => {
         "needs": false,
         "hosts": []
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -2106,6 +2167,7 @@ var ForgeV6Tools = (() => {
         "needs": false,
         "hosts": []
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -2129,6 +2191,7 @@ var ForgeV6Tools = (() => {
         "needs": false,
         "hosts": []
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -2148,6 +2211,7 @@ var ForgeV6Tools = (() => {
         "needs": false,
         "hosts": []
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -2167,6 +2231,7 @@ var ForgeV6Tools = (() => {
         "needs": false,
         "hosts": []
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -2189,6 +2254,7 @@ var ForgeV6Tools = (() => {
           "pypi.org"
         ]
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -2211,6 +2277,7 @@ var ForgeV6Tools = (() => {
         "needs": false,
         "hosts": []
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -2233,6 +2300,7 @@ var ForgeV6Tools = (() => {
         "needs": false,
         "hosts": []
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -2255,6 +2323,7 @@ var ForgeV6Tools = (() => {
         "needs": false,
         "hosts": []
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -2278,6 +2347,7 @@ var ForgeV6Tools = (() => {
         "needs": false,
         "hosts": []
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -2299,6 +2369,7 @@ var ForgeV6Tools = (() => {
         "needs": false,
         "hosts": []
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -2321,6 +2392,7 @@ var ForgeV6Tools = (() => {
         "needs": false,
         "hosts": []
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -2343,6 +2415,7 @@ var ForgeV6Tools = (() => {
           "api.stackexchange.com"
         ]
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -2362,6 +2435,7 @@ var ForgeV6Tools = (() => {
         "needs": false,
         "hosts": []
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -2381,6 +2455,7 @@ var ForgeV6Tools = (() => {
         "needs": false,
         "hosts": []
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -2399,6 +2474,7 @@ var ForgeV6Tools = (() => {
         "needs": false,
         "hosts": []
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -2417,6 +2493,7 @@ var ForgeV6Tools = (() => {
         "needs": false,
         "hosts": []
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -2437,6 +2514,7 @@ var ForgeV6Tools = (() => {
         "needs": false,
         "hosts": []
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -2460,6 +2538,7 @@ var ForgeV6Tools = (() => {
           "wandbox.org"
         ]
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -2483,6 +2562,7 @@ var ForgeV6Tools = (() => {
           "api.open-meteo.com"
         ]
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -2505,6 +2585,7 @@ var ForgeV6Tools = (() => {
           "r.jina.ai"
         ]
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -2527,6 +2608,7 @@ var ForgeV6Tools = (() => {
           "en.wikipedia.org"
         ]
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     },
@@ -2549,6 +2631,7 @@ var ForgeV6Tools = (() => {
           "en.wikipedia.org"
         ]
       },
+      "spends": false,
       "origin": "builtin",
       "provenance": "core/forge-tools.js registration"
     }

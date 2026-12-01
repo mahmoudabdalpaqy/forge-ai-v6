@@ -1,0 +1,262 @@
+// P7 post-10, idea 4, slice 1: the approval preset and its rule engine.
+// Every test here is a claim the engine has to keep: what each preset asks, what it allows on its own, what no preset may ever
+// allow (money, a host the record does not name, a path nobody can read), who may change it, and what it writes down.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import { PRESETS, DEFAULT_PRESET, PAID_HOSTS, resolveProjectPath, decide, createPresetEngine } from '../../packages/approvals/preset.js';
+import { ONLINE_PROVIDER_HOSTS } from '../../packages/model/online-transport.js';
+import { TOOL_RECORDS } from '../../packages/tool-runtime/records.generated.js';
+import { recordFromDefinition, validateManifest, validateRecord } from '../../packages/tool-runtime/manifest.js';
+import { buildTable } from '../../scripts/generate-tool-records.mjs';
+import fs from 'node:fs';
+
+/** A record shaped like the ones the runtime builds, with only the field under test changed. */
+const rec = (over = {}) => ({
+  id: 'demo.tool',
+  group: 'demo',
+  tier: 'browser',
+  risk: 'read',
+  capabilities: ['files'],
+  egress: { needs: false, hosts: [] },
+  spends: false,
+  enabled: true,
+  ...over,
+});
+
+test('presets: the vocabulary is exactly three names, and an unknown name falls back to asking', () => {
+  assert.deepEqual([...PRESETS], ['ask-all', 'safe-auto', 'full-auto']);
+  assert.equal(DEFAULT_PRESET, 'ask-all');
+  const engine = createPresetEngine({ preset: 'yolo' });
+  assert.equal(engine.preset(), 'ask-all', 'an unknown preset name is not a preset');
+  assert.equal(decide({ record: rec({ risk: 'write' }), call: { path: 'a.txt' }, preset: 'yolo' }).decision, 'ask');
+});
+
+test('presets: ask-all asks for every write and every run', () => {
+  for (const risk of ['write', 'run']) {
+    const answer = decide({ record: rec({ risk }), call: { path: 'src/a.js' }, preset: 'ask-all' });
+    assert.equal(answer.decision, 'ask', `ask-all must ask for a ${risk}`);
+    assert.equal(answer.why, 'ask-all');
+  }
+});
+
+test('presets: ask-all runs a plain local read without asking, as V5 does today', () => {
+  const answer = decide({ record: rec(), call: {}, preset: 'ask-all' });
+  assert.equal(answer.decision, 'allow');
+  assert.equal(answer.why, 'read-local');
+});
+
+test('presets: safe-auto allows a project write and asks for a write outside the project', () => {
+  const inside = decide({ record: rec({ risk: 'write' }), call: { path: 'src/notes/a.md' }, preset: 'safe-auto' });
+  assert.equal(inside.decision, 'allow');
+  assert.equal(inside.why, 'project-write');
+  const outside = decide({ record: rec({ risk: 'write' }), call: { path: '../outside.md' }, preset: 'safe-auto' });
+  assert.equal(outside.decision, 'ask');
+  assert.equal(outside.why, 'outside-project');
+});
+
+test('presets: safe-auto asks for a write that names no path at all', () => {
+  const answer = decide({ record: rec({ risk: 'write' }), call: {}, preset: 'safe-auto' });
+  assert.equal(answer.decision, 'ask', 'a write with no destination is not "inside the project" by default');
+  assert.equal(answer.why, 'ask-all');
+});
+
+test('presets: safe-auto asks for anything with egress, and for every run', () => {
+  const egress = decide({ record: rec({ risk: 'write', egress: { needs: true, hosts: ['example.com'] } }), call: { path: 'a.txt', hosts: ['example.com'] }, preset: 'safe-auto' });
+  assert.equal(egress.decision, 'ask');
+  assert.equal(egress.why, 'egress');
+  const run = decide({ record: rec({ risk: 'run' }), call: { path: 'scripts/build.mjs' }, preset: 'safe-auto' });
+  assert.equal(run.decision, 'ask');
+  assert.equal(run.why, 'run');
+});
+
+test('presets: full-auto still denies a host the record does not name', () => {
+  const answer = decide({ record: rec({ risk: 'write', egress: { needs: true, hosts: ['example.com'] } }), call: { path: 'a.txt', hosts: ['evil.example'] }, preset: 'full-auto' });
+  assert.equal(answer.decision, 'deny');
+  assert.equal(answer.why, 'host-not-in-record');
+  // And the host it DOES name is allowed without asking, which is what full-auto is for.
+  const named = decide({ record: rec({ risk: 'write', egress: { needs: true, hosts: ['example.com'] } }), call: { path: 'a.txt', hosts: ['example.com'] }, preset: 'full-auto' });
+  assert.equal(named.decision, 'allow');
+  assert.equal(named.why, 'full-auto');
+});
+
+test('presets: full-auto still refuses a tool whose kill switch is off', () => {
+  const answer = decide({ record: rec({ risk: 'write', enabled: false }), call: { path: 'a.txt' }, preset: 'full-auto' });
+  assert.equal(answer.decision, 'deny');
+  assert.equal(answer.why, 'switched-off');
+});
+
+test('presets: every record marked spends is denied under all three presets, and the manifest validator cannot clear the marker', () => {
+  const spending = TOOL_RECORDS.filter((r) => r.spends === true);
+  // Today no live tool spends, and that is a fact worth pinning rather than a hole: the floor below is proven on records that
+  // ARE marked, so the day a tool declares it, the deny is already there.
+  assert.equal(spending.length, 0, 'a live tool now declares spends:true; this test must be extended to name it');
+  for (const preset of PRESETS) {
+    for (const record of [rec({ id: 'pay.charge', risk: 'read', spends: true }), rec({ id: 'pay.write', risk: 'write', spends: true }), { ...TOOL_RECORDS[0], spends: true }]) {
+      const answer = decide({ record, call: {}, preset });
+      assert.equal(answer.decision, 'deny', `${record.id} must be denied under ${preset}`);
+      assert.equal(answer.why, 'spends', `${record.id} is denied for spending, not for something else`);
+    }
+  }
+  // A manifest may mark its own record as spending and may never unmark a built-in.
+  const builtin = { ...TOOL_RECORDS[0], spends: true };
+  const cleared = validateManifest({ builtins: [builtin], records: [{ ...builtin, spends: false }] });
+  assert.equal(cleared.ok, false);
+  assert.equal(cleared.refused[0].code, 'E_TOOL_SPENDS_CLEARED');
+  const omitted = validateManifest({ builtins: [builtin], records: [{ ...builtin, spends: undefined }] });
+  assert.equal(omitted.ok, false, 'omitting the field on a spending built-in is clearing it');
+  assert.equal(omitted.refused[0].code, 'E_TOOL_SPENDS_CLEARED');
+  const kept = validateManifest({ builtins: [builtin], records: [{ ...builtin, spends: true }] });
+  assert.equal(kept.ok, true);
+  assert.equal(kept.accepted[0].spends, true);
+  // A manifest may raise the marker on a record of its own.
+  const raised = validateManifest({ builtins: [{ ...TOOL_RECORDS[0], spends: false }], records: [{ ...TOOL_RECORDS[0], spends: true }] });
+  assert.equal(raised.ok, true);
+  assert.equal(raised.accepted[0].spends, true, 'an accepted manifest record keeps the marker it raised');
+  // And the field is a boolean or nothing at all.
+  assert.equal(validateRecord({ ...TOOL_RECORDS[0], spends: 'yes' }).code, 'E_TOOL_SPENDS_INVALID');
+});
+
+test('presets: a paid host is denied even when the record forgot to mark itself', () => {
+  for (const host of PAID_HOSTS) {
+    const answer = decide({ record: rec({ risk: 'write', egress: { needs: true, hosts: [host] }, spends: false }), call: { path: 'a.txt', hosts: [host] }, preset: 'full-auto' });
+    assert.equal(answer.decision, 'deny', `${host} must be refused whatever the record says about itself`);
+    assert.equal(answer.why, 'spends-host');
+  }
+});
+
+test('presets: the deny-list contains every host in ONLINE_PROVIDER_HOSTS, so the two cannot drift', () => {
+  for (const host of ONLINE_PROVIDER_HOSTS) assert.ok(PAID_HOSTS.includes(host), `${host} is a provider host and must be in the paid deny-list`);
+  assert.ok(PAID_HOSTS.length > 0);
+});
+
+test('presets: the paid deny-list is exactly the provider hosts plus the named paid and payment hosts', () => {
+  // Pinned on purpose: this list is the second net under the spending marker, and a host quietly leaving it is the failure it
+  // exists to prevent. The provider hosts come from the model port; the rest are the paid APIs and payment providers named here.
+  const expected = [...new Set([
+    ...ONLINE_PROVIDER_HOSTS,
+    'api.openai.com', 'api.anthropic.com', 'openai.azure.com',
+    'api.stripe.com', 'checkout.stripe.com', 'api.paypal.com', 'www.paypal.com',
+  ])].sort();
+  assert.deepEqual([...PAID_HOSTS], expected);
+});
+
+test('presets: an imported record keeps a spending marker its own manifest raised', () => {
+  const imported = { id: 'vendor.pay', group: 'vendor', tier: 'browser', risk: 'read', title: 'pay', description: 'pay', args: {}, capabilities: [], egress: { needs: false, hosts: [] }, spends: true };
+  const result = validateManifest({ builtins: TOOL_RECORDS, records: [imported] });
+  assert.equal(result.ok, true, JSON.stringify(result.refused));
+  assert.equal(result.accepted[0].origin, 'imported');
+  assert.equal(result.accepted[0].spends, true, 'a manifest that marks its own tool as spending is taken at its word');
+  for (const preset of PRESETS) assert.equal(decide({ record: result.accepted[0], call: {}, preset }).why, 'spends');
+});
+
+test('presets: spends travels from the tool definition through recordFromDefinition into the generated table', () => {
+  const fromDefinition = recordFromDefinition({ id: 'demo.pay', group: 'demo', tier: 'browser', risk: 'write', title: 'pay', run: () => {} });
+  assert.equal(fromDefinition.spends, false, 'a definition that does not say it spends does not spend');
+  const declared = recordFromDefinition({ id: 'demo.pay', group: 'demo', tier: 'browser', risk: 'write', title: 'pay', spends: true, run: () => {} });
+  assert.equal(declared.spends, true, 'a definition that says it spends is carried into its record');
+  // The committed table is the live registry's own output: the field arrives by regeneration, never by hand.
+  assert.equal(TOOL_RECORDS.length > 0, true);
+  for (const record of TOOL_RECORDS) assert.equal(typeof record.spends, 'boolean', `${record.id} has no spends marker`);
+});
+
+test('presets: the committed table is exactly the generator\'s own output, marker included', () => {
+  const file = new URL('../../packages/tool-runtime/records.generated.js', import.meta.url);
+  assert.equal(fs.readFileSync(file, 'utf8'), buildTable(), 'the committed table is not what the generator writes; re-run node scripts/generate-tool-records.mjs');
+});
+
+test('presets: a preset cannot be set by a manifest, a model reply or a tool call', () => {
+  const engine = createPresetEngine({ preset: 'ask-all' });
+  for (const source of ['manifest', 'model', 'tool', 'settings-ui', '', undefined]) {
+    const refused = engine.setPreset('full-auto', source);
+    assert.equal(refused.ok, false, `source ${JSON.stringify(source)} must not change the preset`);
+    assert.equal(refused.code, 'E_PRESET_SOURCE');
+    assert.equal(engine.preset(), 'ask-all', 'a refused change leaves the preset where it was');
+  }
+  const ok = engine.setPreset('safe-auto', 'settings');
+  assert.equal(ok.ok, true);
+  assert.equal(engine.preset(), 'safe-auto');
+  assert.equal(engine.setPreset('everything', 'settings').code, 'E_PRESET_UNKNOWN');
+});
+
+test('presets: every auto-allow appears in the trail with its preset and rule', () => {
+  const engine = createPresetEngine({ preset: 'safe-auto', now: () => 1700000000000 });
+  const allowed = engine.evaluate({ record: rec({ risk: 'write' }), call: { path: 'src/a.js', hosts: [] } });
+  assert.equal(allowed.decision, 'allow');
+  const asked = engine.evaluate({ record: rec({ risk: 'run' }), call: { path: 'scripts/build.mjs' } });
+  assert.equal(asked.decision, 'ask');
+  const trail = engine.trail();
+  assert.equal(trail.length, 1, 'an ask is not an auto-allow and does not enter the trail');
+  assert.deepEqual({ ...trail[0] }, { at: 1700000000000, toolId: 'demo.tool', decision: 'allow', preset: 'safe-auto', why: 'project-write', hosts: [] });
+  // A read with no egress runs without asking under every preset, and is recorded too: the trail is what happened.
+  engine.evaluate({ record: rec(), call: {} });
+  assert.equal(engine.trail().length, 2);
+  assert.equal(engine.trail()[1].why, 'read-local');
+});
+
+test('presets: switching to ask-all takes effect on the next call', () => {
+  const engine = createPresetEngine({ preset: 'full-auto' });
+  const write = { record: rec({ risk: 'write' }), call: { path: 'src/a.js' } };
+  assert.equal(engine.evaluate(write).decision, 'allow');
+  const changed = engine.setPreset('ask-all', 'settings');
+  assert.equal(changed.ok, true);
+  assert.equal(engine.evaluate(write).decision, 'ask', 'the change applies to the next call, not the next reload');
+  assert.equal(engine.trail().length, 1, 'only the call made before the change was auto-allowed');
+  assert.deepEqual(engine.journal().map((j) => [j.from, j.to]), [['full-auto', 'ask-all']]);
+});
+
+test('presets: a path that climbs out with .. is asked at best and denied when it cannot be trusted', () => {
+  assert.deepEqual({ ...resolveProjectPath('a/../b.txt') }, { ok: true, path: 'b.txt' });
+  assert.deepEqual({ ...resolveProjectPath('src/../../b.txt') }, { ok: false, why: 'outside' });
+  assert.deepEqual({ ...resolveProjectPath('../b.txt') }, { ok: false, why: 'outside' });
+  const answer = decide({ record: rec({ risk: 'write' }), call: { path: 'src/../../b.txt' }, preset: 'safe-auto' });
+  assert.equal(answer.decision, 'ask');
+  assert.equal(answer.why, 'outside-project');
+});
+
+test('presets: an absolute path outside the project is asked under safe-auto, never allowed', () => {
+  for (const path of ['/etc/passwd', 'C:\\Windows\\system.ini', '//server/share/a.txt']) {
+    assert.deepEqual({ ...resolveProjectPath(path) }, { ok: false, why: 'outside' }, `${path} is outside the project`);
+    const answer = decide({ record: rec({ risk: 'write' }), call: { path }, preset: 'safe-auto' });
+    assert.equal(answer.decision, 'ask', `${path} must not be allowed without asking`);
+  }
+});
+
+test('presets: an unresolvable path is denied with why "unresolvable", under every preset', () => {
+  for (const path of ['', '   ', 'a\u0000b', null, 42, '.']) {
+    assert.deepEqual({ ...resolveProjectPath(path) }, { ok: false, why: 'unresolvable' }, `${JSON.stringify(path)} cannot be read`);
+    for (const preset of PRESETS) {
+      const answer = decide({ record: rec({ risk: 'write' }), call: { path }, preset });
+      assert.equal(answer.decision, 'deny', `${JSON.stringify(path)} must be refused under ${preset}`);
+      assert.equal(answer.why, 'unresolvable');
+    }
+  }
+});
+
+test('presets: a helper path outside the helper root is denied even under full-auto', () => {
+  const helper = rec({ tier: 'pc', risk: 'run', capabilities: ['shell', 'files'] });
+  const inside = decide({ record: helper, call: { path: 'proj/a.txt' }, preset: 'full-auto' });
+  assert.equal(inside.decision, 'ask', 'the helper asks before every command, whatever the preset');
+  assert.equal(inside.why, 'helper-asks');
+  const outside = decide({ record: helper, call: { path: '/usr/local/bin/x' }, preset: 'full-auto' });
+  assert.equal(outside.decision, 'deny');
+  assert.equal(outside.why, 'outside-helper-root');
+});
+
+test('presets: a helper call whose real path lands outside the root is denied, symlink or not', () => {
+  const helper = rec({ tier: 'pc', risk: 'write', capabilities: ['shell', 'files'] });
+  const answer = decide({ record: helper, call: { path: 'proj/link.txt', realPath: '../outside.txt' }, preset: 'full-auto' });
+  assert.equal(answer.decision, 'deny');
+  assert.equal(answer.why, 'outside-helper-root');
+  const fine = decide({ record: helper, call: { path: 'proj/link.txt', realPath: 'proj/real.txt' }, preset: 'full-auto' });
+  assert.equal(fine.decision, 'ask');
+  assert.equal(fine.why, 'helper-asks');
+});
+
+test('presets: an unrecorded tool is denied under every preset', () => {
+  for (const preset of PRESETS) {
+    const answer = decide({ record: null, call: {}, preset });
+    assert.equal(answer.decision, 'deny');
+    assert.equal(answer.why, 'no-record');
+  }
+});

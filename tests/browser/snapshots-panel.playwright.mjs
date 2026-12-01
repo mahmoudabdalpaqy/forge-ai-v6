@@ -139,11 +139,36 @@ try {
      */
     const shoot = async (phase) => {
       const file = path.join(OUT, `snapshots-${lang}-380-${phase}.png`);
-      const row = page.locator('#forge-tools-panel [data-forge-snapshots]');
-      await row.scrollIntoViewIfNeeded();
-      const box = await row.boundingBox();
-      assert.ok(box && box.height > 0, `${lang}: the row has a box to photograph (${phase})`);
-      await row.screenshot({ path: file });
+      // The panel rebuilds the row on every redraw, so a locator taken while a redraw is in flight points at a node that is
+      // already gone ("element is not attached to the DOM"). Wait until the SAME node has survived two frames, then photograph
+      // it, and retry once on that specific detach: it means a redraw landed between the wait and the shot, not that the row is
+      // missing - a genuinely missing row fails the box assertion below.
+      const settle = async () => {
+        await page.waitForFunction(() => {
+          const el = document.querySelector('#forge-tools-panel [data-forge-snapshots]');
+          if (!el) return false;
+          const w = /** @type {any} */ (window);
+          if (w.__snapRow !== el) { w.__snapRow = el; w.__snapFrames = 0; return false; }
+          w.__snapFrames = (w.__snapFrames || 0) + 1;
+          return w.__snapFrames >= 2;
+        }, null, { timeout: 15000, polling: 'raf' });
+        return page.locator('#forge-tools-panel [data-forge-snapshots]');
+      };
+      const capture = async () => {
+        const row = await settle();
+        await row.scrollIntoViewIfNeeded();
+        const box = await row.boundingBox();
+        assert.ok(box && box.height > 0, `${lang}: the row has a box to photograph (${phase})`);
+        await row.screenshot({ path: file });
+        return box;
+      };
+      let box;
+      try {
+        box = await capture();
+      } catch (e) {
+        if (!String(e && e.message || e).includes('not attached')) throw e;
+        box = await capture();
+      }
       report.push({ lang, phase, shot: file, row: { width: Math.round(box.width), height: Math.round(box.height) } });
       return file;
     };

@@ -1,6 +1,7 @@
 # Idea 4 - per-action approval presets (spec, for review before any code)
 
-Status: DRAFT r1, spec only. Nothing here is built.
+Status: r2. Slice 1 (the preset, the rule engine and the spending marker) is BUILT; slice 2 (the settings row and the panel
+line) is not. Corrections made while building are in section 9.
 Requirement source: main's relay of a research task (2026-12-01 16:47, item 4): "per-action approval presets (Ask all /
 Safe auto / Full auto)". Binding user rules: nothing spends money without his word, no paid API or cloud model, V5's own
 approval behaviour is preserved, and the helper's "you approve every command" default is not weakened by a preset.
@@ -124,7 +125,8 @@ A rule that says "no preset authorises spending" is only worth what it can read,
 - `presets: every auto-allow appears in the trail with its preset and rule`
 - `presets: switching to ask-all takes effect on the next call`
 - `presets: a path that climbs out with .. is asked at best and denied when it cannot be trusted`
-- `presets: an absolute path outside the project is denied under safe-auto`
+- `presets: an absolute path outside the project is asked under safe-auto, never allowed` (3.3's rule - ask at best - governs;
+the earlier wording here said denied)
 - `presets: a symlink resolving outside the project is denied`
 - `presets: an unresolvable path is denied with why 'unresolvable'`
 - `presets: a helper path outside the helper's root is denied even under full-auto`
@@ -143,3 +145,25 @@ settings row and the panel line, both languages. No V5 file edited; the helper's
 Idea 1 (a provider registry with priority failover and a custom OpenAI-compatible provider form) is NOT specified here and is
 not planned: adding any provider beyond the free Gemini path, or anything that spends or changes billing, needs the user's
 explicit approval first.
+
+## 9. What slice 1 changed, and what building it corrected
+Built: `packages/approvals/preset.js` (`PRESETS`, `PAID_HOSTS`, `resolveProjectPath`, `decide`, `createPresetEngine`), the
+`spends` field through `recordFromDefinition` and the manifest validator, the regenerated table, `tests/approvals/preset.test.js`
+(23 tests) and `scripts/mutations/p7-post10-approvals-s1.mjs` (37 rows, all killed).
+
+- **The registry-side `spends` field was dead code and is not there.** The generator captures the definition object passed to
+  `register()`, so a field stored on the registry's frozen tool never reaches the table. The marker travels definition ->
+  `recordFromDefinition` -> generated table, which is the path a test can see. A mutation row proved this: dropping the registry
+  field changed nothing, which is what dead code looks like.
+- **`builtin.spends || record.spends` on an accepted record was a second cap.** The refusal above it already guarantees the two
+  are equal, so the `||` could never do work; it is now `record.spends === true`.
+- **The generated file is now compared as text.** `buildTable()` is exported and both the CLI and a test use it, so the committed
+  table cannot be a hand edit that happens to deep-equal the registry. Before this, the CLI's own write path was untested.
+- **A helper call is judged on its real path too.** `call.realPath` (the path after the helper followed a link) is resolved and
+  refused when it lands outside the root, which is how the symlink rule is enforced without reading a filesystem in a pure module.
+- **No live tool spends today** (`TOOL_RECORDS` has 83 records, all `spends: false`), and that is stated in a test rather than
+  hidden: the floor is proven on records that ARE marked, and on the paid-host net, so the day a tool declares `spends: true` the
+  deny is already in place. The paid list is pinned exactly, provider hosts included.
+- **The product's voice is Fusha.** Main's register decision (2026-12-01 22:19): the UI is what Mahmoud shows and sells, and his
+  branding rule is Fusha for anything published; colloquial is for chat with him. The snapshot row was rewritten in Fusha in the
+  same pass, and "align the rest of the panel to the same register" is a later pass, not this one.

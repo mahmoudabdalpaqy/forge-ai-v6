@@ -15,6 +15,7 @@ export const MANIFEST_CODES = Object.freeze([
   'E_TOOL_ID_DUPLICATE', 'E_TOOL_ID_INVALID', 'E_TOOL_RISK_UNKNOWN', 'E_TOOL_RISK_LOWERED',
   'E_TOOL_CAPABILITY_UNKNOWN', 'E_TOOL_CAPABILITY_WIDENED', 'E_TOOL_EGRESS_WIDENED', 'E_TOOL_EGRESS_HOST_INVALID',
   'E_TOOL_DESC_TOO_LONG', 'E_TOOL_ARGS_INVALID', 'E_TOOL_HOST_OUTSIDE_CEILING',
+  'E_TOOL_SPENDS_INVALID', 'E_TOOL_SPENDS_CLEARED',
 ]);
 
 /** @param {string} code @param {string} reason @param {Record<string, unknown>} [extra] */
@@ -110,6 +111,11 @@ export function recordFromDefinition(def) {
     args: Object.freeze(argTypes),
     capabilities: Object.freeze([...new Set(capabilities)].sort()),
     egress: Object.freeze({ needs: allHosts.length > 0, hosts: allHosts }),
+    // Whether a call to this tool can spend money. Declared by the tool's own definition (`register({spends: true})`), next to
+    // its risk, and carried here mechanically - so the person writing the tool states it where the tool lives, and the approval
+    // layer reads it rather than guessing from a host name. Absent means false: a tool that does not say it spends is treated
+    // as not spending, and the paid-host net in packages/approvals/preset.js is what catches a record that is wrong.
+    spends: d.spends === true,
     // Where the record came from. A built-in comes from the app's own registry; an imported one comes from a manifest, and only
     // validateManifest marks it that way - a field a producer actually writes, not a value the panel has to guess.
     origin: 'builtin',
@@ -129,6 +135,9 @@ export function validateRecord(record) {
   }
   if (typeof r.description !== 'string') return refusal('E_TOOL_DESC_TOO_LONG', `tool ${id} has no description`);
   if (r.description.length > MAX_DESCRIPTION_CHARS) return refusal('E_TOOL_DESC_TOO_LONG', `tool ${id} has a ${r.description.length}-character description; the cap is ${MAX_DESCRIPTION_CHARS}`);
+  if (r.spends !== undefined && typeof r.spends !== 'boolean') {
+    return refusal('E_TOOL_SPENDS_INVALID', `tool ${id} has spends ${JSON.stringify(r.spends)}; the field is true or false, nothing else`);
+  }
   const egress = r.egress && typeof r.egress === 'object' ? r.egress : { needs: false, hosts: [] };
   if (egress.needs === true && (!Array.isArray(egress.hosts) || egress.hosts.length === 0)) {
     return refusal('E_TOOL_EGRESS_HOST_INVALID', `tool ${id} says it needs the network but names no host`);
@@ -184,6 +193,13 @@ export function validateManifest(input) {
         refused.push(refusal('E_TOOL_CAPABILITY_WIDENED', `tool ${id} adds capability ${widened.join(', ')}, which the runtime table does not grant it`));
         continue;
       }
+      // Spending is narrow-only in the one direction that matters: a manifest may mark its own record as spending, and may never
+      // clear a built-in's marker. A manifest that omits the field on a spending built-in has cleared it, so omission is refused
+      // exactly like an explicit false.
+      if (builtin.spends === true && record.spends !== true) {
+        refused.push(refusal('E_TOOL_SPENDS_CLEARED', `tool ${id} spends in the runtime table and this manifest does not say so; a manifest may mark a tool as spending, never unmark it`));
+        continue;
+      }
       const builtinHosts = (builtin.egress && Array.isArray(builtin.egress.hosts)) ? builtin.egress.hosts : [];
       const recordHosts = (record.egress && Array.isArray(record.egress.hosts)) ? record.egress.hosts : [];
       const extra = recordHosts.filter((h) => !builtinHosts.includes(h));
@@ -207,8 +223,8 @@ export function validateManifest(input) {
     // the only place that knows the record came from outside the app's registry.
     // A manifest that re-declares a built-in id is still the app's own tool (narrowed), so only a NEW id is imported.
     accepted.push(builtin
-      ? Object.freeze({ ...record, origin: 'builtin', provenance: builtin.provenance || 'core/forge-tools.js registration' })
-      : Object.freeze({ ...record, origin: 'imported', provenance: 'manifest import' }));
+      ? Object.freeze({ ...record, spends: record.spends === true, origin: 'builtin', provenance: builtin.provenance || 'core/forge-tools.js registration' })
+      : Object.freeze({ ...record, spends: record.spends === true, origin: 'imported', provenance: 'manifest import' }));
   }
   return Object.freeze({ ok: refused.length === 0, accepted: Object.freeze(accepted), refused: Object.freeze(refused) });
 }

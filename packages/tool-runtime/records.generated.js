@@ -19,6 +19,7 @@ export const TOOL_RECORDS = Object.freeze([
       "needs": false,
       "hosts": []
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -40,6 +41,7 @@ export const TOOL_RECORDS = Object.freeze([
       "needs": false,
       "hosts": []
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -61,6 +63,7 @@ export const TOOL_RECORDS = Object.freeze([
       "needs": false,
       "hosts": []
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -82,6 +85,7 @@ export const TOOL_RECORDS = Object.freeze([
       "needs": false,
       "hosts": []
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -103,6 +107,7 @@ export const TOOL_RECORDS = Object.freeze([
       "needs": false,
       "hosts": []
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -124,6 +129,7 @@ export const TOOL_RECORDS = Object.freeze([
       "needs": false,
       "hosts": []
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -147,6 +153,7 @@ export const TOOL_RECORDS = Object.freeze([
       "needs": false,
       "hosts": []
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -168,6 +175,7 @@ export const TOOL_RECORDS = Object.freeze([
       "needs": false,
       "hosts": []
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -189,6 +197,7 @@ export const TOOL_RECORDS = Object.freeze([
       "needs": false,
       "hosts": []
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -211,6 +220,7 @@ export const TOOL_RECORDS = Object.freeze([
         "api.crossref.org"
       ]
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -233,6 +243,7 @@ export const TOOL_RECORDS = Object.freeze([
         "open.er-api.com"
       ]
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -254,6 +265,7 @@ export const TOOL_RECORDS = Object.freeze([
       "needs": false,
       "hosts": []
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -275,6 +287,7 @@ export const TOOL_RECORDS = Object.freeze([
       "needs": false,
       "hosts": []
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -298,6 +311,7 @@ export const TOOL_RECORDS = Object.freeze([
       "needs": false,
       "hosts": []
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -319,6 +333,7 @@ export const TOOL_RECORDS = Object.freeze([
       "needs": false,
       "hosts": []
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -340,6 +355,7 @@ export const TOOL_RECORDS = Object.freeze([
       "needs": false,
       "hosts": []
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -363,6 +379,7 @@ export const TOOL_RECORDS = Object.freeze([
       "needs": false,
       "hosts": []
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -382,6 +399,7 @@ export const TOOL_RECORDS = Object.freeze([
       "needs": false,
       "hosts": []
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -403,6 +421,7 @@ export const TOOL_RECORDS = Object.freeze([
       "needs": false,
       "hosts": []
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -424,6 +443,7 @@ export const TOOL_RECORDS = Object.freeze([
       "needs": false,
       "hosts": []
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -446,6 +466,7 @@ export const TOOL_RECORDS = Object.freeze([
       "needs": false,
       "hosts": []
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -467,6 +488,7 @@ export const TOOL_RECORDS = Object.freeze([
       "needs": false,
       "hosts": []
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -489,6 +511,7 @@ export const TOOL_RECORDS = Object.freeze([
       "needs": false,
       "hosts": []
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -507,6 +530,7 @@ export const TOOL_RECORDS = Object.freeze([
       "needs": false,
       "hosts": []
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -529,6 +553,7 @@ export const TOOL_RECORDS = Object.freeze([
       "needs": false,
       "hosts": []
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -548,6 +573,7 @@ export const TOOL_RECORDS = Object.freeze([
       "needs": false,
       "hosts": []
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -564,6 +590,7 @@ export const TOOL_RECORDS = Object.freeze([
       "needs": false,
       "hosts": []
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -585,6 +612,7 @@ export const TOOL_RECORDS = Object.freeze([
       "needs": false,
       "hosts": []
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -608,6 +636,7 @@ export const TOOL_RECORDS = Object.freeze([
       "needs": false,
       "hosts": []
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -629,6 +658,7 @@ export const TOOL_RECORDS = Object.freeze([
       "needs": false,
       "hosts": []
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -650,6 +680,7 @@ export const TOOL_RECORDS = Object.freeze([
       "needs": false,
       "hosts": []
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -672,6 +703,7 @@ export const TOOL_RECORDS = Object.freeze([
       "needs": false,
       "hosts": []
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -693,6 +725,7 @@ export const TOOL_RECORDS = Object.freeze([
       "needs": false,
       "hosts": []
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -714,6 +747,7 @@ export const TOOL_RECORDS = Object.freeze([
       "needs": false,
       "hosts": []
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -735,6 +769,7 @@ export const TOOL_RECORDS = Object.freeze([
       "needs": false,
       "hosts": []
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -756,6 +791,7 @@ export const TOOL_RECORDS = Object.freeze([
       "needs": false,
       "hosts": []
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -780,6 +816,7 @@ export const TOOL_RECORDS = Object.freeze([
         "raw.githubusercontent.com"
       ]
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -802,6 +839,7 @@ export const TOOL_RECORDS = Object.freeze([
         "api.github.com"
       ]
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -824,6 +862,7 @@ export const TOOL_RECORDS = Object.freeze([
         "api.github.com"
       ]
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -847,6 +886,7 @@ export const TOOL_RECORDS = Object.freeze([
         "api.github.com"
       ]
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -868,6 +908,7 @@ export const TOOL_RECORDS = Object.freeze([
       "needs": false,
       "hosts": []
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -889,6 +930,7 @@ export const TOOL_RECORDS = Object.freeze([
       "needs": false,
       "hosts": []
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -910,6 +952,7 @@ export const TOOL_RECORDS = Object.freeze([
       "needs": false,
       "hosts": []
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -931,6 +974,7 @@ export const TOOL_RECORDS = Object.freeze([
       "needs": false,
       "hosts": []
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -952,6 +996,7 @@ export const TOOL_RECORDS = Object.freeze([
       "needs": false,
       "hosts": []
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -974,6 +1019,7 @@ export const TOOL_RECORDS = Object.freeze([
       "needs": false,
       "hosts": []
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -997,6 +1043,7 @@ export const TOOL_RECORDS = Object.freeze([
       "needs": false,
       "hosts": []
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -1018,6 +1065,7 @@ export const TOOL_RECORDS = Object.freeze([
       "needs": false,
       "hosts": []
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -1040,6 +1088,7 @@ export const TOOL_RECORDS = Object.freeze([
       "needs": false,
       "hosts": []
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -1064,6 +1113,7 @@ export const TOOL_RECORDS = Object.freeze([
       "needs": false,
       "hosts": []
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -1084,6 +1134,7 @@ export const TOOL_RECORDS = Object.freeze([
         "hacker-news.firebaseio.com"
       ]
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -1106,6 +1157,7 @@ export const TOOL_RECORDS = Object.freeze([
         "api.openverse.org"
       ]
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -1124,6 +1176,7 @@ export const TOOL_RECORDS = Object.freeze([
       "needs": false,
       "hosts": []
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -1146,6 +1199,7 @@ export const TOOL_RECORDS = Object.freeze([
       "needs": false,
       "hosts": []
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -1169,6 +1223,7 @@ export const TOOL_RECORDS = Object.freeze([
       "needs": false,
       "hosts": []
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -1190,6 +1245,7 @@ export const TOOL_RECORDS = Object.freeze([
       "needs": false,
       "hosts": []
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -1211,6 +1267,7 @@ export const TOOL_RECORDS = Object.freeze([
       "needs": false,
       "hosts": []
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -1233,6 +1290,7 @@ export const TOOL_RECORDS = Object.freeze([
         "registry.npmjs.org"
       ]
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -1254,6 +1312,7 @@ export const TOOL_RECORDS = Object.freeze([
       "needs": false,
       "hosts": []
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -1276,6 +1335,7 @@ export const TOOL_RECORDS = Object.freeze([
       "needs": false,
       "hosts": []
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -1297,6 +1357,7 @@ export const TOOL_RECORDS = Object.freeze([
       "needs": false,
       "hosts": []
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -1318,6 +1379,7 @@ export const TOOL_RECORDS = Object.freeze([
       "needs": false,
       "hosts": []
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -1341,6 +1403,7 @@ export const TOOL_RECORDS = Object.freeze([
       "needs": false,
       "hosts": []
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -1360,6 +1423,7 @@ export const TOOL_RECORDS = Object.freeze([
       "needs": false,
       "hosts": []
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -1379,6 +1443,7 @@ export const TOOL_RECORDS = Object.freeze([
       "needs": false,
       "hosts": []
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -1401,6 +1466,7 @@ export const TOOL_RECORDS = Object.freeze([
         "pypi.org"
       ]
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -1423,6 +1489,7 @@ export const TOOL_RECORDS = Object.freeze([
       "needs": false,
       "hosts": []
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -1445,6 +1512,7 @@ export const TOOL_RECORDS = Object.freeze([
       "needs": false,
       "hosts": []
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -1467,6 +1535,7 @@ export const TOOL_RECORDS = Object.freeze([
       "needs": false,
       "hosts": []
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -1490,6 +1559,7 @@ export const TOOL_RECORDS = Object.freeze([
       "needs": false,
       "hosts": []
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -1511,6 +1581,7 @@ export const TOOL_RECORDS = Object.freeze([
       "needs": false,
       "hosts": []
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -1533,6 +1604,7 @@ export const TOOL_RECORDS = Object.freeze([
       "needs": false,
       "hosts": []
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -1555,6 +1627,7 @@ export const TOOL_RECORDS = Object.freeze([
         "api.stackexchange.com"
       ]
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -1574,6 +1647,7 @@ export const TOOL_RECORDS = Object.freeze([
       "needs": false,
       "hosts": []
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -1593,6 +1667,7 @@ export const TOOL_RECORDS = Object.freeze([
       "needs": false,
       "hosts": []
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -1611,6 +1686,7 @@ export const TOOL_RECORDS = Object.freeze([
       "needs": false,
       "hosts": []
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -1629,6 +1705,7 @@ export const TOOL_RECORDS = Object.freeze([
       "needs": false,
       "hosts": []
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -1649,6 +1726,7 @@ export const TOOL_RECORDS = Object.freeze([
       "needs": false,
       "hosts": []
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -1672,6 +1750,7 @@ export const TOOL_RECORDS = Object.freeze([
         "wandbox.org"
       ]
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -1695,6 +1774,7 @@ export const TOOL_RECORDS = Object.freeze([
         "api.open-meteo.com"
       ]
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -1717,6 +1797,7 @@ export const TOOL_RECORDS = Object.freeze([
         "r.jina.ai"
       ]
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -1739,6 +1820,7 @@ export const TOOL_RECORDS = Object.freeze([
         "en.wikipedia.org"
       ]
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   },
@@ -1761,6 +1843,7 @@ export const TOOL_RECORDS = Object.freeze([
         "en.wikipedia.org"
       ]
     },
+    "spends": false,
     "origin": "builtin",
     "provenance": "core/forge-tools.js registration"
   }
