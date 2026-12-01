@@ -31,3 +31,23 @@ harness needs no new code on his machine: the same suite and the same script pro
 - The phase report may never read "P7 closed" or "P7 passed". It reads: "build and gates complete; exit criterion open
   pending the user's local daemon", names the two pieces of evidence still owed, and confirms no new code is needed.
 - `PLANNED.P7` empties at the close and a test asserts it, mirroring the P6 empty-set test that stays in place.
+
+## Implemented in slice 6
+- `tests/model/offline-path.test.js` drives the whole V6 path - gateway, adapters, transport - over a capture transport and
+  a deny-all transport against real loopback stubs, and asserts the sentence the design fixes: **zero non-loopback
+  attempts on the V6 model path**. The corpus: a served answer, a wrong model, an empty answer, a missing model id, a cut
+  prompt, a capability gap, an over-budget prompt, a redirect, a hung daemon and a CORS refusal. Every case returns a
+  contract result, and every attempt the capture saw was loopback.
+- The deny-all run produces `refused` `E_NO_LOCAL_MODEL` with the attempt recorded and the stub server receiving nothing.
+- A cloud endpoint cannot be registered at all (`LOCAL_KINDS`), so the path has no cloud case to exercise; an adapter
+  driven straight at a public URL is refused `E_NON_LOOPBACK` before any socket, and the capture records the attempt as
+  non-loopback with decision `refused`.
+- A malformed base URL counts as a non-loopback attempt, fail-closed, and is asserted as such: the zero-egress assertion
+  can never read a malformed attempt as loopback.
+- A CORS refusal is `E_CORS` inside the path (surfacing as `E_NO_LOCAL_MODEL` at the gateway) and stays loopback.
+- Carried from slice 5: a cancel while discovery hangs settles as `refused` `E_CANCELLED` in milliseconds, which is the
+  pin that keeps the caller's signal on `discover`.
+- N2 decided and recorded: the port sends the intent as the user message and, when the call carries a role, one system
+  message naming it ("You are the <role> brain."). Nothing else is invented; the brain's identity stays on the port.
+- Record-only, unchanged: the LM Studio capability vocabulary is Ollama's, and a future LM Studio list is revisited only if
+  it documents its own.

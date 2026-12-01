@@ -57,6 +57,14 @@ test('model port: with the flag on, a port invoke is answered by the gateway and
   assert.equal(calls[0].messages[0].content, 'summarise this');
   assert.equal(typeof Forge.modelPort.status().endpoints, 'number');
   assert.throws(() => Forge.modelInvoke({}), /an intent is required/, 'an empty prompt is a caller error');
+  const withRole = await Forge.modelInvoke({ intent: 'build the page', role: 'engineering' });
+  assert.equal(withRole.code, 'E_NO_LOCAL_MODEL');
+  assert.equal(calls[1].messages.length, 2, 'role plus intent');
+  assert.equal(calls[1].messages[0].role, 'system');
+  assert.match(calls[1].messages[0].content, /engineering brain/);
+  assert.equal(calls[1].messages[1].content, 'build the page');
+  await Forge.modelInvoke({ intent: 'no role here' });
+  assert.equal(calls[2].messages.length, 1, 'without a role the prompt is the intent alone');
   assert.throws(() => Forge.modelInvoke({ intent: '   ' }), /an intent is required/);
 });
 

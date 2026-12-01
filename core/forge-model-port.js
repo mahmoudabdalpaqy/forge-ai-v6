@@ -50,7 +50,12 @@
         throw new Error('model port: an intent is required (this port does not send an empty prompt)');
       }
       var intent = call.intent;
-      return gateway.invoke({ messages: [{ role: 'user', content: intent }] }).then(function (result) {
+      // N2 (slice 6): a brain port's call carries a role; the prompt says so in one system message and nothing else is
+      // invented. The brain's identity stays on the port, not in the model's instructions.
+      var messages = [];
+      if (typeof call.role === 'string' && call.role.trim() !== '') messages.push({ role: 'system', content: 'You are the ' + call.role + ' brain.' });
+      messages.push({ role: 'user', content: intent });
+      return gateway.invoke({ messages: messages }).then(function (result) {
         try { Forge.events && Forge.events.emit && Forge.events.emit('model:invoke', { state: result && result.state, code: result && result.code }); } catch (e) { /* the event is not the answer */ }
         return result;
       });
