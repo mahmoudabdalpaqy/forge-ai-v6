@@ -168,6 +168,86 @@ The table refuses to run on a red baseline: a broken test file makes every mutat
 killed mutation from a broken test proves nothing. (Found the hard way: a syntax error in the new counter test turned a 22/23
 run into a false 23/23.)
 
-## 7. Effort
+## 7. Slice 3 - the loop on the page (spec, for review before any code)
+
+Status: not built - this section is the review artifact, and no slice-3 code is written until it is closed. Slice 1 (the
+loop) and slice 2 (the counter and its strings) are built and closed.
+
+### 7.1 What exists in the page today, measured
+- `app.js:50 parseFiles(t)` is a global: it reads fenced blocks whose info string is `file:PATH` out of a model reply and returns
+  `{path, content}[]`, dropping a leading `/` and skipping unsafe keys. It is the app's own convention for model output, used by
+  the build and review prompts already.
+- `app3.js:45 runCheck(fileMap = files)` is a global `async` function. It runs V5's own static output check over the generated
+  files (`checkWeb` for a project with HTML/CSS/JS, `runPy` for `main.py`) and returns one of exactly three shapes: an array of
+  `ERROR ...` strings (failures), `[]` (it checked and found nothing), or `null` (it could not check this project at all).
+- `core/forge-model-port.js` sets `Forge.modelInvoke({intent})`: the page's one model call. A served result carries `content`;
+  a refusal or an unavailable model comes back as a state, not an exception, and the online path keeps its notice and badge.
+- `packages/tool-runtime/page-wiring.js` `installToolRuntime` returns the object the panel already uses, with `run`. The fix
+  loop's applier (`createFixApplier({runtime})`) writes only through it, so a patch is decided by the same guard as a tool call.
+- `core/forge-tools-ui.js` mounts the panel and is loaded right after `core/forge-v6-tools.bundle.js`. The loop's mount goes
+  there: no new script tag, no `index.html` change.
+
+### 7.2 The three pieces
+1. `packages/fixloop/check-result.js` - `checkResultFromV5(returned, {id, kind})`: `null` -> `not-run` (inconclusive, "the app's
+   own check cannot measure this project"), `[]` -> `pass`, a non-empty array -> `fail` with one failure per error line. Anything
+   else - not an array, an array of non-strings - is `inconclusive`, never a pass. This is the only place the page's check
+   becomes a CheckResult, and it fails closed.
+2. `packages/fixloop/propose.js` - `createProposer({modelInvoke, parseFiles, maxFailing})`: one `propose(digest, attempt,
+   result)` = ONE `modelInvoke` call whose intent names the failing unit ids and their error lines (capped) and asks for the
+   COMPLETE corrected files in `file:PATH` blocks - the convention `parseFiles` already reads, not a new one. The reply's
+   `content` goes through `parseFiles`; an empty patch is a REFUSAL with its reason, a non-served state is a refusal with the
+   model port's own code as its reason, and a thrown call is an error. It never fetches, never reads a key, and adds no
+   transport: the model port is injected.
+3. `packages/fixloop/page.js` - `createPageFixLoop({check, propose, apply, lang})` returns `{offer(), run(), last()}`.
+   `offer()` returns the question text and starts NOTHING (it calls no check, no model, no write). `run()` performs exactly one
+   loop run and returns `{result, lines, text}`. There is no timer, no listener, and no path from mounting the page to a run.
+4. The mount in `core/forge-tools-ui.js` builds `Forge.fixLoop` from the pieces the page actually has - `Forge.modelInvoke`,
+   `window.parseFiles`, `window.runCheck`, and the installed tool runtime - and draws the run's lines in the panel through
+   `renderPanel({fixloop: {lines}})`. If any piece is missing it exposes an object that says why (`fixloop.unavailable` with the
+   reason) and offers nothing: a loop that cannot write must not offer to try.
+
+### 7.3 The refusal wrapper (decided)
+A refusal shows a translated wrapper line in both languages, with the guarded runtime's own words after it:
+- `fixloop.refused.withReason`: `الإصلاح اترفض: {reason}` / `the fix was refused: {reason}`
+- The unavailable-proposer refusal keeps its own sentence (`fixloop.refused.noModel`) and is not wrapped.
+- `fixloop.offer`: `أحاول أصلحها؟` / `Shall I try to fix it?`
+- `fixloop.unavailable`: `الإصلاح التلقائي مش جاهز هنا: {why}` / `the fix loop is not ready here: {why}`
+The runtime's reason is not translated, and it is not paraphrased: it is the guard's own sentence about the call it refused.
+
+### 7.4 Bounds, money and the rules that still hold
+- The loop runs only when `run()` is called, which only the user's answer to the offer does. Nothing auto-starts after a failed
+  check.
+- A failed patch is KEPT (section 4): the loop never reverts, and the lines say the changes the run made are still on disk.
+- The proposer is one model call through the existing port. Free only: with no local model and no key the call fails closed and
+  the loop stops `refused` with `no model available to propose a fix`. No cloud model is added and nothing is spent.
+- Every write goes through the guarded runtime, so under ask-all the patch is prepared, recorded, and waits for the user.
+
+### 7.5 Tests (named, each fails on the old code)
+- `fixloop: the app's own check becomes a CheckResult, and a null check is never a pass`
+- `fixloop: a check that returns something unexpected is inconclusive, not a pass`
+- `fixloop: the proposer makes exactly one model call and asks for file:PATH blocks`
+- `fixloop: a model answer with no file block is a refusal with its reason, not an error`
+- `fixloop: a model that is not served is a refusal carrying the port's own code`
+- `fixloop: the page loop offers the question and starts nothing`
+- `fixloop: a page run with a failing check then a pass reports attempt 2 of 3 and passed`
+- `fixloop: a page run without the guarded runtime refuses to start`
+- `fixloop: a refusal reads as the wrapper plus the runtime's own reason, in both languages`
+- `the page mount exposes Forge.fixLoop only with every piece present, and says why when one is missing`
+- `the page mount never runs the loop on its own` (no call to check, model or write during mount)
+
+### 7.6 Mutations (each must be killed by the test above it)
+`null` from the app's check treated as a pass; an unexpected shape treated as a pass; the proposer called twice per attempt; the
+proposer writing a patch it did not parse; a non-served model treated as an error instead of a refusal; `offer()` calling
+`run()`; the mount running the loop on load; the refusal wrapper dropped; the guarded applier replaced by a direct write.
+
+### 7.7 What this does NOT prove
+- V5's own check is a static output check over the generated files, not a test suite: a pass from it means "no errors of the
+  kinds it looks for", and the panel must not call that a passing test run.
+- The page loop is proven against the real modules with the page's globals stubbed as `page-mount.test.js` already does; no
+  browser run is claimed until one is taken.
+- The proposer's quality is not proven. The loop bounds how long it can be wrong, not how good it is.
+
+
+## 8. Effort
 Two slices, roughly the size of 9(c): (a) the loop and its digest with a fake checker and a fake proposer; (b) the counter in
 the panel and in chat. No V5 file changes; no new transport; nothing leaves the machine in the tests.
