@@ -202,7 +202,9 @@ input.u,select.u,textarea.u{margin-left:0;background:var(--p2)}
 #forge-tools-panel section p{margin:0;font-size:12.5px}
 #forge-tools-panel section li{padding:5px 9px;background:var(--p2);border-inline-start-width:0;font-size:12px}
 
-/* Phone width: nine tabs do not fit across 380px, and V5's eight already collided there (flex:1 shrinks the boxes until the
-   labels overlap). On a narrow screen the tab row scrolls instead of squeezing, so every tab stays readable and reachable.
-   Above 560px nothing here applies and the nav lays out exactly as before. */
-@media(max-width:560px){nav{overflow-x:auto;scrollbar-width:none}nav::-webkit-scrollbar{display:none}nav button{flex:0 0 auto;white-space:nowrap;padding:10px 12px}}
+/* Narrow screens: nine tabs do not fit across 380px, and V5's eight already collided there (flex:1 shrinks the boxes until the
+   labels overlap). Below 800px the tab row keeps each label at its own width and scrolls if it must, so every tab stays
+   readable and reachable. The reviewer measured a short scroll still needed between 561px and 739px, and the nine labels
+   need about 749px before flex:1 can stretch them without squeezing, so the rule reaches 800px. Above that the nav lays out
+   exactly as before. */
+@media(max-width:800px){nav{overflow-x:auto;scrollbar-width:none}nav::-webkit-scrollbar{display:none}nav button{flex:0 0 auto;white-space:nowrap;padding:10px 12px}}

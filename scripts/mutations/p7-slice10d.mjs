@@ -23,6 +23,7 @@ const M = [
   ['the registry run is not rerouted', PW, '  tools.run = routedRun;', '  /* not rerouted */'],
   ['uninstall does not restore the original run', PW, '        if (tools.run === routedRun) tools.run = originalRun;\n', ''],
   ['a stuck guard lets new runs start', GR, "      if (stuck) {", "      if (false) {"],
+  ['an empty attempt trail still draws its box', PANEL, 'if (attempts && attempts.length) {', 'if (attempts) {'],
   ['a dropped tool is not named, only its reason is shown', PANEL, "t(lang, reason, { id: String(d.id), max: plan.max })", "t(lang, reason, { max: plan.max })"],
   ['the baseline fetch is not captured at construction', GR, "const baselineFetch = configured ? (tools.configure({}) || {}).fetch : undefined;", 'const baselineFetch = undefined;'],
 ];

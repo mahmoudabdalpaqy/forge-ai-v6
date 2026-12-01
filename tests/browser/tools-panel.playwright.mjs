@@ -165,7 +165,28 @@ try {
     assert.equal(external, 0, `${lang}: external requests attempted: ${external}`);
     await context.close();
   }
-  console.log(JSON.stringify({ status: 'PASS', width: WIDTH, serve: SERVE, shots: report }, null, 1));
+  // The nav across widths: nine labels need about 632px of their own. Below that the row scrolls (never the page), above it
+  // nothing squeezes - that is the whole point of the breakpoint the reviewer asked me to raise.
+  const widths = [];
+  for (const w of [380, 561, 600, 632, 700, 741, 800, 1200]) {
+    const context = await browser.newContext({ viewport: { width: w, height: 800 } });
+    const page = await context.newPage();
+    await page.route('**/*', (r) => (r.request().url().startsWith(srv.origin) ? r.continue() : r.abort()));
+    await page.addInitScript(() => { try { localStorage.setItem('forge.seen', '1'); } catch (e) { /* default */ } });
+    await page.goto(srv.origin + '/', { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('#forge-tools-panel', { state: 'attached' });
+    const m = await page.evaluate(() => {
+      const n = document.getElementById('nav');
+      return { overflow: n.scrollWidth - n.clientWidth, pageScroll: document.documentElement.scrollWidth, vw: window.innerWidth, tabs: n.querySelectorAll('button').length };
+    });
+    assert.equal(m.tabs, 9, `${w}px: nine tabs`);
+    assert.equal(m.pageScroll <= m.vw + 1, true, `${w}px: the page does not scroll sideways (${m.pageScroll} <= ${m.vw})`);
+    if (w >= 632) assert.equal(m.overflow, 0, `${w}px: the tab row fits without squeezing`);
+    else assert.ok(m.overflow > 0, `${w}px: the tab row scrolls rather than squeezing`);
+    widths.push({ width: w, ...m });
+    await context.close();
+  }
+  console.log(JSON.stringify({ status: 'PASS', width: WIDTH, serve: SERVE, shots: report, navWidths: widths }, null, 1));
 } catch (err) {
   console.error('TOOLS_PANEL_BROWSER: FAILED ->', err && err.message ? err.message : err);
   process.exitCode = 1;

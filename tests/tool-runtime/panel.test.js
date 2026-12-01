@@ -217,3 +217,18 @@ test('every dropped tool is named, in both languages - the reason alone tells a 
     assert.equal(lines.filter((l) => /^[abc] - /.test(l)).length, plan.dropped.length, `${lang}: one line per dropped tool`);
   }
 });
+
+test('an empty attempt trail draws no box: a heading with nothing under it is noise', () => {
+  for (const lang of ['ar', 'en']) {
+    const empty = fakeDoc();
+    renderPanel({ doc: empty, root: empty.root, lang, records, attempts: [] });
+    const emptyText = panelText({ root: empty.root }).join(' | ');
+    assert.equal(emptyText.includes(t(lang, 'panel.attempts')), false, `${lang}: no empty attempts box`);
+    // A trail with something in it is still drawn, so the rule removes the empty box and not the section.
+    const one = fakeDoc();
+    renderPanel({ doc: one, root: one.root, lang, records, attempts: [{ host: 'r.jina.ai', decision: 'allowed' }] });
+    const oneText = panelText({ root: one.root }).join(' | ');
+    assert.ok(oneText.includes(t(lang, 'panel.attempts')), `${lang}: a real attempt is shown`);
+    assert.ok(oneText.includes('r.jina.ai'), `${lang}: with its host`);
+  }
+});

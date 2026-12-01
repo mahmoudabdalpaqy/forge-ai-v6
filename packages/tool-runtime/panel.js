@@ -72,7 +72,8 @@ export function renderPanel(input) {
   }
 
   const attempts = Array.isArray(i.attempts) ? i.attempts : null;
-  if (attempts) {
+  // An empty trail is not news: a box that says "Network attempts" and then shows nothing is noise on a phone screen.
+  if (attempts && attempts.length) {
     const box = el(doc, 'section');
     box.appendChild(el(doc, 'h3', t(lang, 'panel.attempts')));
     const list2 = el(doc, 'ul');
