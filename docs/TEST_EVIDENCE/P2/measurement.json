@@ -1,24 +1,24 @@
 {
   "repo": {
     "files": 217,
-    "excludedFromIndex": 5,
+    "excludedFromIndex": 7,
     "skippedByReason": {
       "secret": 1,
       "ignored-dir": 4,
       "lockfile": 1,
       "generated": 1
     },
-    "discoverMs": 30,
-    "buildMs": 759,
+    "discoverMs": 71,
+    "buildMs": 707.4,
     "stats": {
       "reparsed": 217,
       "reused": 0,
-      "redactions": 529,
+      "redactions": 608,
       "files": 217,
-      "symbols": 4635,
+      "symbols": 4650,
       "edges": 283,
       "resolvedEdges": 80,
-      "terms": 7514
+      "terms": 7531
     },
     "note": "Targets are file paths in this repo. 'reviewer' = the independent reviewer's 12 paraphrases (seen by the builder before generic tuning: stop words, path boost, generated-bundle skip; so partly tuned-on). 'heldout' = 12 builder-written paraphrases written after tuning and run once, unseen. Neither set is independent of the builder except 'reviewer'.",
     "reviewer": {
@@ -83,36 +83,36 @@
   "small": {
     "files": 50,
     "vocabulary": "shared 20-word vocabulary + one rare term shared by ~4 files",
-    "buildMs": 2.1,
+    "buildMs": 1.8,
     "queries": 50,
     "correctTop1": 47,
     "correctInTop5": 50,
-    "avgQueryMs": 0.312,
-    "incrementalRebuildMs": 0.7,
+    "avgQueryMs": 0.229,
+    "incrementalRebuildMs": 0.5,
     "incrementalReparsed": 1,
     "incrementalReused": 49
   },
   "medium": {
     "files": 1000,
     "vocabulary": "shared 20-word vocabulary + one rare term shared by ~4 files",
-    "buildMs": 73.2,
+    "buildMs": 69.5,
     "queries": 200,
     "correctTop1": 200,
     "correctInTop5": 200,
-    "avgQueryMs": 1.918,
-    "incrementalRebuildMs": 9.8,
+    "avgQueryMs": 1.715,
+    "incrementalRebuildMs": 19.6,
     "incrementalReparsed": 1,
     "incrementalReused": 999
   },
   "large": {
     "files": 10000,
     "vocabulary": "shared 20-word vocabulary + one rare term shared by ~4 files",
-    "buildMs": 536.5,
+    "buildMs": 455.4,
     "queries": 200,
     "correctTop1": 200,
     "correctInTop5": 200,
-    "avgQueryMs": 19.749,
-    "incrementalRebuildMs": 107.4,
+    "avgQueryMs": 18.611,
+    "incrementalRebuildMs": 69,
     "incrementalReparsed": 1,
     "incrementalReused": 9999
   }

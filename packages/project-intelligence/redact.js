@@ -10,9 +10,15 @@
 export const REDACTED = '[REDACTED]';
 
 const CODE_EXT = new Set(['.js', '.mjs', '.cjs', '.jsx', '.ts', '.tsx', '.py', '.cs', '.cpp', '.c', '.h', '.java', '.go', '.rs']);
-const NAME = '(?:secret|token|passw(?:or)?d|passwd|pwd|(?<![a-z])pass(?![a-z])|api[_-]?key|apikey|private[_-]?key|access[_-]?key|credential)';
-// key (optionally quoted) then : or = then a value
-const KEY_VALUE = new RegExp(`(["'\`]?[\\w.-]*${NAME}[\\w.-]*["'\`]?\\s*[:=]\\s*)("[^"]{4,}"|'[^']{4,}'|\`[^\`]{4,}\`|[^\\s,;}"'\`]{4,})`, 'gi');
+const NAME = '(?:secret|token|passw(?:or)?d|passwd|pwd|(?<![a-z])pass(?![a-z])|api[_-]?key|apikey|private[_-]?key|access[_-]?key|credential|كلم[ةه][\\s_]*(?:ال)?(?:سر|مرور)|رمز|مفتاح)';
+const KEYCH = '[\\p{L}\\p{N}_.-]';
+const SEP = '(?:[ \\t]*[:=：](?![=>])[ \\t]*|\\t+)';
+// key (optionally quoted, unicode letters allowed) then : = full-width colon or TAB, then a value (escaped quotes allowed)
+const KEY_VALUE = new RegExp(`(["'\`]?${KEYCH}*${NAME}${KEYCH}*["'\`]?${SEP})("(?:[^"\\\\]|\\\\.)+"|'(?:[^'\\\\]|\\\\.)+'|\`[^\`]+\`|[^\\s,;}"'\`]+)`, 'giu');
+// a line that is only a secret-named key (value on a following line), optionally with a YAML block-scalar indicator
+const KEY_ONLY = new RegExp(`^(\\s*(?:-\\s+)?["'\`]?${KEYCH}*${NAME}${KEYCH}*["'\`]?\\s*)(?:[:=：]\\s*(\\|[+-]?\\d?|>[+-]?\\d?)?)?\\s*$`, 'iu');
+const CLI_USER = /(\s(?:-u|--user)\s+["']?[^\s:"']+:)[^\s"']+/g;
+const BARE_TOKEN = /(?<![A-Za-z0-9+/=_-])[A-Za-z0-9+/_-]{32,}={0,2}(?![A-Za-z0-9+/=_-])/g;
 const IDENT_VALUE = /^[A-Za-z_$][\w$.]*(?:\([^)]*\))?$/;
 
 const SHAPES = [
@@ -46,6 +52,7 @@ function entropy(s) {
 /** @param {string} v */
 function looksLikeSecretString(v) {
   if (/^[./~]/.test(v) || /^[a-z]+:\/\//i.test(v) || /^[\w@.\/*-]+\.[a-z]{1,5}$/i.test(v) || v.includes('**')) return false;
+  if (/^[A-Za-z0-9+/=_-]{32,}$/.test(v) && /[a-z]/.test(v) && /[A-Z]/.test(v) && entropy(v) >= 4.3) return true; // long base64-ish without digits
   if (!/[A-Za-z]/.test(v) || !/\d/.test(v)) return false;
   return entropy(v) >= 3.6;
 }
@@ -59,16 +66,18 @@ function redactLine(line, code) {
   let n = 0;
   let out = line;
   const hit = (/** @type {string} */ prefix) => { n += 1; return `${prefix}${REDACTED}`; };
+  out = out.replace(CLI_USER, (m, a) => { n += 1; return `${a}${REDACTED}`; });
   for (const re of [KEY_VALUE]) {
     out = out.replace(re, (m, key, val) => {
       if (val === REDACTED || /^["'`]?\[REDACTED\]/.test(val)) return m;
       const quoted = /^["'`]/.test(val);
-      if (!quoted && code && IDENT_VALUE.test(val) && !/\d/.test(val)) return m; // code identifier / call, not a literal
+      if (!quoted && code && (IDENT_VALUE.test(val) || IDENT_VALUE.test(val.replace(/\)+$/, ""))) && !/\d/.test(val)) return m; // code identifier / call, not a literal
       return hit(key);
     });
   }
   out = out.replace(URL_CREDS, (m, a, b) => { n += 1; return `${a}${REDACTED}${b}`; });
   for (const re of SHAPES) out = out.replace(re, () => hit(''));
+  if (!code) out = out.replace(BARE_TOKEN, (m) => (/[a-z]/.test(m) && /[A-Z]/.test(m) && (m.match(/\d/g) || []).length >= 2 && entropy(m) >= 3.8 ? hit('') : m));
   out = out.replace(QUOTED, (m, q, v) => (looksLikeSecretString(v) ? hit(q) + q : m));
   return { line: out, n };
 }
@@ -83,7 +92,24 @@ export function redact(text, options = {}) {
   const lines = String(text).split('\n');
   let total = 0;
   let inPem = false;
-  const out = lines.map((raw) => {
+  // split string concatenation: join the quoted parts of consecutive lines ending in '+' and test the joined value
+  const concat = new Set();
+  for (let i = 0; i < lines.length; i += 1) {
+    if (!/(["'`])[^"'`]*\1\s*\+\s*\r?$/.test(lines[i])) continue;
+    let j = i; let joined = '';
+    const idxs = [];
+    while (j < lines.length) {
+      const parts = [...lines[j].matchAll(/(["'`])([^"'`]*)\1/g)];
+      if (!parts.length) break;
+      joined += parts[parts.length - 1][2]; idxs.push(j);
+      if (!/\+\s*\r?$/.test(lines[j])) break;
+      j += 1;
+    }
+    if (idxs.length > 1 && looksLikeSecretString(joined)) for (const k of idxs) concat.add(k);
+  }
+  /** @type {null | { mode: 'next' | 'block' | 'cont', indent: number }} */
+  let pending = null;
+  const out = lines.map((raw, li) => {
     const cr = raw.endsWith('\r') ? '\r' : '';
     const line = cr ? raw.slice(0, -1) : raw;
     if (inPem) {
@@ -96,8 +122,26 @@ export function redact(text, options = {}) {
       total += 1;
       return REDACTED + cr;
     }
+    if (concat.has(li)) { total += 1; return line.replace(/(["'`])[^"'`]*\1(?!.*["'`])/, (m, q) => `${q}${REDACTED}${q}`) + cr; }
+    const indent = line.length - line.trimStart().length;
+    if (pending) {
+      const p = pending;
+      if (!line.trim()) return raw; // blank lines keep the pending state
+      if (p.mode === 'block') {
+        if (indent > p.indent) { total += 1; return line.slice(0, indent) + REDACTED + cr; }
+        pending = null;
+      } else {
+        pending = null;
+        total += 1;
+        if (p.mode === 'cont' && /[+\\]\s*$/.test(line)) pending = { mode: 'cont', indent };
+        return line.slice(0, indent) + REDACTED + cr;
+      }
+    }
+    const ko = KEY_ONLY.exec(line);
+    if (ko) { pending = { mode: ko[2] ? 'block' : 'next', indent }; return raw; }
     const r = redactLine(line, code);
     total += r.n;
+    if (r.n && /(?:\+|\\)\s*$/.test(line)) pending = { mode: 'cont', indent };
     return r.line + cr;
   });
   return { text: out.join('\n'), redactions: total };

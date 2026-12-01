@@ -15,7 +15,7 @@ const root = process.cwd();
 const t0 = Date.now();
 const d = await discover({ root, fs: createNodeFs({ root }), hash: sha256 });
 const discoverMs = Date.now() - t0;
-const EXCLUDE = (p) => p.startsWith('scripts/measure-project-intelligence') || p.startsWith('scripts/p2-queries') || p.startsWith('docs/TEST_EVIDENCE/P2') || p.includes('project-intelligence/review-regressions') || p === 'docs/PROJECT_INTELLIGENCE.md';
+const EXCLUDE = (p) => p.startsWith('scripts/measure-project-intelligence') || p.startsWith('scripts/p2-queries') || p.startsWith('docs/TEST_EVIDENCE/P2') || p.includes('project-intelligence/review-regressions') || p.includes('project-intelligence/round2-regressions') || p === 'docs/PROJECT_INTELLIGENCE.md';
 const files = d.files.filter((f) => !EXCLUDE(f.path));
 const [idx, buildMs] = ms(() => buildIndex(files));
 const Q = JSON.parse(fs.readFileSync(new URL('./p2-queries.json', import.meta.url), 'utf8'));

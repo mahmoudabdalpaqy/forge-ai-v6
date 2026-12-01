@@ -1,0 +1,57 @@
+LEAKED 1 
+ md_prose [redact-miss] [search-leak]
+OK 36 json_arr_of_secrets,yaml_block_scalar,yaml_next_line,json_split_line,js_concat_split,md_fenced,comment_js,comment_py,base64_blob_bare,base64_nodigit,hex_key_bare,unicode_key_ar,unicode_key_pw_ar,fullwidth_colon,single_char_pw,3char_pw_yaml,db_url_noscheme_pw,jdbc,curl_header,curl_u,export_quoted_space,env_in_js_obj_nested,client_secret,google_oauth_refresh,pem_one_line_escaped,pem_no_end,openssh_key,twilio_sid_token,sendgrid,azure_conn,gh_token_classic,crlf_pw,tab_sep,pw_with_quote_inside,pw_with_comma,unquoted_env_with_hash
+B2 first real 1 symbol 1 search 1
+B2 second real 9 symbol 9 search 9
+B2 third real 20 symbol 20 search 20
+B2 Kls real 23 sym 23
+verify api stats,symbols,findSymbol,edges,importsOf,importersOf,search,verify,verifyOnDisk
+hash raw== false {}
+arabic 1 0 0 [ 'احسب', 'الضريبة', 'café', 'ünï' ]
+JS symbols ["d:const@7","e:const@7","dyn:const@8","m1:export@9","m2:export@9","m3:export@10","Foo:class@11","method:method@12","sm:method@13","g:method@14","arrow:function@16","arrow2:function@17","gen:function@18","t:const@21","s:const@22","re:const@23","IFoo:interface@25","TBar:type@26","E:enum@27"]
+JS imports [{"specifier":"./x.js","line":1,"names":["a","b"]},{"specifier":"./re.js","line":5,"names":["q"],"kind":"re-export"},{"specifier":"./star.js","line":6,"names":[],"kind":"re-export"},{"specifier":"./destr.js","line":7,"names":["d","e"],"kind":"require"},{"specifier":"./dyn.js","line":8,"names":["dyn"],"kind":"dynamic-import"},{"specifier":"./types","line":28,"names":["TT"],"kind":"re-export"}]
+JS exports ["Foo","TT","arrow","arrow2","default","gen","m1","m2","m3","q"]
+PY symbols ["Outer:class@8","Inner:class@9","deep:method@10","m:method@11","am:method@12","decorated:function@20","cond:function@23","f:function@24"]
+PY imports [{"specifier":"os","line":1,"names":[]},{"specifier":"sys","line":1,"names":[]},{"specifier":".","line":2,"names":["sibling"]},{"specifier":"..pkg.mod","line":3,"names":["a","b"]},{"specifier":"numpy","line":7,"names":[]}]
+{
+  '.ENV': '{"action":"skip","reason":"secret:.ENV"}',
+  'Secrets.json': '{"action":"skip","reason":"secret:Secrets.json"}',
+  'config/.aws/credentials': '{"action":"skip","reason":"secret-dir:.aws"}',
+  'terraform.tfstate': '{"action":"skip","reason":"secret:terraform.tfstate"}',
+  '.htpasswd': '{"action":"skip","reason":"secret:.htpasswd"}',
+  kubeconfig: '{"action":"skip","reason":"secret:kubeconfig"}',
+  '.kube/config': '{"action":"skip","reason":"secret-dir:.kube"}',
+  'src/env/main.js': '{"action":"read"}',
+  'src/build/index.js': '{"action":"read"}',
+  'src/out/x.js': '{"action":"read"}',
+  'src/lib/vendor/a.js': '{"action":"read"}',
+  'keys/server.PEM': '{"action":"skip","reason":"secret-ext:.pem"}',
+  id_rsa: '{"action":"skip","reason":"secret:id_rsa"}',
+  id_ed25519: '{"action":"skip","reason":"secret:id_ed25519"}',
+  '.npmrc': '{"action":"skip","reason":"secret:.npmrc"}',
+  '.pypirc': '{"action":"skip","reason":"secret:.pypirc"}',
+  '.netrc': '{"action":"skip","reason":"secret:.netrc"}',
+  '.git-credentials': '{"action":"skip","reason":"secret:.git-credentials"}',
+  'credentials.json': '{"action":"skip","reason":"secret:credentials.json"}',
+  'service-account.json': '{"action":"skip","reason":"secret:service-account.json"}',
+  'secrets.yaml': '{"action":"skip","reason":"secret:secrets.yaml"}',
+  'secrets.yml': '{"action":"skip","reason":"secret:secrets.yml"}',
+  '.env.local': '{"action":"skip","reason":"secret:.env.local"}',
+  '.ENV.production': '{"action":"skip","reason":"secret:.ENV.production"}',
+  'config.ini': '{"action":"read"}',
+  'wp-config.php': '{"action":"skip","reason":"secret:wp-config.php"}',
+  '.dockerconfigjson': '{"action":"skip","reason":"secret:.dockerconfigjson"}',
+  'gcloud/application_default_credentials.json': '{"action":"skip","reason":"secret:application_default_credentials.json"}',
+  '.pgpass': '{"action":"skip","reason":"secret:.pgpass"}',
+  '.vault-token': '{"action":"skip","reason":"secret:.vault-token"}',
+  'my.p12': '{"action":"skip","reason":"secret-ext:.p12"}',
+  'my.pfx': '{"action":"skip","reason":"secret-ext:.pfx"}',
+  'my.keystore': '{"action":"skip","reason":"secret-ext:.keystore"}',
+  'my.jks': '{"action":"skip","reason":"secret-ext:.jks"}',
+  'terraform.tfvars': '{"action":"skip","reason":"secret:terraform.tfvars"}',
+  'prod.tfvars': '{"action":"skip","reason":"secret:prod.tfvars"}',
+  'values.secret.yaml': '{"action":"skip","reason":"secret:values.secret.yaml"}',
+  '.secret': '{"action":"skip","reason":"secret:.secret"}',
+  'id_rsa.bak': '{"action":"skip","reason":"secret-backup:id_rsa.bak"}',
+  'src/Secrets/db.js': '{"action":"read"}'
+}

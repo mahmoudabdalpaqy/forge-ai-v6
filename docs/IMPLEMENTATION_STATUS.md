@@ -74,7 +74,7 @@ State ownership is an OWNER per key plus a WRITERS ALLOWLIST: each of the twelve
 ## P1 acceptance framing (as reviewed)
 P1 is offered as, in the reviewed wording: contracts + DI + compatibility facade + ownership with setter-mediated writes migrated. It is NOT offered as "state adoption complete" (property assignments above) or full P1-D (cancellation is boundary-only, logging is the in-memory call log plus an optional injected logger).
 
-## Phase P2 - IN_PROGRESS (review round 1 fixed, awaiting focused re-review; NOT accepted)
-- Claim wording: Project Intelligence v1: policy-based discovery, line-based JS/TS and Python scanners, in-memory BM25 index with path/line/hash refs, hash-keyed incremental rebuild, pattern-based redaction of known secret shapes. Not an AST, not FTS5, no embeddings. Natural-language retrieval is weak (docs/PROJECT_INTELLIGENCE.md, measurement.json).
+## Phase P2 - IN_PROGRESS (review rounds 1-2 fixed, awaiting hostile-probe confirmation; NOT accepted)
+- Claim wording: Project Intelligence v1: policy-based discovery, line-based JS/TS and Python scanners, in-memory BM25 index with path/line/hash refs, hash-keyed incremental rebuild, best-effort pattern redaction (not a guarantee; prose and unrecognized secret forms can still be indexed). Not an AST, not FTS5, no embeddings. Natural-language retrieval is weak (reviewer fresh set top-5 7/12) (docs/PROJECT_INTELLIGENCE.md, measurement.json).
 - Review round 1 (B1 redaction shapes, B2 line drift, B3 test glob, S1-S9, measurement honesty) fixed at root with end-to-end regressions in tests/project-intelligence/review-regressions.test.js.
 - NOT done: FTS5, embeddings, C#/C++ parsers, file watchers, Python relative-import resolution, graph accuracy ground truth. Redaction cannot guarantee no secret. App10.js not rewired. Windows: DEFERRED BY USER (EXCEPTION-001), not tested.

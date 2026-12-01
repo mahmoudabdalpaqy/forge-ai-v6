@@ -33,8 +33,9 @@ export const DEFAULT_POLICY = Object.freeze({
   secretNames: Object.freeze(['.env', '.env.local', '.env.development', '.env.production', '.env.test',
     'id_rsa', 'id_dsa', 'id_ecdsa', 'id_ed25519', '.npmrc', '.pypirc', '.netrc', 'credentials.json', 'credentials',
     'secrets.json', 'secrets.yaml', 'secrets.yml', 'service-account.json', '.git-credentials', '.htpasswd',
-    'kubeconfig', '.dockerconfigjson', 'terraform.tfstate', 'terraform.tfstate.backup', '.boto', '.s3cfg']),
-  secretPatterns: Object.freeze([/^firebase-adminsdk.*\.json$/, /\.tfstate(\.backup)?$/, /^\.env(\..+)?$/, /^kubeconfig/, /service[-_]?account.*\.json$/]),
+    'kubeconfig', '.dockerconfigjson', 'terraform.tfstate', 'terraform.tfstate.backup', '.boto', '.s3cfg',
+    '.pgpass', '.vault-token', 'application_default_credentials.json', '.secret', 'wp-config.php', '.my.cnf', '.pgservice.conf']),
+  secretPatterns: Object.freeze([/\.tfvars(\.json)?$/, /(^|[._-])secrets?([._-].*)?\.(ya?ml|json|toml|ini)$/, /\.secret$/, /^firebase-adminsdk.*\.json$/, /\.tfstate(\.backup)?$/, /^\.env(\..+)?$/, /^kubeconfig/, /service[-_]?account.*\.json$/]),
   secretDirs: Object.freeze(['.aws', '.ssh', '.gnupg', '.kube']),
   // directories skipped only at the project root (src/build, src/env, lib/vendor are real source)
   rootOnlyIgnoreDirs: Object.freeze(['build', 'out', 'vendor', 'env', 'target', 'obj']),
@@ -80,6 +81,11 @@ export function classifyPath(path, policy = DEFAULT_POLICY) {
   if (/\.(?:min|bundle)\.(?:js|css|mjs)$/i.test(base)) return { action: 'skip', reason: `generated:${base}` };
   if (policy.ignoreFiles.includes(base)) return { action: 'skip', reason: `lockfile:${base}` };
   const lbase = base.toLowerCase();
+  const stem = lbase.replace(/(?:\.(?:bak|old|orig|save|backup|copy|tmp|swp)|~)$/, '');
+  if (stem !== lbase) {
+    const inner = classifyPath(posix.slice(0, posix.length - (lbase.length - stem.length)), policy);
+    if (inner.action === 'skip' && inner.reason.startsWith('secret')) return { action: 'skip', reason: `secret-backup:${base}` };
+  }
   if (policy.secretNames.includes(lbase) || policy.secretPatterns.some((re) => re.test(lbase))) return { action: 'skip', reason: `secret:${base}` };
   const ext = extensionOf(posix); // lowercased
   if (policy.secretExtensions.includes(ext)) return { action: 'skip', reason: `secret-ext:${ext}` };
