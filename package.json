@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite --port=3000 --host=127.0.0.1",
-    "build": "vite build",
+    "build": "node scripts/build-app.mjs",
     "preview": "vite preview",
     "clean": "node scripts/clean.mjs",
     "lint": "node scripts/lint-check.mjs",
@@ -16,7 +16,8 @@
     "test:brain": "node --test tests/brain/*.test.js",
     "test:browser": "node tests/browser/brains-ui.playwright.mjs",
     "validate:models": "node scripts/validate-local-models.mjs",
-    "check:syntax": "node scripts/check-syntax.mjs"
+    "check:syntax": "node scripts/check-syntax.mjs",
+    "check:dist": "node scripts/check-dist.mjs"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

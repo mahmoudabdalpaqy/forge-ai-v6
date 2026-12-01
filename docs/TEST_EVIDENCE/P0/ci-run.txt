@@ -1,6 +1,12 @@
-P0 local CI evidence (node scripts/ci.mjs, Linux dev container, Node v22.23.5, npm 10.9.9):
-CI clean-install: PASS (4536ms)   <- npm ci from package-lock.json (reproducible)
-CI check:syntax: PASS (1402ms)    <- 74 JS files, node --check
-CI lint: PASS (3058ms)            <- two gates (tsc checkJs + eslint load-order-scoped), zero new findings
-CI unit-tests: PASS (22119ms)     <- 153/153 (131 legacy + 22 characterization)
-CI build: PASS (303ms)            <- vite toolchain runs; dist = index.html + CSS only, NOT runnable app proof
+Forge P0 local CI run (checkpoint after round-3 review fixes + dist completeness)
+Command: node scripts/ci.mjs
+Result: ALL 6 STEPS PASS
+
+CI clean-install: PASS (~6.1s)        <- npm ci from committed package-lock.json
+CI check:syntax: PASS (~1.8s)         <- 74 files, node --check
+CI lint: PASS (~3.9s)                 <- tsc 93 baselined / eslint 6 baselined, 0 new (portable path keys)
+CI unit-tests: PASS (~23.3s)          <- 158/158 (153 + 5 lint-gate path regression tests)
+CI build: PASS (~0.7s)                <- vite toolchain proof + classic scripts + style.css copied into dist
+CI check:dist: PASS (~0.1s)           <- 49/49 local refs present in dist (was 1/49 before fix)
+
+Unit suite: 158 tests, 158 pass, 0 fail (node --test).
