@@ -158,3 +158,6 @@ Project-type rule, rule-based Test Plan with explicit gaps, promotion binding, t
 
 ## P6 slice 4
 Browser scenario runner, real Chrome adapter in the Node harness (playwright-core devDependency, package-lock diff is 17 lines), click-test wrapper over real V5 clickErrors output, helper-side requirement written down and unverified. Slice 3 carries done (setup.py, setup.cfg, Pipfile tests; extension pin; vite note and residual as comments). Not claimed: in-app browser checks, redaction of screenshots, Windows (EXCEPTION-001).
+
+## P6 slice 5
+Secret scan (reusing P2 redact unchanged), fixture policy with recorded allowlist entries, offline dependency hygiene, static risk patterns, Node read path. Not claimed: no secret means none exists; no vulnerability claim without a local advisory list; plan and gate wiring is slice 6; Windows deferred (EXCEPTION-001).
