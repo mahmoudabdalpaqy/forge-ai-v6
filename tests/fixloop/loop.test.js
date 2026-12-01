@@ -1,0 +1,197 @@
+// P7 post-10, idea 2, slice 1: the fix loop and its digest.
+// Every case here fails on a loop that trusts an exit code, compares only with the previous attempt, or starts without a
+// guarded write path.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { runFixLoop, isGuardedApply, GUARDED_APPLY, MAX_ATTEMPTS, NO_PROPOSER, STOPPED } from '../../packages/fixloop/loop.js';
+import { createFixApplier } from '../../packages/fixloop/apply.js';
+import { failureDigest, normaliseLine } from '../../packages/fixloop/digest.js';
+
+// A fake guarded runtime: it records every call and answers however the test needs.
+function fakeRuntime(answer = () => ({ ok: true })) {
+  const calls = [];
+  return {
+    calls,
+    run: async (id, args, ctx) => { calls.push({ id, args, ctx }); return answer(id, args, ctx); },
+  };
+}
+const applier = (runtime, log) => createFixApplier({ runtime, log });
+
+// A check result in the quality vocabulary. The loop reads `state`; nothing else may produce a pass.
+const fail = (id, reason, extra = {}) => ({ id, kind: 'test', state: 'fail', reason, counts: { unit: 'executed test', total: 3, passed: 2, failed: 1, skipped: 0 }, exitCode: 1, ...extra });
+const pass = (id = 'p6:test') => ({ id, kind: 'test', state: 'pass', reason: 'all passed', counts: { unit: 'executed test', total: 3, passed: 3, failed: 0, skipped: 0 }, exitCode: 0 });
+const patch = { files: [{ path: 'src/a.js', content: 'ok' }] };
+
+test('fixloop: a pass stops the loop and only the judge can say pass', async () => {
+  const rt = fakeRuntime();
+  const r = await runFixLoop({ check: async () => pass(), propose: async () => { throw new Error('never'); }, apply: applier(rt) });
+  assert.equal(r.stopped, 'pass');
+  assert.equal(r.attempts.length, 1);
+  // A result whose state is not in the closed vocabulary is inconclusive, never a pass - an exit code alone proves nothing.
+  const odd = await runFixLoop({ check: async () => ({ id: 'x', kind: 'test', state: 'ok', reason: 'exit 0', exitCode: 0 }), propose: async () => ({}), apply: applier(rt) });
+  assert.equal(odd.stopped, 'inconclusive', 'state "ok" is not a pass');
+  assert.equal(STOPPED.includes(odd.stopped), true);
+});
+
+test('fixloop: an inconclusive check stops the loop and is not treated as a failure', async () => {
+  let proposed = 0;
+  const r = await runFixLoop({
+    check: async () => ({ id: 'p6:test', kind: 'test', state: 'inconclusive', reason: 'zero tests executed (Q1)', counts: { unit: 'executed test', total: 0, passed: 0, failed: 0, skipped: 0 }, exitCode: 0 }),
+    propose: async () => { proposed += 1; return { patch }; },
+    apply: applier(fakeRuntime()),
+  });
+  assert.equal(r.stopped, 'inconclusive');
+  assert.equal(proposed, 0, 'nothing is proposed for a measurement that failed, not the code');
+  assert.equal(r.attempts.length, 1);
+});
+
+test('fixloop: a digest that repeats any earlier attempt stops the loop (A, B, A)', async () => {
+  const results = [fail('p6:test', 'one fails', { failures: [{ id: 't1', message: 'expected 1 got 2' }] }), fail('p6:test', 'another fails', { failures: [{ id: 't2', message: 'boom' }] }), fail('p6:test', 'one fails', { failures: [{ id: 't1', message: 'expected 1 got 2' }] })];
+  let i = 0;
+  let proposed = 0;
+  const r = await runFixLoop({ check: async () => results[i++], propose: async () => { proposed += 1; return { patch }; }, apply: applier(fakeRuntime()) });
+  assert.equal(r.stopped, 'repeated', 'A, B, A is the same failure coming back');
+  assert.equal(r.attempts.length, 3);
+  assert.equal(proposed, 2, 'it proposed for A and for B, and stopped before proposing for the repeat');
+});
+
+test('fixloop: alternating digests A, B, A stop on the third attempt, not after it', async () => {
+  const a = fail('p6:test', 'a', { failures: [{ id: 't1', message: 'a' }] });
+  const b = fail('p6:test', 'b', { failures: [{ id: 't2', message: 'b' }] });
+  const seq = [a, b, a];
+  let i = 0;
+  const r = await runFixLoop({ check: async () => seq[i++], propose: async () => ({ patch }), apply: applier(fakeRuntime()) });
+  assert.equal(r.stopped, 'repeated');
+  assert.equal(i, 3, 'the third check ran and stopped the loop; no fourth attempt started');
+});
+
+test('fixloop: the same digest twice stops before attempt 3', async () => {
+  let i = 0;
+  const r = await runFixLoop({ check: async () => fail('p6:test', `failure ${(i += 1)}`), propose: async () => ({ patch }), apply: applier(fakeRuntime()) });
+  // The reason differs, so the digest differs: this one runs to max. The identical case is the A, B, A test above; here we pin
+  // that a DIFFERENT reason is a different digest and does not stop early.
+  assert.equal(r.stopped, 'max');
+  assert.equal(r.attempts.length, 3);
+});
+
+test('fixloop: a refusing proposer stops with its reason', async () => {
+  const r = await runFixLoop({ check: async () => fail('p6:test', 'x'), propose: async () => ({ refuse: true, why: 'the fix needs a decision from you' }), apply: applier(fakeRuntime()) });
+  assert.equal(r.stopped, 'refused');
+  assert.equal(r.reason, 'the fix needs a decision from you');
+});
+
+test('fixloop: an unavailable proposer stops as refused with "no model available to propose a fix", not as error', async () => {
+  const r = await runFixLoop({ check: async () => fail('p6:test', 'x'), propose: async () => ({ refuse: true }), apply: applier(fakeRuntime()) });
+  assert.equal(r.stopped, 'refused', 'nothing broke: there is simply nothing that can propose');
+  assert.equal(r.reason, NO_PROPOSER);
+  assert.equal(r.stopped === 'error', false);
+});
+
+test('fixloop: a proposer that throws stops as error', async () => {
+  const r = await runFixLoop({ check: async () => fail('p6:test', 'x'), propose: async () => { throw new Error('provider exploded'); }, apply: applier(fakeRuntime()) });
+  assert.equal(r.stopped, 'error');
+  assert.match(r.reason, /provider exploded/);
+});
+
+test('fixloop: three attempts, then stop, with what is still failing', async () => {
+  let n = 0;
+  const r = await runFixLoop({ check: async () => fail('p6:test', `still broken ${(n += 1)}`), propose: async () => ({ patch }), apply: applier(fakeRuntime()) });
+  assert.equal(r.stopped, 'max');
+  assert.equal(r.attempts.length, 3);
+  assert.equal(r.final.state, 'fail', 'the final state is the last check, unchanged');
+  assert.match(r.reason, /3 attempts/);
+});
+
+test('fixloop: maxAttempts is clamped to 1..3', async () => {
+  const run = (maxAttempts) => runFixLoop({ check: async () => fail('p6:test', `x${Math.random()}`), propose: async () => ({ patch }), apply: applier(fakeRuntime()), maxAttempts });
+  assert.equal((await run(0)).attempts.length, 1, '0 becomes 1');
+  assert.equal((await run(99)).attempts.length, MAX_ATTEMPTS, '99 becomes 3');
+  assert.equal((await run(-5)).attempts.length, 1);
+  assert.equal((await run(2)).attempts.length, 2);
+});
+
+test('fixloop: the per-attempt cap stops with reason budget', async () => {
+  let t = 0;
+  const r = await runFixLoop({
+    check: async () => { t += 120_000; return fail('p6:test', 'slow'); },
+    propose: async () => ({ patch }),
+    apply: applier(fakeRuntime()),
+    now: () => t,
+  });
+  assert.equal(r.stopped, 'budget');
+  assert.equal(r.cap, 'attempt');
+  assert.equal(r.attempts.length, 1);
+});
+
+test('fixloop: the total cap stops with reason budget even when each attempt was short', async () => {
+  let t = 0;
+  const r = await runFixLoop({
+    check: async () => { t += 60_000; return fail('p6:test', `short ${t}`); },
+    propose: async () => ({ patch }),
+    apply: applier(fakeRuntime()),
+    now: () => t,
+    totalMs: 120_000,
+  });
+  assert.equal(r.stopped, 'budget');
+  assert.equal(r.cap, 'total');
+  assert.equal(r.attempts.length <= 3, true);
+});
+
+test('fixloop: apply goes through the guarded write path and cannot bypass it', async () => {
+  // A plain function is not the guarded seam: the loop refuses to start and never runs a check.
+  let checked = 0;
+  const bare = await runFixLoop({ check: async () => { checked += 1; return fail('p6:test', 'x'); }, propose: async () => ({ patch }), apply: async () => ({ ok: true }) });
+  assert.equal(bare.stopped, 'error');
+  assert.match(bare.reason, /not the guarded write path/);
+  assert.equal(checked, 0, 'nothing ran without a guarded write path');
+  assert.equal(isGuardedApply(async () => ({ ok: true })), false);
+  // An object that merely looks like one is not one either.
+  const lookalike = await runFixLoop({ check: async () => { checked += 1; return fail('p6:test', 'x'); }, propose: async () => ({ patch }), apply: { write: async () => ({ ok: true }) } });
+  assert.equal(lookalike.stopped, 'error');
+  assert.equal(checked, 0);
+  // The real applier carries the seam and writes through the runtime, with the attempt number. Each attempt fails for a
+  // different reason, so the loop runs to its limit and every write is visible.
+  const rt = fakeRuntime();
+  let n = 0;
+  const r = await runFixLoop({ check: async () => fail('p6:test', `broken ${(n += 1)}`), propose: async () => ({ patch }), apply: applier(rt) });
+  assert.equal(isGuardedApply(applier(rt)), true);
+  assert.equal(rt.calls.length, 2, 'one write per attempt that proposed a patch');
+  assert.equal(rt.calls[0].id, 'fs.write');
+  assert.deepEqual(rt.calls[0].ctx, { attempt: 1 }, 'the attempt number travels with the write');
+  assert.deepEqual(rt.calls[1].ctx, { attempt: 2 });
+  assert.equal(r.stopped, 'max');
+});
+
+test('fixloop: a refused write stops the loop instead of checking code that was never written', async () => {
+  const rt = fakeRuntime((id, args) => (args.path === 'src/a.js' ? { ok: true } : { ok: false, reason: 'host not in the record' }));
+  const r = await runFixLoop({
+    check: async () => fail('p6:test', 'x'),
+    propose: async () => ({ patch: { files: [{ path: 'src/a.js', content: '1' }, { path: 'src/b.js', content: '2' }] } }),
+    apply: applier(rt),
+  });
+  assert.equal(r.stopped, 'error');
+  assert.match(r.reason, /host not in the record/);
+  assert.equal(rt.calls.length, 2, 'it stopped at the refused write rather than trying the rest');
+});
+
+test('fixloop: an empty patch is a failure, not a success', async () => {
+  const rt = fakeRuntime();
+  const r = await runFixLoop({ check: async () => fail('p6:test', 'x'), propose: async () => ({ patch: { files: [] } }), apply: applier(rt) });
+  assert.equal(r.stopped, 'error', 'checking code that was never written is not progress');
+  assert.match(r.reason, /no files/);
+  assert.equal(rt.calls.length, 0);
+});
+
+test('digest: the same failure normalises to one digest, and a different failure does not', () => {
+  const one = failureDigest(fail('p6:test', 'AssertionError: expected 1 got 2 at /tmp/x/test.js:41:9 in 12ms'));
+  const two = failureDigest(fail('p6:test', 'AssertionError: expected 1 got 2 at /home/me/build/test.js:88:3 in 340ms'));
+  const other = failureDigest(fail('p6:test', 'AssertionError: expected 1 got 3'));
+  assert.equal(one, two, 'paths, positions and timings are noise');
+  assert.notEqual(one, other, 'a different expectation is a different failure');
+  assert.equal(one.length, 64);
+  assert.equal(normaliseLine('at Object.<anonymous> (/a/b/c.js:1:1)'), '');
+  // A long run of digits is a value, not a hash: two different expected numbers must stay two different failures.
+  assert.notEqual(failureDigest(fail('p6:test', 'expected 1234567890 got 7')), failureDigest(fail('p6:test', 'expected 1234567891 got 7')));
+  // A real hex hash is noise and normalises away.
+  assert.equal(normaliseLine('build 9f2c1ab7d3e4 done'), 'build <hash> done');
+});

@@ -1,6 +1,7 @@
 # Idea 2 - the automatic fix loop (spec, for review before any code)
 
-Status: DRAFT r1, spec only. Nothing here is built.
+Status: slice 1 BUILT (packages/fixloop: digest.js, loop.js, apply.js; tests in tests/fixloop; mutation table
+scripts/mutations/p7-post10-fixloop.mjs). Slice 2 - the counter in the panel and in chat - is not built.
 Requirement source: main's relay of a research task (2026-12-01 16:47, item 2): "auto test/lint fix loop, max 3 attempts,
 'attempt 2/3' in the UI". No user message names this feature; the user's standing rules that bind it are his own words:
 free only, no paid API, no cloud model (`wamid.HBgMMjAxMTMxNTc5NDYzFQIAEhggQUNENkVGODFFQTRBRDE1MEE5OUUwREI3MjlDREEyMDEA`),

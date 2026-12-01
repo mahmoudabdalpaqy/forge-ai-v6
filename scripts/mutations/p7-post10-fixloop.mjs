@@ -1,0 +1,47 @@
+// P7 post-10, idea 2, slice 1: fix-loop mutation table, judged by the committed fix-loop tests.
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.dirname(path.dirname(path.dirname(fileURLToPath(import.meta.url))));
+const LOOP = path.join(ROOT, 'packages/fixloop/loop.js');
+const APPLY = path.join(ROOT, 'packages/fixloop/apply.js');
+const DIGEST = path.join(ROOT, 'packages/fixloop/digest.js');
+const orig = { [LOOP]: fs.readFileSync(LOOP, 'utf8'), [APPLY]: fs.readFileSync(APPLY, 'utf8'), [DIGEST]: fs.readFileSync(DIGEST, 'utf8') };
+const restore = () => { for (const [p, t] of Object.entries(orig)) fs.writeFileSync(p, t); };
+process.on('exit', restore);
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { restore(); process.exit(130); });
+const TESTS = ['tests/fixloop/loop.test.js'];
+
+const M = [
+  ['a clean exit code counts as a pass', LOOP, "  return STATES.includes(state) ? state : 'inconclusive';", "  return state === 'pass' || (result && result.exitCode === 0) ? 'pass' : (STATES.includes(state) ? state : 'inconclusive');"],
+  ['an unmeasured check is treated as a failure to fix', LOOP, "    if (state !== 'fail') {", "    if (false) {"],
+  ['a repeated failure is never noticed', LOOP, '    if (seen.has(digest)) return stop', '    if (false) return stop'],
+  ['maxAttempts is not clamped', LOOP, '  const maxAttempts = clampInt(i.maxAttempts, 1, MAX_ATTEMPTS, MAX_ATTEMPTS);', '  const maxAttempts = Number(i.maxAttempts) || MAX_ATTEMPTS;'],
+  ['the per-attempt time cap is not applied', LOOP, '    if (ms > attemptMs) {', '    if (false) {'],
+  ['the total time cap is not applied', LOOP, '    if (now() - started >= totalMs) return stop', '    if (false) return stop'],
+  ['the loop starts without a guarded write path', LOOP, '  if (!isGuardedApply(i.apply)) {', '  if (false) {'],
+  ['a refused write is treated as applied', LOOP, "    if (!applied || applied.ok !== true) {", '    if (false) {'],
+  ['an unavailable proposer is reported as an error', LOOP, "      return stop('refused', (proposal && (proposal.why || proposal.reason)) || NO_PROPOSER);", "      return stop('error', (proposal && (proposal.why || proposal.reason)) || NO_PROPOSER);"],
+  ['an empty patch is applied as if it were a patch', APPLY, "      if (!files.length) return { ok: false, reason: 'the patch has no files' };", "      if (!files.length) return { ok: true, written: [] };"],
+  ['the attempt number does not travel with the write', APPLY, 'const r = await runtime.run(toolId, { path, content }, { attempt });', 'const r = await runtime.run(toolId, { path, content });'],
+  ['a long run of digits is folded into a hash', DIGEST, '/\\b(?=[0-9a-f]*[a-f])[0-9a-f]{8,}\\b/gi', '/\\b[0-9a-f]{8,}\\b/gi'],
+];
+
+const out = [];
+for (const [name, file, find, replace] of M) {
+  const src = orig[file];
+  if (!src.includes(find)) { out.push([name, 'STALE']); continue; }
+  // replaceAll: a rule guarded in two places (the total cap is checked before an attempt and after a digest) is only really
+  // mutated when both guards go.
+  fs.writeFileSync(file, src.split(find).join(replace));
+  let st = 'SURVIVED';
+  try { execFileSync(process.execPath, ['--test', ...TESTS], { cwd: ROOT, stdio: 'pipe', timeout: 30000 }); } catch { st = 'killed'; }
+  restore();
+  out.push([name, st]);
+}
+restore();
+const k = out.filter((o) => o[1] === 'killed').length;
+console.log(`mutations: ${out.length} run, ${k} killed, ${out.length - k} not killed`);
+for (const [n, s] of out) console.log(`  ${s}: ${n}`);
