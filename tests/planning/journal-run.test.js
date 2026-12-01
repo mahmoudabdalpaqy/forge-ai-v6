@@ -32,11 +32,27 @@ test('journal tamper detection: flipped byte, removed middle line, reordered lin
   assert.match(open(forged).message, /hash mismatch/);
 });
 
-test('journal: a torn last line (crash mid-write) is tolerated; the prefix is trusted', () => {
+test('journal: a torn last line (crash mid-write) is repaired on open; the prefix is trusted', () => {
   const st = mem(); const j = createJournal({ storage: st, hash: sha }); j.append('a', 1); j.append('b', 2);
   st.lines.push(st.lines[1].slice(0, 20));
-  const v = createJournal({ storage: st, hash: sha }).verify();
-  assert.equal(v.ok, true); assert.equal(v.tornTail, true); assert.equal(v.count, 2);
+  const j2 = createJournal({ storage: st, hash: sha });
+  assert.equal(j2.verify().ok, true);
+  assert.equal(j2.verify().tornTail, false, 'no torn tail is left behind');
+  assert.equal(j2.verify().count, 3, 'the two real records plus the tail-repair record');
+  assert.equal(j2.records()[2].type, 'tail-repair');
+  assert.equal(j2.repairedTails(), 1, 'the torn tail was repaired on open, not left in place');
+  assert.equal(j2.append('c', 3).seq, 4, 'the repair record holds the torn slot; the next record continues the chain');
+  assert.equal(createJournal({ storage: st, hash: sha }).verify().ok, true, 'continuing after a repair keeps the journal openable');
+
+  // a storage that can rewrite gets the torn line dropped instead of a repair record
+  const rw = mem(); const j3 = createJournal({ storage: rw, hash: sha }); j3.append('a', 1); j3.append('b', 2);
+  rw.lines.push(rw.lines[1].slice(0, 20));
+  rw.rewrite = (lines) => { rw.lines = lines; };
+  const j4 = createJournal({ storage: rw, hash: sha });
+  assert.equal(rw.lines.length, 2, 'rewrite drops the torn line');
+  assert.equal(j4.repairedTails(), 1);
+  assert.equal(j4.append('c', 3).seq, 3);
+  assert.equal(createJournal({ storage: rw, hash: sha }).verify().ok, true);
 });
 
 const plan3 = () => createPlan([T('a', [], { writes: ['out/a.txt'] }), T('b', ['a'], { reads: ['out/a.txt'], writes: ['out/b.txt'] }), T('c', ['b'], { writes: ['out/c.txt'] })]);
@@ -115,4 +131,110 @@ test('cancel is journaled and survives restart: nothing new starts after resume'
   const r2 = openRun({ plan, storage: st, hash: sha, hashOf: () => null });
   assert.deepEqual(r2.next(), []);
   assert.equal(r2.snapshot().cancelled, true);
+});
+
+test('review B1: crash -> resume -> continue -> reopen at EVERY prefix, on append-only and rewrite storage', () => {
+  const plan = createPlan([T('a', [], { writes: ['out/a.txt'] }), T('b', ['a'], { reads: ['out/a.txt'], writes: ['out/b.txt'] })]);
+  const mkStorage = (kind) => { const st = mem(); if (kind === 'rewrite') st.rewrite = (lines) => { st.lines = lines; }; return st; };
+  const drive = (r, files) => {
+    for (let guard = 0; guard < 10 && !r.isFinished(); guard += 1) {
+      for (const id of r.next()) { files[`out/${id}.txt`] = `data-${id}`; r.complete(id, { [`out/${id}.txt`]: sha(`data-${id}`) }); }
+    }
+  };
+  for (const kind of ['append-only', 'rewrite']) {
+    const gfiles = {};
+    const golden = mkStorage(kind);
+    drive(openRun({ plan, storage: golden, hash: sha, hashOf: (p) => (p in gfiles ? sha(gfiles[p]) : null) }), gfiles);
+    const full = [...golden.lines];
+    assert.ok(full.length > 3);
+    for (let cut = 1; cut <= full.length; cut += 1) {
+      for (const torn of [false, true]) {
+        if (torn && cut === full.length) continue;
+        const lines = full.slice(0, cut);
+        if (torn) lines.push(full[cut].slice(0, Math.max(1, full[cut].length >> 1)));
+        const st = mkStorage(kind); st.lines = lines;
+        const files = {};
+        const hashOf = (p) => (p in files ? sha(files[p]) : null);
+        let r = openRun({ plan, storage: st, hash: sha, hashOf });
+        r.resume();
+        drive(r, files);
+        assert.equal(r.isFinished(), true, `${kind} cut=${cut} torn=${torn}: the run finishes after resume`);
+        // the case that used to be permanently unopenable: keep working, then reopen
+        r = openRun({ plan, storage: st, hash: sha, hashOf });
+        assert.equal(r.journal.verify().ok, true, `${kind} cut=${cut} torn=${torn}: journal still opens after continue`);
+        assert.equal(r.journal.verify().tornTail, false, `${kind} cut=${cut} torn=${torn}: no torn tail left behind`);
+      }
+    }
+  }
+});
+
+test('review S1: a stale task and its dependants re-run without tripping over their own old inputs', () => {
+  const files = { x: 'v1' };
+  const st = mem();
+  const plan = createPlan([T('a', [], { writes: ['x'] }), T('b', ['a'], { reads: ['x'] })]);
+  const hashOf = (p) => (p in files ? sha(files[p]) : null);
+  let r = openRun({ plan, storage: st, hash: sha, hashOf });
+  r.next(); r.complete('a', { x: sha('v1') }); r.next(); r.complete('b', {});
+  assert.equal(r.isFinished(), true);
+  files.x = 'v2'; // someone edits the file on disk
+  r = openRun({ plan, storage: st, hash: sha, hashOf });
+  assert.deepEqual(r.resume().stale, ['a']);
+  assert.deepEqual(r.next(), ['a']);
+  r.complete('a', { x: sha('v2') });
+  assert.deepEqual(r.next(), ['b'], 'b re-runs: its recorded input hash was cleared with the cascade');
+  assert.equal(r.status('b'), 'running');
+  r.complete('b', {});
+  assert.equal(r.isFinished(), true, 'the run finishes instead of leaving b stuck in conflict');
+});
+
+test('review S3: a non-object line ("null", "[]", "") is reported as corruption, never a TypeError', () => {
+  const build = () => { const st = mem(); const j = createJournal({ storage: st, hash: sha }); for (let i = 0; i < 4; i += 1) j.append('e', { i }); return st.lines; };
+  const open = (lines) => { try { createJournal({ storage: mem(lines), hash: sha }); return null; } catch (e) { return e; } };
+  for (const bad of ['null', '[]', '', '   ', 'garbage']) {
+    const lines = build(); lines[2] = bad;
+    const err = open(lines);
+    assert.ok(err, `line ${JSON.stringify(bad)} must be refused`);
+    assert.match(err.message, /journal is corrupt at seq 3/, `line ${JSON.stringify(bad)} reports the failing seq`);
+  }
+  // a trailing empty line is not a record and is not corruption
+  const trailing = build(); trailing.push('');
+  const j = createJournal({ storage: mem(trailing), hash: sha });
+  assert.equal(j.verify().ok, true);
+  assert.equal(j.verify().count, 4);
+});
+
+test('review S7: a throwing hashOf fails what it started instead of leaving tasks running', () => {
+  const st = mem();
+  const plan = createPlan([T('a', [], { reads: ['f'] })]);
+  const r = openRun({ plan, storage: st, hash: sha, hashOf: () => { throw new Error('disk gone'); } });
+  assert.throws(() => r.next());
+  assert.equal(r.status('a'), 'pending', 'the task is not left running with no executor');
+  assert.equal(r.journal.verify().ok, true);
+  const r2 = openRun({ plan, storage: st, hash: sha, hashOf: () => null });
+  assert.equal(r2.status('a'), 'pending');
+});
+
+test('review S8: a journal that does not start with run-created is refused', () => {
+  const st = mem();
+  const j = createJournal({ storage: st, hash: sha });
+  j.append('sched', { type: 'task-started', taskId: 'a', attempt: 1 });
+  assert.throws(() => openRun({ plan: createPlan([T('a')]), storage: st, hash: sha, hashOf: () => null }), (e) => e.code === 'E_CONFLICT');
+});
+
+test('review S2/S9: the chain documents what it does not detect, and canonical refuses non-JSON data', () => {
+  const st = mem(); const j = createJournal({ storage: st, hash: sha }); for (let i = 0; i < 5; i += 1) j.append('e', { i });
+  // NOT detected (by design, stated in docs/PLANNING.md): rollback to a prefix of a valid chain
+  assert.equal(createJournal({ storage: mem(st.lines.slice(0, 3)), hash: sha }).verify().ok, true);
+  // NOT detected: extra fields on a record (they sit outside the hash)
+  const extra = [...st.lines]; const r0 = JSON.parse(extra[1]); extra[1] = JSON.stringify({ ...r0, admin: true });
+  assert.equal(createJournal({ storage: mem(extra), hash: sha }).verify().ok, true);
+  // canonical refuses values JSON cannot represent faithfully instead of silently mapping them to null
+  assert.throws(() => canonical({ a: NaN }), (e) => e.code === 'E_CONTRACT_INVALID');
+  assert.throws(() => canonical({ a: Infinity }), (e) => e.code === 'E_CONTRACT_INVALID');
+  assert.throws(() => canonical({ a: new Date(0) }), (e) => e.code === 'E_CONTRACT_INVALID');
+  assert.throws(() => canonical({ a: 1n }), (e) => e.code === 'E_CONTRACT_INVALID');
+  const circ = {}; circ.self = circ;
+  assert.throws(() => canonical(circ), (e) => e.code === 'E_CONTRACT_INVALID');
+  assert.equal(canonical({ a: undefined, b: 1 }), canonical({ b: 1 }), 'undefined members are dropped like JSON.stringify');
+  assert.equal(canonical({ a: [undefined] }), canonical({ a: [null] }));
 });

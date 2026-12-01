@@ -1,0 +1,10 @@
+# Gate probes for the P3 review-round-1 fixes (each gate must FIRE when its fix is reverted)
+
+1) purity gate - inject Date.now() into packages/planning/scheduler.js:
+   -> planning-boundaries.test.js FAIL: packages/planning/scheduler.js:117 uses Date (reverted: PASS)
+
+2) scope gate - accept glob chars in dag.js scopeProblem:
+   -> dag.test.js FAIL: review B2 (reverted: PASS 9/9)
+
+3) torn-tail repair gate - disable the repair on open in journal.js:
+   -> journal-run.test.js FAIL: torn-tail test + review B1 prefix test (reverted: PASS 14/14)

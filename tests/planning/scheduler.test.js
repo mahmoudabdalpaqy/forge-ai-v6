@@ -68,9 +68,13 @@ test('cancel: no new task starts, running tasks are not interrupted by the sched
   s.cancel();
   assert.deepEqual(s.next(), []);
   s.complete('a');
-  assert.deepEqual(s.next(), [], 'b stays pending after cancel');
-  assert.equal(s.status('b'), 'pending');
+  assert.deepEqual(s.next(), [], 'b never starts after cancel');
+  assert.equal(s.status('b'), 'cancelled', 'pending work becomes cancelled (a terminal state)');
+  assert.equal(s.status('a'), 'done', 'a running task still completes: cancel is cooperative');
   assert.equal(s.snapshot().cancelled, true);
+  assert.equal(s.isFinished(), false, 'c was already running: cooperative cancel leaves it outstanding');
+  s.complete('c');
+  assert.equal(s.isFinished(), true, 'once the running task reports, a cancelled run finishes instead of waiting forever');
 });
 
 test('conflict pauses a task until resolved; it never starts while in conflict', () => {
@@ -106,7 +110,8 @@ test('replaying the emitted events rebuilds the identical state (event sourcing)
   s.next(); s.fail('a', 'e1'); s.next(); s.complete('a', { f: 'h' }); s.next(); s.complete('b'); s.next();
   let st = initialState(plan);
   for (const e of events) st = reduce(plan, st, e);
-  assert.deepEqual(st, s.snapshot());
+  // compare values: initialState keeps a null-prototype task map (so an id can never hit Object.prototype)
+  assert.deepEqual(JSON.parse(JSON.stringify(st)), JSON.parse(JSON.stringify(s.snapshot())));
 });
 
 test('invariant: random failures never start a task before its deps or beyond its attempt budget', () => {
@@ -129,4 +134,29 @@ test('invariant: random failures never start a task before its deps or beyond it
     }
     assert.ok(guard < 500, 'scheduler must terminate');
   }
+});
+
+test('review S4: maxParallel is validated, never coerced (0/NaN/negative/1.5/"2" are refused)', () => {
+  const plan = createPlan([T('a'), T('b'), T('c')]);
+  for (const bad of [0, -1, 1.5, NaN, Infinity, '2', null, {}]) {
+    assert.throws(() => createScheduler(plan, { maxParallel: bad }), (e) => e.code === 'E_CONTRACT_INVALID', `maxParallel ${String(bad)} must be refused`);
+  }
+  assert.equal(createScheduler(plan, { maxParallel: 1 }).next().length, 1);
+  assert.equal(createScheduler(plan, { maxParallel: 2 }).next().length, 2);
+  assert.equal(createScheduler(plan).next().length, 3, 'omitted means no limit');
+});
+
+test('review S6: markStale resets a running or failed dependant instead of leaving it inconsistent', () => {
+  const a = createScheduler(createPlan([T('a'), T('b', ['a'])]));
+  a.next(); a.complete('a', { f: 'h1' }); a.next();
+  assert.equal(a.status('b'), 'running');
+  a.markStale('a', 'output changed');
+  assert.equal(a.status('a'), 'pending');
+  assert.equal(a.status('b'), 'pending', 'a running dependant cannot stay running behind a pending dep');
+  const b = createScheduler(createPlan([T('a', [], { retryLimit: 0 }), T('b', ['a'], { retryLimit: 0 })]));
+  b.next(); b.complete('a', { f: 'h' }); b.next(); b.fail('b', 'boom');
+  assert.equal(b.status('b'), 'failed');
+  b.markStale('a', 'output changed');
+  assert.equal(b.status('b'), 'pending', 'a failed dependant re-runs when its dependency goes stale');
+  assert.equal(b.isFinished(), false);
 });
