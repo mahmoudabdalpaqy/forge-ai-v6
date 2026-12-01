@@ -105,6 +105,95 @@
     try { root.localStorage.setItem(FLAG, on ? 'on' : 'off'); return enforcing() === !!on; } catch (e) { return false; }
   }
   function guardApi() { var g = Forge.brain && Forge.brain.permissions; return g && typeof g.grantPermission === 'function' ? g : null; }
+
+  // ---- P5 slice 2: the rest of the execution surface goes through the same decision point -------------------------
+  var LIFECYCLE_KEY = 'forge.broker.grant.lifecycle';
+  // Helper HTTP path -> permission. Anything not listed is refused when enforcing: fail closed on an unknown effect path.
+  var HELPER_PATH_PERMISSION = {
+    '/fs/read': 'file.read', '/fs/list': 'file.read', '/fs/search': 'file.read',
+    '/info': 'file.read', '/toolchains': 'file.read', '/approvals': 'file.read', '/log': 'file.read', '/health': 'file.read',
+    '/fs/write': 'file.write', '/fs/undo': 'file.write',
+    '/run': 'terminal.execute', '/run/kill': 'terminal.execute',
+  };
+  function permissionForHelperPath(p) {
+    return Object.prototype.hasOwnProperty.call(HELPER_PATH_PERMISSION, p) ? HELPER_PATH_PERMISSION[p] : null;
+  }
+  /** One guard decision for an arbitrary permission; never throws. */
+  function decidePermission(permission, target) {
+    var guard = Forge.brain && Forge.brain.permissions;
+    if (!guard || typeof guard.authorize !== 'function') return { allowed: false, code: 'E_BROKER_NO_GUARD', reason: 'no policy guard in this runtime' };
+    var res;
+    try { res = guard.authorize(DECIDER, permission, { action: 'execute', target: String(target || permission) }); }
+    catch (e) { return { allowed: false, code: 'E_BROKER_GUARD_THREW', reason: 'policy guard threw: ' + String((e && e.message) || e) }; }
+    if (!res || res.ok !== true) return { allowed: false, code: 'E_BROKER_DENIED', permission: permission, reason: (res && res.reason) || ('policy guard refused ' + permission) };
+    return { allowed: true, permission: permission };
+  }
+  function helperBlocked(kind, detail) {
+    var err = new Error('blocked by the policy broker: ' + detail);
+    err.code = 'E_BROKER_DENIED';
+    try { Forge.events && Forge.events.emit && Forge.events.emit('broker:tool-denied', { tool: 'helper:' + kind, reason: detail }); } catch (e) {}
+    return Promise.reject(err);
+  }
+  /** Wrap the helper client's effect methods. approve/kill/disconnect stay the human's channel (slice 3 hardens it). */
+  function wrapHelper() {
+    var h = Forge.helper;
+    if (!h || h.__brokerWrapped) return;
+    var call = h.call, run = h.run;
+    h.call = function (p, body) {
+      if (enforcing()) {
+        var perm = permissionForHelperPath(String(p));
+        if (!perm) return helperBlocked('call', 'unknown helper path ' + String(p));
+        var d = decidePermission(perm, String(p));
+        if (!d.allowed) return helperBlocked('call', d.reason);
+      }
+      return call.apply(h, arguments);
+    };
+    h.run = function (program) {
+      if (enforcing()) {
+        var d = decidePermission('terminal.execute', String(program));
+        if (!d.allowed) return helperBlocked('run', d.reason);
+      }
+      return run.apply(h, arguments);
+    };
+    h.__brokerWrapped = true;
+  }
+  /** Wrap the model gateway: model.invoke is a guard permission already. */
+  function wrapModels() {
+    var m = Forge.models;
+    if (!m || m.__brokerWrapped || typeof m.invoke !== 'function') return;
+    var invoke = m.invoke;
+    m.invoke = function (req) {
+      if (enforcing()) {
+        var d = decidePermission('model.invoke', (req && (req.model || req.providerId)) || 'model');
+        if (!d.allowed) return Promise.reject(Object.assign(new Error('blocked by the policy broker: ' + d.reason), { code: 'E_BROKER_DENIED' }));
+      }
+      return invoke.apply(m, arguments);
+    };
+    m.__brokerWrapped = true;
+  }
+  var LIFECYCLE_EFFECTS = ['initialize', 'activate', 'pause', 'resume', 'disable', 'reset', 'dispose', 'recover', 'enqueueTask', 'cancelTask', 'runWithContext'];
+  function lifecycleGranted() {
+    try { var ls = root.localStorage; return ls && ls.getItem(LIFECYCLE_KEY) === 'on'; } catch (e) { return false; }
+  }
+  /** Wrap the manager's lifecycle effects behind a broker-local grant (the V5 guard has no lifecycle permission class). */
+  function wrapManager() {
+    var mgr = Forge.brain && Forge.brain.manager;
+    if (!mgr || mgr.__brokerWrapped) return;
+    LIFECYCLE_EFFECTS.forEach(function (name) {
+      if (typeof mgr[name] !== 'function') return;
+      var fn = mgr[name];
+      mgr[name] = function () {
+        if (enforcing() && !lifecycleGranted()) {
+          return Promise.reject(Object.assign(new Error('blocked by the policy broker: brain lifecycle ' + name + ' needs Forge.broker.grantLifecycle(true)'), { code: 'E_BROKER_LIFECYCLE' }));
+        }
+        return fn.apply(mgr, arguments);
+      };
+    });
+    mgr.__brokerWrapped = true;
+  }
+  function grantLifecycle(on) {
+    try { root.localStorage.setItem(LIFECYCLE_KEY, on ? 'on' : 'off'); return lifecycleGranted() === !!on; } catch (e) { return false; }
+  }
   function grant(permission) {
     var g = guardApi();
     if (!g) return { ok: false, error: 'no policy guard in this runtime' };
@@ -120,6 +209,19 @@
   }
 
   install();
+  // Wrap the rest of the censused execution surface. Each wrapper is a no-op pass-through while the flag is off, so V5
+  // behaviour is unchanged by default, exactly like the tool wrapper. This file loads BEFORE the helper client, the
+  // model gateway and the brain manager (index.html order), so the wraps run once everything is loaded - on
+  // DOMContentLoaded in the app, and Forge.broker.wrapAll() lets a runtime that never fires it (tests) do the same.
+  function wrapAll() {
+    try { wrapHelper(); } catch (e) {}
+    try { wrapModels(); } catch (e) {}
+    try { wrapManager(); } catch (e) {}
+  }
+  if (root.document && typeof root.document.addEventListener === 'function') {
+    root.document.addEventListener('DOMContentLoaded', wrapAll);
+  }
+  if (root.document && root.document.readyState && root.document.readyState !== 'loading') wrapAll();
 
   Forge.broker = Object.freeze({
     flag: FLAG,
@@ -132,6 +234,14 @@
     disable: function () { return setEnforce(false); },
     grant: grant,
     status: status,
+    decidePermission: decidePermission,
+    permissionForHelperPath: permissionForHelperPath,
+    grantLifecycle: grantLifecycle,
+    lifecycleGranted: lifecycleGranted,
+    wrapHelper: wrapHelper,
+    wrapModels: wrapModels,
+    wrapManager: wrapManager,
+    wrapAll: wrapAll,
     // Stated limit: a tool registered BEFORE this file loads (none today: index.html loads it first) is not wrapped,
     // and a script that captured the unwrapped Forge.tools.register before this file loaded could register around it.
     wrapped: function () { return installed; },

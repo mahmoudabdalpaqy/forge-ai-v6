@@ -20,13 +20,35 @@ const LOADED = [...INDEX_HTML.matchAll(/<script[^>]+src="([^"]+)"/g)].map((m) =>
  * Members are classified: effect (causes an outside effect), auth (grants or revokes authority), readonly (cannot).
  * A member in NEITHER list is unclassified, and unclassified fails the census.
  */
+// Whether a broker (or guard) decision stands in front of the member TODAY. Recorded per surface; the routing tests
+// prove each "yes" behaviourally.
+const ROUTED = {
+  'Forge.helper.call': 'yes',
+  'Forge.helper.run': 'yes',
+  'Forge.models.invoke': 'yes',
+  'Forge.brain.project.writeFile': 'yes',
+  'Forge.brain.project.deleteFile': 'yes',
+  'Forge.brain.manager.initialize': 'yes',
+  'Forge.brain.manager.activate': 'yes',
+  'Forge.brain.manager.pause': 'yes',
+  'Forge.brain.manager.resume': 'yes',
+  'Forge.brain.manager.disable': 'yes',
+  'Forge.brain.manager.reset': 'yes',
+  'Forge.brain.manager.dispose': 'yes',
+  'Forge.brain.manager.recover': 'yes',
+  'Forge.brain.manager.enqueueTask': 'yes',
+  'Forge.brain.manager.cancelTask': 'yes',
+  'Forge.brain.manager.runWithContext': 'yes',
+};
 const ROOTS = [
   {
     name: 'Forge.helper',
     pick: (F) => F.helper,
-    effect: ['call', 'run', 'approve', 'kill'],
-    auth: ['pair', 'disconnect', 'setUrl'],
-    readonly: ['configure', 'connected', 'ping', 'onApproval', 'onApprovalResolved'],
+    // approve and kill are the HUMAN's channel, not executions: the broker must never stand in front of the stop
+    // button, and slice 3 hardens how an approval is granted. They are classified auth, not effect.
+    effect: ['call', 'run'],
+    auth: ['pair', 'disconnect', 'setUrl', 'approve', 'kill'],
+    readonly: ['configure', 'connected', 'ping', 'onApproval', 'onApprovalResolved', 'url', 'okUrl'],
   },
   {
     name: 'Forge.brain.project',
@@ -91,7 +113,7 @@ export function censusRuntime(F) {
       if (root.effect.includes(m)) kind = 'effect';
       else if (root.auth.includes(m)) kind = 'auth';
       else if (root.readonly.includes(m)) kind = 'readonly';
-      rows.push({ surface: `${root.name}.${m}`, member: m, kind: kind || 'UNCLASSIFIED', routed: 'no' });
+      rows.push({ surface: `${root.name}.${m}`, member: m, kind: kind || 'UNCLASSIFIED', routed: ROUTED[`${root.name}.${m}`] || 'no' });
     }
   }
   return rows;
@@ -150,7 +172,7 @@ test('P5 slice 1: every effect path in the live app is classified and recorded, 
     // And the honest headline: count what is routed.
     const effects = rows.filter((l) => l.includes(' effect '));
     const routed = effects.filter((l) => l.endsWith('routed:yes'));
-    console.log(`execution surface: ${effects.length} effect entries, ${routed.length} routed through the broker (tools registry excluded - P4 owns it); single source of decisions: NOT met`);
+    console.log(`execution surface: ${routed.length} of ${effects.length} effect entries have a decision path (tools registry excluded - P4 owns it); the flag is off by default, so the shipped app still decides nothing`);
     assert.ok(effects.length > 0);
     void current;
   } finally { rt.destroy(); }
