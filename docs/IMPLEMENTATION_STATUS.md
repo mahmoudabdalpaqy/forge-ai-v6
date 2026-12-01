@@ -400,6 +400,22 @@ sentence that is not in the tree. Slices 10(a)-(d), each with its own gate and r
   outside a network call. The reviewer's probe and mutation scripts are committed under `scripts/mutations/p7-slice10a-*`
   (probe 26/26; table 19/19 killed, including 5 added for the new guards).
 
+## P7 slice 10(b) - tool egress at the fetch (tag p7-slice10b, not yet reviewed)
+- `packages/tool-runtime/egress.js`: `createToolFetch` gives a tool a fetch that knows its record. local-only refuses every
+  host (even one the record names); a record with needs:false refuses everything; a host not in the record's list is refused
+  before the socket; each attempt is logged with the host ACTUALLY requested. `toolMode` reads `forge.model.mode` (the same key
+  as the model path; anything unrecognised or a throwing store is local-only).
+- `packages/tool-runtime/guarded-run.js`: `createGuardedTools` runs a tool only if it has a record (E_TOOL_UNRECORDED), installs
+  the wrapped fetch through the public `Forge.tools.configure`, and returns every failure as a TOOL result (E_TOOL_EGRESS_DENIED
+  or E_TOOL_FAILED), including a tool that swallowed the refusal and reported its own error (the attempt log decides).
+- Tests (`tests/tool-runtime/egress.test.js`, 9): real V5 registry through the guarded path with a fake network; github.repo
+  runs in fallback-online and is refused in local-only with zero fetches; evil.test refused at the fetch; a tool failure does
+  not move the port's onlineFailures/onlineCount and emits no model:online-failed, with the contrast case that a real online
+  failure does. Mutation table `scripts/mutations/p7-slice10b.mjs`: 12/12 killed.
+- NOT proved: this is a library plus tests; nothing in the page calls `createGuardedTools` yet (wiring is 10(d)). `fetch` follows
+  redirects, so a listed host that redirects elsewhere is not caught at this layer. A tool doing socket work outside the
+  fetch it is given is not covered. The record's host list is only as complete as its derivation.
+
 ### Slice 9c review close (verbatim from the reviewer, relayed by main; supersedes the r3-1 paragraph)
 
 P7 slice 9c closed. Verified tree: tarball forge-p7-slice9c-r3-3-6e37e010.tgz (the builder's commit ff85d65, tag p7-slice9c-r3-3; the archive carries no git metadata, so the commit id is the builder's claim). Rebuilt and run: 723 tests across 96 files pass, syntax 263/263, lint no new findings, build and check:dist clean, V5 runtime gate PASS, threat gate exit 0, bundle fingerprint clean. The port reads the mode through the bundle's own readMode, with anything unrecognised as local-only. local-only builds no online side and reads no key at all: a getItem trap sees zero reads, and nothing reaches the provider host. fallback-online and online-only wrap the gateway, and with no key the local result comes back with the reason and nothing is sent. An online answer draws the badge and, once per session, the notice, and counts in onlineCount; a provider failure or an over-budget refusal draws nothing, claims nothing, and is reported as model:online-failed with onlineFailures moving instead. The key reaches the adapter and the provider header and appears in no status, event, element or result. A configured window and output cap reach the adapter as measured values. The badge is offset by the notice's measured height and painted above it, so both stay readable at phone width; both elements carry role=status and aria-live=polite, and the close button carries a real label; turning the flag off removes both, so no stale online claim is left on screen. My probe of 38 checks passes against the real bundle and the real port, a 16-entry mutation table judged by the three committed port tests kills 16, and the builder's own table reproduces at 10/10. In a real browser (Chrome, two viewports, zero external requests) the badge and the notice render, the notice dismisses and stays dismissed, and the two elements do not overlap at 380px or 1280px. Limits unchanged: nothing has touched a real key or the real provider, the online path is proven against stubs and an injected fetch, and the mode is read at load, so changing it takes a reload.
