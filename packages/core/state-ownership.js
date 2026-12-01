@@ -20,7 +20,7 @@ import { ERROR_CODES, ForgeError } from '../contracts/index.js';
 export const STATE_KEYS = Object.freeze(['cfg', 'files', 'hist', 'snaps', 'mem', 'run', 'queue', 'checkpoints', 'modelStats', 'heldPatch', 'ui', 'ide']);
 
 /**
- * @param {{ owners?: Record<string, string[]> }} [options]
+ * @param {{ owners?: Record<string, string[]>, writers?: Record<string, string[]> }} [options]
  */
 export function createOwnershipRegistry(options = {}) {
   /** @type {Map<string, string>} */
@@ -35,6 +35,25 @@ export function createOwnershipRegistry(options = {}) {
       declared.set(key, owner);
     }
   }
+  // Optional explicit writer allowlist per key. The primary owner is always a
+  // writer; additional modules must be named here to write that key.
+  /** @type {Map<string, Set<string>>} */
+  const writers = new Map();
+  for (const [key, list] of Object.entries(options.writers || {})) {
+    const primary = declared.get(key);
+    if (!primary) {
+      throw new ForgeError(ERROR_CODES.CONTRACT_INVALID, `writers declared for unknown state key "${key}"`, { details: { key } });
+    }
+    const set = new Set([primary, ...list.map(String)]);
+    writers.set(key, set);
+  }
+  /** @param {string} key */
+  const writersOf = (key) => {
+    const set = writers.get(key);
+    if (set) return [...set].sort();
+    const primary = declared.get(key);
+    return primary ? [primary] : [];
+  };
 
   const registry = {
     /** @param {string} key */
@@ -47,14 +66,19 @@ export function createOwnershipRegistry(options = {}) {
      */
     assertWrite(owner, key) {
       const actual = declared.get(key);
-      if (actual !== owner) {
-        const suffix = actual ? ` (owned by "${actual}")` : ' (unowned key: declare it before writing)';
-        throw new ForgeError(ERROR_CODES.POLICY_DENIED, `"${owner}" may not write state key "${key}"${suffix}`, { details: { owner, key, actualOwner: actual || null } });
-      }
-      return true;
+      const allowed = writersOf(key);
+      if (actual === owner || allowed.includes(owner)) return true;
+      const suffix = actual
+        ? ` (owned by "${actual}"; allowed writers: ${allowed.join(', ')})`
+        : ' (unowned key: declare it before writing)';
+      throw new ForgeError(ERROR_CODES.POLICY_DENIED, `"${owner}" may not write state key "${key}"${suffix}`, { details: { owner, key, actualOwner: actual || null, writers: allowed } });
     },
+    /** @param {string} key */
+    writersOf,
     /** @param {string} owner */
     keysOf: (owner) => [...declared.entries()].filter(([, o]) => o === owner).map(([k]) => k).sort(),
+    /** @param {string} owner */
+    canWrite: (owner) => [...declared.keys()].filter((k) => writersOf(k).includes(owner)).sort(),
     /** @param {string[]} keys */
     unowned: (keys) => keys.filter((k) => !declared.has(k)),
     snapshot: () => Object.freeze(Object.fromEntries([...declared.entries()].sort(([a], [b]) => a.localeCompare(b)))),
@@ -98,6 +122,7 @@ export function createOwnedState(options) {
     setFiles: (files, ...rest) => write('files', () => state.setFiles(files, ...rest)),
     setHist: (hist, ...rest) => write('hist', () => state.setHist(hist, ...rest)),
     setMem: (mem, ...rest) => write('mem', () => state.setMem(mem, ...rest)),
-    setBusy: (busy, ...rest) => write('busy', () => state.setBusy(busy, ...rest)),
+    // setBusy writes `state.ui.busy`, so the gated key is `ui` (review finding 1).
+    setBusy: (busy, ...rest) => write('ui', () => state.setBusy(busy, ...rest)),
   });
 }

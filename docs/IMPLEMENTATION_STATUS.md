@@ -47,3 +47,13 @@ Independent review of 90bcb6b raised F1-F7. Each scenario is re-run by `node scr
 ## P1 gates after the fix round
 - npm test: 223/223 pass. Syntax: 121 files. Lint: tsc 93/93 baselined, eslint 6/6 baselined, 0 new. Build + check:dist PASS.
 - Still NOT done: P1-D is boundary-only (a cancelled scope does not interrupt an in-flight V5 call; logging is the in-memory call log plus an optional injected logger); adoption is 1 migrated V5 write path with 7 remaining direct `Forge.state.*` write sites; UI/domain separation not started. Windows: DEFERRED BY USER (EXCEPTION-001), not tested.
+
+## P1 review round 2 - findings fixed (b22ee06 -> this commit)
+- Finding 1 (busy key): `setBusy` is gated on `ui`, the key it actually writes (`state.ui.busy`), instead of a nonexistent `busy` key. It works for the declared `runtime` writer and is refused for others. Tests: "owned state: setBusy is gated on the ui key it actually writes", integration "the shipped shim writes busy and mem through the gated handles".
+- Finding 2 (single owner): per-module owned handles via `facade.ownerFor(name)` (validated against the declared table, cached, `E_NOT_FOUND` for an undeclared name). The install-time owner must be declared. Proof of allow/deny per module: "per-module owned handles: each owner writes only the keys it may write" and verify scenario F9.
+- Finding 3 (site count): corrected. Direct `Forge.state.set*/replaceFiles` write sites were 10 (12 lines) across 6 files, not 7. All 10 now go through `Forge.v6write`; zero remain outside the `app.js` setter definition and the documented `editor-state` fallback, and `tests/architecture/state-write-path.test.js` keeps it that way. Migrated sites: app2.js (busy), app3.js (busy), app4.js x2 (mem), app6.js (mem), app9.js x2 (files), brain/brains-ui.js (files), brain/brain-manager.js x3 (files).
+- Still ungated and disclosed: 14 direct property assignments to state fields (`Forge.state.cfg = ...`, `state.run`, `state.modelStats`, `state.heldPatch`, `state.checkpoints`, `state.queue`, `state.mem`, `state.ui.activeFile`, `state.ide`), two of them inside documented fallbacks. Gating those needs accessors on the store = P1 follow-through.
+- Windows: DEFERRED BY USER (EXCEPTION-001), not tested.
+
+## P1 acceptance framing (as reviewed)
+P1 is offered as: contracts + service registry/DI + compatibility facade + typed state ownership mechanism with all setter-mediated writes migrated + one UI-facing write path proven through it. It is NOT offered as "state adoption complete" (property assignments above) or full P1-D (cancellation is boundary-only, logging is the in-memory call log plus an optional injected logger).

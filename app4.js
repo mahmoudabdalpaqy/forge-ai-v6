@@ -27,10 +27,10 @@ Forge.ui.registerSettingsPanel('project-memory',30,box=>{
  d.innerHTML='<b>Project memory</b> <span class="small">(rules/decisions Forge must always follow; saved in this browser)</span><textarea id="memt" dir="auto" rows="4" style="width:100%" placeholder="مثال: استخدم Python فقط. لا تستخدم مكتبات مدفوعة. الواجهة بالعربية."></textarea>'+
  '<div class="row" style="padding:4px 0"><button id="tall">Test my providers</button><button id="expp">Export project</button><button id="impp">Import project</button></div><div id="tres" class="small" style="white-space:pre-wrap"></div>';
  box.appendChild(d);
- $('#memt').value=mem;$('#memt').onchange=e=>{mem=Forge.state.setMem(e.target.value);Forge.storage.writeText('forge.mem',mem)};
+ $('#memt').value=mem;$('#memt').onchange=e=>{mem=Forge.v6write('memory','setMem',e.target.value);Forge.storage.writeText('forge.mem',mem)};
  $('#tall').onclick=async()=>{const r=$('#tres');const L=cfg.eps.filter(ready);if(!L.length){r.textContent='No provider set up yet.';return}r.textContent='';
   for(const e of L){const s=document.createElement('div');s.textContent='… '+epName(e);r.appendChild(s);await testProv(e,s)}};
  $('#expp').onclick=()=>downloadBlob('forge-project.json',JSON.stringify(buildProjectExport(),null,1),'application/json');
- $('#impp').onclick=()=>{const i=document.createElement('input');i.type='file';i.accept='.json';i.onchange=async()=>{try{const raw=JSON.parse(await i.files[0].text());const j=sanitizeProjectImport(raw);if(!j)throw 0;if(!confirm('Replace the current project with this file?'))return;files=j.files;hist=j.hist;mem=j.mem;Forge.state.setMem(mem);Forge.storage.writeText('forge.mem',mem);snaps=[];save();redraw();render();settings()}catch(err){Forge.errors.record(err,'PROJECT_IMPORT_ERROR');alert('Not a valid Forge project file')}};i.click()}});
+ $('#impp').onclick=()=>{const i=document.createElement('input');i.type='file';i.accept='.json';i.onchange=async()=>{try{const raw=JSON.parse(await i.files[0].text());const j=sanitizeProjectImport(raw);if(!j)throw 0;if(!confirm('Replace the current project with this file?'))return;files=j.files;hist=j.hist;mem=j.mem;Forge.v6write('memory','setMem',mem);Forge.storage.writeText('forge.mem',mem);snaps=[];save();redraw();render();settings()}catch(err){Forge.errors.record(err,'PROJECT_IMPORT_ERROR');alert('Not a valid Forge project file')}};i.click()}});
 
 Forge.modules.register('app4',{layer:'feature',responsibility:'How-it-works panel, project memory, provider self-test, project export/import',exports:['buildProjectExport','testProv']});

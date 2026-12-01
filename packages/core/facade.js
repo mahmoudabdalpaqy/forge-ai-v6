@@ -124,7 +124,7 @@ function toFacadeError(err, ctx) {
  * Build the facade without installing it. Throws E_CONTRACT_INVALID when the
  * live V5 surface does not satisfy FACADE_CONTRACT.
  * @param {any} forge the live V5 `Forge` namespace
- * @param {{ registry?: any, logger?: any, ownership?: any, stateOwners?: Record<string, string[]>, owner?: string, correlationId?: string, now?: () => number }} [options]
+ * @param {{ registry?: any, logger?: any, ownership?: any, stateOwners?: Record<string, string[]>, stateWriters?: Record<string, string[]>, owner?: string, correlationId?: string, now?: () => number }} [options]
  */
 export function createCompatibilityFacade(forge, options = {}) {
   if (!forge || typeof forge !== 'object') {
@@ -145,7 +145,7 @@ export function createCompatibilityFacade(forge, options = {}) {
 
   const now = typeof options.now === 'function' ? options.now : () => Date.now();
   const logger = options.logger || null;
-  const ownership = options.ownership || createOwnershipRegistry({ owners: options.stateOwners || {} });
+  const ownership = options.ownership || createOwnershipRegistry({ owners: options.stateOwners || {}, writers: options.stateWriters || {} });
   const registry = options.registry || createServiceRegistry({ name: 'forge-v6' });
   const installedAt = new Date(now()).toISOString();
 
@@ -299,6 +299,7 @@ export function createCompatibilityFacade(forge, options = {}) {
     view.ownership = ownership;
     view.services = registry;
     view.ownedState = ownedState;
+    view.ownerFor = ownerFor;
     view.describe = () => Object.freeze({
       contract: FACADE_CONTRACT,
       installedAt,
@@ -312,10 +313,31 @@ export function createCompatibilityFacade(forge, options = {}) {
     return Object.freeze(view);
   }
 
-  /** Gated state writes. The only write path the facade exposes. */
-  const baseOwnedState = typeof options.owner === 'string' && options.owner
-    ? createOwnedState({ state: forge.state, ownership, owner: options.owner })
-    : null;
+  /**
+   * Gated state writes. The only write path the facade exposes, and one handle
+   * per declared module owner (review finding 2): a handle can write the keys
+   * that module owns (or is a declared writer of) and nothing else.
+   * @type {Map<string, any>}
+   */
+  const handles = new Map();
+
+  /** @param {string} name */
+  function ownerFor(name) {
+    if (typeof name !== 'string' || name.length === 0) {
+      throw new ForgeError(ERROR_CODES.CONTRACT_INVALID, 'ownerFor: owner name must be a non-empty string', {});
+    }
+    if (handles.has(name)) return handles.get(name);
+    const declared = ownership.snapshot();
+    /** @type {Set<string>} */
+    const known = new Set(Object.values(declared));
+    for (const key of Object.keys(declared)) for (const writer of ownership.writersOf(key)) known.add(writer);
+    if (!known.has(name)) {
+      throw new ForgeError(ERROR_CODES.NOT_FOUND, `unknown state owner "${name}"; declared owners: ${[...known].sort().join(', ')}`, { details: { name, owners: [...known].sort() } });
+    }
+    const handle = logOwnedState(createOwnedState({ state: forge.state, ownership, owner: name }));
+    handles.set(name, handle);
+    return handle;
+  }
 
   /**
    * Owned-state calls are logged and normalized like facade calls, so a state
@@ -343,7 +365,7 @@ export function createCompatibilityFacade(forge, options = {}) {
   }
 
   const rootCorrelation = String(options.correlationId || '');
-  const ownedState = baseOwnedState ? logOwnedState(baseOwnedState) : null;
+  const ownedState = typeof options.owner === 'string' && options.owner ? ownerFor(options.owner) : null;
   const rootScope = { correlationId: rootCorrelation, signal: null };
   const facade = buildView(rootScope);
 
@@ -358,6 +380,7 @@ export function createCompatibilityFacade(forge, options = {}) {
   if (!registry.has('logger')) registry.registerValue('logger', logger);
   if (!registry.has('cancellation')) registry.register('cancellation', () => createCancellationScope(), { singleton: false });
   if (ownedState && !registry.has('ownedState')) registry.registerValue('ownedState', ownedState);
+  if (!registry.has('ownerFor')) registry.registerValue('ownerFor', ownerFor);
 
   return facade;
 }

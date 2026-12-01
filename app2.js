@@ -104,7 +104,7 @@ async function send(auto){if(busy){ctl&&ctl.abort();return}
  const modeNote=mode==='build'?'[MODE: BUILD. Write the complete files now. Self-review before answering.]':mode==='architect'?'[MODE: ARCHITECT. Follow the ARCHITECT stages: if there is no approved ARCHITECTURE.md yet, stay in stage 1 or 2; otherwise give only the next single component (or the SETUP stage if asked), then wait for my test result.]':'[MODE: DISCUSS. Plan and ask; do not write full code yet.]';
  const msgs=[{role:'system',content:SYS+ctx()}];
  hist.slice(-16).forEach((m,i,a)=>msgs.push({role:m.role,content:i===a.length-1&&m.role==='user'?modeNote+'\n'+stripCode(m.content):stripCode(m.content)}));
- const d=add('a','…');busy=true;Forge.state.setBusy(true);$('#send').textContent='Stop';ctl=new AbortController();
+ const d=add('a','…');busy=true;Forge.v6write('runtime','setBusy',true);$('#send').textContent='Stop';ctl=new AbortController();
  try{const r=await ask(msgs,d);
   if(r.ok){hist.push({role:'assistant',content:redactSecrets(r.out)});const fs=parseFiles(r.out);
    if(fs.length){snaps.push(JSON.parse(JSON.stringify(files)));for(const f of fs)files[f.path]=f.content}
@@ -112,7 +112,7 @@ async function send(auto){if(busy){ctl&&ctl.abort();return}
    if(fs.length&&!r.stopped&&mode!=='discuss'&&cfg.review!==false)await postChecks(fs,mode,auto);
    if(mode==='build'&&fs.length&&!auto&&(files['index.html']||fs.some(f=>/\.html?$/.test(f.path))))setTimeout(()=>goto('prev'),400)}
   else hist.pop()}
- finally{busy=false;Forge.state.setBusy(false);$('#send').textContent='Send';$('#stat').textContent=statusLine();save()}}
+ finally{busy=false;Forge.v6write('runtime','setBusy',false);$('#send').textContent='Send';$('#stat').textContent=statusLine();save()}}
 $('#send').onclick=()=>send();
 $('#inp').addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();send()}});
 // dependency checker

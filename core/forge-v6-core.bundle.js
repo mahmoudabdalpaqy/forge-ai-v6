@@ -294,6 +294,21 @@ var ForgeV6Core = (() => {
         declared.set(key, owner);
       }
     }
+    const writers = /* @__PURE__ */ new Map();
+    for (const [key, list] of Object.entries(options.writers || {})) {
+      const primary = declared.get(key);
+      if (!primary) {
+        throw new ForgeError(ERROR_CODES.CONTRACT_INVALID, `writers declared for unknown state key "${key}"`, { details: { key } });
+      }
+      const set = /* @__PURE__ */ new Set([primary, ...list.map(String)]);
+      writers.set(key, set);
+    }
+    const writersOf = (key) => {
+      const set = writers.get(key);
+      if (set) return [...set].sort();
+      const primary = declared.get(key);
+      return primary ? [primary] : [];
+    };
     const registry = {
       /** @param {string} key */
       ownerOf: (key) => declared.get(key) || null,
@@ -305,14 +320,17 @@ var ForgeV6Core = (() => {
        */
       assertWrite(owner, key) {
         const actual = declared.get(key);
-        if (actual !== owner) {
-          const suffix = actual ? ` (owned by "${actual}")` : " (unowned key: declare it before writing)";
-          throw new ForgeError(ERROR_CODES.POLICY_DENIED, `"${owner}" may not write state key "${key}"${suffix}`, { details: { owner, key, actualOwner: actual || null } });
-        }
-        return true;
+        const allowed = writersOf(key);
+        if (actual === owner || allowed.includes(owner)) return true;
+        const suffix = actual ? ` (owned by "${actual}"; allowed writers: ${allowed.join(", ")})` : " (unowned key: declare it before writing)";
+        throw new ForgeError(ERROR_CODES.POLICY_DENIED, `"${owner}" may not write state key "${key}"${suffix}`, { details: { owner, key, actualOwner: actual || null, writers: allowed } });
       },
+      /** @param {string} key */
+      writersOf,
       /** @param {string} owner */
       keysOf: (owner) => [...declared.entries()].filter(([, o]) => o === owner).map(([k]) => k).sort(),
+      /** @param {string} owner */
+      canWrite: (owner) => [...declared.keys()].filter((k) => writersOf(k).includes(owner)).sort(),
       /** @param {string[]} keys */
       unowned: (keys) => keys.filter((k) => !declared.has(k)),
       snapshot: () => Object.freeze(Object.fromEntries([...declared.entries()].sort(([a], [b]) => a.localeCompare(b))))
@@ -344,7 +362,8 @@ var ForgeV6Core = (() => {
       setFiles: (files, ...rest) => write("files", () => state.setFiles(files, ...rest)),
       setHist: (hist, ...rest) => write("hist", () => state.setHist(hist, ...rest)),
       setMem: (mem, ...rest) => write("mem", () => state.setMem(mem, ...rest)),
-      setBusy: (busy, ...rest) => write("busy", () => state.setBusy(busy, ...rest))
+      // setBusy writes `state.ui.busy`, so the gated key is `ui` (review finding 1).
+      setBusy: (busy, ...rest) => write("ui", () => state.setBusy(busy, ...rest))
     });
   }
 
@@ -459,7 +478,7 @@ var ForgeV6Core = (() => {
     }
     const now = typeof options.now === "function" ? options.now : () => Date.now();
     const logger = options.logger || null;
-    const ownership = options.ownership || createOwnershipRegistry({ owners: options.stateOwners || {} });
+    const ownership = options.ownership || createOwnershipRegistry({ owners: options.stateOwners || {}, writers: options.stateWriters || {} });
     const registry = options.registry || createServiceRegistry({ name: "forge-v6" });
     const installedAt = new Date(now()).toISOString();
     const resolved = [];
@@ -576,6 +595,7 @@ var ForgeV6Core = (() => {
       view.ownership = ownership;
       view.services = registry;
       view.ownedState = ownedState;
+      view.ownerFor = ownerFor;
       view.describe = () => Object.freeze({
         contract: FACADE_CONTRACT,
         installedAt,
@@ -588,7 +608,22 @@ var ForgeV6Core = (() => {
       });
       return Object.freeze(view);
     }
-    const baseOwnedState = typeof options.owner === "string" && options.owner ? createOwnedState({ state: forge.state, ownership, owner: options.owner }) : null;
+    const handles = /* @__PURE__ */ new Map();
+    function ownerFor(name) {
+      if (typeof name !== "string" || name.length === 0) {
+        throw new ForgeError(ERROR_CODES.CONTRACT_INVALID, "ownerFor: owner name must be a non-empty string", {});
+      }
+      if (handles.has(name)) return handles.get(name);
+      const declared = ownership.snapshot();
+      const known = new Set(Object.values(declared));
+      for (const key of Object.keys(declared)) for (const writer of ownership.writersOf(key)) known.add(writer);
+      if (!known.has(name)) {
+        throw new ForgeError(ERROR_CODES.NOT_FOUND, `unknown state owner "${name}"; declared owners: ${[...known].sort().join(", ")}`, { details: { name, owners: [...known].sort() } });
+      }
+      const handle = logOwnedState(createOwnedState({ state: forge.state, ownership, owner: name }));
+      handles.set(name, handle);
+      return handle;
+    }
     function logOwnedState(base) {
       const out = { owner: base.owner };
       for (const methodName of ["getFiles", "getSummary", "replaceFiles", "setFiles", "setHist", "setMem", "setBusy"]) {
@@ -608,7 +643,7 @@ var ForgeV6Core = (() => {
       return Object.freeze(out);
     }
     const rootCorrelation = String(options.correlationId || "");
-    const ownedState = baseOwnedState ? logOwnedState(baseOwnedState) : null;
+    const ownedState = typeof options.owner === "string" && options.owner ? ownerFor(options.owner) : null;
     const rootScope = { correlationId: rootCorrelation, signal: null };
     const facade = buildView(rootScope);
     if (!registry.has("forge")) registry.registerValue("forge", forge);
@@ -621,6 +656,7 @@ var ForgeV6Core = (() => {
     if (!registry.has("logger")) registry.registerValue("logger", logger);
     if (!registry.has("cancellation")) registry.register("cancellation", () => createCancellationScope(), { singleton: false });
     if (ownedState && !registry.has("ownedState")) registry.registerValue("ownedState", ownedState);
+    if (!registry.has("ownerFor")) registry.registerValue("ownerFor", ownerFor);
     return facade;
   }
   function installCompatibilityFacade(forge, options = {}) {

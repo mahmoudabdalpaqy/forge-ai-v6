@@ -165,8 +165,7 @@
           '}',
         ].join('\n');
         const nextFiles = Object.assign({}, fm, { [filePath]: sample });
-        if (typeof Forge.state.replaceFiles === 'function') Forge.state.replaceFiles(nextFiles, 'phase4-demo-seed');
-        else Forge.state.setFiles(nextFiles, 'phase4-demo-seed');
+        Forge.v6write('brain', 'replaceFiles', nextFiles, 'phase4-demo-seed');
       }
 
       // Grant ONLY bounded read/memory/write-scoped permissions requested if user confirms

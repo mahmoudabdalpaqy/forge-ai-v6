@@ -11,7 +11,7 @@ function cpSave(){
  Forge.events.emit('checkpoints:changed',{count:CPS.length});
 }
 function cpMake(label,sourceFiles=files){CPS.push({id:'c'+Date.now().toString(36)+(++cpN).toString(36),at:Date.now(),label:String(label).slice(0,70),files:sanitizeFilesMap(sourceFiles)});CPS=CPS.slice(-12);cpSave();cpDraw()}
-function cpRevert(id){const c=CPS.find(x=>x.id===id);if(!c)return false;cpMake('before revert',files);files=Forge.state.setFiles(c.files,'checkpoint-revert');save();render();if(typeof showCode==='function')showCode();return true}
+function cpRevert(id){const c=CPS.find(x=>x.id===id);if(!c)return false;cpMake('before revert',files);files=Forge.v6write('patches','setFiles',c.files,'checkpoint-revert');save();render();if(typeof showCode==='function')showCode();return true}
 function cpDraw(){const b=$('#cpbox');if(!b)return;const l=b.querySelector('.cpl');l.textContent='';
  if(!CPS.length){l.textContent='No checkpoints yet. One is taken automatically before every Build change.';return}
  CPS.slice().reverse().forEach(c=>{const r=document.createElement('div');r.className='row';r.style.padding='2px 0';const t=document.createElement('span');t.className='small';t.style.flex='1';t.textContent=new Date(c.at).toLocaleTimeString()+' · '+c.label+' · '+Object.keys(c.files).length+' files';
@@ -57,7 +57,7 @@ ask=async function(msgs,d,opt){
  const note=fs.map(f=>f.path).join(', ');
  Forge.events.emit('gate:held',{files:fs.map(f=>f.path),errors:errs.slice(0,4)});
  const hold=add('sys err','⛔ Not written: the change still fails ('+errs.slice(0,2).join(' | ').slice(0,200)+'). Your project is unchanged. Held files: '+note);
- const b=document.createElement('button');b.textContent='Apply anyway';b.onclick=()=>{if(!heldPatch)return;cpMake('before held patch',files);snaps.push(JSON.parse(JSON.stringify(files)));heldPatch.forEach(f=>{if(!UNSAFE_KEYS.has(f.path))files[f.path]=f.content});files=Forge.state.setFiles(files,'held-patch');heldPatch=null;Forge.state.heldPatch=null;save();render();if(typeof showCode==='function')showCode();Forge.events.emit('gate:held-applied',{});b.disabled=true;b.textContent='Applied'};
+ const b=document.createElement('button');b.textContent='Apply anyway';b.onclick=()=>{if(!heldPatch)return;cpMake('before held patch',files);snaps.push(JSON.parse(JSON.stringify(files)));heldPatch.forEach(f=>{if(!UNSAFE_KEYS.has(f.path))files[f.path]=f.content});files=Forge.v6write('patches','setFiles',files,'held-patch');heldPatch=null;Forge.state.heldPatch=null;save();render();if(typeof showCode==='function')showCode();Forge.events.emit('gate:held-applied',{});b.disabled=true;b.textContent='Applied'};
  hold.appendChild(document.createElement('br'));hold.appendChild(b);
  r.out=r.out.replace(/```file:([^\n`]+)\n[\s\S]*?\n```/g,(_,p)=>'[held, not written: '+p.trim()+']');
  return r};

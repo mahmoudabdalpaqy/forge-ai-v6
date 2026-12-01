@@ -759,8 +759,7 @@
         }
         if (opts.saveImmediately !== false) {
           const nextMap = Object.assign({}, fm, { [pChk.path]: cleanContent });
-          if (typeof Forge.state.replaceFiles === 'function') Forge.state.replaceFiles(nextMap, 'brain-write');
-          else Forge.state.setFiles(nextMap, 'brain-write');
+          Forge.v6write('brain', 'replaceFiles', nextMap, 'brain-write');
           ws.syncFromFiles(pChk.path);
           return { ok: true, path: pChk.path, saved: true };
         }
@@ -769,7 +768,7 @@
         return { ok: true, path: pChk.path, saved: false, draft: true };
       }
       const nextMap = Object.assign({}, fm, { [pChk.path]: cleanContent });
-      Forge.state.setFiles(nextMap, 'brain-write');
+      Forge.v6write('brain', 'setFiles', nextMap, 'brain-write');
       return { ok: true, path: pChk.path, saved: true };
     },
     deleteFile(brainId, filePath, opts = {}) {
@@ -788,7 +787,7 @@
       if (!pChk.ok) return { ok: false, error: pChk.reason };
       const fm = Object.assign({}, Forge.state.files || {});
       delete fm[pChk.path];
-      Forge.state.setFiles(fm, 'brain-delete');
+      Forge.v6write('brain', 'setFiles', fm, 'brain-delete');
       return { ok: true, removed: [pChk.path] };
     },
   };

@@ -61,3 +61,39 @@ test('owned state: missing V5 methods fail closed at construction', () => {
   assert.equal(code(() => createOwnedState({ state: null, ownership, owner: 'editor' })), ERROR_CODES.CONTRACT_INVALID);
   assert.equal(code(() => createOwnedState({ state: { getFiles: () => [] }, ownership: null, owner: 'editor' })), ERROR_CODES.CONTRACT_INVALID);
 });
+
+test('ownership: an explicit writer allowlist admits a declared module and refuses others', () => {
+  const o = createOwnershipRegistry({ owners: { editor: ['files'] }, writers: { files: ['patches', 'brain'] } });
+  assert.deepEqual(o.writersOf('files'), ['brain', 'editor', 'patches']);
+  assert.deepEqual(o.canWrite('brain'), ['files']);
+  assert.equal(o.assertWrite('brain', 'files'), true);
+  assert.equal(o.assertWrite('patches', 'files'), true);
+  let err;
+  try { o.assertWrite('history', 'files'); } catch (e) { err = e; }
+  assert.equal(err.code, ERROR_CODES.POLICY_DENIED);
+  assert.equal(err.details.actualOwner, 'editor');
+  assert.deepEqual(err.details.writers, ['brain', 'editor', 'patches']);
+});
+
+test('ownership: a writer allowlist for an unknown key is a contract error', () => {
+  assert.equal(code(() => createOwnershipRegistry({ owners: { editor: ['files'] }, writers: { nope: ['x'] } })), ERROR_CODES.CONTRACT_INVALID);
+});
+
+test('owned state: setBusy is gated on the ui key it actually writes', () => {
+  const calls = [];
+  const state = {
+    getFiles: () => ({}),
+    getSummary: () => ({}),
+    replaceFiles: () => ({}),
+    setFiles: () => ({}),
+    setHist: () => [],
+    setMem: () => '',
+    setBusy: (b) => { calls.push(b); return Boolean(b); },
+  };
+  const ownership = createOwnershipRegistry({ owners: { ui: ['ui'] }, writers: { ui: ['runtime'] } });
+  const runtime = createOwnedState({ state, ownership, owner: 'runtime' });
+  assert.equal(runtime.setBusy(true), true, 'the runtime writer can set busy');
+  assert.deepEqual(calls, [true]);
+  const editor = createOwnedState({ state, ownership, owner: 'editor' });
+  assert.equal(code(() => editor.setBusy(false)), ERROR_CODES.POLICY_DENIED);
+});

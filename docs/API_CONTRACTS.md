@@ -185,22 +185,51 @@ The V5 store (`core/forge-state.js`, plus `state.ide` from
 `STATE_KEYS` lists exactly these, and a test asserts the list equals the live
 runtime's keys.
 
-- `createOwnershipRegistry({ owners })` declares exactly one owner per key (two
-  owners for one key throws `E_CONFLICT` at construction).
-- A write by a non-owner throws `E_POLICY_DENIED` with `details.actualOwner`; an
-  unowned key is denied too rather than silently accepted.
+- `createOwnershipRegistry({ owners, writers })`
+  - `owners`: owner -> keys it owns (one owner per key; two owners for one key
+    throws `E_CONFLICT` at construction).
+  - `writers`: key -> extra modules allowed to write it, for keys several V5
+    modules legitimately write. The primary owner is always allowed. A
+    `writers` entry for an undeclared key throws `E_CONTRACT_INVALID`.
+- `assertWrite(owner, key)` allows the primary owner and declared writers, and
+  throws `E_POLICY_DENIED` for anyone else, with `details.actualOwner` and
+  `details.writers`. An unowned key is denied too, never silently accepted.
 - `createOwnedState({ state, ownership, owner })` is the only write path the
-  facade exposes (`forge.v6.ownedState`). The facade's `state` namespace is
-  read-only, so there is no ungated second path. Extra arguments (V5's `reason`)
-  are forwarded unchanged.
+  facade exposes. Extra arguments (V5's `reason`) are forwarded unchanged.
+- `facade.ownerFor(name)` returns the handle for one module owner and caches it.
+  An undeclared name throws `E_NOT_FOUND`; the install-time `owner` must be a
+  declared owner or the install fails.
+- The gated key for `setBusy` is `ui`, because that is where V5 stores busy
+  (`state.ui.busy`), not a separate `busy` key.
 
-Adoption status (not a claim of full enforcement): the installed app declares an
-owner for all twelve keys, and one real V5 path is migrated - the IDE file writes
-in `editor/editor-state.js` (`commitFilesMap`, which backs save, save-all,
-create, rename, folder rename, delete, replace and replace-all) go through
-`forge.v6.ownedState` with the `editor` owner. Other V5 modules still call
-`Forge.state.*` directly; migrating those call sites is P1 follow-through and is
-counted in `docs/IMPLEMENTATION_STATUS.md`.
+Option shapes differ on purpose: `stateOwners` is owner -> keys,
+`stateWriters` is key -> extra writers. Both are passed to
+`installCompatibilityFacade`.
+
+### Adoption in the shipped app
+
+Every setter-mediated state write goes through `Forge.v6write(owner, method,
+value, reason)` (`core/forge-v6-loader.js`), which uses the module's owned handle
+when the facade is installed and the plain V5 setter when it is not:
+
+| Call site | Write | Owner |
+|---|---|---|
+| `editor/editor-state.js` `commitFilesMap` (save, save-all, create, rename, folder rename, delete, replace, replace-all) | files | editor |
+| `app2.js` (send start/finally), `app3.js` (check flow) | busy | runtime |
+| `app4.js` (memory textarea, project import), `app6.js` (IndexedDB restore) | mem | memory |
+| `app9.js` (checkpoint revert, held patch apply) | files | patches |
+| `brain/brains-ui.js`, `brain/brain-manager.js` (brain write/delete/seed) | files | brain |
+
+`tests/architecture/state-write-path.test.js` fails the build if a new direct
+`Forge.state.set*`/`replaceFiles` call appears outside the setter definition in
+`app.js` and the documented fallback in `editor/editor-state.js`.
+
+Not covered yet, stated so it is not mistaken for done: 14 direct property
+assignments to state fields remain ungated (`Forge.state.cfg = ...`,
+`Forge.state.run = ...`, `Forge.state.modelStats = ...`, `Forge.state.heldPatch =
+...`, `state.ui.activeFile` and similar, two of them inside documented
+fallbacks). Gating those needs accessors on the store, which is P1
+follow-through.
 
 ## 8. Changing this contract
 

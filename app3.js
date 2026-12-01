@@ -102,7 +102,7 @@ Forge.ui.registerSettingsPanel('providers-status',40,box=>{
 // second-opinion button
 (function(){const b=document.createElement('button');b.textContent='🤝 Second opinion';b.style.cssText='padding:4px 8px;font-size:13px';
  b.onclick=async()=>{if(busy)return;if(!Object.keys(files).length)return alert('Build something first');const t=$('#inp').value.trim()||'The user says the last result is wrong, incomplete or stuck. Review the files and fix what is broken.';$('#inp').value='';add('u','🤝 '+t);
-  busy=true;Forge.state.setBusy(true);$('#send').textContent='Stop';ctl=new AbortController();try{const errs=await runCheck(files);await collab(t+(errs&&errs.length?'\nOutput check errors:\n'+errs.slice(0,4).join('\n'):''))}finally{busy=false;Forge.state.setBusy(false);$('#send').textContent='Send';$('#stat').textContent=statusLine();save()}};
+  busy=true;Forge.v6write('runtime','setBusy',true);$('#send').textContent='Stop';ctl=new AbortController();try{const errs=await runCheck(files);await collab(t+(errs&&errs.length?'\nOutput check errors:\n'+errs.slice(0,4).join('\n'):''))}finally{busy=false;Forge.v6write('runtime','setBusy',false);$('#send').textContent='Send';$('#stat').textContent=statusLine();save()}};
  const q=$('#bar').previousElementSibling;if(q)q.appendChild(b)})();
 
 Forge.ai.chainList=chainList;Forge.ai.ask=ask;Forge.ai.collab=collab;Forge.preview.runCheck=runCheck;

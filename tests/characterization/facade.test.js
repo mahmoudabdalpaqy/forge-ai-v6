@@ -23,6 +23,9 @@ function fakeForge() {
     forge[ns] = {};
     for (const m of methods) forge[ns][m] = () => undefined;
   }
+  Object.assign(forge.state, {
+    setFiles: (f) => f, replaceFiles: (f) => f, setHist: (h) => h, setMem: (m) => m, setBusy: (b) => Boolean(b),
+  });
   return forge;
 }
 
@@ -278,4 +281,21 @@ test('facade logs every call with outcome and duration', () => {
   assert.equal(records[0].outcome, 'ok');
   assert.equal(typeof records[0].durationMs, 'number');
   assert.equal(facade.callCount(), 1);
+});
+
+test('per-module owned handles: each owner writes only the keys it may write', () => {
+  const forge = fakeForge();
+  const facade = createCompatibilityFacade(forge, {
+    owner: 'editor',
+    stateOwners: { editor: ['files'], history: ['hist'], memory: ['mem'], ui: ['ui'] },
+    stateWriters: { ui: ['runtime'] },
+  });
+  const history = facade.ownerFor('history');
+  assert.equal(facade.ownerFor('history'), history, 'handles are cached per owner');
+  assert.deepEqual(history.setHist([{ role: 'user' }]), [{ role: 'user' }], 'the hist owner can write hist');
+  assert.throws(() => facade.ownedState.setHist([]), (e) => e.code === ERROR_CODES.POLICY_DENIED, 'the editor handle cannot write hist');
+  assert.throws(() => history.setFiles({}), (e) => e.code === ERROR_CODES.POLICY_DENIED, 'the hist owner cannot write files');
+  assert.equal(facade.ownerFor('runtime').setBusy(true), true, 'the runtime writer can set busy (ui key)');
+  assert.throws(() => facade.ownerFor('nobody'), (e) => e.code === ERROR_CODES.NOT_FOUND);
+  assert.throws(() => facade.ownerFor(''), (e) => e.code === ERROR_CODES.CONTRACT_INVALID);
 });

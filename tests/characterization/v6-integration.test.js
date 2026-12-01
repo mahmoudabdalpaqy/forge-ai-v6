@@ -76,6 +76,21 @@ test('a write the facade owner does not own is refused and never reaches V5', ()
   } finally { rt.destroy(); }
 });
 
+test('the shipped shim writes busy and mem through the gated handles', () => {
+  const rt = createForgeRuntime();
+  try {
+    const F = rt.ctx.Forge;
+    F.v6write('runtime', 'setBusy', true);
+    assert.equal(F.state.getSummary().busy, true, 'setBusy works for the runtime writer (ui key)');
+    F.v6write('memory', 'setMem', 'remembered');
+    assert.equal(F.state.mem, 'remembered', 'setMem works for the memory owner');
+    assert.throws(() => F.v6write('editor', 'setHist', []), (e) => e.code === 'E_POLICY_DENIED');
+    const writes = json(F.v6.getCallLog()).filter((e) => e.service === 'state');
+    assert.ok(writes.some((e) => e.method === 'setBusy' && e.outcome === 'ok'));
+    assert.ok(writes.some((e) => e.method === 'setMem' && e.outcome === 'ok'));
+  } finally { rt.destroy(); }
+});
+
 test('kill switch: FORGE_V6_DISABLE keeps the facade out and V5 running', () => {
   const rt = createForgeRuntime({ skip: ['core/forge-v6-loader.js'] });
   try {
@@ -85,5 +100,7 @@ test('kill switch: FORGE_V6_DISABLE keeps the facade out and V5 running', () => 
     assert.equal(F.v6, undefined);
     assert.equal(F.v6Disabled, true);
     assert.equal(typeof F.state.setFiles, 'function', 'V5 still works with the facade off');
+    F.v6write('runtime', 'setBusy', true);
+    assert.equal(F.state.getSummary().busy, true, 'the shim falls back to the V5 setter with no facade');
   } finally { rt.destroy(); }
 });
