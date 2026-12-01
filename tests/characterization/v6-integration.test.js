@@ -14,7 +14,11 @@ test('the shipped app installs forge.v6 at startup', () => {
   const rt = createForgeRuntime();
   try {
     const F = rt.ctx.Forge;
-    assert.equal(rt.scripts.length, 50, '48 V5 scripts + the V6 bundle + the V6 loader');
+    // 48 V5 scripts + 4 V6 scripts: core bundle, core loader, planning bundle, planning loader.
+    assert.equal(rt.scripts.length, 52, '48 V5 scripts + the 4 V6 scripts index.html loads');
+    for (const f of ['core/forge-v6-core.bundle.js', 'core/forge-v6-loader.js', 'core/forge-v6-planning.bundle.js', 'core/forge-v6-planning-ui.js']) {
+      assert.ok(rt.scripts.includes(f), `shipped app must load ${f}`);
+    }
     assert.equal(F.v6Error, undefined, 'the loader reported no install error');
     assert.ok(F.v6, 'forge.v6 exists on the live namespace');
     assert.ok(F.modules.get('core/forge-v6-loader'), 'the loader registered itself as a module');

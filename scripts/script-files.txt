@@ -46,3 +46,4 @@ brain/skills-ui.js
 app15.js
 app16.js
 visuals.js
+core/forge-v6-planning-ui.js

@@ -21,6 +21,7 @@
   "exclude": [
     "node_modules",
     "core/forge-v6-core.bundle.js",
+    "core/forge-v6-planning.bundle.js",
     "dist",
     "vendor",
     "tests",

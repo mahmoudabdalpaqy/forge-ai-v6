@@ -333,7 +333,8 @@ export class MockElement {
     }
   }
 
-  focus() {}
+  focus() { if (this.ownerDocument) this.ownerDocument.activeElement = this; }
+  blur() { if (this.ownerDocument && this.ownerDocument.activeElement === this) this.ownerDocument.activeElement = null; }
   select() {}
 }
 
@@ -377,7 +378,7 @@ export function createMockDOM() {
   stat.id = 'stat';
   const nav = doc.createElement('nav');
   nav.id = 'nav';
-  ['chat', 'prev', 'code', 'brains', 'factory', 'skills', 'set'].forEach((t, i) => {
+  ['chat', 'prev', 'code', 'brains', 'factory', 'skills', 'plan', 'set'].forEach((t, i) => {
     const b = doc.createElement('button');
     b.setAttribute('data-t', t);
     if (i === 0) b.className = 'on';
@@ -449,6 +450,14 @@ export function createMockDOM() {
   skillsRoot.className = 'pad';
   tSkills.appendChild(skillsRoot);
 
+  const tPlan = doc.createElement('section');
+  tPlan.id = 't-plan';
+  tPlan.className = 'tab';
+  const planHost = doc.createElement('div');
+  planHost.id = 'plan-host';
+  planHost.className = 'pad';
+  tPlan.appendChild(planHost);
+
   const tSet = doc.createElement('section');
   tSet.id = 't-set';
   tSet.className = 'tab';
@@ -456,7 +465,7 @@ export function createMockDOM() {
   setbox.id = 'setbox';
   tSet.appendChild(setbox);
 
-  main.append(tChat, tPrev, tCode, tBrains, tFactory, tSkills, tSet);
+  main.append(tChat, tPrev, tCode, tBrains, tFactory, tSkills, tPlan, tSet);
   app.append(header, stat, nav, main);
   doc.body.appendChild(app);
   return doc;
@@ -557,6 +566,7 @@ export function createForgeRuntime(options = {}) {
     AbortController,
     DOMException,
     TextDecoder,
+    TextEncoder,
     fetch: fetchMock,
     confirm: () => (confirms.length ? confirms.shift() : true),
     alert: msg => alerts.push(String(msg)),
@@ -613,6 +623,8 @@ export function createForgeRuntime(options = {}) {
     isFinite,
   };
   contextObj.window = contextObj;
+  // Extra globals for a test that needs a flag set BEFORE the scripts load (e.g. FORGE_V6_DISABLE).
+  Object.assign(contextObj, options.globals || {});
   contextObj.self = contextObj;
 
   const ctx = vm.createContext(contextObj);
