@@ -126,7 +126,7 @@ test('the panel mounts into the app shell as its own tab, in Arabic by default',
   assert.ok(panel, 'the panel is inside the tab');
   const btn = s.walk(s.nav, (n) => n.tagName === 'button' && n.attrs['data-t'] === 'tools');
   assert.ok(btn, 'a nav button opens it');
-  assert.equal(btn.textContent, MESSAGES.ar['panel.title'], 'the button is named from the string table');
+  assert.equal(btn.textContent, MESSAGES.ar['panel.tab'], 'the button is named from the string table');
   assert.equal(panel.attrs.dir, 'rtl');
   assert.equal(panel.attrs.lang, 'ar');
   assert.equal(panel.attrs['data-forge-tools-installed'], '0', 'the flag is off, so nothing was installed');
@@ -146,14 +146,14 @@ test('the page language decides the panel and the tab label, and a change of it 
   const btn = s.walk(s.nav, (n) => n.tagName === 'button' && n.attrs['data-t'] === 'tools');
   assert.equal(panel.attrs.dir, 'ltr');
   assert.equal(panel.attrs.lang, 'en');
-  assert.equal(btn.textContent, MESSAGES.en['panel.title']);
+  assert.equal(btn.textContent, MESSAGES.en['panel.tab']);
   // The setting changes the way the model port's does: a storage event on the same key.
   mounted.store.map['forge.ui.lang'] = 'ar';
   const listener = mounted.listeners.find((l) => l.type === 'storage');
   assert.ok(listener, 'the mount script listens for the language setting');
   listener.fn({ key: 'forge.ui.lang' });
   assert.equal(panel.attrs.dir, 'rtl', 'the redraw followed the setting');
-  assert.equal(btn.textContent, MESSAGES.ar['panel.title'], 'the tab label followed too');
+  assert.equal(btn.textContent, MESSAGES.ar['panel.tab'], 'the tab label followed too');
   // An unrelated key does not redraw; only the language setting does.
   mounted.store.map['forge.ui.lang'] = 'en';
   listener.fn({ key: 'forge.something.else' });

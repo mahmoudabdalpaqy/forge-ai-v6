@@ -21,9 +21,11 @@
     try { return S ? S.readLang(store()) : 'en'; } catch (e) { return 'en'; }
   }
 
+  // The tab's own name: V5's header already has a "Tools" button that opens its own tool overlay, so this tab says what it
+  // holds - the list - and the two are not confused for each other.
   function title() {
     var S = strings();
-    try { return S ? S.t(lang(), 'panel.title') : 'Tools'; } catch (e) { return 'Tools'; }
+    try { return S ? S.t(lang(), 'panel.tab') : 'Tool list'; } catch (e) { return 'Tool list'; }
   }
 
   // The panel's home: the app's shell when it is there, the body when it is not. Created once; every mount re-draws into it.

@@ -7,12 +7,13 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.dirname(path.dirname(path.dirname(fileURLToPath(import.meta.url))));
 const GR = path.join(ROOT, 'packages/tool-runtime/guarded-run.js');
 const PW = path.join(ROOT, 'packages/tool-runtime/page-wiring.js');
-const orig = { [GR]: fs.readFileSync(GR, 'utf8'), [PW]: fs.readFileSync(PW, 'utf8') };
+const PANEL = path.join(ROOT, 'packages/tool-runtime/panel.js');
+const orig = { [GR]: fs.readFileSync(GR, 'utf8'), [PW]: fs.readFileSync(PW, 'utf8'), [PANEL]: fs.readFileSync(PANEL, 'utf8') };
 const restore = () => { for (const [p, t] of Object.entries(orig)) fs.writeFileSync(p, t); };
 process.on('exit', restore);
 // A killed table (a CI timeout, a closed terminal) must not leave the tree mutated: the same restore runs on the signals.
 for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { restore(); process.exit(130); });
-const TESTS = ['tests/tool-runtime/wiring.test.js', 'tests/tool-runtime/egress.test.js'];
+const TESTS = ['tests/tool-runtime/wiring.test.js', 'tests/tool-runtime/egress.test.js', 'tests/tool-runtime/panel.test.js'];
 
 const M = [
   ['a reentrant call queues behind itself', GR, 'if (depth > 0) return runOnce(id, args, ctx);', ''],
@@ -22,6 +23,7 @@ const M = [
   ['the registry run is not rerouted', PW, '  tools.run = routedRun;', '  /* not rerouted */'],
   ['uninstall does not restore the original run', PW, '        if (tools.run === routedRun) tools.run = originalRun;\n', ''],
   ['a stuck guard lets new runs start', GR, "      if (stuck) {", "      if (false) {"],
+  ['a dropped tool is not named, only its reason is shown', PANEL, "t(lang, reason, { id: String(d.id), max: plan.max })", "t(lang, reason, { max: plan.max })"],
   ['the baseline fetch is not captured at construction', GR, "const baselineFetch = configured ? (tools.configure({}) || {}).fetch : undefined;", 'const baselineFetch = undefined;'],
 ];
 

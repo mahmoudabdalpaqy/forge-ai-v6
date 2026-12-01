@@ -44,8 +44,8 @@ function serve(baseDir) {
 }
 
 const WORDS = {
-  ar: { title: 'الأدوات', enabled: /أداة مفعّلة/, sent: 'ما أُرسل للنموذج', tier: 'مدمجة' },
-  en: { title: 'Tools', enabled: /enabled/, sent: 'What was sent to the model', tier: 'built in' },
+  ar: { title: 'قائمة الأدوات', enabled: /أداة مفعّلة/, sent: 'ما أُرسل للنموذج', tier: 'مدمجة' },
+  en: { title: 'Tool list', enabled: /enabled/, sent: 'What was sent to the model', tier: 'built in' },
 };
 
 const report = [];

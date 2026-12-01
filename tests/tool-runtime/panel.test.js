@@ -50,9 +50,12 @@ test('panel: Arabic and English draw the same structure with their own words', (
   assert.match(arText, /2 من 3 أداة مفعّلة/);
   assert.match(enText, /Tools/);
   assert.match(enText, /2 of 3 enabled/);
+  // Each dropped line carries its own tool id, so the expected text needs that id too.
+  const idOf = { 'panel.notSent.limit': 'a', 'panel.notSent.budget': 'b', 'panel.notSent.notRelevant': 'c' };
   for (const key of ['panel.whatWasSent', 'panel.sentCount', 'panel.notSent.limit', 'panel.notSent.budget', 'panel.notSent.notRelevant', 'panel.attempts', 'panel.attempt.allowed', 'panel.attempt.denied', 'panel.network.hosts', 'panel.network.none', 'panel.risk.run', 'panel.tier.imported']) {
-    assert.ok(arText.includes(t('ar', key, { max: 12, count: 1, hosts: 'r.jina.ai' }).replace('{count}', '1')), `ar shows ${key}`);
-    assert.ok(enText.includes(t('en', key, { max: 12, count: 1, hosts: 'r.jina.ai' }).replace('{count}', '1')), `en shows ${key}`);
+    const params = { max: 12, count: 1, hosts: 'r.jina.ai', id: idOf[key] || 'x' };
+    assert.ok(arText.includes(t('ar', key, params).replace('{count}', '1')), `ar shows ${key}`);
+    assert.ok(enText.includes(t('en', key, params).replace('{count}', '1')), `en shows ${key}`);
   }
 });
 
@@ -198,4 +201,19 @@ test('origin: a manifest that narrows a BUILT-IN id keeps origin builtin - it is
   const d = fakeDoc();
   renderPanel({ doc: d, root: d.root, lang: 'en', records: [narrowed] });
   assert.equal(panelText({ root: d.root }).join(' ').includes(MESSAGES.en['panel.tier.imported']), false);
+});
+
+test('every dropped tool is named, in both languages - the reason alone tells a reader nothing', () => {
+  for (const lang of ['ar', 'en']) {
+    const d = fakeDoc();
+    renderPanel({ doc: d, root: d.root, lang, records, plan });
+    const lines = panelText({ root: d.root });
+    for (const [id, reason] of [['a', 'limit'], ['b', 'budget'], ['c', 'notRelevant']]) {
+      const line = lines.find((l) => l.startsWith(`${id} - `));
+      assert.ok(line, `${lang}: the dropped tool ${id} is named`);
+      assert.ok(line.includes(t(lang, `panel.notSent.${reason}`, { id, max: plan.max })), `${lang}: ${id} says why it was dropped`);
+    }
+    // The count of named lines matches the record: three dropped, three named, none invented.
+    assert.equal(lines.filter((l) => /^[abc] - /.test(l)).length, plan.dropped.length, `${lang}: one line per dropped tool`);
+  }
 });

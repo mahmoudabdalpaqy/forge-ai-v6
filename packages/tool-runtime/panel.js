@@ -64,7 +64,8 @@ export function renderPanel(input) {
       const reason = d.reason === 'over-budget' ? 'panel.notSent.budget'
         : d.reason === 'over-limit' ? 'panel.notSent.limit'
           : 'panel.notSent.notRelevant';
-      dropped.appendChild(el(doc, 'li', t(lang, reason, { max: plan.max })));
+      // Each dropped line names the tool: "no room left" fifteen times tells a reader nothing about WHICH tools were left out.
+      dropped.appendChild(el(doc, 'li', t(lang, reason, { id: String(d.id), max: plan.max })));
     }
     sent.appendChild(dropped);
     root.appendChild(sent);

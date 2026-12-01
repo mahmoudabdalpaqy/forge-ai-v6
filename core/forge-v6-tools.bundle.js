@@ -428,6 +428,7 @@ var ForgeV6Tools = (() => {
   var MESSAGES = Object.freeze({
     ar: Object.freeze({
       "panel.title": "\u0627\u0644\u0623\u062F\u0648\u0627\u062A",
+      "panel.tab": "\u0642\u0627\u0626\u0645\u0629 \u0627\u0644\u0623\u062F\u0648\u0627\u062A",
       "panel.enabled": "{enabled} \u0645\u0646 {total} \u0623\u062F\u0627\u0629 \u0645\u0641\u0639\u0651\u0644\u0629",
       "panel.tier": "\u0627\u0644\u0646\u0648\u0639",
       "panel.tier.builtin": "\u0645\u062F\u0645\u062C\u0629",
@@ -441,9 +442,9 @@ var ForgeV6Tools = (() => {
       "panel.network.none": "\u0628\u062F\u0648\u0646 \u0634\u0628\u0643\u0629",
       "panel.whatWasSent": "\u0645\u0627 \u0623\u064F\u0631\u0633\u0644 \u0644\u0644\u0646\u0645\u0648\u0630\u062C",
       "panel.sentCount": "\u0639\u062F\u062F \u0627\u0644\u0623\u062F\u0648\u0627\u062A \u0627\u0644\u0645\u064F\u0631\u0633\u0644\u0629: {count}",
-      "panel.notSent.limit": "\u0644\u0645 \u062A\u064F\u0631\u0633\u0644: \u0627\u0644\u062D\u062F \u0627\u0644\u0623\u0642\u0635\u0649 {max}",
-      "panel.notSent.budget": "\u0644\u0645 \u062A\u064F\u0631\u0633\u0644: \u0627\u0644\u0645\u0633\u0627\u062D\u0629 \u0644\u0627 \u062A\u0643\u0641\u064A",
-      "panel.notSent.notRelevant": "\u0644\u0645 \u062A\u064F\u0631\u0633\u0644: \u0644\u0627 \u0639\u0644\u0627\u0642\u0629 \u0644\u0647\u0627 \u0628\u0627\u0644\u0637\u0644\u0628",
+      "panel.notSent.limit": "{id} - \u0644\u0645 \u062A\u064F\u0631\u0633\u0644: \u0627\u0644\u062D\u062F \u0627\u0644\u0623\u0642\u0635\u0649 {max}",
+      "panel.notSent.budget": "{id} - \u0644\u0645 \u062A\u064F\u0631\u0633\u0644: \u0627\u0644\u0645\u0633\u0627\u062D\u0629 \u0644\u0627 \u062A\u0643\u0641\u064A",
+      "panel.notSent.notRelevant": "{id} - \u0644\u0645 \u062A\u064F\u0631\u0633\u0644: \u0644\u0627 \u0639\u0644\u0627\u0642\u0629 \u0644\u0647\u0627 \u0628\u0627\u0644\u0637\u0644\u0628",
       "panel.attempts": "\u0645\u062D\u0627\u0648\u0644\u0627\u062A \u0627\u0644\u0634\u0628\u0643\u0629",
       "panel.attempt.allowed": "\u062A\u0645 \u0627\u0644\u0627\u062A\u0635\u0627\u0644",
       "panel.attempt.denied": "\u0645\u0631\u0641\u0648\u0636",
@@ -457,6 +458,7 @@ var ForgeV6Tools = (() => {
     }),
     en: Object.freeze({
       "panel.title": "Tools",
+      "panel.tab": "Tool list",
       "panel.enabled": "{enabled} of {total} enabled",
       "panel.tier": "Type",
       "panel.tier.builtin": "built in",
@@ -470,9 +472,9 @@ var ForgeV6Tools = (() => {
       "panel.network.none": "no network",
       "panel.whatWasSent": "What was sent to the model",
       "panel.sentCount": "Tools sent: {count}",
-      "panel.notSent.limit": "Not sent: the limit is {max}",
-      "panel.notSent.budget": "Not sent: no room left",
-      "panel.notSent.notRelevant": "Not sent: not related to the request",
+      "panel.notSent.limit": "{id} - Not sent: the limit is {max}",
+      "panel.notSent.budget": "{id} - Not sent: no room left",
+      "panel.notSent.notRelevant": "{id} - Not sent: not related to the request",
       "panel.attempts": "Network attempts",
       "panel.attempt.allowed": "connected",
       "panel.attempt.denied": "refused",
@@ -568,7 +570,7 @@ var ForgeV6Tools = (() => {
       const dropped = el(doc, "ul");
       for (const d of plan.dropped || []) {
         const reason = d.reason === "over-budget" ? "panel.notSent.budget" : d.reason === "over-limit" ? "panel.notSent.limit" : "panel.notSent.notRelevant";
-        dropped.appendChild(el(doc, "li", t(lang, reason, { max: plan.max })));
+        dropped.appendChild(el(doc, "li", t(lang, reason, { id: String(d.id), max: plan.max })));
       }
       sent.appendChild(dropped);
       root2.appendChild(sent);
