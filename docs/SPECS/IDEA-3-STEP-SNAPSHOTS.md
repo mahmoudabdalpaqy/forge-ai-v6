@@ -1,9 +1,12 @@
 # Idea 3 - per-step snapshots with split restore (spec, for review before any code)
 
-Status: slice 1 BUILT (packages/snapshots/store.js: capture, recordStep, restore for files / conversation / both; tests in
-tests/snapshots; mutation table scripts/mutations/p7-post10-snapshots.mjs). Slice 2 - the panel row and the three restore
-buttons - is not built. The IndexedDB adapter for the page is slice 2: slice 1 is proven against an in-memory double whose one
-failure mode is a write that throws, which is the one that matters here.
+Status: BOTH SLICES BUILT. Slice 1: packages/snapshots/store.js (capture, recordStep, restore for files / conversation /
+both), tests/snapshots/store.test.js, mutation table scripts/mutations/p7-post10-snapshots.mjs. Slice 2: the real IndexedDB
+adapter (packages/snapshots/idb.js), the page's step boundary and restores (packages/snapshots/page.js), the panel row
+(packages/tool-runtime/panel.js), the mount wiring (core/forge-tools-ui.js), tests/snapshots/idb.test.js and page.test.js,
+tests/tool-runtime/snapshots-mount.test.js, tests/browser/snapshots-panel.playwright.mjs (real browser, real IndexedDB) and
+mutation table scripts/mutations/p7-post10-snapshots-s2.mjs. Slice 1 was proven against an in-memory double whose one failure
+mode is a write that throws; slice 2 is what puts a browser's own database under it.
 Requirement source: main's relay of a research task (2026-12-01 16:47, item 3): "per-step snapshots with split restore
 (files / conversation / both)". Binding user rules: his files stay his (nothing leaves the machine), free only, and V5's
 existing undo must keep working exactly as it does.
@@ -186,3 +189,71 @@ counter not rewritten after a delete; eviction dropping a snapshot but keeping t
 ## 7. Effort
 Two slices: (a) the store, capture and the three scopes with an in-memory IndexedDB double that can be made to fail a quota;
 (b) the UI - one row per step with its three restore buttons, in the panel, both languages. V5's "Undo last build" keeps working untouched; this sits beside it.
+
+## 8. Slice 2, as built (the adapter, the page, the row)
+
+### 8.1 The adapter (`packages/snapshots/idb.js`)
+- `openSnapshotDb({indexedDB, name, version})` -> `Promise<adapter|null>`, and it never throws. No IndexedDB, an open that
+  errors, an upgrade that blocks, and a factory that throws all end in `null`: a page that cannot store snapshots still starts,
+  and the row says so (`snap.unavailable`). There is no guard on the factory itself - every way of not having one throws inside
+  the promise and is caught there, so there is one path to `null`, not two that must agree.
+- The adapter is exactly the interface slice 1's store was proven against: `get`/`put`/`del`/`all`/`close`, one transaction per
+  request, and **a refusal rejects**. A quota failure arrives as a transaction abort, not only as a request error, so
+  `tx.onabort` and `tx.onerror` reject as well as `req.onerror` - otherwise the store would wait forever on a write the browser
+  already gave up on. `get` maps `undefined` to `null`, so "not there" is distinguishable from "there".
+- What this proves: every way the browser can say no becomes a rejection the store can record, or `null` at startup. What it
+  does not prove: how a browser behaves under real quota pressure - that is still not simulated.
+
+### 8.2 The page (`packages/snapshots/page.js`)
+- **Where a step begins and ends is V5's own code**: `Forge.state.snaps.push(...)` (the whole-project undo copy V5 takes
+  immediately before applying a build's files) starts a step, and the app's `save()` ends it. The mount watches those two calls
+  and always calls the original, so V5 is unchanged and its own Undo keeps working.
+- **The copy is taken synchronously**, before the first `await` in `begin()`: the step's writes begin as soon as the caller
+  returns, so a copy taken a microtask later already holds the step's output and restores nothing.
+- **`end()` waits for a begin that is still opening.** A small patch or a fast model can save in the same tick the step started;
+  without this the save would end a step that was not open yet and the step would never be recorded.
+- **A restore's own push is not a step.** A conversation restore pushes the transcript it produced back onto V5's undo stack as
+  part of its own work; the watcher ignores a push while a restore is running, so "the current step" does not move to a step
+  that wrote nothing.
+- **Message ids are derived, not stored.** V5 has none (`sanitizeHistList` keeps only role and content), so
+  `messageId(message, index)` hashes the place and the text and `ensureIds` writes it onto the live message. V5 ignores the
+  extra field and its own save drops it, so the id is stable while the message stays where it is. A boundary that no longer
+  matches the transcript is **refused** (`boundary-missing`), never approximated.
+- **The words**: `snapshotLines` reports what came back, what was removed, what was refused and why, and how many messages
+  dropped or returned, in both languages. A refusal is drawn first and never reads as a success.
+- **`toneOf`** is `ok` only when the restore happened AND nothing was refused: a restore that refused a path still reports `ok`
+  from the store for the rest, and must be drawn as a refusal. **`undoable`** is true only when the restore happened, took a
+  copy of what it replaced, and actually changed something - so no undo button is offered for a restore that changed nothing.
+
+### 8.3 The row (`packages/tool-runtime/panel.js`, `core/forge-tools-ui.js`)
+- A `data-forge-snapshots` section: the step's own line, the three buttons (`data-snap-scope` = files / conversation / both),
+  the outcome (`data-snap-outcome` = `refused` / `ok`), and the undo (`data-snap-undo`) only when there is one. The panel draws
+  the words it is handed and never decides whether a restore worked.
+
+### 8.4 A correction found while building (recorded, not hidden)
+A step whose own writes were never recorded (`written`/`deleted`/`created` all null) used to restore nothing and report `ok`,
+which the row would have drawn as "nothing changed" about a step that did change the project. The store now refuses it
+(`not-recorded`) for the files and both scopes, after the conversation check so a conversation refusal still wins. This is a
+behaviour change to slice 1's store, found by slice 2's honesty rule, with a named test in the store and page suites.
+
+### 8.5 Tests and mutations added
+- `tests/snapshots/idb.test.js` (7): round-trip through the four stores, one transaction per request, a refused write rejects
+  with the browser's error and stores nothing, a transaction that fails without aborting rejects, a read that fails rejects, an
+  open that errors / blocks / throws / returns nothing is `null`, the global factory is used with no argument, and over the real
+  adapter a refused write leaves the store an incomplete capture rather than a throw.
+- `tests/snapshots/page.test.js` (15): the copy is taken before the step writes (including a save in the same tick), the step
+  records written/created/deleted, a user edit is refused with words in both languages, an unrecorded step is refused, no step
+  means `no-snapshot`, a conversation restore cuts the model output and keeps the user's messages, the undo puts back what the
+  restore removed and reports `returned`, the undo walks back to the restore before it, the redraw is told only about a change
+  and a redraw that throws does not undo the restore, ids are derived and stable, `toneOf`/`undoable`/`reasonKey`, and the
+  construction guards.
+- `tests/tool-runtime/snapshots-mount.test.js` (3): through the real mount script - a push starts a step and a save ends it, a
+  restore's own push is not a new step, a refusal is drawn as a refusal and an undo as done.
+- `tests/tool-runtime/panel.test.js` (+2): the three buttons carry their scopes and press nothing when drawn; a refusal is marked
+  as one and the undo is drawn only when there is one.
+- `tests/browser/snapshots-panel.playwright.mjs`: the real page at 380px in Arabic and English over the real IndexedDB adapter -
+  the three buttons, a files restore, its undo, a conversation restore, both, a refused restore, and a reload that finds the step
+  still there. Zero external requests; screenshots in /downloads.
+- `scripts/mutations/p7-post10-snapshots-s2.mjs`: 41 rows over the adapter, the page, the store rule, the panel and the mount,
+  all killed. Two rows replaced code that turned out to be dead (the factory guard, now removed) or untested (the
+  transaction-error path, now pinned).

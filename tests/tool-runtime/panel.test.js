@@ -276,3 +276,85 @@ test('the fix loop offer is the question and ONE button, and pressing it is the 
   renderPanel({ doc: empty, root: empty.root, lang: 'en', records, fixloop: { offer: null, lines: [] } });
   assert.equal(panelText({ root: empty.root }).join(' | ').includes(t('en', 'fixloop.title')), false);
 });
+
+test('the snapshots row is three restore buttons, and pressing one is the only thing that restores', () => {
+  const buttonsOf = (n, out = []) => {
+    if (n.tagName === 'button') out.push(n);
+    for (const c of n.children || []) buttonsOf(c, out);
+    return out;
+  };
+  const sectionOf = (n) => {
+    if (n.attrs && n.attrs['data-forge-snapshots'] === '1') return n;
+    for (const c of n.children || []) { const f = sectionOf(c); if (f) return f; }
+    return null;
+  };
+  for (const lang of ['ar', 'en']) {
+    const d = fakeDoc();
+    const pressed = [];
+    renderPanel({
+      doc: d, root: d.root, lang, records,
+      snapshots: {
+        stepLabel: t(lang, 'snap.step', { n: 3 }),
+        actions: [
+          { scope: 'files', label: t(lang, 'snap.restore.files') },
+          { scope: 'conversation', label: t(lang, 'snap.restore.conversation') },
+          { scope: 'both', label: t(lang, 'snap.restore.both') },
+        ],
+        onRestore: (scope) => pressed.push(scope),
+        undo: { visible: false },
+      },
+    });
+    const section = sectionOf(d.root);
+    assert.ok(section, `${lang}: the section is drawn`);
+    const buttons = buttonsOf(section);
+    assert.deepEqual(buttons.map((b) => b.attrs['data-snap-scope']), ['files', 'conversation', 'both']);
+    assert.deepEqual(buttons.map((b) => b.textContent), [t(lang, 'snap.restore.files'), t(lang, 'snap.restore.conversation'), t(lang, 'snap.restore.both')]);
+    assert.equal(buttons.every((b) => b.attrs.type === 'button'), true, `${lang}: none of them submits a form`);
+    assert.equal(pressed.length, 0, `${lang}: drawing pressed nothing`);
+    buttons[2].click();
+    assert.deepEqual(pressed, ['both'], `${lang}: the press carries the scope it names`);
+    // No undo is drawn until a restore has something to undo.
+    assert.equal(buttons.some((b) => b.attrs['data-snap-undo'] === '1'), false);
+    // And the words for a step are the step's words, not a number the panel made up.
+    assert.ok(panelText({ root: section }).includes(t(lang, 'snap.step', { n: 3 })));
+  }
+});
+
+test('a refused restore is drawn as a refusal, and the undo is drawn only when there is one', () => {
+  for (const lang of ['ar', 'en']) {
+    const d = fakeDoc();
+    let undone = 0;
+    const refusedLines = [t(lang, 'snap.failed'), t(lang, 'snap.refused.changed')];
+    renderPanel({
+      doc: d, root: d.root, lang, records,
+      snapshots: {
+        stepLabel: t(lang, 'snap.step', { n: 1 }),
+        actions: [{ scope: 'files', label: t(lang, 'snap.restore.files') }],
+        outcome: refusedLines,
+        tone: 'refused',
+        undo: { visible: true, label: t(lang, 'snap.undo') },
+        onUndo: () => { undone += 1; },
+      },
+    });
+    const find = (n, pred) => {
+      if (pred(n)) return n;
+      for (const c of n.children || []) { const f = find(c, pred); if (f) return f; }
+      return null;
+    };
+    const outcome = find(d.root, (n) => n.attrs && n.attrs['data-snap-outcome']);
+    assert.ok(outcome, `${lang}: the outcome is drawn`);
+    assert.equal(outcome.attrs['data-snap-outcome'], 'refused', `${lang}: a refusal is marked as one`);
+    assert.deepEqual(panelText({ root: outcome }), refusedLines, `${lang}: the words are the ones handed in`);
+    const undo = find(d.root, (n) => n.attrs && n.attrs['data-snap-undo'] === '1');
+    assert.ok(undo, `${lang}: the undo is drawn when a restore can be undone`);
+    assert.equal(undo.textContent, t(lang, 'snap.undo'));
+    undo.click();
+    assert.equal(undone, 1, `${lang}: pressing it undoes`);
+  }
+  // A success is not marked as a refusal, and a section with nothing to say draws no undo.
+  const d = fakeDoc();
+  renderPanel({ doc: d, root: d.root, lang: 'en', records, snapshots: { outcome: [t('en', 'snap.done.restored', { count: 2 })], tone: 'ok', undo: null } });
+  const find = (n, pred) => { if (pred(n)) return n; for (const c of n.children || []) { const f = find(c, pred); if (f) return f; } return null; };
+  assert.equal(find(d.root, (n) => n.attrs && n.attrs['data-snap-outcome']).attrs['data-snap-outcome'], 'ok');
+  assert.equal(find(d.root, (n) => n.attrs && n.attrs['data-snap-undo']), null);
+});

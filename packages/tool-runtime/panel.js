@@ -13,7 +13,7 @@ function el(doc, tag, text) {
 
 /**
  * Render the panel into `root`. Returns the counts it drew, so a caller can assert on what was shown without reading the DOM.
- * @param {{doc?: any, root: any, lang?: string, store?: any, records?: any[], plan?: any, attempts?: any[], enabled?: Function, fixloop?: {lines?: string[], offer?: string|null, offerLabel?: string, onRun?: Function}}} input
+ * @param {{doc?: any, root: any, lang?: string, store?: any, records?: any[], plan?: any, attempts?: any[], enabled?: Function, fixloop?: {lines?: string[], offer?: string|null, offerLabel?: string, onRun?: Function}, snapshots?: {title?: string, stepLabel?: string, actions?: Array<{scope: string, label: string}>, outcome?: string[], tone?: string, undo?: {visible: boolean, label?: string}|null, onRestore?: Function, onUndo?: Function}}} input
  */
 export function renderPanel(input) {
   const i = /** @type {any} */ (input || {});
@@ -107,6 +107,49 @@ export function renderPanel(input) {
       const list3 = el(doc, 'ul');
       for (const line of lines) list3.appendChild(el(doc, 'li', String(line)));
       box.appendChild(list3);
+    }
+    root.appendChild(box);
+  }
+
+  // P7 post-10, idea 3, slice 2: the step's own row - the three restores, what the last one did, and the undo of it. The panel
+  // draws the words it is handed; it never decides whether a restore worked. A refusal is drawn as a refusal.
+  const snapshots = i.snapshots || null;
+  if (snapshots) {
+    const box = el(doc, 'section');
+    box.setAttribute('data-forge-snapshots', '1');
+    box.appendChild(el(doc, 'h3', typeof snapshots.title === 'string' ? snapshots.title : t(lang, 'snap.title')));
+    box.appendChild(el(doc, 'p', typeof snapshots.stepLabel === 'string' ? snapshots.stepLabel : t(lang, 'snap.none')));
+    const actions = Array.isArray(snapshots.actions) ? snapshots.actions : [];
+    if (actions.length) {
+      const row = el(doc, 'div');
+      row.className = 'snap-actions';
+      for (const action of actions) {
+        const button = el(doc, 'button', String(action.label));
+        button.setAttribute('type', 'button');
+        button.setAttribute('data-snap-scope', String(action.scope));
+        if (typeof snapshots.onRestore === 'function' && typeof button.addEventListener === 'function') {
+          button.addEventListener('click', () => { snapshots.onRestore(String(action.scope)); });
+        }
+        row.appendChild(button);
+      }
+      box.appendChild(row);
+    }
+    const outcome = Array.isArray(snapshots.outcome) ? snapshots.outcome : [];
+    if (outcome.length) {
+      const shown = el(doc, 'div');
+      shown.setAttribute('data-snap-outcome', snapshots.tone === 'refused' ? 'refused' : 'ok');
+      const list = el(doc, 'ul');
+      for (const line of outcome) list.appendChild(el(doc, 'li', String(line)));
+      shown.appendChild(list);
+      box.appendChild(shown);
+    }
+    const undo = snapshots.undo || null;
+    if (undo && undo.visible) {
+      const button = el(doc, 'button', typeof undo.label === 'string' && undo.label ? undo.label : t(lang, 'snap.undo'));
+      button.setAttribute('type', 'button');
+      button.setAttribute('data-snap-undo', '1');
+      if (typeof snapshots.onUndo === 'function' && typeof button.addEventListener === 'function') button.addEventListener('click', () => { snapshots.onUndo(); });
+      box.appendChild(button);
     }
     root.appendChild(box);
   }

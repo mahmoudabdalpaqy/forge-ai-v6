@@ -105,7 +105,7 @@
     return loopState.loop;
   }
 
-  function drawFixLoop(el) {
+  function drawPanel(el) {
     var B = root.ForgeToolRuntime;
     var loop = loopState.loop;
     var offer = loop && loop.offered() ? loop.offer() : null;
@@ -117,8 +117,10 @@
       plan: loopState.runtime && loopState.runtime.installed && typeof loopState.runtime.lastPlan === 'function' ? loopState.runtime.lastPlan() : null,
       attempts: loopState.runtime && loopState.runtime.installed ? loopState.runtime.attempts() : null,
       fixloop: { offer: offer, offerLabel: label, lines: lines, onRun: function () { runFixLoopFromPanel(el); } },
+      snapshots: snapshotsInput(),
     });
   }
+  var drawFixLoop = drawPanel;
 
   function runFixLoopFromPanel(el) {
     var loop = ensureLoop();
@@ -151,6 +153,169 @@
     loopState.watching = original;
   }
 
+  // P7 post-10, idea 3, slice 2: the per-step snapshots. The store is the one slice 1 proved; what changes here is the database
+  // under it (IndexedDB) and the way the page reaches it. Nothing restores on its own: the buttons this draws are the only way
+  // in, and a refusal is drawn as a refusal.
+  var snapState = { ready: false, starting: false, unavailable: false, store: null, page: null, busy: false, step: null, outcome: [], tone: null, undo: false, watching: false };
+
+  function say() {
+    var S = strings();
+    var L = lang();
+    return function (key, vars) {
+      try { return S ? S.t(L, key, vars || {}) : key; } catch (e) { return key; }
+    };
+  }
+
+  function snapshotsInput() {
+    var w = say();
+    var stepNumber = snapState.step ? String(snapState.step.id).replace(/^step-/, '') : null;
+    var stepLabel = stepNumber ? w('snap.step', { n: stepNumber }) : w(snapState.unavailable ? 'snap.unavailable' : 'snap.none');
+    var actions = [];
+    if (snapState.ready && snapState.step) {
+      actions = [
+        { scope: 'files', label: w('snap.restore.files') },
+        { scope: 'conversation', label: w('snap.restore.conversation') },
+        { scope: 'both', label: w('snap.restore.both') },
+      ];
+    }
+    return {
+      title: w('snap.title'),
+      stepLabel: stepLabel,
+      actions: actions,
+      outcome: snapState.outcome,
+      tone: snapState.tone,
+      undo: { visible: !!snapState.undo, label: w('snap.undo') },
+      onRestore: function (scope) { return runRestore(scope); },
+      onUndo: function () { return runUndo(); },
+    };
+  }
+
+  function panelElement() {
+    var d = root.document;
+    return d && typeof d.getElementById === 'function' ? d.getElementById('forge-tools-panel') : null;
+  }
+
+  function refreshSnapshots() {
+    if (!snapState.page) return Promise.resolve(null);
+    return snapState.page.current().then(function (step) { snapState.step = step; return step; }, function () { return null; });
+  }
+
+  function redraw() {
+    var el = panelElement();
+    if (!el) return;
+    try { drawPanel(el); } catch (e) { /* the panel is already drawn; a redraw must not lose a result */ }
+  }
+
+  function runRestore(scope) {
+    if (!snapState.page || snapState.busy) return Promise.resolve(null);
+    snapState.busy = true;
+    var last = null;
+    return snapState.page.restore(scope).then(function (out) {
+      last = out;
+      snapState.outcome = out && out.lines ? out.lines : [];
+      // The tone comes from the result, not from `ok` alone: a restore that refused a path reports ok for the rest and must
+      // still be drawn as a refusal.
+      snapState.tone = out && out.tone ? out.tone : (out && out.ok === true ? 'ok' : 'refused');
+      snapState.undo = !!(out && out.undoable === true);
+      return refreshSnapshots();
+    }, function () {
+      snapState.outcome = [say()('snap.failed')];
+      snapState.tone = 'refused';
+      snapState.undo = false;
+    }).then(function () { snapState.busy = false; redraw(); return last; });
+  }
+
+  function runUndo() {
+    if (!snapState.page || snapState.busy) return Promise.resolve(null);
+    snapState.busy = true;
+    var last = null;
+    return snapState.page.undo().then(function (out) {
+      last = out;
+      snapState.outcome = out && out.lines ? out.lines : [];
+      snapState.tone = out && out.tone ? out.tone : (out && out.ok === true ? 'ok' : 'refused');
+      snapState.undo = false;
+      return refreshSnapshots();
+    }, function () {
+      snapState.outcome = [say()('snap.failed')];
+      snapState.tone = 'refused';
+    }).then(function () { snapState.busy = false; redraw(); return last; });
+  }
+
+  // The step boundary is V5's own: it takes a whole-project undo copy immediately before it applies a build's files, and saves
+  // after. Watching those two calls is how the step is seen without changing V5 - the same choice the fix loop made for runCheck.
+  // Both wrappers always call the original, with its own arguments, and return its answer untouched.
+  function watchSteps() {
+    if (snapState.watching) return;
+    snapState.watching = true;
+    var arr = Forge && Forge.state ? Forge.state.snaps : null;
+    if (arr && typeof arr.push === 'function' && !arr.__forgeSnapWatch) {
+      var push = arr.push;
+      var watched = function () {
+        var out = push.apply(this, arguments);
+        try {
+          // A restore pushes the transcript it produced back onto V5's undo stack as part of its own work. That is not a new
+          // build step: capturing one there would record a step that wrote nothing, and move "the current step" away from the
+          // one a person just restored. Only a push outside a restore starts a step.
+          if (!snapState.busy && snapState.page) snapState.page.begin().then(function () { return refreshSnapshots(); }, function () {}).then(redraw, function () {});
+        } catch (e) { /* a watcher never breaks the call it watches */ }
+        return out;
+      };
+      try { watched.__forgeSnapWatch = true; arr.push = watched; } catch (e) { /* a frozen array simply means no automatic steps */ }
+    }
+    // The app's save is typed as a plain function, so the marker is carried on an `any` view of it rather than added to the
+    // global's type: the marker is this script's own bookkeeping, not part of the app's surface.
+    var originalSave = /** @type {any} */ (root.save);
+    if (typeof originalSave === 'function' && !originalSave.__forgeSnapWatch) {
+      var save = originalSave;
+      var saved = function () {
+        var out = save.apply(this, arguments);
+        try {
+          if (snapState.page) snapState.page.end().then(function (done) { if (done) return refreshSnapshots(); return null; }, function () {}).then(redraw, function () {});
+        } catch (e) { /* see above */ }
+        return out;
+      };
+      try { saved.__forgeSnapWatch = true; root.save = saved; } catch (e) { /* no hook, no automatic steps */ }
+    }
+  }
+
+  function ensureSnapshots() {
+    if (snapState.ready || snapState.starting) return Promise.resolve(snapState.ready);
+    var S = root.ForgeSnapshots;
+    if (!S || typeof S.openSnapshotDb !== 'function' || typeof S.createSnapshotStore !== 'function') {
+      snapState.unavailable = true;
+      return Promise.resolve(false);
+    }
+    snapState.starting = true;
+    return S.openSnapshotDb().then(function (db) {
+      if (!db) { snapState.unavailable = true; return false; }
+      snapState.store = S.createSnapshotStore({ db: db });
+      snapState.page = S.createPageSnapshots({
+        store: snapState.store,
+        files: projectMap,
+        hist: function () { return Forge.state.hist; },
+        snaps: function () { return Forge.state.snaps; },
+        lang: lang,
+        // The restore wrote into the live map and V5's arrays: persist and redraw through the app's own calls.
+        onChange: function () {
+          try { if (typeof root.save === 'function') root.save(); } catch (e) { /* the files are already in the map */ }
+          try { if (typeof root.render === 'function') root.render(); } catch (e) { /* see above */ }
+        },
+      });
+      snapState.ready = true;
+      watchSteps();
+      return refreshSnapshots().then(function () { return true; });
+    }).then(function (ok) {
+      snapState.starting = false;
+      redraw();
+      return ok;
+    }, function () {
+      snapState.starting = false;
+      snapState.unavailable = true;
+      redraw();
+      return false;
+    });
+  }
+
   function mount() {
     var B = root.ForgeToolRuntime;
     if (!B) return { mounted: false, reason: 'the tool runtime bundle is not loaded' };
@@ -167,7 +332,7 @@
     loopState.loop = null;
     var plan = installed && typeof runtime.lastPlan === 'function' ? runtime.lastPlan() : null;
     var attempts = installed ? runtime.attempts() : null;
-    B.renderPanel({ doc: root.document, root: el, store: store(), records: B.TOOL_RECORDS, plan: plan, attempts: attempts });
+    B.renderPanel({ doc: root.document, root: el, store: store(), records: B.TOOL_RECORDS, plan: plan, attempts: attempts, snapshots: snapshotsInput() });
     el.setAttribute('data-forge-tools-installed', installed ? '1' : '0');
     // The fix loop's surface: nothing is offered until a check fails, and nothing runs until the button is pressed.
     var missing = missingPieces();
@@ -181,7 +346,20 @@
       redraw: function () { try { drawFixLoop(el); } catch (e) { /* see above */ } },
     });
     watchCheck();
-    if (!missing.length) { try { drawFixLoop(el); } catch (e) { /* the panel is already drawn */ } }
+    if (!missing.length) { try { drawPanel(el); } catch (e) { /* the panel is already drawn */ } }
+    // The snapshot store opens once, and the row is redrawn when it is ready: a browser without IndexedDB keeps the page and says
+    // so in the row instead of failing to load.
+    Forge.snapshots = Object.freeze({
+      ready: function () { return snapState.ready; },
+      unavailable: function () { return snapState.unavailable; },
+      current: function () { return snapState.page ? snapState.page.current() : Promise.resolve(null); },
+      begin: function () { return snapState.page ? snapState.page.begin() : Promise.resolve(null); },
+      end: function () { return snapState.page ? snapState.page.end() : Promise.resolve(null); },
+      restore: function (scope) { return runRestore(scope); },
+      undo: function () { return runUndo(); },
+      redraw: redraw,
+    });
+    ensureSnapshots();
     labelTab();
     return { mounted: true, installed: installed, panel: el, fixLoop: missing.length === 0, missing: missing };
   }

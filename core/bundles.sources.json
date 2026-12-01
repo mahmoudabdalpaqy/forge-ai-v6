@@ -47,9 +47,10 @@
         "packages/model",
         "packages/fixloop",
         "packages/quality",
-        "packages/planning-ui"
+        "packages/planning-ui",
+        "packages/snapshots"
       ],
-      "sha256": "809f49a462714e2a6b32f687313c4af762e8775fce17da6f63b530fcfa5a2f82"
+      "sha256": "3cc1a56eedb087442d1b3a9bd84ddd0a8203b173704bb851b3d33873b7b8cfa7"
     }
   }
 }

@@ -31,29 +31,36 @@ var ForgeV6Tools = (() => {
     checkResultFromV5: () => checkResultFromV5,
     createFixApplier: () => createFixApplier,
     createPageFixLoop: () => createPageFixLoop,
+    createPageSnapshots: () => createPageSnapshots,
     createProposer: () => createProposer,
+    createSnapshotStore: () => createSnapshotStore,
     direction: () => direction,
+    ensureIds: () => ensureIds,
     fixLoopLines: () => fixLoopLines,
     fixLoopText: () => fixLoopText,
     installToolRuntime: () => installToolRuntime,
     keys: () => keys,
+    messageId: () => messageId,
+    openSnapshotDb: () => openSnapshotDb,
     panelText: () => panelText,
     readLang: () => readLang,
+    reasonKey: () => reasonKey,
     renderPanel: () => renderPanel,
     runFixLoop: () => runFixLoop,
+    snapshotLines: () => snapshotLines,
     stopLabel: () => stopLabel,
     t: () => t
   });
 
   // packages/tool-runtime/egress.js
   function denial(code, reason, extra) {
-    const err = (
+    const err2 = (
       /** @type {any} */
       new Error(reason)
     );
-    err.code = code;
-    Object.assign(err, extra || {});
-    return err;
+    err2.code = code;
+    Object.assign(err2, extra || {});
+    return err2;
   }
   function hostOf(raw) {
     try {
@@ -176,10 +183,10 @@ var ForgeV6Tools = (() => {
           return Object.freeze({ ...result, code, toolId: id });
         }
         return result;
-      } catch (err) {
+      } catch (err2) {
         const e = (
           /** @type {any} */
-          err || {}
+          err2 || {}
         );
         return Object.freeze({
           ok: false,
@@ -484,7 +491,21 @@ var ForgeV6Tools = (() => {
       "snap.incomplete": "\u0627\u0644\u0646\u0633\u062E\u0629 \u062F\u064A \u0645\u0634 \u0643\u0627\u0645\u0644\u0629: {paths}",
       "snap.dropped": "\u0627\u062A\u0634\u0627\u0644 \u0645\u0646 \u0627\u0644\u0645\u062D\u0627\u062F\u062B\u0629 {count} \u0631\u0633\u0627\u0644\u0629",
       "snap.returned": "\u0631\u062C\u0639\u062A {count} \u0631\u0633\u0627\u0644\u0629 \u0644\u0645\u0643\u0627\u0646\u0647\u0627",
+      "snap.title": "\u0627\u0644\u0631\u062C\u0648\u0639 \u0644\u0646\u0633\u062E\u0629 \u062E\u0637\u0648\u0629",
+      "snap.undo": "\u062A\u0631\u0627\u062C\u0639 \u0639\u0646 \u0627\u0644\u062A\u0631\u062C\u064A\u0639",
+      "snap.done.restored": "\u0627\u062A\u0631\u062C\u0651\u0639 {count} \u0645\u0644\u0641",
+      "snap.done.nothing": "\u0645\u0641\u064A\u0634 \u062D\u0627\u062C\u0629 \u0627\u062A\u063A\u064A\u0651\u0631\u062A",
+      "snap.failed": "\u0627\u0644\u062A\u0631\u062C\u064A\u0639 \u0645\u0627\u062D\u0635\u0644\u0634",
+      "snap.refusedLine": "\u0627\u0644\u0645\u0644\u0641 {path}: {why}",
+      "snap.none": "\u0645\u0641\u064A\u0634 \u062E\u0637\u0648\u0629 \u0645\u062A\u0633\u062C\u0644\u0629 \u0644\u0633\u0647",
+      "snap.unavailable": "\u0627\u0644\u0646\u0633\u062E \u0645\u0634 \u0645\u062A\u0627\u062D \u0641\u064A \u0627\u0644\u0645\u062A\u0635\u0641\u062D \u062F\u0647",
+      "snap.refused.noSnapshot": "\u0645\u0641\u064A\u0634 \u0646\u0633\u062E\u0629 \u0645\u062D\u0641\u0648\u0638\u0629 \u0644\u0644\u062E\u0637\u0648\u0629 \u062F\u064A",
+      "snap.refused.notCaptured": "\u0627\u0644\u0646\u0633\u062E\u0629 \u062F\u064A \u0645\u0634 \u0643\u0627\u0645\u0644\u0629\u060C \u0641\u0627\u0644\u0645\u0644\u0641 \u062F\u0647 \u0645\u0634 \u0641\u064A\u0647\u0627",
+      "snap.refused.inFlight": "\u0641\u064A \u062E\u0637\u0648\u0629 \u0634\u063A\u0627\u0644\u0629 \u062F\u0644\u0648\u0642\u062A\u064A\u060C \u0627\u0633\u062A\u0646\u0649 \u062A\u062E\u0644\u0635",
+      "snap.refused.noBoundary": "\u0645\u0634 \u0639\u0627\u0631\u0641\u064A\u0646 \u0627\u0644\u0645\u062D\u0627\u062F\u062B\u0629 \u0643\u0627\u0646\u062A \u0648\u0627\u0642\u0641\u0629 \u0641\u064A\u0646 \u0648\u0642\u062A \u0627\u0644\u0646\u0633\u062E\u0629",
+      "snap.refused.boundaryMissing": "\u0627\u0644\u0631\u0633\u0627\u0644\u0629 \u0627\u0644\u0644\u064A \u0643\u0627\u0646\u062A \u0628\u062F\u0627\u064A\u0629 \u0627\u0644\u062E\u0637\u0648\u0629 \u0645\u0634 \u0645\u0648\u062C\u0648\u062F\u0629 \u0641\u064A \u0627\u0644\u0645\u062D\u0627\u062F\u062B\u0629",
       "snap.refused.noConversation": "\u0627\u0644\u0646\u0633\u062E\u0629 \u062F\u064A \u0645\u0634 \u0641\u064A\u0647\u0627 \u0631\u0633\u0627\u064A\u0644 \u0627\u0644\u0645\u062D\u0627\u062F\u062B\u0629\u060C \u0641\u0645\u0634 \u0647\u0646\u0642\u062F\u0631 \u0646\u0631\u062C\u0651\u0639\u0647\u0627",
+      "snap.refused.notRecorded": "\u0627\u0644\u062E\u0637\u0648\u0629 \u062F\u064A \u0645\u0627\u062D\u062F\u0646\u0627\u0634 \u0641\u064A\u0647\u0627 \u0627\u0644\u0645\u0644\u0641\u0627\u062A \u0627\u0644\u0644\u064A \u0643\u062A\u0628\u062A\u0647\u0627\u060C \u0641\u0645\u0634 \u0647\u0646\u0644\u0645\u0633 \u062D\u0627\u062C\u0629",
       "notice.close": "\u0625\u063A\u0644\u0627\u0642",
       "notice.title": "\u0627\u0644\u0631\u062F \u062F\u0647 \u062C\u0627\u064A \u0645\u0646 \u0628\u0631\u0651\u0647 \u062C\u0647\u0627\u0632\u0643",
       "notice.cause.down": "\u0627\u0644\u0645\u0648\u062F\u064A\u0644 \u0627\u0644\u0645\u062D\u0644\u064A \u0645\u0634 \u0634\u063A\u0627\u0644 \u062F\u0644\u0648\u0642\u062A\u064A\u060C \u0641\u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u062D\u0648\u0651\u0644 \u0644\u0644\u0631\u062F \u0623\u0648\u0646\u0644\u0627\u064A\u0646.",
@@ -540,7 +561,21 @@ var ForgeV6Tools = (() => {
       "snap.incomplete": "this copy is incomplete: {paths}",
       "snap.dropped": "{count} messages were removed from the conversation",
       "snap.returned": "{count} messages came back to where they were",
+      "snap.title": "Go back to a step",
+      "snap.undo": "Undo the restore",
+      "snap.done.restored": "{count} files restored",
+      "snap.done.nothing": "nothing changed",
+      "snap.failed": "the restore did not happen",
+      "snap.refusedLine": "the file {path}: {why}",
+      "snap.none": "no step has been recorded yet",
+      "snap.unavailable": "copies are not available in this browser",
+      "snap.refused.noSnapshot": "there is no saved copy for this step",
+      "snap.refused.notCaptured": "this copy is incomplete, so that file is not in it",
+      "snap.refused.inFlight": "a step is running right now, wait for it to finish",
+      "snap.refused.noBoundary": "the conversation position at the copy is not known",
+      "snap.refused.boundaryMissing": "the message the step started at is no longer in the conversation",
       "snap.refused.noConversation": "this copy does not hold the messages that were removed, so the conversation cannot be restored",
+      "snap.refused.notRecorded": "what this step wrote was never recorded, so nothing is touched",
       "notice.close": "Close",
       "notice.title": "This reply came from outside your machine",
       "notice.cause.down": "The local model is not usable right now, so the app fell back to answering online.",
@@ -668,6 +703,50 @@ var ForgeV6Tools = (() => {
         const list3 = el(doc, "ul");
         for (const line of lines) list3.appendChild(el(doc, "li", String(line)));
         box.appendChild(list3);
+      }
+      root2.appendChild(box);
+    }
+    const snapshots = i.snapshots || null;
+    if (snapshots) {
+      const box = el(doc, "section");
+      box.setAttribute("data-forge-snapshots", "1");
+      box.appendChild(el(doc, "h3", typeof snapshots.title === "string" ? snapshots.title : t(lang, "snap.title")));
+      box.appendChild(el(doc, "p", typeof snapshots.stepLabel === "string" ? snapshots.stepLabel : t(lang, "snap.none")));
+      const actions = Array.isArray(snapshots.actions) ? snapshots.actions : [];
+      if (actions.length) {
+        const row = el(doc, "div");
+        row.className = "snap-actions";
+        for (const action of actions) {
+          const button = el(doc, "button", String(action.label));
+          button.setAttribute("type", "button");
+          button.setAttribute("data-snap-scope", String(action.scope));
+          if (typeof snapshots.onRestore === "function" && typeof button.addEventListener === "function") {
+            button.addEventListener("click", () => {
+              snapshots.onRestore(String(action.scope));
+            });
+          }
+          row.appendChild(button);
+        }
+        box.appendChild(row);
+      }
+      const outcome = Array.isArray(snapshots.outcome) ? snapshots.outcome : [];
+      if (outcome.length) {
+        const shown2 = el(doc, "div");
+        shown2.setAttribute("data-snap-outcome", snapshots.tone === "refused" ? "refused" : "ok");
+        const list2 = el(doc, "ul");
+        for (const line of outcome) list2.appendChild(el(doc, "li", String(line)));
+        shown2.appendChild(list2);
+        box.appendChild(shown2);
+      }
+      const undo = snapshots.undo || null;
+      if (undo && undo.visible) {
+        const button = el(doc, "button", typeof undo.label === "string" && undo.label ? undo.label : t(lang, "snap.undo"));
+        button.setAttribute("type", "button");
+        button.setAttribute("data-snap-undo", "1");
+        if (typeof snapshots.onUndo === "function" && typeof button.addEventListener === "function") button.addEventListener("click", () => {
+          snapshots.onUndo();
+        });
+        box.appendChild(button);
       }
       root2.appendChild(box);
     }
@@ -3060,6 +3139,731 @@ ${body}
     return Object.freeze(applier);
   }
 
+  // packages/snapshots/idb.js
+  var STORE_NAMES = Object.freeze(["blobs", "snapshots", "journal", "meta"]);
+  var DB_NAME = "forge-snapshots";
+  var DB_VERSION = 1;
+  function openSnapshotDb(input) {
+    const i = (
+      /** @type {any} */
+      input || {}
+    );
+    const factory = i.indexedDB || (typeof globalThis !== "undefined" ? (
+      /** @type {any} */
+      globalThis.indexedDB
+    ) : null);
+    const name = typeof i.name === "string" && i.name ? i.name : DB_NAME;
+    const version = Number.isInteger(i.version) ? i.version : DB_VERSION;
+    return new Promise((resolve) => {
+      let req;
+      try {
+        req = factory.open(name, version);
+      } catch {
+        resolve(null);
+        return;
+      }
+      if (!req || typeof req !== "object") {
+        resolve(null);
+        return;
+      }
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        for (const s of STORE_NAMES) {
+          if (!db.objectStoreNames || typeof db.objectStoreNames.contains !== "function" || !db.objectStoreNames.contains(s)) {
+            db.createObjectStore(s, { keyPath: "id" });
+          }
+        }
+      };
+      req.onerror = () => resolve(null);
+      req.onblocked = () => resolve(null);
+      req.onsuccess = () => resolve(adapter(req.result));
+    });
+  }
+  function adapter(db) {
+    const run = (storeName, mode, request) => new Promise((resolve, reject) => {
+      let tx;
+      try {
+        tx = db.transaction(storeName, mode);
+      } catch (e) {
+        reject(e);
+        return;
+      }
+      tx.onabort = () => reject(tx.error || new Error("indexeddb: the transaction was aborted"));
+      tx.onerror = () => reject(tx.error || new Error("indexeddb: the transaction failed"));
+      let req;
+      try {
+        req = request(tx.objectStore(storeName));
+      } catch (e) {
+        reject(e);
+        return;
+      }
+      if (!req) {
+        resolve(void 0);
+        return;
+      }
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error || new Error("indexeddb: the request failed"));
+    });
+    return Object.freeze({
+      /** One record, or null: the store distinguishes "not there" from "there" and never from undefined. */
+      async get(store, key) {
+        const value = await run(store, "readonly", (s) => s.get(key));
+        return value === void 0 ? null : value;
+      },
+      async put(store, value) {
+        await run(store, "readwrite", (s) => s.put(value));
+        return value && value.id;
+      },
+      async del(store, key) {
+        await run(store, "readwrite", (s) => s.delete(key));
+      },
+      async all(store) {
+        const value = await run(store, "readonly", (s) => s.getAll());
+        return Array.isArray(value) ? value : [];
+      },
+      close() {
+        try {
+          db.close();
+        } catch {
+        }
+      }
+    });
+  }
+
+  // packages/snapshots/store.js
+  var LIMITS = Object.freeze({
+    fileBytes: 2 * 1024 * 1024,
+    snapshotBytes: 8 * 1024 * 1024,
+    totalBytes: 24 * 1024 * 1024
+  });
+  var ENTRY_STATUS = Object.freeze(["captured", "not-captured"]);
+  var NOT_CAPTURED_REASONS = Object.freeze(["file-too-large", "snapshot-cap", "quota"]);
+  var REFUSED = Object.freeze(["changed", "deleted", "not-captured", "in-flight", "no-boundary", "boundary-missing", "no-snapshot", "no-conversation"]);
+  var SCOPES = Object.freeze(["files", "conversation", "both"]);
+  var STORES = Object.freeze(["blobs", "snapshots", "journal", "meta"]);
+  function bytesOf(text) {
+    const s = typeof text === "string" ? text : String(text ?? "");
+    const TE = typeof globalThis !== "undefined" ? globalThis.TextEncoder : null;
+    if (typeof TE === "function") return new TE().encode(s).length;
+    return s.length;
+  }
+  var err = (code, message) => Object.assign(new Error(message), { code });
+  function createSnapshotStore(input) {
+    const i = (
+      /** @type {any} */
+      input || {}
+    );
+    const db = i.db;
+    if (!db || typeof db.get !== "function" || typeof db.put !== "function") throw new Error("snapshots: a database is required");
+    const hash = typeof i.sha256 === "function" ? i.sha256 : sha256;
+    const limits = Object.freeze({ ...LIMITS, ...i.limits || {} });
+    const now = typeof i.now === "function" ? i.now : () => Date.now();
+    const inflight = i.inflight || { get: () => false, set: () => {
+    } };
+    const meta = async () => await db.get("meta", "usage") || { bytes: 0, order: 0 };
+    const saveMeta = (m) => db.put("meta", { id: "usage", ...m });
+    const referenced = async () => {
+      const all = await db.all("snapshots");
+      const set = /* @__PURE__ */ new Set();
+      for (const s of all || []) for (const e of s && s.entries || []) if (e.sha256) set.add(e.sha256);
+      return set;
+    };
+    async function collect() {
+      const keep = await referenced();
+      for (const blob of await db.all("blobs") || []) {
+        if (keep.has(blob.id)) continue;
+        await db.del("blobs", blob.id);
+      }
+      return { total: await totalOf() };
+    }
+    async function evict() {
+      const dropped = [];
+      let total = await totalOf();
+      while (total > limits.totalBytes) {
+        const all = await db.all("snapshots") || [];
+        if (!all.length) break;
+        const oldest = all.sort((a, b) => (a.order || 0) - (b.order || 0))[0];
+        await db.del("snapshots", oldest.id);
+        const left = await collect();
+        dropped.push({ id: oldest.id, reason: "total-cap" });
+        total = left.total;
+      }
+      return { total, dropped };
+    }
+    async function totalOf() {
+      const all = await db.all("snapshots") || [];
+      const keep = /* @__PURE__ */ new Set();
+      for (const s of all) for (const e of s.entries || []) if (e.sha256) keep.add(e.sha256);
+      let bytes = 0;
+      for (const sha of keep) {
+        const blob = await db.get("blobs", sha);
+        if (blob) bytes += blob.bytes || 0;
+      }
+      return bytes;
+    }
+    async function restoresOf(stepId) {
+      const journal = await db.all("journal") || [];
+      return journal.filter((x) => x && x.stepId === stepId).length;
+    }
+    async function resolveTarget(stepId) {
+      const direct = await db.get("snapshots", stepId);
+      const prefix = "before-restore:";
+      if (typeof stepId !== "string" || !stepId.startsWith(prefix)) return direct ? { snapshot: direct, slot: false } : null;
+      const base = stepId.slice(prefix.length);
+      const all = await db.all("snapshots") || [];
+      const slots = [];
+      for (const snap of all) {
+        const id = typeof snap.stepId === "string" ? snap.stepId : "";
+        if (!id.startsWith(`${prefix}${base}:`)) continue;
+        const rest = id.slice(prefix.length + base.length + 1);
+        if (!/^[0-9]+$/.test(rest)) continue;
+        slots.push({ snapshot: snap, n: Number(rest) });
+      }
+      if (slots.length) {
+        slots.sort((a, b) => a.n - b.n);
+        return { snapshot: slots[slots.length - 1].snapshot, slot: true };
+      }
+      return direct ? { snapshot: direct, slot: true } : null;
+    }
+    const api = {
+      limits,
+      /**
+       * Take the copy that a step's restore will come back to. Call it BEFORE the step writes.
+       * `kind` marks the copy a restore takes to undo itself (`'before-restore'`); `conversation.messages` carries the messages
+       * that restore removed, each with the position it held, so undoing it can put them back.
+       * @param {{stepId: string, files: Record<string, string>, kind?: string, boundary?: {messageId?: string|null}, conversation?: {messages: Array<{at: number, afterId?: string|null, message: any}>}|null}} req
+       */
+      async capture(req) {
+        const r = (
+          /** @type {any} */
+          req || {}
+        );
+        if (typeof r.stepId !== "string" || !r.stepId) throw err("E_STEP_ID", "snapshots: a step id is required");
+        if (!r.files || typeof r.files !== "object") throw err("E_FILES", "snapshots: the project files are required");
+        inflight.set(true);
+        try {
+          const m = await meta();
+          const order = (m.order || 0) + 1;
+          const at = now();
+          const entries = [];
+          const dropped = [];
+          let snapshotBytes = 0;
+          let quotaHit = false;
+          let capHit = false;
+          const usage = { bytes: m.bytes || 0, order };
+          for (const path of Object.keys(r.files).sort()) {
+            const content = typeof r.files[path] === "string" ? r.files[path] : String(r.files[path] ?? "");
+            const bytes = bytesOf(content);
+            const sha = hash(content);
+            if (bytes > limits.fileBytes) {
+              entries.push({ path, sha256: null, bytes, status: "not-captured", reason: "file-too-large" });
+              continue;
+            }
+            if (capHit || quotaHit || snapshotBytes + bytes > limits.snapshotBytes) {
+              if (!capHit && !quotaHit) capHit = true;
+              entries.push({ path, sha256: null, bytes, status: "not-captured", reason: quotaHit ? "quota" : "snapshot-cap" });
+              continue;
+            }
+            try {
+              const existing = await db.get("blobs", sha);
+              if (!existing) {
+                await db.put("blobs", { id: sha, sha256: sha, text: content, bytes });
+                usage.bytes += bytes;
+              }
+              entries.push({ path, sha256: sha, bytes, status: "captured" });
+              snapshotBytes += bytes;
+            } catch {
+              quotaHit = true;
+              entries.push({ path, sha256: null, bytes, status: "not-captured", reason: "quota" });
+            }
+          }
+          const incomplete = entries.some((e) => e.status !== "captured");
+          const snapshot = {
+            id: r.stepId,
+            stepId: r.stepId,
+            at,
+            order,
+            entries,
+            written: null,
+            deleted: null,
+            created: null,
+            kind: typeof r.kind === "string" && r.kind ? r.kind : "step",
+            boundary: r.boundary && typeof r.boundary === "object" ? { messageId: r.boundary.messageId ?? null } : null,
+            // The messages a restore removed, in place, so undoing it can put them back where they were. Null on a step's own copy.
+            conversation: r.conversation && Array.isArray(r.conversation.messages) ? { messages: r.conversation.messages.map((m2) => ({ at: Number.isInteger(m2 && m2.at) ? m2.at : 0, afterId: typeof (m2 && m2.afterId) === "string" ? m2.afterId : null, message: m2 && m2.message || null })) } : null,
+            status: incomplete ? "incomplete" : "complete"
+          };
+          await db.put("snapshots", snapshot);
+          const after = await evict();
+          await saveMeta({ bytes: after.total, order });
+          return Object.freeze({
+            id: snapshot.id,
+            stepId: snapshot.stepId,
+            at,
+            status: snapshot.status,
+            entries: Object.freeze(entries.map((e) => Object.freeze({ ...e }))),
+            totalBytes: snapshotBytes,
+            dropped: Object.freeze(dropped.concat(after.dropped))
+          });
+        } finally {
+          inflight.set(false);
+        }
+      },
+      /** What the step actually did, so a restore can tell the step's own change from a later one. */
+      async recordStep(req) {
+        const r = (
+          /** @type {any} */
+          req || {}
+        );
+        const snapshot = await db.get("snapshots", r.stepId);
+        if (!snapshot) throw err("E_NO_SNAPSHOT", `snapshots: no snapshot for ${r.stepId}`);
+        const written = Array.isArray(r.written) ? r.written : [];
+        const deleted = Array.isArray(r.deleted) ? r.deleted : [];
+        const created = Array.isArray(r.created) ? r.created : [];
+        const writtenPaths = new Set(written.map((w) => String(w && w.path ? w.path : w)));
+        for (const c of created) {
+          if (!writtenPaths.has(String(c))) throw err("E_NO_HASH", `snapshots: a created path needs the content it was created with (${String(c)})`);
+        }
+        const writtenEntries = written.map((w) => {
+          const path = String(w && w.path ? w.path : w);
+          const sha = typeof w === "object" && w ? typeof w.content === "string" ? hash(w.content) : w.sha256 : null;
+          if (typeof sha !== "string" || !sha) throw err("E_NO_HASH", `snapshots: recordStep needs the content of every written path (${path})`);
+          return { path, sha256: sha };
+        });
+        const next = {
+          ...snapshot,
+          written: writtenEntries,
+          deleted: deleted.map((d) => String(d)),
+          created: created.map((c) => String(c))
+        };
+        await db.put("snapshots", next);
+        return Object.freeze({ stepId: next.stepId, written: Object.freeze(next.written.map((w) => w.path)), deleted: Object.freeze([...next.deleted]), created: Object.freeze([...next.created]) });
+      },
+      async get(stepId) {
+        const s = await db.get("snapshots", stepId);
+        return s || null;
+      },
+      async list() {
+        const all = await db.all("snapshots") || [];
+        return all.sort((a, b) => (a.order || 0) - (b.order || 0)).map((s) => Object.freeze({ id: s.id, stepId: s.stepId, at: s.at, status: s.status, bytes: (s.entries || []).reduce((n, e) => n + (e.status === "captured" ? e.bytes : 0), 0) }));
+      },
+      async journal() {
+        return await db.all("journal") || [];
+      },
+      /**
+       * Restore one step. `files` is the live project map, `conversation` is `{hist, snaps}` - V5's own arrays. Nothing is
+       * mutated until the state being replaced has been captured, so a restore is always undoable: each restore writes its own
+       * copy as `before-restore:<stepId>:<n>`, and restoring `before-restore:<stepId>` undoes the latest one.
+       * @param {{stepId: string, scope: string, files?: Record<string, string>, conversation?: {hist: any[], snaps: any[]}}} req
+       */
+      async restore(req) {
+        const r = (
+          /** @type {any} */
+          req || {}
+        );
+        const refuseAll = (why) => Object.freeze({ ok: false, scope: r.scope, restored: Object.freeze([]), removed: Object.freeze([]), refused: Object.freeze([{ path: null, why }]), dropped: null, returned: null });
+        if (!SCOPES.includes(r.scope)) throw err("E_SCOPE", `snapshots: ${JSON.stringify(r.scope)} is not a scope`);
+        if (inflight.get()) return refuseAll("in-flight");
+        const target = await resolveTarget(r.stepId);
+        const snapshot = target ? target.snapshot : null;
+        if (!snapshot) return refuseAll("no-snapshot");
+        let conversationPlan = null;
+        if (r.scope === "conversation" || r.scope === "both") {
+          const conv = r.conversation;
+          if (!conv || !Array.isArray(conv.hist) || !Array.isArray(conv.snaps)) return refuseAll("no-boundary");
+          const held = snapshot.conversation && Array.isArray(snapshot.conversation.messages) ? snapshot.conversation.messages : null;
+          const undoCopy = snapshot.kind === "before-restore" || String(snapshot.stepId || "").startsWith("before-restore:");
+          if (undoCopy && !held) return refuseAll("no-conversation");
+          const boundaryId = snapshot.boundary && snapshot.boundary.messageId;
+          if (!boundaryId) return refuseAll("no-boundary");
+          const cut = conv.hist.findIndex((m) => m && m.id === boundaryId);
+          if (cut < 0) return refuseAll("boundary-missing");
+          const after = conv.hist.slice(cut + 1);
+          const keep = after.filter((m) => m && m.role === "user");
+          const drop = after.map((m, k) => ({ at: cut + 1 + k, afterId: conv.hist[cut + k] && conv.hist[cut + k].id || null, message: m })).filter((x) => !(x.message && x.message.role === "user"));
+          const next = conv.hist.slice(0, cut + 1).concat(keep);
+          const returned2 = [];
+          for (const entry of held || []) {
+            const message = entry && entry.message;
+            if (!message || !message.id) continue;
+            if (next.some((m) => m && m.id === message.id)) continue;
+            const anchorId = entry.afterId || null;
+            const anchor = anchorId ? next.findIndex((m) => m && m.id === anchorId) : -1;
+            const at = anchor >= 0 ? anchor + 1 : Math.max(0, Math.min(Number.isInteger(entry.at) ? entry.at : next.length, next.length));
+            next.splice(at, 0, message);
+            returned2.push(message.id);
+          }
+          conversationPlan = { hist: next, drop: drop.map((x) => x.message), dropAt: drop, returned: returned2 };
+        }
+        const recorded = Array.isArray(snapshot.written) || Array.isArray(snapshot.deleted) || Array.isArray(snapshot.created);
+        if (!recorded && (r.scope === "files" || r.scope === "both")) return refuseAll("not-recorded");
+        const files = r.files;
+        const actions = [];
+        const refused2 = [];
+        if (r.scope === "files" || r.scope === "both") {
+          if (!files || typeof files !== "object") return refuseAll("no-snapshot");
+          const writtenMap = new Map((snapshot.written || []).map((w) => [w.path, w.sha256]));
+          const deletedSet = new Set(snapshot.deleted || []);
+          const createdSet = new Set(snapshot.created || []);
+          for (const path of createdSet) {
+            if (!Object.prototype.hasOwnProperty.call(files, path)) continue;
+            const currentSha = hash(typeof files[path] === "string" ? files[path] : String(files[path] ?? ""));
+            const stepWrote = writtenMap.get(path);
+            if (stepWrote && currentSha === stepWrote) actions.push({ path, content: null });
+            else refused2.push({ path, why: "changed" });
+          }
+          const targets = [.../* @__PURE__ */ new Set([...writtenMap.keys(), ...deletedSet])].sort();
+          for (const path of targets) {
+            if (createdSet.has(path)) continue;
+            const entry = (snapshot.entries || []).find((e) => e.path === path);
+            const present = Object.prototype.hasOwnProperty.call(files, path);
+            const currentSha = present ? hash(typeof files[path] === "string" ? files[path] : String(files[path] ?? "")) : null;
+            if (!entry) {
+              refused2.push({ path, why: "created" });
+              continue;
+            }
+            if (entry.status !== "captured") {
+              refused2.push({ path, why: "not-captured" });
+              continue;
+            }
+            if (!present) {
+              if (!deletedSet.has(path)) {
+                refused2.push({ path, why: "deleted" });
+                continue;
+              }
+              const blob2 = await db.get("blobs", entry.sha256);
+              if (!blob2) {
+                refused2.push({ path, why: "not-captured" });
+                continue;
+              }
+              actions.push({ path, content: blob2.text });
+              continue;
+            }
+            if (currentSha === entry.sha256) continue;
+            const stepWrote = writtenMap.get(path);
+            if (!stepWrote || currentSha !== stepWrote) {
+              refused2.push({ path, why: "changed" });
+              continue;
+            }
+            const blob = await db.get("blobs", entry.sha256);
+            if (!blob) {
+              refused2.push({ path, why: "not-captured" });
+              continue;
+            }
+            actions.push({ path, content: blob.text });
+          }
+          for (const entry of snapshot.entries || []) {
+            if (targets.includes(entry.path) || createdSet.has(entry.path)) continue;
+            if (Object.prototype.hasOwnProperty.call(files, entry.path)) continue;
+            refused2.push({ path: entry.path, why: "deleted" });
+          }
+        }
+        const slotNumber = await restoresOf(r.stepId) + 1;
+        const beforeId = `before-restore:${r.stepId}:${slotNumber}`;
+        const beforeFiles = {};
+        for (const key of Object.keys(files || {})) beforeFiles[key] = files[key];
+        await api.capture({
+          stepId: beforeId,
+          kind: "before-restore",
+          files: beforeFiles,
+          boundary: snapshot.boundary,
+          conversation: conversationPlan ? { messages: conversationPlan.dropAt } : null
+        });
+        const writtenForBefore = [];
+        const deletedForBefore = [];
+        const createdForBefore = [];
+        for (const a of actions) {
+          const had = Object.prototype.hasOwnProperty.call(beforeFiles, a.path);
+          if (a.content === null) {
+            writtenForBefore.push({ path: a.path, content: beforeFiles[a.path] });
+            deletedForBefore.push(a.path);
+          } else if (!had) {
+            createdForBefore.push(a.path);
+            writtenForBefore.push({ path: a.path, content: a.content });
+          } else {
+            writtenForBefore.push({ path: a.path, content: a.content });
+          }
+        }
+        await api.recordStep({ stepId: beforeId, written: writtenForBefore, deleted: deletedForBefore, created: createdForBefore });
+        const restored = [];
+        const removed = [];
+        for (const a of actions) {
+          if (a.content === null) {
+            delete files[a.path];
+            removed.push(a.path);
+          } else {
+            files[a.path] = a.content;
+            restored.push(a.path);
+          }
+        }
+        let dropped = null;
+        let returned = null;
+        if (conversationPlan && r.conversation) {
+          const hist = r.conversation.hist;
+          const snaps = r.conversation.snaps;
+          hist.splice(0, hist.length, ...conversationPlan.hist);
+          snaps.push(JSON.parse(JSON.stringify(conversationPlan.hist)));
+          dropped = Object.freeze({ count: conversationPlan.drop.length, ids: Object.freeze(conversationPlan.drop.map((m) => m && m.id || null)) });
+          returned = Object.freeze({ count: conversationPlan.returned.length, ids: Object.freeze([...conversationPlan.returned]) });
+        }
+        const record = { id: `${r.stepId}:${now()}`, stepId: r.stepId, at: now(), scope: r.scope, restored: [...restored], removed: [...removed], refused: refused2.map((x) => ({ ...x })), dropped, returned, before: beforeId };
+        await db.put("journal", record);
+        if (target.slot) {
+          await db.del("snapshots", snapshot.id);
+          const left = await collect();
+          await saveMeta({ bytes: left.total, order: (await meta()).order || 0 });
+        }
+        return Object.freeze({ ok: true, scope: r.scope, restored: Object.freeze([...restored]), removed: Object.freeze([...removed]), refused: Object.freeze(refused2.map((x) => Object.freeze({ ...x }))), dropped, returned, before: beforeId });
+      }
+    };
+    return Object.freeze(api);
+  }
+
+  // packages/snapshots/page.js
+  var STEP = /^step-([0-9]+)$/;
+  function say(lang, key, vars) {
+    try {
+      return t(lang, key, vars || {});
+    } catch {
+      return key;
+    }
+  }
+  function reasonKey(why) {
+    return `snap.refused.${String(why || "").replace(/-([a-z])/g, (_, c) => c.toUpperCase())}`;
+  }
+  function messageId(message, index) {
+    const role = message && message.role === "user" ? "user" : "assistant";
+    const content = message && typeof message.content === "string" ? message.content : "";
+    return `h${index}-${sha256(`${role}\0${content}`).slice(0, 10)}`;
+  }
+  function ensureIds(hist) {
+    if (!Array.isArray(hist)) return [];
+    for (let k = 0; k < hist.length; k += 1) {
+      const m = hist[k];
+      if (!m || typeof m !== "object") continue;
+      if (typeof m.id !== "string" || !m.id) m.id = messageId(m, k);
+    }
+    return hist;
+  }
+  function toneOf(result) {
+    const r = (
+      /** @type {any} */
+      result || {}
+    );
+    if (r.ok !== true) return "refused";
+    return Array.isArray(r.refused) && r.refused.length ? "refused" : "ok";
+  }
+  function undoable(result) {
+    const r = (
+      /** @type {any} */
+      result || {}
+    );
+    if (r.ok !== true || !r.before) return false;
+    const changed = Array.isArray(r.restored) && r.restored.length || Array.isArray(r.removed) && r.removed.length || r.dropped && r.dropped.count || r.returned && r.returned.count;
+    return !!changed;
+  }
+  function snapshotLines(result, lang) {
+    const r = (
+      /** @type {any} */
+      result || {}
+    );
+    const out = [];
+    const refused2 = Array.isArray(r.refused) ? r.refused : [];
+    if (r.ok !== true) {
+      out.push(say(lang, "snap.failed"));
+      const why = refused2.length && refused2[0] ? refused2[0].why : null;
+      if (why) out.push(say(lang, reasonKey(why)));
+      return out;
+    }
+    const restored = Array.isArray(r.restored) ? r.restored : [];
+    const removed = Array.isArray(r.removed) ? r.removed : [];
+    if (restored.length) out.push(say(lang, "snap.done.restored", { count: restored.length }));
+    if (removed.length) out.push(say(lang, "snap.removed", { count: removed.length }));
+    for (const item of refused2) {
+      const path = item && item.path ? String(item.path) : "";
+      const why = say(lang, reasonKey(item && item.why));
+      out.push(path ? say(lang, "snap.refusedLine", { path, why }) : why);
+    }
+    if (r.dropped && r.dropped.count) out.push(say(lang, "snap.dropped", { count: r.dropped.count }));
+    if (r.returned && r.returned.count) out.push(say(lang, "snap.returned", { count: r.returned.count }));
+    if (!out.length) out.push(say(lang, "snap.done.nothing"));
+    return out;
+  }
+  function createPageSnapshots(input) {
+    const i = (
+      /** @type {any} */
+      input || {}
+    );
+    if (!i.store || typeof i.store.capture !== "function") throw new Error("snapshots page: a snapshot store is required");
+    if (typeof i.files !== "function") throw new Error("snapshots page: the project map is required");
+    const langOf = () => (typeof i.lang === "function" ? i.lang() : i.lang) || "ar";
+    const histOf = () => typeof i.hist === "function" ? i.hist() : null;
+    const snapsOf = () => typeof i.snaps === "function" ? i.snaps() : null;
+    let open = null;
+    let starting = null;
+    let lastRestore = null;
+    function copyFiles() {
+      const map = i.files() || {};
+      const out = {};
+      for (const key of Object.keys(map)) out[key] = typeof map[key] === "string" ? map[key] : String(map[key] ?? "");
+      return out;
+    }
+    async function nextStepId() {
+      const list = await i.store.list() || [];
+      let max = 0;
+      for (const s of list) {
+        const m = STEP.exec(String(s && s.stepId || ""));
+        if (m) max = Math.max(max, Number(m[1]));
+      }
+      return `step-${max + 1}`;
+    }
+    function boundaryId() {
+      const hist = histOf();
+      if (!Array.isArray(hist) || !hist.length) return null;
+      ensureIds(hist);
+      const last = hist[hist.length - 1];
+      return last && typeof last.id === "string" ? last.id : null;
+    }
+    async function closeStep() {
+      if (!open) return null;
+      const step = open;
+      open = null;
+      try {
+        await step.capture;
+      } catch {
+      }
+      const now = i.files() || {};
+      const written = [];
+      const deleted = [];
+      const created = [];
+      for (const path of Object.keys(now)) {
+        const content = typeof now[path] === "string" ? now[path] : String(now[path] ?? "");
+        if (!Object.prototype.hasOwnProperty.call(step.before, path)) {
+          created.push(path);
+          written.push({ path, content });
+          continue;
+        }
+        if (step.before[path] !== content) written.push({ path, content });
+      }
+      for (const path of Object.keys(step.before)) if (!Object.prototype.hasOwnProperty.call(now, path)) deleted.push(path);
+      try {
+        await i.store.recordStep({ stepId: step.stepId, written, deleted, created });
+      } catch {
+      }
+      return { stepId: step.stepId, written: written.map((w) => w.path), deleted, created };
+    }
+    const api = {
+      /**
+       * Start a step: capture the project as it is now, before the step writes anything.
+       *
+       * The copy and the boundary are read synchronously, before the first await, because the step's writes begin as soon as the
+       * caller returns from this call. The step is opened through `starting` rather than after the awaits: a build that saves in
+       * the same tick it started (a small patch, a fast model) would otherwise end a step that was not open yet, and its writes
+       * would never be recorded - so `end()` waits for the begin in progress instead of finding nothing.
+       */
+      async begin() {
+        const before = copyFiles();
+        const boundary = boundaryId();
+        const prior = starting;
+        const run = (async () => {
+          if (prior) {
+            try {
+              await prior;
+            } catch {
+            }
+          }
+          await closeStep();
+          const stepId = await nextStepId();
+          const capture = i.store.capture({ stepId, files: before, boundary: boundary ? { messageId: boundary } : null });
+          open = { stepId, before, boundary, capture };
+          return capture;
+        })();
+        starting = run;
+        try {
+          return await run;
+        } finally {
+          if (starting === run) starting = null;
+        }
+      },
+      /** End the open step. A begin still opening is waited for, so the step that just started is the one that ends. */
+      async end() {
+        const wait = starting;
+        if (wait) {
+          try {
+            await wait;
+          } catch {
+          }
+        }
+        return closeStep();
+      },
+      /** The last step this page recorded, with what the store holds for it. */
+      async current() {
+        const list = await i.store.list() || [];
+        let pick = null;
+        let max = 0;
+        for (const s of list) {
+          const m = STEP.exec(String(s && s.stepId || ""));
+          if (!m) continue;
+          if (Number(m[1]) >= max) {
+            max = Number(m[1]);
+            pick = s;
+          }
+        }
+        if (!pick) return null;
+        const full = await i.store.get(pick.stepId);
+        return full ? { id: full.stepId, at: full.at, status: full.status, entries: (full.entries || []).length } : null;
+      },
+      /** One of the three restores. Files are applied to the live map; the conversation to V5's own arrays. */
+      async restore(scope) {
+        await api.end();
+        const step = await api.current();
+        if (!step) {
+          const missing = { ok: false, scope, restored: [], removed: [], refused: [{ path: null, why: "no-snapshot" }], dropped: null, returned: null };
+          return Object.freeze({ ...missing, tone: toneOf(missing), undoable: false, lines: Object.freeze(snapshotLines(missing, langOf())) });
+        }
+        const files = i.files();
+        const hist = histOf();
+        const snaps = snapsOf();
+        if (hist) ensureIds(hist);
+        const conversation = hist && snaps ? { hist, snaps } : void 0;
+        const result = await i.store.restore({ stepId: step.id, scope, files, conversation });
+        lastRestore = result && result.before ? { stepId: step.id, before: result.before, scope } : null;
+        if (result && result.ok === true && typeof i.onChange === "function") {
+          try {
+            i.onChange({ scope, result });
+          } catch {
+          }
+        }
+        return Object.freeze({ ...result, tone: toneOf(result), undoable: undoable(result), lines: Object.freeze(snapshotLines(result, langOf())) });
+      },
+      /** Undo the last restore, by restoring the copy it took first. */
+      async undo() {
+        if (!lastRestore) {
+          const nothing = { ok: false, scope: "both", restored: [], removed: [], refused: [{ path: null, why: "no-snapshot" }], dropped: null, returned: null };
+          return Object.freeze({ ...nothing, tone: toneOf(nothing), undoable: false, lines: Object.freeze(snapshotLines(nothing, langOf())) });
+        }
+        const target = lastRestore;
+        lastRestore = null;
+        const files = i.files();
+        const hist = histOf();
+        const snaps = snapsOf();
+        if (hist) ensureIds(hist);
+        const conversation = hist && snaps ? { hist, snaps } : void 0;
+        const result = await i.store.restore({ stepId: target.before, scope: target.scope, files, conversation });
+        if (result && result.ok === true && typeof i.onChange === "function") {
+          try {
+            i.onChange({ scope: target.scope, result, undo: true });
+          } catch {
+          }
+        }
+        return Object.freeze({ ...result, tone: toneOf(result), undoable: false, lines: Object.freeze(snapshotLines(result, langOf())) });
+      },
+      last: () => lastRestore,
+      lines: (result) => snapshotLines(result, langOf())
+    };
+    return Object.freeze(api);
+  }
+
   // packages/tool-runtime/browser-entry.js
   var root = (
     /** @type {any} */
@@ -3067,6 +3871,20 @@ ${body}
   );
   root.ForgeToolStrings = Object.freeze({ t, readLang, keys, direction, MESSAGES, LANGS, DEFAULT_LANG, LANG_KEY });
   root.ForgeToolRuntime = Object.freeze({ installToolRuntime, renderPanel, panelText, FLAG, LANG_KEY, TOOL_RECORDS });
+  root.ForgeSnapshots = Object.freeze({
+    openSnapshotDb,
+    createSnapshotStore,
+    createPageSnapshots,
+    snapshotLines,
+    ensureIds,
+    messageId,
+    reasonKey,
+    LIMITS,
+    REFUSED,
+    STORE_NAMES,
+    DB_NAME,
+    DB_VERSION
+  });
   root.ForgeFixLoop = Object.freeze({
     fixLoopLines,
     fixLoopText,

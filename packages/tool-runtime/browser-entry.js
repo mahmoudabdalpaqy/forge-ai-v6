@@ -15,15 +15,23 @@ import { createProposer, MAX_CHARS, MAX_FILE_CHARS, NO_MODEL_CODES } from '../fi
 import { checkResultFromV5 } from '../fixloop/check-result.js';
 import { runFixLoop, GUARDED_APPLY, NO_PROPOSER } from '../fixloop/loop.js';
 import { createFixApplier } from '../fixloop/apply.js';
+import { openSnapshotDb, STORE_NAMES, DB_NAME, DB_VERSION } from '../snapshots/idb.js';
+import { createSnapshotStore, LIMITS as SNAP_LIMITS, REFUSED as SNAP_REFUSED } from '../snapshots/store.js';
+import { createPageSnapshots, snapshotLines, ensureIds, messageId, reasonKey } from '../snapshots/page.js';
 
 const root = /** @type {any} */ (typeof globalThis !== 'undefined' ? globalThis : {});
 
 root.ForgeToolStrings = Object.freeze({ t, readLang, keys, direction, MESSAGES, LANGS, DEFAULT_LANG, LANG_KEY });
 root.ForgeToolRuntime = Object.freeze({ installToolRuntime, renderPanel, panelText, FLAG, LANG_KEY, TOOL_RECORDS });
+// The snapshots: the same store slice 1 proved, the IndexedDB adapter under it, and the page's step boundary and restores.
+root.ForgeSnapshots = Object.freeze({
+  openSnapshotDb, createSnapshotStore, createPageSnapshots, snapshotLines, ensureIds, messageId, reasonKey,
+  LIMITS: SNAP_LIMITS, REFUSED: SNAP_REFUSED, STORE_NAMES, DB_NAME, DB_VERSION,
+});
 root.ForgeFixLoop = Object.freeze({
   fixLoopLines, fixLoopText, attemptLabel, stopLabel,
   createPageFixLoop, createProposer, checkResultFromV5, runFixLoop, createFixApplier,
   GUARDED_APPLY, NO_PROPOSER, NO_MODEL_CODES, MAX_CHARS, MAX_FILE_CHARS,
 });
 
-export { installToolRuntime, renderPanel, panelText, t, readLang, keys, direction, MESSAGES, LANGS, DEFAULT_LANG, LANG_KEY, FLAG, TOOL_RECORDS, fixLoopLines, fixLoopText, attemptLabel, stopLabel, createPageFixLoop, createProposer, checkResultFromV5, runFixLoop, createFixApplier };
+export { installToolRuntime, renderPanel, panelText, t, readLang, keys, direction, MESSAGES, LANGS, DEFAULT_LANG, LANG_KEY, FLAG, TOOL_RECORDS, fixLoopLines, fixLoopText, attemptLabel, stopLabel, createPageFixLoop, createProposer, checkResultFromV5, runFixLoop, createFixApplier, openSnapshotDb, createSnapshotStore, createPageSnapshots, snapshotLines, ensureIds, messageId, reasonKey };

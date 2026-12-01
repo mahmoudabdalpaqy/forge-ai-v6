@@ -538,3 +538,23 @@ test('snapshots: the oldest snapshot is dropped with a reason when the store is 
   for (const snap of db.data.snapshots.values()) for (const e of snap.entries || []) if (e.sha256) referencedHashes.add(e.sha256);
   assert.deepEqual([...db.data.blobs.keys()].filter((k) => !referencedHashes.has(k)), [], 'nothing is held that no copy uses');
 });
+
+test('snapshots: a step whose writes were never recorded is refused, never reported as nothing changed', async () => {
+  // A copy with no recordStep over it: what the step itself wrote is unknown, so no path can be told apart from a later edit by
+  // the user. Restoring nothing and saying "ok" would read as "you are already there" about a step that did change the project.
+  const s = store();
+  await s.capture({ stepId: 'step-1', files: { 'a.js': 'v1' }, boundary: { messageId: 'm1' } });
+  const files = { 'a.js': 'v2' };
+  for (const scope of ['files', 'both']) {
+    const hist = [{ id: 'm1', role: 'user', content: 'x' }];
+    const out = await s.restore({ stepId: 'step-1', scope, files, conversation: { hist, snaps: [] } });
+    assert.equal(out.ok, false, scope);
+    assert.deepEqual(out.refused.map((r) => r.why), ['not-recorded'], scope);
+    assert.deepEqual(files, { 'a.js': 'v2' }, `${scope}: the project is untouched`);
+  }
+  // The same copy, once its step is recorded, restores normally: the refusal is about the missing record, not the copy.
+  await s.recordStep({ stepId: 'step-1', written: [{ path: 'a.js', content: 'v2' }] });
+  const ok = await s.restore({ stepId: 'step-1', scope: 'files', files });
+  assert.equal(ok.ok, true);
+  assert.equal(files['a.js'], 'v1');
+});

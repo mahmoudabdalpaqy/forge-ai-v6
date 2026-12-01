@@ -132,6 +132,7 @@ export function createSnapshotStore(input) {
       slots.sort((a, b) => a.n - b.n);
       return { snapshot: slots[slots.length - 1].snapshot, slot: true };
     }
+    // The bare name of an old copy, and a slot named exactly by its id, are both undo copies: restoring either consumes it.
     return direct ? { snapshot: direct, slot: true } : null;
   }
 
@@ -332,6 +333,11 @@ export function createSnapshotStore(input) {
         conversationPlan = { hist: next, drop: drop.map((x) => x.message), dropAt: drop, returned };
       }
 
+      // A step whose own writes were never recorded cannot be restored honestly: without them there is no way to tell the
+      // step's change from a later edit by the user, so nothing is known about which paths this step is responsible for.
+      // Reporting "nothing changed" for such a step would be a lie about a step that did change the project.
+      const recorded = Array.isArray(snapshot.written) || Array.isArray(snapshot.deleted) || Array.isArray(snapshot.created);
+      if (!recorded && (r.scope === 'files' || r.scope === 'both')) return refuseAll('not-recorded');
       // ---- the files plan: computed, not applied. Every path is decided before a single byte of the project changes.
       const files = r.files;
       const actions = []; // {path, content} - content null means "remove it"
