@@ -21,11 +21,14 @@ var ForgeV6Brains = (() => {
   // packages/brains/browser-entry.js
   var browser_entry_exports = {};
   __export(browser_entry_exports, {
+    HARNESS_LABEL: () => HARNESS_LABEL,
     PRESERVED_PROPERTIES: () => PRESERVED_PROPERTIES,
     PROPERTY_SOURCE: () => PROPERTY_SOURCE,
     adaptRegistry: () => adaptRegistry,
     adaptRegistryEntry: () => adaptRegistryEntry,
     createBrainPort: () => createBrainPort,
+    renderHarnessReport: () => renderHarnessReport,
+    runHarness: () => runHarness,
     sha256: () => sha256
   });
 
@@ -318,6 +321,43 @@ var ForgeV6Brains = (() => {
       }
     }
     return createBrainPort({ definition, deps: opts.deps, hash: opts.hash });
+  }
+
+  // packages/brains/harness.js
+  var HARNESS_LABEL = "harness only, quality NOT measured";
+  function runHarness(args) {
+    const ports = Array.isArray(args?.ports) ? args.ports : [];
+    const tasks = Array.isArray(args?.tasks) ? args.tasks : [];
+    const rows = [];
+    for (const task of tasks) {
+      const port = ports.find((p) => p && p.id === task.role) || null;
+      if (!port) {
+        rows.push({ label: HARNESS_LABEL, task: task.id, role: task.role, status: "no-port", detail: "no port for this role, so nothing was attempted" });
+        continue;
+      }
+      try {
+        const out = args.invoke({ port, task });
+        rows.push({ label: HARNESS_LABEL, task: task.id, role: task.role, status: "stub-ran", detail: String(out && out.detail ? out.detail : "the stub invoked the port") });
+      } catch (err2) {
+        rows.push({ label: HARNESS_LABEL, task: task.id, role: task.role, status: "refused", detail: String(err2 && /** @type {any} */
+        err2.message || err2) });
+      }
+    }
+    return {
+      label: HARNESS_LABEL,
+      score: null,
+      // there is no score, by construction
+      qualityMeasured: false,
+      tasks: tasks.length,
+      rows
+    };
+  }
+  function renderHarnessReport(report) {
+    const lines = [`# Measurement harness (${HARNESS_LABEL})`, ""];
+    lines.push("This report records plumbing only. No quality score was produced and none should be read into it.", "");
+    for (const row of report.rows || []) lines.push(`- ${row.task} (${row.role}): ${row.status} - ${row.detail}`);
+    lines.push("", `(${HARNESS_LABEL})`);
+    return lines.join("\n");
   }
 
   // packages/planning-ui/sha256.js

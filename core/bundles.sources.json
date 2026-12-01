@@ -23,7 +23,7 @@
         "packages/brains",
         "packages/contracts"
       ],
-      "sha256": "7e3aca18746c6e3c5fc8cffa577dbcef758aa09a1bb7c8591a080997473ce26f"
+      "sha256": "694da5303af2814e4b6a00633c11a243247bf07bc81109702ba543b6bfc34e59"
     },
     "core/forge-v6-collab.bundle.js": {
       "entry": "packages/collab/browser-entry.js",

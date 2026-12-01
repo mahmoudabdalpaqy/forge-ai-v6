@@ -3,6 +3,7 @@
 // one loop that turns a list of live registry entries into ports and checksums.
 export { createBrainPort, PRESERVED_PROPERTIES } from './port.js';
 export { adaptRegistryEntry, PROPERTY_SOURCE } from './registry-adapter.js';
+export { runHarness, renderHarnessReport, HARNESS_LABEL } from './harness.js';
 import { adaptRegistryEntry } from './registry-adapter.js';
 // The one sha256 the app already ships (P3's planning bundle uses it for file hashes). Re-exported here so the wiring
 // module does not have to depend on the planning bundle being loaded.

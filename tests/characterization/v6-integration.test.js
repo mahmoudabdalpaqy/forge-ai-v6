@@ -14,10 +14,10 @@ test('the shipped app installs forge.v6 at startup', () => {
   const rt = createForgeRuntime();
   try {
     const F = rt.ctx.Forge;
-    // 49 V5 scripts (48 + core/forge-broker.js) + 8 V6 scripts: core bundle, core loader, planning bundle, planning
-    // loader, brains bundle, brains wiring, collab bundle, handoff wiring.
-    assert.equal(rt.scripts.length, 57, '49 V5 scripts + the 8 V6 scripts index.html loads');
-    for (const f of ['core/forge-v6-core.bundle.js', 'core/forge-v6-loader.js', 'core/forge-v6-planning.bundle.js', 'core/forge-v6-planning-ui.js', 'core/forge-v6-brains.bundle.js', 'core/forge-brains.js', 'core/forge-v6-collab.bundle.js', 'core/forge-handoff.js']) {
+    // 49 V5 scripts (48 + core/forge-broker.js) + 9 V6 scripts: core bundle, core loader, planning bundle, planning
+    // loader, brains bundle, brains wiring, collab bundle, handoff wiring, harness.
+    assert.equal(rt.scripts.length, 58, '49 V5 scripts + the 9 V6 scripts index.html loads');
+    for (const f of ['core/forge-v6-core.bundle.js', 'core/forge-v6-loader.js', 'core/forge-v6-planning.bundle.js', 'core/forge-v6-planning-ui.js', 'core/forge-v6-brains.bundle.js', 'core/forge-brains.js', 'core/forge-v6-collab.bundle.js', 'core/forge-handoff.js', 'core/forge-harness.js']) {
       assert.ok(rt.scripts.includes(f), `shipped app must load ${f}`);
     }
     assert.equal(F.v6Error, undefined, 'the loader reported no install error');
