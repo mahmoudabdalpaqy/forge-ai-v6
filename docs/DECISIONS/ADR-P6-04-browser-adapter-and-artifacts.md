@@ -1,15 +1,14 @@
-# ADR-P6-04: browser adapter interface, honest stub, hashed artifacts
-
-Status: DRAFT - proposed
+# ADR-P6-04: browser adapter, Node-harness scope, helper-side requirement
+Status: DRAFT r1 - proposed (revised after the first design review)
 Phase: P6 (Quality Engine)
 Supersedes: none
 
 ## Context
-V5 has Playwright scripts under tests/browser and tests/e2e but no adapter contract and no artifact record.
+The page cannot launch a browser. The helper `/run` refuses a program containing a path and absolute arguments outside allowed roots, so Chrome by install path is impossible through today's contract. tests/browser/brains-ui.playwright.mjs exits 0 with PENDING when Playwright is missing and imports `playwright`; tests/e2e use `playwright-core`.
 
 ## Decision
-An adapter interface (open, act, assert, capture) with a stub that reports no browser available, and a real playwright-core adapter when a headless Chromium exists. Each step captures screenshot, console messages, page errors, failed requests and visible text, stored with sha256 and size. A step without its artifact is inconclusive. Running on the user's machine is a helper-run command, so P5 gates apply.
+An adapter interface (open, act, assert, capture) with an honest stub. The real adapter is proven in a Node-side harness only, with headless Chrome driven by playwright-core. The helper-side requirement (an allowlisted browser program name, or a dedicated browser-check endpoint with a fixed artifact directory) is written down and verified on the user's device. A missing browser is inconclusive or not-run, never pass. Dependency: playwright-core as a devDependency of the Node harness only, never loaded by the app, no bundled browser download. The V5 PENDING script stays as V5 evidence and is not a P6 verdict. Artifacts (screenshot, console, page errors, failed requests, visible text) carry sha256 and size and are redacted before storage; a step without its artifact is inconclusive. app13's click-test automation is wrapped, not rewritten, and recorded as an artifact-producing CheckSpec.
 
 ## Consequences
-- A browser result without artifacts cannot pass the gate.
-- Proven on Linux headless Chrome against the built dist; Windows deferred (EXCEPTION-001).
+- The in-app adapter has no real browser path until the helper contract is extended; the close wording says so.
+- Windows deferred (the user's own message of 2026-12-01 07:49:27).

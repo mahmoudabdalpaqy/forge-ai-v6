@@ -1,15 +1,14 @@
-# ADR-P6-05: security, dependency and secret checks are local and offline
-
-Status: DRAFT - proposed
+# ADR-P6-05: local offline checks, a scan entry point, two hit kinds, a fixture policy
+Status: DRAFT r1 - proposed (revised after the first design review)
 Phase: P6 (Quality Engine)
 Supersedes: none
 
 ## Context
-The app is local-only; advisory lookups need a network. P2 already has secret-shape patterns for redaction.
+redact.js exports only `redact`; its patterns are module-local. Discovery's secret rules are skip rules for indexing, so they name the files a scan most needs. Test fixtures are full of fake keys, so "a hit fails" would fail every project with tests.
 
 ## Decision
-Secret scan in detect mode using P2 patterns and discovery's secret-file rules: a hit fails the check and reports path and line only, never the value. Dependency hygiene offline: lockfile present and consistent, no unpinned git/http dependency, no wildcard version, optional comparison with a user-supplied local advisory file. Without an advisory source the report says so and makes no vulnerability claim. Static risk patterns are warnings.
+A new scan module exports detect-mode matching over the P2 patterns (redact behaviour unchanged) and returns path, line and rule, never the value. Hit kinds: SECRET-FILE (discovery's names/patterns/dirs/extensions) and CONTENT (a pattern match in a readable file). The scan has its own read path for files discovery skips, under the same containment and size cap, detecting only. Fixture policy: fixture/test/example paths and values on a project-declared recorded allowlist downgrade to warn findings with the reason shown; anything else fails. Dependency hygiene offline: lockfile consistency, no unpinned git/http dependency, no wildcard version, a user-supplied local advisory file only if present; otherwise "no advisory database available" and no vulnerability claim. Static risk patterns are findings. Values never reach logs, the pack or errors.
 
 ## Consequences
 - Nothing is called secure; the checks can fail a run.
-- No network is used by any check.
+- No network is used.
