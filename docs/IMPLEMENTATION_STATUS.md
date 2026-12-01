@@ -486,6 +486,21 @@ sentence that is not in the tree. Slices 10(a)-(d), each with its own gate and r
   guard covers what runs through the registry: a tool definition invoked directly (`Forge.tools.get(id).run(...)`) and anything
   a tool does with a global `fetch` rather than the fetch it is given are NOT covered by it. The facade calls the original run
   with `this` bound to the registry, which is what the registry's own `run` expects.
+## P7 slice 10(d) strings - Arabic and English, by choice (tag p7-slice10d-strings)
+- The user's answer (2026-12-01 18:14, +201131579463): "عربي وانجليزي حسب الاختيار". So every user-visible string in this slice
+  exists in both languages, and the user picks. Arabic is the default.
+- `packages/tool-runtime/strings.js`: `MESSAGES.ar` and `MESSAGES.en` over one flat key set (panel title and enabled count, tier,
+  risk, network and its hosts, "what was sent" with its counts and the three not-sent reasons, network attempts, the online
+  badge, the notice title and body); `readLang(store)` reads `forge.ui.lang` and returns the default for anything unrecognised or
+  a throwing store; `t(lang, key, params)` fills `{name}` values and THROWS on an unknown key, because a missing string is a bug
+  and a page that shows `panel.enabled` hides it; `keys()`; `direction(lang)` gives rtl/ltr. No DOM, no drawing.
+- Tests (`tests/tool-runtime/strings.test.js`, 6): the two languages hold exactly the same keys and none is empty (this is the
+  test that fails if a key exists in one language only); the Arabic is Arabic and the English carries none; no internal code,
+  file name, `undefined` or `null` reaches a person; values fill in, an unknown key throws, an unsupplied value stays visible;
+  the language comes from one key with Arabic for anything unrecognised; direction follows the language.
+- There was NO language mechanism to reuse: `index.html` is `lang="en"`, the shell's strings are English literals, and the only
+  per-element concession is `dir="auto"` on the prompt input. This module is the smallest thing that can carry both, and wiring
+  the panel to it is the next step.
 
 ### Slice 9c review close (verbatim from the reviewer, relayed by main; supersedes the r3-1 paragraph)
 

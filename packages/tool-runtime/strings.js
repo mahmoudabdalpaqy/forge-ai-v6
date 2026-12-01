@@ -1,0 +1,112 @@
+// P7 slice 10(d): the strings the tool panel, the badge and the notice use, in Arabic and English. The user's answer
+// (2026-12-01 18:14, +201131579463): "عربي وانجليزي حسب الاختيار" - Arabic and English, by choice - so every key exists in both,
+// Arabic is the default, and a key that exists in one language only fails the test.
+//
+// The shell has no language mechanism to reuse: index.html is lang="en" and its strings are English literals. This module is the
+// smallest thing that can carry both languages: a flat key table, a reader for the stored choice, and a formatter. It draws
+// nothing and touches no DOM.
+
+/** The languages, in the order a picker shows them. */
+export const LANGS = Object.freeze(['ar', 'en']);
+/** Arabic first: the app is Arabic-first and the user reads both. */
+export const DEFAULT_LANG = 'ar';
+/** The stored choice. Read the same way the model port reads its mode: one key, one place. */
+export const LANG_KEY = 'forge.ui.lang';
+
+/** Writing direction per language, for whatever draws the panel. */
+export const DIRECTION = Object.freeze({ ar: 'rtl', en: 'ltr' });
+
+/**
+ * Every user-visible string. Plain words in both languages: no internal codes, no jargon, nothing a person would have to be
+ * told how to read. `{name}` marks a value filled in at render time.
+ */
+export const MESSAGES = Object.freeze({
+  ar: Object.freeze({
+    'panel.title': 'الأدوات',
+    'panel.enabled': '{enabled} من {total} مفعّلة',
+    'panel.tier': 'النوع',
+    'panel.tier.builtin': 'مدمجة',
+    'panel.tier.imported': 'مضافة',
+    'panel.risk': 'الخطورة',
+    'panel.risk.read': 'قراءة',
+    'panel.risk.write': 'كتابة',
+    'panel.risk.run': 'تشغيل',
+    'panel.network': 'الشبكة',
+    'panel.network.hosts': 'تتصل بـ {hosts}',
+    'panel.network.none': 'بدون شبكة',
+    'panel.whatWasSent': 'ما أُرسل للنموذج',
+    'panel.sentCount': 'أُرسلت {count} أداة',
+    'panel.notSent.limit': 'لم تُرسل: العدد المسموح {max}',
+    'panel.notSent.budget': 'لم تُرسل: المساحة لا تكفي',
+    'panel.notSent.notRelevant': 'لم تُرسل: لا علاقة لها بالطلب',
+    'panel.attempts': 'محاولات الشبكة',
+    'panel.attempt.allowed': 'تم الاتصال',
+    'panel.attempt.denied': 'مرفوض',
+    'badge.online': 'الرد من {provider} أونلاين',
+    'notice.title': 'الرد ده جاي من برّه جهازك',
+    'notice.body': 'جهازك مش قادر يجاوب، فالرد ده جاي من {provider} أونلاين. اللي بيتبعت: كلامك، والسياق اللي الطلب محتاجه.',
+  }),
+  en: Object.freeze({
+    'panel.title': 'Tools',
+    'panel.enabled': '{enabled} of {total} enabled',
+    'panel.tier': 'Type',
+    'panel.tier.builtin': 'built in',
+    'panel.tier.imported': 'added',
+    'panel.risk': 'Risk',
+    'panel.risk.read': 'read',
+    'panel.risk.write': 'write',
+    'panel.risk.run': 'run',
+    'panel.network': 'Network',
+    'panel.network.hosts': 'reaches {hosts}',
+    'panel.network.none': 'no network',
+    'panel.whatWasSent': 'What was sent to the model',
+    'panel.sentCount': '{count} tools sent',
+    'panel.notSent.limit': 'Not sent: the limit is {max}',
+    'panel.notSent.budget': 'Not sent: no room left',
+    'panel.notSent.notRelevant': 'Not sent: not related to the request',
+    'panel.attempts': 'Network attempts',
+    'panel.attempt.allowed': 'connected',
+    'panel.attempt.denied': 'refused',
+    'badge.online': 'Answered online by {provider}',
+    'notice.title': 'This reply came from outside your machine',
+    'notice.body': 'Your machine could not answer, so this reply came from {provider} online. What was sent: your words, and the context the request needed.',
+  }),
+});
+
+/**
+ * The language the user picked, or the default. Anything unrecognised is the default, exactly like the model mode: a typo cannot
+ * silently produce a half-translated page.
+ * @param {any} store @returns {string}
+ */
+export function readLang(store) {
+  try {
+    const raw = store && typeof store.getItem === 'function' ? store.getItem(LANG_KEY) : null;
+    const value = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+    return LANGS.includes(value) ? value : DEFAULT_LANG;
+  } catch {
+    return DEFAULT_LANG;
+  }
+}
+
+/**
+ * One string, formatted. An unknown key is an ERROR rather than the key echoed to a person: a missing string is a bug, and a
+ * page that shows "panel.enabled" to the user hides it.
+ * @param {string} lang @param {string} key @param {Record<string, unknown>} [params] @returns {string}
+ */
+export function t(lang, key, params) {
+  const table = MESSAGES[LANGS.includes(lang) ? lang : DEFAULT_LANG];
+  const text = table[key];
+  if (typeof text !== 'string') throw new Error(`strings: ${JSON.stringify(key)} is not a key in ${LANGS.includes(lang) ? lang : DEFAULT_LANG}`);
+  if (!params) return text;
+  return text.replace(/\{(\w+)\}/g, (whole, name) => (Object.prototype.hasOwnProperty.call(params, name) ? String(params[name]) : whole));
+}
+
+/** Every key in both languages, sorted: what a panel builds its labels from. */
+export function keys() {
+  return Object.freeze(Object.keys(MESSAGES[DEFAULT_LANG]).sort());
+}
+
+/** The direction to draw a language in. */
+export function direction(lang) {
+  return DIRECTION[LANGS.includes(lang) ? lang : DEFAULT_LANG];
+}
