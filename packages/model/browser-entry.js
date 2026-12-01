@@ -8,4 +8,5 @@ export { STATES, CODES, ALL_CODES, stateOfCode, served, refused, unavailable, un
 export { explainCode, explainAttempt, EXPLANATIONS, COPY_CATEGORIES } from './explain.js';
 export { createFallback, classifyLocalResult, readMode, MODES, MODE_KEY, SECURITY_REFUSALS, LOCAL_STOPPED } from './fallback.js';
 export { createOnlineTransport, createOnlineDenyAll, classifyOnlineUrl, ONLINE_PROVIDER_HOSTS } from './online-transport.js';
-export { createGeminiAdapter, DEFAULT_ONLINE_MODEL, DEFAULT_ONLINE_BASE } from './online-adapters.js';
+export { createGeminiAdapter, DEFAULT_ONLINE_MODEL, DEFAULT_ONLINE_BASE, resolveOnlineProfile, planOnlineRequest, ONLINE_PROFILE_ID } from './online-adapters.js';
+export { buildFallbackNotice, badgeLabel, NOTICE_SENT, NOTICE_NOT_SENT, NOTICE_FREE_TIER } from './notice.js';

@@ -33,9 +33,15 @@ var ForgeV6Model = (() => {
     LOCAL_STOPPED: () => LOCAL_STOPPED,
     MODES: () => MODES,
     MODE_KEY: () => MODE_KEY,
+    NOTICE_FREE_TIER: () => NOTICE_FREE_TIER,
+    NOTICE_NOT_SENT: () => NOTICE_NOT_SENT,
+    NOTICE_SENT: () => NOTICE_SENT,
+    ONLINE_PROFILE_ID: () => ONLINE_PROFILE_ID,
     ONLINE_PROVIDER_HOSTS: () => ONLINE_PROVIDER_HOSTS,
     SECURITY_REFUSALS: () => SECURITY_REFUSALS,
     STATES: () => STATES,
+    badgeLabel: () => badgeLabel,
+    buildFallbackNotice: () => buildFallbackNotice,
     checkModelIdentity: () => checkModelIdentity,
     checkTruncation: () => checkTruncation,
     classifyLocalResult: () => classifyLocalResult,
@@ -53,9 +59,11 @@ var ForgeV6Model = (() => {
     explainCode: () => explainCode,
     isResult: () => isResult,
     planChatRequest: () => planChatRequest,
+    planOnlineRequest: () => planOnlineRequest,
     readMode: () => readMode,
     refused: () => refused,
     requireCapabilities: () => requireCapabilities,
+    resolveOnlineProfile: () => resolveOnlineProfile,
     resolveProfile: () => resolveProfile,
     served: () => served,
     stateOfCode: () => stateOfCode,
@@ -1244,6 +1252,35 @@ var ForgeV6Model = (() => {
         });
       }
     };
+  }
+
+  // packages/model/notice.js
+  var NOTICE_SENT = "What is sent: the whole conversation so far - including the contents and paths of any files this task has read - and this request.";
+  var NOTICE_NOT_SENT = "What is not sent: your API keys, your credentials, and anything outside this conversation.";
+  var NOTICE_FREE_TIER = "On the free tier, the provider may use what you send to improve its products.";
+  function badgeLabel(input) {
+    const i = input || {};
+    const provider = String(i.provider || "the online provider");
+    const model = i.model ? String(i.model) : "";
+    return model ? `answered online - ${provider}/${model}` : `answered online - ${provider}`;
+  }
+  function buildFallbackNotice(input) {
+    const i = input || {};
+    const provider = String(i.provider || "the online provider");
+    const model = i.model ? String(i.model) : "";
+    const destination = model ? `${provider}/${model}` : provider;
+    let title;
+    if (i.cause === "local-down") {
+      title = `The local model is still marked down${i.downSince ? ` (since ${i.downSince})` : ""}, so this reply comes from ${destination}.`;
+    } else if (i.cause === "online-only") {
+      title = `This reply comes from ${destination}, because the app is set to use the online model only.`;
+    } else {
+      const explained = i.cause ? explainCode(i.cause) : null;
+      const why = explained ? explained.text : "it is not usable for this request";
+      title = `The local model could not be used - ${why} - so this reply comes from ${destination}.`;
+    }
+    const lines = [title, NOTICE_SENT, NOTICE_NOT_SENT, NOTICE_FREE_TIER];
+    return { title, lines, text: lines.join("\n") };
   }
   return __toCommonJS(browser_entry_exports);
 })();
