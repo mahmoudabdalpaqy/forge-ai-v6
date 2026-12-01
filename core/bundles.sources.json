@@ -16,6 +16,14 @@
         "packages/contracts"
       ],
       "sha256": "561b2263c07feb1a454bd9ea8056146469184e2aea45e64e4938cb7bbd5ebb17"
+    },
+    "core/forge-v6-brains.bundle.js": {
+      "entry": "packages/brains/browser-entry.js",
+      "roots": [
+        "packages/brains",
+        "packages/contracts"
+      ],
+      "sha256": "7e3aca18746c6e3c5fc8cffa577dbcef758aa09a1bb7c8591a080997473ce26f"
     }
   }
 }

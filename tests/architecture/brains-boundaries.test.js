@@ -55,7 +55,8 @@ test('P4 slice 1: packages/brains imports only the pure packages and no ambient 
     const src = fs.readFileSync(path.join(DIR, file), 'utf8');
     const imports = [...src.matchAll(/from\s+'([^']+)'/g)].map((m) => m[1]);
     for (const spec of imports) {
-      assert.match(spec, /^(\.\/[^/]*\.js|\.\.\/(planning|contracts)\/)/, `${file} may only import its own files, packages/planning or packages/contracts, not ${spec}`);
+      // packages/planning-ui/sha256.js is allowed by name: one pure hash function, already used for P3's file hashes.
+      assert.match(spec, /^(\.\/[^/]*\.js|\.\.\/(planning|contracts)\/|\.\.\/planning-ui\/sha256\.js$)/, `${file} may only import its own files, packages/planning, packages/contracts or the shipped sha256, not ${spec}`);
     }
     assertPure(file, src);
   }
@@ -69,7 +70,8 @@ test('P4 slice 2: packages/collab imports only the pure packages and no ambient 
     const src = fs.readFileSync(path.join(dir, file), 'utf8');
     const imports = [...src.matchAll(/from\s+'([^']+)'/g)].map((m) => m[1]);
     for (const spec of imports) {
-      assert.match(spec, /^(\.\/[^/]*\.js|\.\.\/(planning|contracts)\/)/, `${file} may only import its own files, packages/planning or packages/contracts, not ${spec}`);
+      // packages/planning-ui/sha256.js is allowed by name: one pure hash function, already used for P3's file hashes.
+      assert.match(spec, /^(\.\/[^/]*\.js|\.\.\/(planning|contracts)\/|\.\.\/planning-ui\/sha256\.js$)/, `${file} may only import its own files, packages/planning, packages/contracts or the shipped sha256, not ${spec}`);
     }
     assertPure(file, src);
   }
