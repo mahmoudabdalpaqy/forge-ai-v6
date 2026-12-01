@@ -29,6 +29,20 @@ Supersedes: the user's own instruction of 2026-12-01 01:38:46 (`wamid.HBgMMjAxMT
 Two of his own instructions now conflict. The later one governs the fallback mode; the earlier one still governs
 `local-only` mode, which is unchanged.
 
+## Decided by delegation (2026-12-01 15:43)
+He answered the two open details, `wamid.HBgMMjAxMTMxNTc5NDYzFQIAEhggQUM1NjI4RDA0QzQ5MDgzMDYwQjc1NkZFODJCN0YzNzYA`, voice
+note read from the record: "ماشي يا صاحبي اللي انت شايفه صح انا تعبان والله مش قادر مش مفوق بس اللي انت شايفه صح." - whatever you
+see right, my friend; I am tired, I cannot focus, but whatever you see right. He delegated the choice of visibility and of
+provider, so these are decided rather than assumed:
+- Visibility: the full visible set - the first-in-session notice naming what leaves the machine, a badge on every online
+  answer, and the transcript marker at the switch point. Not a dial he has to tune.
+- Provider: his existing free path only (Gemini, the one V5 already uses). No new provider, no paid tier, no spend. With no
+  key configured, the fallback fails closed with a clear result instead of doing nothing.
+The limit of that delegation is recorded so it cannot drift: anything that SPENDS money, adds a provider or changes billing
+still needs his explicit approval. A tired "whatever you see right" covers which of the proposed shapes to pick; it does not
+cover a bill. He was tired when he said it, so the build keeps his remaining decisions at zero: no new settings he must
+choose, no prompt he must answer, unless money is involved.
+
 ## Decision
 1. A mode decides everything: `forge.model.mode` is `local-only`, `fallback-online` or `online-only`. `local-only` is
    today's behaviour exactly - no online transport constructed, no key read, no provider URL present in the process.

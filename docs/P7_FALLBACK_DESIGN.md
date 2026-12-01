@@ -1,8 +1,7 @@
 # P7 online fallback - design note
 
 Status: DRAFT for reviewer review. NOTHING HERE IS BUILT. Both messages are read from the observation record (15:35:31 and
-15:36:08, ids in ADR-P7-09). Still open with him: how visible the switch should be, and which provider it uses - the design
-assumes neither. Decision record: `docs/DECISIONS/ADR-P7-09-online-fallback-on-user-word.md`.
+15:36:08, ids in ADR-P7-09). Visibility and provider are decided by delegation (15:43, ADR-P7-09); money is not delegated. Decision record: `docs/DECISIONS/ADR-P7-09-online-fallback-on-user-word.md`.
 No code, no test, no bundle changed for this note.
 
 ## What he asked for, with sources
@@ -70,17 +69,20 @@ He did not ask for this; it is proposed because the switch changes where his wor
 - The transcript marker from section 2 doubles as the switch point.
 - Settings show the mode, the provider, and the time of the last online call.
 - The event `model:fallback` fires with the local cause and the destination, so anything else in the app can react.
-Main is asking him how visible he wants this; the design does not assume his answer, and the minimum (badge plus
-transcript marker) is what makes the behaviour honest even if he wants no dialog.
+Decided by delegation (ADR-P7-09, 15:43): the full set above is what ships - the notice, the badge and the transcript
+marker - because he delegated the choice with "whatever you see right". Not a dial he has to tune, and not silence.
 
 ## 5. Provider, key and cost
 - Only the existing free path he already uses in V5: his own provider configuration and his own key storage. No new key
   flow, no key in a URL, no key in a log, no key in chat - keys are entered in the app's settings, as today.
 - No spend: no paid tier is enabled by this design, no provider is added, and the design does not upgrade anything. If a
   provider needs billing that is not already configured, the fallback fails closed rather than spending.
-- No key configured, or no provider selected: fail closed with a clear result ("online fallback is on but no provider is
-  configured"), never a silent no-op. Which provider is used is his answer; main is asking him, and until then the design
-  leaves the slot empty and refuses cleanly.
+- Provider, decided by delegation (ADR-P7-09, 15:43): his existing free Gemini path only - the one V5 already uses. No
+  new provider, no paid tier, no spend.
+- No key configured, or the provider unset: fail closed with a clear result ("online fallback is on but no provider is
+  configured"), never a silent no-op.
+- The delegation covers these choices, not money: adding a provider or anything that spends still needs his explicit
+  approval before it is built.
 
 ## 6. When online fails too
 The result carries both attempts in order - the local trail first, then the online attempt with its own code - and the
@@ -91,7 +93,8 @@ Never a plain local failure, and never an empty answer.
 
 ## 7. What this does not claim
 - Not that prompts stay on his machine in `fallback-online` mode. They do not, by design, and every surface says so.
-- Not that the provider is trustworthy, cheap or available, nor that its answer is as good.
+- Not that the provider is trustworthy, cheap or available, nor that its answer is as good; it is his existing free path,
+  chosen by delegation rather than by him naming it.
 - Not that the task continues inside the model; it continues in the app's context.
 - Not that keys are handled better than V5 handles them today; this reuses V5's handling.
 - Not that the automatic path covers a capability gap, an over-budget prompt, an empty or cut answer: those are manual,

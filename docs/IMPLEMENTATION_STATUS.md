@@ -271,8 +271,9 @@ over without a restart, how the user is told, that `local-only` stays selectable
 proofs become mode-scoped.
 Nothing is built: no code, no test, no bundle changed. Provenance: both of his messages are read from the observation
 record (15:35:31 and 15:36:08, message ids in ADR-P7-09); the 15:36:08 one arrived first as a relay and was recorded as
-unverified until it was indexed and matched word for word. Still open with him: how visible the switch should be, and which
-provider it uses. The design also retires the unconditional claim "no cloud request on the V6 path": in `local-only` mode it
+unverified until it was indexed and matched word for word. Decided by delegation at 15:43 (his words and the wamid in ADR-P7-09): the full visible set ships (notice, badge,
+transcript marker) and the provider is his existing free path only, no spend, no key fails closed; anything that spends
+money or adds a provider still needs his explicit approval. The design also retires the unconditional claim "no cloud request on the V6 path": in `local-only` mode it
 stays exactly true and stays proven; in `fallback-online` mode prompts can leave the machine, by his choice, and every
 online answer is marked.
 
