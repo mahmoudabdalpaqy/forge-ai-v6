@@ -1,19 +1,21 @@
-# ADR-P5-06: the OS sandbox adapter choice is deferred to real Windows testing
+# ADR-P5-06: define the sandbox adapter interface now; CHOOSING an adapter is deferred to Windows testing
 
-Status: DRAFT - proposed (builder's call, grounded in the spec's own ordering and EXCEPTION-001).
+Status: DRAFT - proposed, revised after design review round 1 (builder's call, grounded in the spec's own ordering and
+EXCEPTION-001).
 
 ## Context
 The spec's first P5 bullet is to choose and document an OS sandbox adapter AFTER real Windows testing. The user
-deferred all Windows validation to the end (EXCEPTION-001, his own message of 2026-12-01 07:49:27), so the input that
-choice depends on does not exist yet.
+deferred all Windows validation to the end (EXCEPTION-001, his own message of 2026-12-01 07:49:27). The design review
+added: the deferral covers the Windows run only - no other spec bullet is dropped - and the interface work is due now.
 
 ## Decision
-No OS sandbox adapter is chosen in this phase. The in-browser capability model (ADR-P5-04) is designed now; the
-Windows-dependent adapter choice is recorded as DEFERRED, and any claim that depends on it is marked unproven until the
-Windows run happens. Designing against an unproven adapter is refused, because a chosen-on-paper sandbox would be a
-load-bearing guess.
+The sandbox adapter INTERFACE and its capability contract are defined in this phase, with a stub implementation that
+reports "no OS sandbox available" so the capability probe (ADR-P5-04) and the read/plan-only gate can be built and
+tested against a real contract. CHOOSING the actual adapter is deferred to real Windows testing: a chosen-on-paper
+sandbox would be a load-bearing guess, and no claim that depends on a real adapter is made until then.
 
 ## Consequences
-- P5 can deliver everything that does not depend on the OS adapter.
-- The phase cannot claim the spec's full exit line ("isolation proven in practice") on Windows until EXCEPTION-001 is
-  lifted; the close wording must say exactly that.
+- Every P5 consumer codes against the interface and is testable against the stub today.
+- The Windows run later picks the adapter without re-opening this phase's contracts.
+- P5's close wording (docs/P5_DESIGN.md) stays short of "isolation proven" until the real adapter is chosen and the
+  helper is verified on the user's device.

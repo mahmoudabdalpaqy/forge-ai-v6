@@ -8,10 +8,12 @@ browser page there is no process or filesystem isolation to claim, so honesty re
 exists rather than a setting that pretends.
 
 ## Decision
-A capability probe reports what the runtime can isolate (in-browser: advisory path confinement at the app layer; the
-paired helper as the only real boundary; nothing else). The broker checks that report for `risk: 'run'` and destructive
-writes: when the required isolation is absent, those executions are refused while read and plan paths stay open. The
-report is live state, re-checked, not a cached claim.
+A capability probe reports what the runtime can isolate, through the sandbox adapter interface (ADR-P5-06) whose stub
+honestly reports "no OS sandbox". In-browser: advisory path confinement at the app layer; the paired helper as the only
+real boundary - ASSUMED here, verified on the user's device; "paired" means a live health/info answer, not a stored
+token. The broker checks that report for `risk: 'run'` and destructive writes (defined in docs/P5_DESIGN.md): when the
+required boundary is absent, those executions are refused while read and plan paths stay open. The report is live
+state, re-checked, not a cached claim. The word "isolation" is not claimed for this phase.
 
 ## Consequences
 - "No unsafe autonomous execution" becomes a gate with a test, not a sentence in a doc.

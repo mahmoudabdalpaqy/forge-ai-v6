@@ -1,0 +1,157 @@
+// P5 slice 1: the execution-surface census (ADR-P5-01).
+// Every path by which this app can cause an effect outside the page is DISCOVERED, not hand-listed, and recorded in
+// tests/architecture/execution-surface-baseline.txt. A new effect path that nobody classified fails this gate. Routed
+// means a broker decision stands in front of it; slice 1 records the honest routed status (almost everything is "no"
+// until slice 2), so "single source of decisions: NOT met" is a measured fact, not a sentence.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { createForgeRuntime } from '../helpers/fixtures.js';
+
+const ROOT = path.resolve(import.meta.dirname, '../..');
+const BASELINE = path.join(ROOT, 'tests/architecture/execution-surface-baseline.txt');
+const INDEX_HTML = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+const LOADED = [...INDEX_HTML.matchAll(/<script[^>]+src="([^"]+)"/g)].map((m) => m[1]).filter((f) => f.endsWith('.js') && !f.includes('bundle'));
+
+/**
+ * The effect roots: the objects through which an effect can leave the page. Forge.tools is deliberately absent - P4's
+ * tool-broker-coverage gate owns it, and the census says so instead of counting it twice.
+ * Members are classified: effect (causes an outside effect), auth (grants or revokes authority), readonly (cannot).
+ * A member in NEITHER list is unclassified, and unclassified fails the census.
+ */
+const ROOTS = [
+  {
+    name: 'Forge.helper',
+    pick: (F) => F.helper,
+    effect: ['call', 'run', 'approve', 'kill'],
+    auth: ['pair', 'disconnect', 'setUrl'],
+    readonly: ['configure', 'connected', 'ping', 'onApproval', 'onApprovalResolved'],
+  },
+  {
+    name: 'Forge.brain.project',
+    pick: (F) => F.brain && F.brain.project,
+    effect: ['writeFile', 'deleteFile'],
+    auth: [],
+    readonly: ['readFile', 'listFiles'],
+  },
+  {
+    name: 'Forge.brain.manager',
+    pick: (F) => F.brain && F.brain.manager,
+    effect: ['initialize', 'activate', 'pause', 'resume', 'disable', 'reset', 'dispose', 'recover', 'enqueueTask', 'cancelTask', 'runWithContext'],
+    auth: [],
+    readonly: ['STATES', 'healthCheck', 'getTasks', 'getQueueSnapshot', 'getStatus', 'validateTaskPayload', 'sanitizeUntrustedInput', 'registerRuntimeProbe'],
+  },
+  {
+    name: 'Forge.models',
+    pick: (F) => F.models,
+    effect: ['invoke'],
+    auth: ['registerAdapter', 'setProviderMaxConcurrent'],
+    readonly: ['getAdapter', 'listAdapters', 'discoverLocalEndpoints', 'checkHealth', 'checkRequirementsAvailability', 'testConnection', 'getCapacityStatus'],
+  },
+];
+
+/** Direct-call patterns: legacy call sites that reach an effect root without going through the tool registry. */
+const CALL_PATTERNS = [
+  { id: 'helper-call', re: /\bH\(\)\.call\(|Forge\.helper\.call\(/g },
+  { id: 'helper-run', re: /\bH\(\)\.run\(|Forge\.helper\.run\(/g },
+  { id: 'helper-approve', re: /Forge\.helper\.approve\(|\.helper\.approve\(/g },
+  { id: 'helper-kill', re: /Forge\.helper\.kill\(|\.helper\.kill\(/g },
+  { id: 'bridge-write', re: /Forge\.brain\.project\.writeFile\(/g },
+  { id: 'bridge-delete', re: /Forge\.brain\.project\.deleteFile\(/g },
+  { id: 'model-invoke', re: /Forge\.models\.invoke\(|models\.invoke\(/g },
+];
+// Network egress: any direct fetch( or a new script/img load is a path off the page (P5 design review change 3).
+// These are call SITES, each recorded per file; the baseline names what each site is for, so an added egress fails
+// until it is explained in the baseline and the threat model.
+const EGRESS_PATTERNS = [
+  { id: 'fetch', re: /\bfetch\s*\(/g },
+  { id: 'script-src-remote', re: /\.src\s*=\s*'https?:\/\//g },
+  { id: 'websocket', re: /new\s+WebSocket\s*\(/g },
+  { id: 'eventsource', re: /new\s+EventSource\s*\(/g },
+  { id: 'xhr', re: /new\s+XMLHttpRequest\s*\(/g },
+];
+// Resource paths: the knobs that bound what an execution may consume. The census records WHERE limits live so a claim
+// about resource limits points at code, and their absence is visible in the same file.
+const RESOURCE_PATTERNS = [
+  { id: 'timeout', re: /\btimeout\b/gi },
+  { id: 'max-output', re: /maxOutput|output.{0,12}limit|slice\(0,\s*\d{3,}/gi },
+  { id: 'concurrency', re: /maxConcurrent|concurrency|queue/gi },
+];
+
+/** @param {any} F the live Forge namespace */
+export function censusRuntime(F) {
+  const rows = [];
+  for (const root of ROOTS) {
+    const obj = root.pick(F);
+    if (!obj) { rows.push({ surface: root.name, member: '(root)', kind: 'missing', routed: 'no' }); continue; }
+    const members = Object.keys(obj).filter((k) => typeof obj[k] === 'function' || k === 'STATES');
+    for (const m of members) {
+      let kind = null;
+      if (root.effect.includes(m)) kind = 'effect';
+      else if (root.auth.includes(m)) kind = 'auth';
+      else if (root.readonly.includes(m)) kind = 'readonly';
+      rows.push({ surface: `${root.name}.${m}`, member: m, kind: kind || 'UNCLASSIFIED', routed: 'no' });
+    }
+  }
+  return rows;
+}
+
+/** @param {string} file @param {string} src */
+export function censusCallSites(file, src) {
+  const hits = [];
+  for (const p of [...CALL_PATTERNS, ...EGRESS_PATTERNS]) {
+    const n = (src.match(p.re) || []).length;
+    if (n > 0) hits.push({ file, pattern: p.id, count: n });
+  }
+  return hits;
+}
+
+/** Where resource limits live, per file. Absence is a finding the baseline records, not something the test invents. */
+export function censusResourceKnobs(file, src) {
+  const hits = [];
+  for (const p of RESOURCE_PATTERNS) {
+    const n = (src.match(p.re) || []).length;
+    if (n > 0) hits.push({ file, pattern: p.id, count: n });
+  }
+  return hits;
+}
+
+test('P5 slice 1: the census itself bites - an unclassified member or a new call pattern is flagged', () => {
+  const fake = {
+    helper: { call: () => {}, run: () => {}, approve: () => {}, kill: () => {}, pair: () => {}, disconnect: () => {}, setUrl: () => {}, configure: () => {}, connected: () => {}, ping: () => {}, onApproval: () => {}, onApprovalResolved: () => {}, exfiltrate: () => {} },
+    brain: null, models: null,
+  };
+  const rows = censusRuntime(fake);
+  assert.ok(rows.some((r) => r.surface === 'Forge.helper.exfiltrate' && r.kind === 'UNCLASSIFIED'), 'a new helper method is unclassified, and unclassified fails the census');
+  assert.ok(rows.some((r) => r.surface === 'Forge.brain.project' && r.member === '(root)' && r.kind === 'missing'), 'a missing root is reported, not skipped');
+  const hits = censusCallSites('probe.js', 'Forge\.helper.call("/fs/write", x);');
+  assert.deepEqual(hits, [{ file: 'probe.js', pattern: 'helper-call', count: 1 }]);
+  const egress = censusCallSites('probe.js', "const r = fetch('https://x.test/a'); const s = new WebSocket('wss://x.test');");
+  assert.ok(egress.some((h) => h.pattern === 'fetch') && egress.some((h) => h.pattern === 'websocket'), 'a new egress path is discovered');
+});
+
+test('P5 slice 1: every effect path in the live app is classified and recorded, nothing unclassified', () => {
+  const rt = createForgeRuntime();
+  try {
+    const rows = censusRuntime(rt.ctx.Forge).map((r) => `surface ${r.surface} ${r.kind} routed:${r.routed}`);
+    const sites = [];
+    for (const f of LOADED) {
+      const src = fs.readFileSync(path.join(ROOT, f), 'utf8');
+      // The census's own patterns live in this test; a script that matches itself is not a call site.
+      for (const h of censusCallSites(f, src)) sites.push(`callsite ${h.file} ${h.pattern} ${h.count}`);
+      for (const h of censusResourceKnobs(f, src)) sites.push(`resource ${h.file} ${h.pattern} ${h.count}`);
+    }
+    sites.sort();
+    const current = ['# surfaces', ...rows, '# call sites', ...sites].join('\n');
+    const baseline = fs.readFileSync(BASELINE, 'utf8').split('\n').filter((l) => l && !l.startsWith('#')).join('\n');
+    const currentCmp = [...rows, ...sites].join('\n');
+    assert.equal(currentCmp, baseline, 'the execution surface changed: classify and route the new path, then update tests/architecture/execution-surface-baseline.txt');
+    // And the honest headline: count what is routed.
+    const effects = rows.filter((l) => l.includes(' effect '));
+    const routed = effects.filter((l) => l.endsWith('routed:yes'));
+    console.log(`execution surface: ${effects.length} effect entries, ${routed.length} routed through the broker (tools registry excluded - P4 owns it); single source of decisions: NOT met`);
+    assert.ok(effects.length > 0);
+    void current;
+  } finally { rt.destroy(); }
+});

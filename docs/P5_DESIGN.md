@@ -44,48 +44,68 @@ Deliverable in the spec's words: isolation that is proven in practice; no unsafe
   user's own message of 2026-12-01 07:49:27 (EXCEPTION-001), so the OS-adapter choice is recorded as DEFERRED and the
   in-browser capability model is designed now, with the Windows-dependent parts marked as unproven until then.
 
-## The design, as slices (each with its own gate, in order)
+## Definitions the rest of P5 uses (added after design review change 2)
+- "Autonomous" execution: an execution whose initiator is NOT a user's own click in this session. The initiator is
+  CALLER-ASSERTED today (`fromContent` and similar flags) and page code can forge it, so every P5 decision treats the
+  initiator as untrusted input, not as a fact. The read/plan-only gate therefore keys on what an execution DOES
+  (risk:'run', destructive write), not on who claims to have asked.
+- "Destructive write": a file.create / file.delete / file.write over existing content, project.overwrite, or
+  external.publish - the same set the V5 permission guard already calls sensitive-destructive, so one definition serves both.
+- "Paired helper": a helper that answers a LIVE health/info call right now. A token sitting in localStorage is not
+  pairing. "The helper is the only real boundary" is ASSUMED in this repo and verified on the user's device.
 
-### Slice 1 - the execution surface, enumerated (ADR-P5-01, ADR-P5-02)
-A runtime census of every path that can cause an effect outside the page: the tool registry (already done in P4), the
-helper client (`call`, `run`, `approve`, `kill`), the brain workspace bridge (`writeFile`/`deleteFile` and their
-siblings), the model gateway, and the legacy call sites in app*.js that touch any of these. The census is a test that
-fails when a new effect path appears (same pattern as P4's index.html discovery), plus a written map in
-docs/THREAT_MODEL.md. Until the census exists, nothing else in P5 can claim "single source of decisions".
+## The design, as slices (revised after design review round 1; each with its own gate, in order)
+
+### Slice 1 - the execution surface census AND the threat model (ADR-P5-01, ADR-P5-05)
+The threat model comes first and the census, gates and tests derive from it (review change 4). The census discovers,
+at runtime and from the loaded scripts, every path that can cause an effect outside the page: the tool registry (P4
+owns it), the helper client, the workspace bridge, the model gateway, the legacy call sites, AND the network egress
+paths (model providers in app.js, PyPI/npm checks in app2.js, the app15.js fetch wrapper) and the resource paths
+(timeouts, output caps, concurrency knobs), each recorded per file in the census baseline. docs/THREAT_MODEL.md carries
+the threats; each threat names its test or the slice that adds it; each "cannot defend" row is a doc line.
 
 ### Slice 2 - the broker as the single decision source (ADR-P5-02)
-Route every censused entry point through the broker: the helper client asks for a decision before `call`/`run`
-(fail closed when the flag is on); the workspace bridge already asks the guard and gets a behavioural probe instead of
-the current source tripwire where feasible; legacy call sites go through the wrapped registry. The kill-switch story
-stays: flag off = V5 behaviour. The tripwire limit is restated wherever the claim is made.
+Route every censused entry point through the broker's decision, fail closed when the flag is on, flag OFF by default,
+V5 unchanged. The tripwire limit is restated wherever the claim is made.
 
-### Slice 3 - one-time, scope-bound helper tokens (ADR-P5-03)
-The app side of the helper flow gains execution tokens: a decision that grants one execution, bound to a scope
-(program + args hash + path scope + expiry + single use). The helper protocol itself is outside this repo (it is the
-user's desktop component), so this slice is the app-side contract plus a documented helper-side requirement, tested
-against a stubbed helper that honours and rejects tokens. What the real helper does is verified on the user's device,
-not claimed here.
+### Slice 3 - helper trust: tokens, origin pinning, live pairing, emergency stop (ADR-P5-03)
+- Execution tokens are ISSUED BY THE HELPER after a human approves in a channel the page cannot drive (helper UI / OS
+  prompt); the page presents, it never grants. Page-callable `Forge.helper.approve()/kill()` with the same bearer token
+  is a threat-model row (T2), and the only claim made is that OUTSIDE replay of a spent token authorises nothing.
+- Origin pinning: the helper URL and token are pinned to the paired origin; a setUrl to another host refuses to send
+  the token, and the token gets a client-side expiry (T3).
+- "Paired" means a live health/info answer, not `!!token` (T-review change 5).
+- Emergency stop: refuse all risk:'run' and write calls and kill every running id; a FAILED kill surfaces loudly -
+  helper.run must not swallow a kill error and report "cancelled". A failing kill is a named test. Page unload does not
+  cancel a running command; stated as a limit.
+App-side contract + stub-tested token protocol only; what the real helper does is verified on the user's device.
 
-### Slice 4 - isolation capability report and the read/plan-only mode (ADR-P5-04)
-A capability probe that says what this runtime can isolate (in-browser: no process or filesystem isolation exists; path
-confinement is advisory at the app layer; the helper is the only real boundary, and only when paired). Autonomous
-execution is refused when the report says the required isolation is absent: planning and reading stay available. This is
-the spec's "disable autonomous execution if sandbox unavailable", implemented as a gate the broker checks for
-risk:'run' and destructive writes.
+### Slice 4 - capability probe, read/plan-only, egress and resource policy (ADR-P5-04)
+A live capability probe reports what this runtime can isolate; risk:'run' and destructive writes fail closed when the
+required boundary is absent (helper unpaired by the live check), while read and plan paths stay open. A network egress
+policy (which hosts, with keys or without) and a resource policy (timeouts, output caps, concurrency) unify the per-call-site
+knobs the census found. Because these two were missing from the first draft, this phase is NEVER called "isolation"
+until their tests exist - and the close wording below still does not use the word (review change 3).
 
-### Slice 5 - threat model and the escape suite (ADR-P5-05, ADR-P5-06)
-docs/THREAT_MODEL.md: assets, actors, entry points, trust boundaries, and the explicit "cannot defend against" list
-(code already running in the page with the user's full privileges). Tests: escape attempts (path traversal past the
-scoped path, token reuse, expired token, mismatched scope, approval race: double-approve, approve-after-expiry,
-approve-wrong-id, process cancellation: kill stops the stub run), each a named test. The suite proves the app-side
-contract; it does not prove the desktop helper itself.
+### Slice 5 - the escape suite (ADR-P5-05)
+One named test per threat-model row that has a code defence: path traversal past a scoped path, token reuse / expiry /
+scope mismatch, double-approve, approve-after-expiry, approve-wrong-id, a failing kill, a setUrl token-leak attempt.
+The suite proves the app-side contract; it does not claim to prove the desktop helper.
+
+## Close wording for P5 (fixed by the design review, change 9)
+P5 closes, at most, as: "the app-side execution contract, with a stub-tested helper token protocol, a brokered
+execution surface and a named-test escape suite". It does NOT close as "Secure Runtime done", "isolation proven" or
+"approvals bound" - those need the real helper verified on the user's device and Windows tested. `terminal.execute`
+stays denied until the OS gate is attached.
 
 ## What this phase will still NOT claim
 - No real OS sandbox on Windows: deferred with EXCEPTION-001; the OS-adapter ADR records the decision as pending real
-  Windows testing, per the spec's own ordering.
+  Windows testing, per the spec's own ordering. The deferral covers the Windows run only; no other spec bullet is dropped.
 - No defence against in-page code: the broker remains a tripwire; the threat model says so as a boundary, not a caveat.
 - No helper-side proof: the helper is the user's desktop component; this repo proves the app honours the contract and
   ships the contract text for the helper.
+- The word "isolation" is not claimed for this phase (egress and resource policy were added only after review; the
+  Windows adapter is unchosen).
 
 ## Product-scope decisions to record as ADRs (builder's calls, labelled as such)
 - ADR-P5-01: the execution surface is enumerated by a runtime census test, not a hand-written list.
