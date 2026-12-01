@@ -201,6 +201,10 @@ input.u,select.u,textarea.u{margin-left:0;background:var(--p2)}
 #forge-tools-panel h3{margin:0;font-size:13px;font-weight:600;color:var(--m)}
 #forge-tools-panel section p{margin:0;font-size:12.5px}
 #forge-tools-panel section li{padding:5px 9px;background:var(--p2);border-inline-start-width:0;font-size:12px}
+/* The restore buttons wrap at 380px. Without a rule they are inline-blocks whose wrapped line has no vertical gap, so the
+   third button's top edge cuts across the two above it (the reviewer saw it in the plain row shot). A flex row with a real gap
+   makes the wrap deterministic in both directions; flex-start is the start edge, which is the right one in Arabic. */
+#forge-tools-panel .snap-actions{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-start}
 
 /* Narrow screens: nine tabs do not fit across 380px, and V5's eight already collided there (flex:1 shrinks the boxes until the
    labels overlap). Below 800px the tab row keeps each label at its own width and scrolls if it must, so every tab stays
