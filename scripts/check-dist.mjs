@@ -26,7 +26,10 @@ for (const r of refs) {
     runtimeRefs.add(mm[1].replace(/^\.\//, '').replace(/^\//, ''));
 }
 const missingRuntime = [...runtimeRefs].filter(r => !existsSync(path.join(dist, r)));
-console.log(`dist check: ${refs.size} html refs (${refs.size - missing.length} present, ${missing.length} missing); ${runtimeRefs.size} runtime local deps (${missingRuntime.length} missing)`);
+const KNOWN_EXCLUDED = ['vendor/monaco/vs/loader.js'];
+const excludedPresent = KNOWN_EXCLUDED.filter(k => existsSync(path.join(dist, k)));
+console.log(`dist check: ${refs.size} html refs (${refs.size - missing.length} present, ${missing.length} missing); ${runtimeRefs.size} collected runtime local deps (${missingRuntime.length} missing)`);
+console.log(`dist check: known-excluded optional components: ${KNOWN_EXCLUDED.join(', ') || 'none'} (${excludedPresent.length ? 'present' : 'absent by design - Monaco editor falls back to textarea'})`);
 if (missing.length) { console.error('MISSING from dist:'); missing.slice(0, 10).forEach(f => console.error('  ' + f)); }
 if (missingRuntime.length) { console.error('MISSING runtime local deps from dist:'); missingRuntime.slice(0, 10).forEach(f => console.error('  ' + f)); }
 if (missing.length || missingRuntime.length) { console.error('dist check FAIL'); process.exit(1); }
