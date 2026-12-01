@@ -161,5 +161,88 @@ test('profiles: a different model than the one requested is refused as E_MODEL_M
   assert.equal(other.servedModelId, 'llama3:8b');
   assert.equal(isResult(other), true);
   assert.match(other.reason, /asked for qwen2\.5, llama3:8b answered/);
-  assert.throws(() => checkModelIdentity({ requestedModelId: 'x' }), /served model id is required/);
+  const nameless = checkModelIdentity({ requestedModelId: 'qwen2.5' });
+  assert.equal(nameless.state, 'unverified', 'a daemon that answers without a model id cannot be called verified');
+  assert.equal(nameless.code, 'E_NO_MODEL_ID');
+  assert.equal(isResult(nameless), true);
+  assert.equal(checkModelIdentity({ requestedModelId: 'qwen2.5', servedModelId: '   ' }).code, 'E_NO_MODEL_ID');
+  assert.throws(() => checkModelIdentity({}), /requested model id is required/);
+});
+
+test('profiles: a usage count is a real number or it is nothing - null, empty, false and an array are never zero', () => {
+  for (const value of [null, '', false, [], {}, '12', undefined]) {
+    assert.equal(promptTokensFromUsage({ prompt_tokens: value }), null, `${JSON.stringify(value)} is not a count`);
+  }
+  assert.equal(promptTokensFromUsage({ prompt_tokens: 0 }), 0, 'a reported zero IS a count');
+  assert.equal(promptTokensFromUsage({ prompt_eval_count: 0 }), 0);
+  assert.equal(promptTokensFromUsage({ prompt_tokens: 512 }), 512);
+  // A daemon that says nothing must not be read as "processed 0 tokens": that would tell the user their prompt was cut.
+  const silent = checkTruncation({ estimate: 100, usage: { prompt_tokens: null }, required: true });
+  assert.equal(silent.state, 'unverified');
+  assert.equal(silent.code, 'E_NO_USAGE');
+  assert.equal(checkTruncation({ estimate: 100, usage: { prompt_tokens: null } }).checked, false);
+  // A real zero means everything was cut.
+  const zero = checkTruncation({ estimate: 100, usage: { prompt_tokens: 0 } });
+  assert.equal(zero.state, 'unverified');
+  assert.equal(zero.code, 'E_TRUNCATED');
+  assert.equal(zero.reported, 0);
+});
+
+test('profiles: a prompt that filled the context window is E_TRUNCATED even when the estimate said it fitted', () => {
+  // 5000 emoji estimate to 2280 tokens (the 2.2 band), the plan admits it under a 3072 budget, and the daemon cuts at
+  // its own 4096 window: the estimate-based shortfall is negative, so only the window can catch it.
+  const emojiPrompt = '😀'.repeat(5000);
+  assert.equal(estimateTokens(emojiPrompt), 2280, 'the astral band under-counts emoji, which is why the window check exists');
+  const profile = resolveProfile({ modelId: 'qwen2.5', capabilities: { contextWindow: { value: 4096, source: 'declared' } } });
+  assert.equal(planChatRequest({ profile, adapter: 'ollama', messages: [{ role: 'user', content: emojiPrompt }] }).ok, true);
+  const cut = checkTruncation({ estimate: 2280, usage: { prompt_tokens: 4096 }, contextWindow: profile.contextWindow.value });
+  assert.equal(cut.state, 'unverified');
+  assert.equal(cut.code, 'E_TRUNCATED');
+  assert.equal(cut.contextWindow, 4096);
+  assert.match(cut.reason, /filled the window/);
+  assert.equal(cut.checked, undefined, 'a filled window is never reported as checked-and-clean');
+  // One token below the window with the same estimate is the ordinary case: no cut can be inferred from the window.
+  const below = checkTruncation({ estimate: 2280, usage: { prompt_tokens: 4095 }, contextWindow: 4096 });
+  assert.equal(below.ok, true);
+  assert.equal(below.checked, true);
+  // Without a window the old behaviour stands: an over-count is never truncation.
+  assert.equal(checkTruncation({ estimate: 2280, usage: { prompt_tokens: 4096 } }).ok, true);
+  assert.equal(checkTruncation({ estimate: 2280, usage: { prompt_tokens: 4096 }, contextWindow: 'x' }).ok, true);
+});
+
+test('profiles: planChatRequest needs numeric values on the profile, not truthy ones', () => {
+  const messages = [{ role: 'user', content: 'hello' }];
+  const handBuilt = { modelId: 'm', contextWindow: 4096, maxOutput: 1024 };
+  assert.throws(() => planChatRequest({ profile: handBuilt, adapter: 'ollama', messages }), /resolved profile is required/);
+  assert.throws(() => planChatRequest({ profile: { modelId: 'm', contextWindow: { value: 0 }, maxOutput: { value: 1024 } }, adapter: 'ollama', messages }), /positive numeric value/);
+  assert.throws(() => planChatRequest({ profile: { modelId: 'm', contextWindow: { value: '4096' }, maxOutput: { value: 1024 } }, adapter: 'ollama', messages }), /positive numeric value/);
+  assert.throws(() => planChatRequest({ profile: { contextWindow: { value: 4096 }, maxOutput: { value: 1024 } }, adapter: 'ollama', messages }), /resolved profile is required/);
+  // A real resolved profile still sends both numbers explicitly.
+  const profile = resolveProfile({ modelId: 'm', measured: { contextWindow: 4096, maxOutput: 512 } });
+  const planned = planChatRequest({ profile, adapter: 'ollama', messages });
+  assert.equal(planned.body.options.num_ctx, 4096);
+  assert.equal(planned.body.max_tokens, 512);
+});
+
+test('profiles: the estimate bands are pinned per script, astral symbols included', () => {
+  assert.equal(CHARS_PER_TOKEN.other, 2.2, 'the third band is a pinned number, not a preference');
+  assert.equal(estimateTokens('م'.repeat(22)), REQUEST_OVERHEAD_TOKENS + MESSAGE_OVERHEAD_TOKENS + 10, '22 non-ASCII, non-CJK characters at 2.2 each');
+  // 18 characters, because at 9 the CJK band and the other band round to the same number and the pin would be blind.
+  assert.equal(estimateTokens('한'.repeat(18)), estimateTokens('漢'.repeat(18)), 'Hangul is in the CJK band, with Han');
+  assert.equal(estimateTokens('한'.repeat(18)), REQUEST_OVERHEAD_TOKENS + MESSAGE_OVERHEAD_TOKENS + 10);
+  assert.ok(estimateTokens('한'.repeat(18)) > estimateTokens('م'.repeat(18)), 'denser than the other band: fewer characters per token means more tokens');
+  assert.equal(estimateTokens('😀'.repeat(5)), REQUEST_OVERHEAD_TOKENS + MESSAGE_OVERHEAD_TOKENS + 3, 'astral symbols fall in the other band - a known under-count the window check catches');
+});
+
+test('profiles: a capability flag is declared only for a declared boolean', () => {
+  const yes = resolveProfile({ modelId: 'm', capabilities: { tools: { value: 'yes', source: 'declared' }, streaming: { value: 1, source: 'declared' } } });
+  assert.equal(yes.tools.value, false, 'a non-boolean declaration is not a declaration');
+  assert.equal(yes.tools.source, 'default');
+  assert.equal(yes.streaming.value, false);
+  assert.equal(yes.streaming.source, 'default');
+  const real = resolveProfile({ modelId: 'm', capabilities: { tools: { value: true, source: 'declared' }, streaming: { value: false, source: 'declared' } } });
+  assert.equal(real.tools.value, true);
+  assert.equal(real.tools.source, 'declared');
+  assert.equal(real.streaming.value, false);
+  assert.equal(real.streaming.source, 'declared', 'a declared false is still a declaration');
 });
