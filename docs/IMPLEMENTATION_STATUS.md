@@ -467,8 +467,16 @@ sentence that is not in the tree. Slices 10(a)-(d), each with its own gate and r
   does not need a reinstall - the flag and the mode are still read at install, and a change takes a refresh, the same rule the
   model port follows with a reload. Tests: 8 in wiring.test.js, including a direct call denied in local-only with zero fetches,
   the original run restored on uninstall, and refresh turning a denial into an allowed call with exactly one fetch.
+- 10(d) part 2 r1 (reviewer's finding): a tool whose own code calls `Forge.tools.run` no longer deadlocks. The guard counts its
+  depth around the ORIGINAL run; a call made at depth > 0 runs INLINE through the guard instead of queueing behind itself, while
+  top-level calls still take the chain and stay serialised. A second line of defence: one run may hold the chain at most
+  `timeoutMs` (default 120s), after which the caller gets E_TOOL_TIMEOUT and the chain moves on, so a future hang is an error and
+  not a frozen page. `refresh()` shares ONE attempt trail with the rebuilt guard, so the panel's history survives a refresh.
 - NOT proved: nothing in the shipped page calls `installToolRuntime` yet, so the flag is on for nobody; the UI half (tier, risk,
-  egress, enabled count, "what was sent") is not written, because its strings wait on the user's Arabic/English decision.
+  egress, enabled count, "what was sent") is not written, because its strings wait on the user's Arabic/English decision. The
+  guard covers what runs through the registry: a tool definition invoked directly (`Forge.tools.get(id).run(...)`) and anything
+  a tool does with a global `fetch` rather than the fetch it is given are NOT covered by it. The facade calls the original run
+  with `this` bound to the registry, which is what the registry's own `run` expects.
 
 ### Slice 9c review close (verbatim from the reviewer, relayed by main; supersedes the r3-1 paragraph)
 

@@ -29,7 +29,7 @@ const M = [
   ['an unrecognised mode opens the network at the guarded run', GR, "const mode = NETWORK_MODES.includes(i.mode) ? i.mode : 'local-only';", "const mode = i.mode || 'local-only';"],
   ['the previous registry fetch is not restored', GR, "      if (configured) tools.configure({ fetch: previous });", "      /* left installed */"],
   ['a swallowed refusal counts as success', GR, "if (deniedHere() && !(result && result.ok === false)) {", 'if (false) {'],
-  ['guarded runs are no longer serialised', GR, "return serial(() => runOnce(id, args, ctx));", "return runOnce(id, args, ctx);"],
+  ['guarded runs are no longer serialised', GR, "      return serial(() => runOnce(id, args, ctx)).then((outcome) => {", "      return Promise.resolve(runOnce(id, args, ctx)).then((outcome) => {"],
   ['a redirect off the record is handed to the tool', EG, "if (landed && landed !== host && !hosts.includes(landed)) {", 'if (false) {'],
   ['a registry without configure() is accepted', GR, "if (typeof tools.configure !== 'function') throw new Error('guarded tools: the registry must expose configure()", "if (false) throw new Error('guarded tools: the registry must expose configure()"],
 ];

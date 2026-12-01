@@ -5,9 +5,12 @@
 import { createToolFetch } from './egress.js';
 
 const NETWORK_MODES = Object.freeze(['fallback-online', 'online-only']);
+/** How long one guarded run may hold the chain before it is reported as timed out. A frozen page is worse than an error. */
+export const DEFAULT_RUN_TIMEOUT_MS = 120000;
 
 /**
- * @param {{tools: {run: Function}, records?: any[], mode?: string, fetchImpl: Function, log?: any[]}} input
+ * @param {{tools: {run: Function, configure: Function}, records?: any[], mode?: string, fetchImpl: Function,
+ *   log?: any[], timeoutMs?: number}} input
  */
 export function createGuardedTools(input) {
   const i = /** @type {any} */ (input || {});
@@ -22,6 +25,10 @@ export function createGuardedTools(input) {
   // The same normalisation as the fetch: anything unrecognised is local-only.
   const mode = NETWORK_MODES.includes(i.mode) ? i.mode : 'local-only';
   const log = Array.isArray(i.log) ? i.log : [];
+  const timeoutMs = Number.isFinite(Number(i.timeoutMs)) && Number(i.timeoutMs) > 0 ? Number(i.timeoutMs) : DEFAULT_RUN_TIMEOUT_MS;
+  // How deep we are inside a tool that is already running through this guard. A tool whose own code calls Forge.tools.run
+  // must not queue behind itself: at depth > 0 the call runs inline, and only top-level calls take the chain.
+  let depth = 0;
 
   // V5's registry keeps ONE configured context, so the wrapped fetch is process-global while a run is in flight. Two
   // overlapping runs would each judge the other's fetch, so runs are serialised here. The cost is real (one tool at a time
@@ -29,8 +36,20 @@ export function createGuardedTools(input) {
   let chain = Promise.resolve();
   const serial = (fn) => {
     const next = chain.then(fn, fn);
-    chain = next.then(() => {}, () => {});
-    return next;
+    // A second line of defence: if a run never settles, the chain still moves on and the caller gets an error instead of a page
+    // that waits forever. The abandoned run's rejection is swallowed so it cannot surface as an unhandled rejection.
+    let timer = null;
+    // Deliberately NOT unref'd: an unref'd timer lets a runtime with nothing else pending exit before it fires, which is exactly
+    // the case this exists for.
+    const expiry = new Promise((resolve) => { timer = globalThis.setTimeout(() => resolve('timeout'), timeoutMs); });
+    const raced = Promise.race([next.then((v) => ({ done: v })), expiry.then(() => ({ timedOut: true }))]);
+    next.catch(() => {});
+    chain = raced.then(() => { if (timer) globalThis.clearTimeout(timer); }, () => { if (timer) globalThis.clearTimeout(timer); });
+    return raced.then((outcome) => {
+      const o = /** @type {any} */ (outcome);
+      if (o && o.timedOut) return { timedOut: true };
+      return o ? o.done : undefined;
+    });
   };
 
   async function runOnce(id, args, ctx) {
@@ -54,6 +73,7 @@ export function createGuardedTools(input) {
       previous = current.fetch;
       tools.configure({ fetch: toolFetch });
     }
+    depth += 1;
     try {
       const result = await tools.run(id, args || {}, callCtx);
       if (deniedHere() && !(result && result.ok === false)) {
@@ -74,6 +94,7 @@ export function createGuardedTools(input) {
         toolId: id,
       });
     } finally {
+      depth -= 1;
       if (configured) tools.configure({ fetch: previous });
     }
   }
@@ -88,7 +109,15 @@ export function createGuardedTools(input) {
      * @param {any} [ctx]
      */
     run(id, args, ctx) {
-      return serial(() => runOnce(id, args, ctx));
+      // Reentrant (a tool calling another tool through the same guard): inline, never queued behind ourselves.
+      if (depth > 0) return runOnce(id, args, ctx);
+      return serial(() => runOnce(id, args, ctx)).then((outcome) => {
+        const o = /** @type {any} */ (outcome);
+        if (o && o.timedOut) {
+          return Object.freeze({ ok: false, code: 'E_TOOL_TIMEOUT', toolId: id, error: `tool ${id} did not settle within ${timeoutMs}ms; the run was abandoned so later runs could continue` });
+        }
+        return outcome;
+      });
     },
   });
 }

@@ -112,3 +112,43 @@ test('part 2: refresh() re-reads the mode, so a change does not need a reinstall
   assert.equal(allowed.ok, true, JSON.stringify(allowed));
   assert.equal(calls.length, 1, 'exactly the one fetch the tool makes');
 });
+
+test('part 2 r1: a tool that calls another tool through the same registry does not deadlock, and the next call still runs', async () => {
+  const ctx = page({ [FLAG]: 'on', 'forge.model.mode': 'fallback-online' });
+  const seen = [];
+  ctx.Forge.tools.register({ id: 'synth.inner', group: 'x', tier: 'browser', risk: 'read', title: 't', desc: 'd', args: {}, keywords: [], run: async () => { seen.push('inner'); return { ok: true, inner: true }; } });
+  ctx.Forge.tools.register({ id: 'synth.outer', group: 'x', tier: 'browser', risk: 'read', title: 't', desc: 'd', args: {}, keywords: [], run: async () => { seen.push('outer'); const r = await ctx.Forge.tools.run('synth.inner', {}); return { ok: true, outer: true, inner: r && r.ok }; } });
+  const rec = (id) => ({ id, egress: { needs: false, hosts: [] }, risk: 'read', capabilities: [] });
+  const api = installToolRuntime({ Forge: ctx.Forge, store: ctx.localStorage, records: [...TOOL_RECORDS, rec('synth.outer'), rec('synth.inner')], fetchImpl: async () => ({ ok: true }) });
+  const outer = await api.run('synth.outer', {});
+  assert.equal(outer.ok, true, JSON.stringify(outer));
+  assert.equal(outer.result.inner, true, 'the nested call went through the guard and settled');
+  assert.deepEqual(seen, ['outer', 'inner']);
+  const independent = await api.run('synth.inner', {});
+  assert.equal(independent.ok, true, 'the chain is free after a reentrant run');
+});
+
+test('part 2 r1: a run that never settles becomes E_TOOL_TIMEOUT, and later runs continue', async () => {
+  const ctx = page({ [FLAG]: 'on', 'forge.model.mode': 'fallback-online' });
+  ctx.Forge.tools.register({ id: 'synth.hang', group: 'x', tier: 'browser', risk: 'read', title: 't', desc: 'd', args: {}, keywords: [], run: () => new Promise(() => {}) });
+  ctx.Forge.tools.register({ id: 'synth.quick', group: 'x', tier: 'browser', risk: 'read', title: 't', desc: 'd', args: {}, keywords: [], run: async () => ({ ok: true }) });
+  const rec = (id) => ({ id, egress: { needs: false, hosts: [] }, risk: 'read', capabilities: [] });
+  const api = installToolRuntime({ Forge: ctx.Forge, store: ctx.localStorage, records: [...TOOL_RECORDS, rec('synth.hang'), rec('synth.quick')], fetchImpl: async () => ({ ok: true }), timeoutMs: 40 });
+  const hung = await api.run('synth.hang', {});
+  assert.equal(hung.ok, false);
+  assert.equal(hung.code, 'E_TOOL_TIMEOUT');
+  const after = await api.run('synth.quick', {});
+  assert.equal(after.ok, true, 'the chain moved on after the abandoned run');
+});
+
+test('part 2 r1: refresh() keeps the attempt trail, so the panel does not lose the history it reads', async () => {
+  const ctx = page({ [FLAG]: 'on', 'forge.model.mode': 'local-only' });
+  const api = installToolRuntime({ Forge: ctx.Forge, store: ctx.localStorage, records: TOOL_RECORDS, fetchImpl: async () => ({ ok: true }) });
+  await api.run('github.repo', { repo: 'x/y' });
+  const before = api.attempts().length;
+  assert.ok(before > 0);
+  ctx.localStorage.setItem('forge.model.mode', 'fallback-online');
+  api.refresh();
+  assert.equal(api.attempts().length, before, 'the earlier attempts are still there after a refresh');
+  assert.equal(api.attempts()[0].decision, 'denied');
+});

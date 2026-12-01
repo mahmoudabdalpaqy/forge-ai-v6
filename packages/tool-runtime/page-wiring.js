@@ -45,11 +45,14 @@ export function installToolRuntime(input) {
   // seam that installs the wrapped fetch.
   const originalRun = tools.run;
   const originalConfigure = tools.configure;
+  // `this` is bound to the registry itself: a facade that dropped the binding would change what the original run sees.
   const base = { run: originalRun, configure: (c) => originalConfigure.call(tools, c) };
+  // ONE attempt trail for the life of the installation, so refresh() does not erase the history the panel reads.
+  const trail = Array.isArray(i.log) ? i.log : [];
   // Rebuilt by refresh(): the mode and the flag are read when the runtime is installed, and a change takes a refresh (the same
   // rule the model port follows, where a mode change takes a reload).
   let mode = toolMode(store);
-  let guarded = createGuardedTools({ tools: base, records, mode, fetchImpl: i.fetchImpl, log: i.log });
+  let guarded = createGuardedTools({ tools: base, records, mode, fetchImpl: i.fetchImpl, log: trail, timeoutMs: i.timeoutMs });
   // Rerouting is what makes the flag mean anything: while the runtime is installed, the page's own `Forge.tools.run` IS the
   // guarded path, so a direct call from V5 code cannot bypass it. The original is kept and put back by uninstall().
   const describer = createDescriber({ now: i.now });
@@ -63,7 +66,7 @@ export function installToolRuntime(input) {
     /** Re-read the mode (and with it the guard) without reinstalling. */
     refresh() {
       mode = toolMode(store);
-      guarded = createGuardedTools({ tools: base, records, mode, fetchImpl: i.fetchImpl, log: i.log });
+      guarded = createGuardedTools({ tools: base, records, mode, fetchImpl: i.fetchImpl, log: trail, timeoutMs: i.timeoutMs });
       apiMode.value = guarded.mode;
       return guarded.mode;
     },
