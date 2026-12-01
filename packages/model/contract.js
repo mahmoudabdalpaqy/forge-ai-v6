@@ -49,7 +49,9 @@ function nonServed(state, code, reason, extra) {
   const belongs = stateOfCode(code);
   if (belongs !== state) throw new Error(`model contract: ${String(code)} is not a ${state} code (table says ${belongs || 'nothing'})`);
   requireText(reason, 'a reason');
-  return Object.freeze({ state, code, reason, ...(extra || {}) });
+  // Reserved fields LAST: an adapter that spreads a daemon or HTTP error body into `extra` (OpenAI-compatible bodies
+  // carry a `code`) must not be able to override the state, the code or the reason.
+  return Object.freeze({ ...(extra || {}), state, code, reason });
 }
 
 /** @param {string} code @param {string} reason @param {Record<string, unknown>} [extra] */

@@ -42,3 +42,25 @@ test('P7 code table is closed against the prose: every E_ code named in a P7 doc
   assert.ok(named.size >= 15, `the docs name real codes (found ${named.size})`);
   for (const state of Object.keys(CODES)) for (const code of CODES[state]) assert.ok(named.has(code), `${code} is documented`);
 });
+
+test('P7 doc gate bites: an extra row id, too few rows, and a thin carry reason each fail', () => {
+  const titles = ['M1 a real title about a local model'];
+  const cfg = { idPattern: /^M\d+/g, minRows: 2, requiredIds: ['M1', 'M2'], exact: true, cannotDefend: { M2: 'a reason long enough to count' }, planned: {} };
+  const ok = '- M1 a. Test: "M1 a real title about a local model"\n- M2 b. CANNOT DEFEND.\n';
+  assert.deepEqual(checkRows(ok, titles, cfg), [], 'control');
+  const extra = checkRows(ok + '- M3 c. CANNOT DEFEND.\n', titles, { ...cfg, cannotDefend: { ...cfg.cannotDefend, M3: 'another reason long enough' } });
+  assert.ok(extra.some((p) => /M3: not in the exact required id set/.test(p)), 'exact set refuses an extra id');
+  const few = checkRows('- M1 a. Test: "M1 a real title about a local model"\n', titles, cfg);
+  assert.ok(few.some((p) => /expected at least 2 rows/.test(p)), 'minRows bites');
+  assert.ok(few.some((p) => /M2: required row is missing/.test(p)), 'and the missing required id is named');
+  const thin = checkRows('- M1 a. Test: "M1 a real title about a local model"\n- M2 b. CANNOT DEFEND.\n', titles, { ...cfg, cannotDefend: { M2: 'too short' } });
+  assert.ok(thin.some((p) => /M2: the cannot-defend set needs a real reason/.test(p)), 'a thin carry reason fails');
+});
+
+test('P7 doc gate config is pinned: exact id set, ten rows minimum, ids M1..M10', () => {
+  assert.equal(P7_CONFIG.exact, true);
+  assert.equal(P7_CONFIG.minRows, 10);
+  assert.deepEqual(P7_CONFIG.requiredIds, Array.from({ length: 10 }, (_, i) => `M${i + 1}`));
+  assert.equal(P7_CONFIG.cannotDefend, CANNOT_DEFEND.P7);
+  assert.equal(P7_CONFIG.planned, PLANNED.P7);
+});
