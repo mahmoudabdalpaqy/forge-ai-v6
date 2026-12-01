@@ -19,8 +19,14 @@ const mkCounts = (kind, total, passed, failed, skipped, todo = 0) => ({ total, p
 //    the safe one: a real test with such a title is under-counted (inconclusive), never an empty file over-counted (false pass).
 const FILE_ENTRY = /^[^\s/\\][^/\\]*(?:[/\\][^/\\]+)*\.(?:[cm]?[jt]s|[jt]sx)$/;
 export function parseNodeTap(output, opts = {}) {
-  const known = Array.isArray(opts.testFiles) ? new Set(opts.testFiles.map((f) => String(f).replace(/\\/g, '/'))) : null;
-  const isFileEntry = (name) => (known ? known.has(name.replace(/\\/g, '/')) : FILE_ENTRY.test(name));
+  // Review r1 carry (slice 3): a supplied list is only trusted if it matches the output. Both sides are normalised (separators, a
+  // leading "./", and the spec cwd as a prefix); when the list matches NONE of the depth-0 entry names it is wrong or stale (a
+  // different cwd, another runner layout), and the parser falls back to FILE_ENTRY and says so. Otherwise the original false
+  // pass (an empty file counted as a test) would return through the list.
+  const norm = (n) => { let x = String(n).replace(/\\/g, '/').replace(/^(?:\.\/)+/, ''); const c = opts.cwd ? String(opts.cwd).replace(/\\/g, '/').replace(/\/+$/, '') + '/' : null; if (c && x.startsWith(c)) x = x.slice(c.length); return x; };
+  const knownSet = Array.isArray(opts.testFiles) && opts.testFiles.length ? new Set(opts.testFiles.map(norm)) : null;
+  let known = knownSet; let fellBack = false;
+  const isFileEntry = (name) => (known ? known.has(norm(name)) : FILE_ENTRY.test(norm(name)));
   const problems = [];
   const findings = [];
   const entries = [];
@@ -40,6 +46,7 @@ export function parseNodeTap(output, opts = {}) {
     const em = /^(\s*)(not )?ok (\d+) - (.*?)(?: # (SKIP|TODO)\b.*)?\s*$/i.exec(raw);
     if (em) entries.push({ depth: Math.floor(em[1].length / 4), ok: !em[2], name: em[4], directive: em[5] ? em[5].toUpperCase() : null });
   }
+  if (knownSet && entries.some((e) => e.depth === 0) && !entries.some((e) => e.depth === 0 && knownSet.has(norm(e.name)))) { known = null; fellBack = true; }
   if (!sawVersion) problems.push('no "TAP version" header: output is not TAP (wrong reporter or truncated)');
   if (summary.tests === undefined) problems.push('no "# tests" summary line: the output was cut or is not complete (Q5)');
   let passed = 0; let failed = 0; let skipped = 0; let todo = 0; let leaves = 0;
@@ -62,6 +69,7 @@ export function parseNodeTap(output, opts = {}) {
     const expect = { tests: leaves, pass: passed + emptyFiles.length, fail: failed, skipped, todo };
     for (const [k, v] of Object.entries(expect)) if (summary[k] !== undefined && summary[k] !== v) problems.push(`parsed ${k}=${v} but the runner's summary says ${summary[k]} (Q14)`);
   }
+  if (fellBack && (emptyFiles.length || loadErrors.length)) findings.push({ kind: 'test-files-list-mismatch', message: 'the supplied test file list matched none of the top-level entries; fell back to the path-shape rule (a test titled like a file name is under-counted, never an empty file over-counted)' });
   for (const f of emptyFiles) findings.push({ kind: 'empty-test-file', message: `${f} registered no test (node reports it as one passing entry; counted as nothing)` });
   for (const f of loadErrors) findings.push({ kind: 'load-error', message: `${f} failed to load; counted as one failed unit` });
   const total = passed + failed + skipped + todo;

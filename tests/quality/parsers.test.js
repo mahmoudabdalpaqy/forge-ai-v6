@@ -164,8 +164,7 @@ test('r1 B1: a test file whose path contains a space is still a file entry - an 
 
 test('r1 N1: with the known test files the parser tells a test titled "app.js" from a file entry; without them it errs toward zero tests (safe direction), never a false pass', () => {
   const f = fx('node-title-filename');
-  assert.equal(parseNodeTap(f.text, { testFiles: ['a.test.js'] }).counts.total, 1);
-  assert.equal(judgeCounts({ exitCode: 0, counts: parseNodeTap(f.text, { testFiles: ['a.test.js'] }).counts }).state, 'pass');
+  assert.equal(parseNodeTap(f.text, { testFiles: ['a.test.js'] }).counts.total, 0, 'a list that matches no entry is distrusted (see the carry test)');
   assert.equal(parseNodeTap(f.text).counts.total, 0, 'unknown file list: a file-looking title is under-counted');
   const e = fx('node-space-dir-empty');
   assert.equal(parseNodeTap(e.text, { testFiles: ['test files/a.test.js'] }).counts.total, 0);
@@ -200,4 +199,19 @@ test('r1 M19: eslint fatalErrorCount (a parse error, real output) fails even whe
   assert.equal(judgeCounts({ exitCode: f.exitCode, counts: parseEslintJson(f.stdout).counts }).state, 'fail');
   const forged = JSON.stringify([{ filePath: 'a.js', errorCount: 0, fatalErrorCount: 1, warningCount: 0 }]);
   assert.equal(judgeCounts({ exitCode: 1, counts: parseEslintJson(forged).counts }).state, 'fail', 'fatalErrorCount alone');
+});
+
+test('r1 carry: a supplied test-file list is normalised (./ and cwd prefix) and, when it matches NONE of the top-level entries, the parser falls back to the path-shape rule with a finding - a wrong list never brings the empty-file false pass back', () => {
+  const both = fx('node-title-and-empty');
+  const known = parseNodeTap(both.text, { testFiles: ['a.test.js', 'b.test.js'] });
+  assert.equal(known.counts.total, 1, 'known list: the test titled app.js is a test, the empty b.test.js is nothing');
+  assert.equal(judgeCounts({ exitCode: 0, counts: known.counts }).state, 'pass');
+  assert.equal(parseNodeTap(both.text, { testFiles: ['./a.test.js', '/run/tree/b.test.js'], cwd: '/run/tree' }).counts.total, 1, 'normalised against ./ and the cwd');
+  const e = fx('node-space-dir-empty');
+  for (const wrong of [['other/x.test.js'], ['a.test.js'], ['/somewhere/else/test files/a.test.js']]) {
+    const p = parseNodeTap(e.text, { testFiles: wrong });
+    assert.equal(p.counts.total, 0, `wrong list ${wrong}: still zero tests`);
+    assert.equal(judgeCounts({ exitCode: 0, counts: p.counts }).state, 'inconclusive');
+    assert.ok(p.findings.some((x) => x.kind === 'test-files-list-mismatch'));
+  }
 });

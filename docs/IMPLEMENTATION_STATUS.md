@@ -152,3 +152,6 @@ Limits: the V5 helper is driven only through a stub; no real helper run, no real
 
 ## P6 slice 2 r1
 Review findings fixed: B1 (space in test file path; known-files option), B2 (setUpClass errors count as failed units), B3 (tsc config errors inconclusive, named), N1 (partly: needs the known file list, otherwise under-counts safely), N2 (tests for M10, M12, M19, M20) and the scale ceiling (documented, not removed). New real-output fixtures regenerated. Not claimed: suites over about 850 to 1,270 TAP tests are still inconclusive; Windows remains deferred (EXCEPTION-001).
+
+## P6 slice 3
+Project-type rule, rule-based Test Plan with explicit gaps, promotion binding, test-file list wired to the TAP parser with a mismatch fallback. Q12 defended (tests cited in QUALITY_MODEL.md). Not claimed: no model-quality judgement, no UI, Windows deferred (EXCEPTION-001).

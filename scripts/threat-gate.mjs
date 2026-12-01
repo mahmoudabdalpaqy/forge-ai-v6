@@ -26,7 +26,7 @@ export const CANNOT_DEFEND = {
  */
 export const PLANNED = {
   P5: {},
-  P6: { Q3: 6, Q7: 6, Q8: 6, Q10: 6, Q11: 7, Q12: 3, Q13: 6 },
+  P6: { Q3: 6, Q7: 6, Q8: 6, Q10: 6, Q11: 7, Q13: 6 },
 };
 
 export function extractTestTitles(source) {

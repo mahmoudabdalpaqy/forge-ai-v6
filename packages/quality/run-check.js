@@ -5,7 +5,7 @@ import { validateCheckSpec, validateCheckResult, judgeCounts } from './index.js'
 import { parseNodeTap, parseGoJson, parsePyUnittest, parseTsc, parseEslintJson, parseExitOnly, parsePytest, parseCargoTest, parseDotnetTest } from './parsers.js';
 
 const PARSERS = {
-  'node-tap': { evidence: 'real-output', parse: (o, _s, d) => parseNodeTap(o.text, { testFiles: d.testFiles }) },
+  'node-tap': { evidence: 'real-output', parse: (o, s, d) => parseNodeTap(o.text, { testFiles: d.testFiles, cwd: s.cwd }) },
   'go-json': { evidence: 'real-output', parse: (o) => parseGoJson(o.text) },
   'py-unittest': { evidence: 'real-output', parse: (o) => parsePyUnittest(o.text) },
   tsc: { evidence: 'real-output', parse: (o) => parseTsc(o.text, o.exitCode) },

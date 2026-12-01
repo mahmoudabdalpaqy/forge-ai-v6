@@ -15,3 +15,6 @@ A pure project-type rule over detect's output and manifests (web-app, node-libra
 
 ## r2 additions
 - A `no-command-detected` gap can be waived (valid waiver) but never becomes pass.
+
+## Slice 3 as built
+Modules `project-type.js` and `plan.js` (pure). Several manifests give type `multi` and the union of required kinds. The required table is policy data in `plan.js`. Promotion binding is checked in `applyPromotion`. Tie gaps carry `ask: true`. The plan also yields `testFilesBySpec`; `runCheck` passes it to the TAP parser through `deps.testFiles`, which distrusts a non-matching list (r1 carry from the slice 2 review).
