@@ -488,12 +488,24 @@ var ForgeV6Tools = (() => {
       "snap.refused.deleted": "\u0627\u0644\u0645\u0644\u0641 \u062F\u0647 \u0627\u062A\u0645\u0633\u062D \u0628\u0639\u062F \u0627\u0644\u0646\u0633\u062E\u0629\u060C \u0641\u0645\u0634 \u0647\u0646\u062C\u064A\u0628\u0647 \u062A\u0627\u0646\u064A",
       "snap.refused.created": "\u0627\u0644\u0645\u0644\u0641 \u062F\u0647 \u0627\u062A\u0639\u0645\u0644 \u062C\u0648\u0647 \u0627\u0644\u062E\u0637\u0648\u0629 \u0646\u0641\u0633\u0647\u0627\u060C \u0641\u0633\u0650\u0628\u0646\u0627\u0647",
       "snap.removed": "\u0627\u062A\u0634\u0627\u0644 {count} \u0645\u0644\u0641 \u0643\u0627\u0646\u062A \u0627\u0644\u062E\u0637\u0648\u0629 \u0639\u0645\u0644\u062A\u0647\u0645",
+      "snap.removed.one": "\u0627\u062A\u0634\u0627\u0644 \u0645\u0644\u0641 \u0648\u0627\u062D\u062F \u0643\u0627\u0646\u062A \u0627\u0644\u062E\u0637\u0648\u0629 \u0639\u0645\u0644\u062A\u0647",
+      "snap.removed.two": "\u0627\u062A\u0634\u0627\u0644\u0648\u0627 \u0645\u0644\u0641\u064A\u0646 \u0643\u0627\u0646\u062A \u0627\u0644\u062E\u0637\u0648\u0629 \u0639\u0645\u0644\u062A\u0647\u0645",
+      "snap.removed.few": "\u0627\u062A\u0634\u0627\u0644\u0648\u0627 {count} \u0645\u0644\u0641\u0627\u062A \u0643\u0627\u0646\u062A \u0627\u0644\u062E\u0637\u0648\u0629 \u0639\u0645\u0644\u062A\u0647\u0645",
       "snap.incomplete": "\u0627\u0644\u0646\u0633\u062E\u0629 \u062F\u064A \u0645\u0634 \u0643\u0627\u0645\u0644\u0629: {paths}",
       "snap.dropped": "\u0627\u062A\u0634\u0627\u0644 \u0645\u0646 \u0627\u0644\u0645\u062D\u0627\u062F\u062B\u0629 {count} \u0631\u0633\u0627\u0644\u0629",
+      "snap.dropped.one": "\u0627\u062A\u0634\u0627\u0644\u062A \u0631\u0633\u0627\u0644\u0629 \u0648\u0627\u062D\u062F\u0629 \u0645\u0646 \u0627\u0644\u0645\u062D\u0627\u062F\u062B\u0629",
+      "snap.dropped.two": "\u0627\u062A\u0634\u0627\u0644\u062A \u0631\u0633\u0627\u0644\u062A\u064A\u0646 \u0645\u0646 \u0627\u0644\u0645\u062D\u0627\u062F\u062B\u0629",
+      "snap.dropped.few": "\u0627\u062A\u0634\u0627\u0644\u062A {count} \u0631\u0633\u0627\u064A\u0644 \u0645\u0646 \u0627\u0644\u0645\u062D\u0627\u062F\u062B\u0629",
       "snap.returned": "\u0631\u062C\u0639\u062A {count} \u0631\u0633\u0627\u0644\u0629 \u0644\u0645\u0643\u0627\u0646\u0647\u0627",
+      "snap.returned.one": "\u0631\u062C\u0639\u062A \u0631\u0633\u0627\u0644\u0629 \u0648\u0627\u062D\u062F\u0629 \u0644\u0645\u0643\u0627\u0646\u0647\u0627",
+      "snap.returned.two": "\u0631\u062C\u0639\u062A \u0631\u0633\u0627\u0644\u062A\u064A\u0646 \u0644\u0645\u0643\u0627\u0646\u0647\u0645",
+      "snap.returned.few": "\u0631\u062C\u0639\u062A {count} \u0631\u0633\u0627\u064A\u0644 \u0644\u0645\u0643\u0627\u0646\u0647\u0645",
       "snap.title": "\u0627\u0644\u0631\u062C\u0648\u0639 \u0644\u0646\u0633\u062E\u0629 \u062E\u0637\u0648\u0629",
       "snap.undo": "\u062A\u0631\u0627\u062C\u0639 \u0639\u0646 \u0627\u0644\u062A\u0631\u062C\u064A\u0639",
       "snap.done.restored": "\u0627\u062A\u0631\u062C\u0651\u0639 {count} \u0645\u0644\u0641",
+      "snap.done.restored.one": "\u0627\u062A\u0631\u062C\u0651\u0639 \u0645\u0644\u0641 \u0648\u0627\u062D\u062F",
+      "snap.done.restored.two": "\u0627\u062A\u0631\u062C\u0651\u0639\u0648\u0627 \u0645\u0644\u0641\u064A\u0646",
+      "snap.done.restored.few": "\u0627\u062A\u0631\u062C\u0651\u0639\u062A {count} \u0645\u0644\u0641\u0627\u062A",
       "snap.done.nothing": "\u0645\u0641\u064A\u0634 \u062D\u0627\u062C\u0629 \u0627\u062A\u063A\u064A\u0651\u0631\u062A",
       "snap.failed": "\u0627\u0644\u062A\u0631\u062C\u064A\u0639 \u0645\u0627\u062D\u0635\u0644\u0634",
       "snap.refusedLine": "\u0627\u0644\u0645\u0644\u0641 {path}: {why}",
@@ -558,12 +570,24 @@ var ForgeV6Tools = (() => {
       "snap.refused.deleted": "this file was deleted after the copy, so it is not being brought back",
       "snap.refused.created": "this file was created by the step itself, so it was left alone",
       "snap.removed": "{count} files the step created were removed",
+      "snap.removed.one": "1 file the step created was removed",
+      "snap.removed.two": "{count} files the step created were removed",
+      "snap.removed.few": "{count} files the step created were removed",
       "snap.incomplete": "this copy is incomplete: {paths}",
       "snap.dropped": "{count} messages were removed from the conversation",
+      "snap.dropped.one": "1 message was removed from the conversation",
+      "snap.dropped.two": "{count} messages were removed from the conversation",
+      "snap.dropped.few": "{count} messages were removed from the conversation",
       "snap.returned": "{count} messages came back to where they were",
+      "snap.returned.one": "1 message came back to where it was",
+      "snap.returned.two": "{count} messages came back to where they were",
+      "snap.returned.few": "{count} messages came back to where they were",
       "snap.title": "Go back to a step",
       "snap.undo": "Undo the restore",
       "snap.done.restored": "{count} files restored",
+      "snap.done.restored.one": "1 file restored",
+      "snap.done.restored.two": "{count} files restored",
+      "snap.done.restored.few": "{count} files restored",
       "snap.done.nothing": "nothing changed",
       "snap.failed": "the restore did not happen",
       "snap.refusedLine": "the file {path}: {why}",
@@ -3628,6 +3652,21 @@ ${body}
       return key;
     }
   }
+  function pluralForm(lang, n) {
+    const count = Math.abs(Number(n) || 0);
+    if (lang === "ar") {
+      if (count === 1) return "one";
+      if (count === 2) return "two";
+      if (count >= 3 && count <= 10) return "few";
+      return "many";
+    }
+    return count === 1 ? "one" : "other";
+  }
+  function countLine(lang, key, n) {
+    const form = `${key}.${pluralForm(lang, n)}`;
+    const line = say(lang, form, { count: n });
+    return line === form ? say(lang, key, { count: n }) : line;
+  }
   function reasonKey(why) {
     return `snap.refused.${String(why || "").replace(/-([a-z])/g, (_, c) => c.toUpperCase())}`;
   }
@@ -3677,15 +3716,15 @@ ${body}
     }
     const restored = Array.isArray(r.restored) ? r.restored : [];
     const removed = Array.isArray(r.removed) ? r.removed : [];
-    if (restored.length) out.push(say(lang, "snap.done.restored", { count: restored.length }));
-    if (removed.length) out.push(say(lang, "snap.removed", { count: removed.length }));
+    if (restored.length) out.push(countLine(lang, "snap.done.restored", restored.length));
+    if (removed.length) out.push(countLine(lang, "snap.removed", removed.length));
     for (const item of refused2) {
       const path = item && item.path ? String(item.path) : "";
       const why = say(lang, reasonKey(item && item.why));
       out.push(path ? say(lang, "snap.refusedLine", { path, why }) : why);
     }
-    if (r.dropped && r.dropped.count) out.push(say(lang, "snap.dropped", { count: r.dropped.count }));
-    if (r.returned && r.returned.count) out.push(say(lang, "snap.returned", { count: r.returned.count }));
+    if (r.dropped && r.dropped.count) out.push(countLine(lang, "snap.dropped", r.dropped.count));
+    if (r.returned && r.returned.count) out.push(countLine(lang, "snap.returned", r.returned.count));
     if (!out.length) out.push(say(lang, "snap.done.nothing"));
     return out;
   }

@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createSnapshotStore } from '../../packages/snapshots/store.js';
-import { createPageSnapshots, snapshotLines, messageId, ensureIds, reasonKey, toneOf, undoable } from '../../packages/snapshots/page.js';
+import { createPageSnapshots, snapshotLines, messageId, ensureIds, reasonKey, toneOf, undoable, pluralForm } from '../../packages/snapshots/page.js';
 import { t } from '../../packages/tool-runtime/strings.js';
 
 /** The database interface the store needs, in memory. */
@@ -109,7 +109,7 @@ test('snapshots/page: a file the user edited after the step is refused, and the 
   // The store reports ok for the restore that did happen; the row must still be drawn as a refusal.
   assert.equal(out.tone, 'refused', 'a restore that refused a path is drawn as a refusal');
   const lines = [...out.lines];
-  assert.equal(lines.some((l) => l === t('en', 'snap.done.restored', { count: 1 })), false, 'no line claims a file came back');
+  assert.equal(lines.some((l) => l === t('en', 'snap.done.restored.one', { count: 1 })), false, 'no line claims a file came back');
   assert.equal(lines.includes(t('en', 'snap.failed')), false, 'it was not a refusal of the whole restore either');
   const refusal = t('en', 'snap.refusedLine', { path: 'app.js', why: t('en', 'snap.refused.changed') });
   assert.ok(lines.includes(refusal), lines.join(' | '));
@@ -171,7 +171,8 @@ test('snapshots/page: a conversation restore cuts the step\'s model output and k
   assert.equal(p.snaps.length, 1, 'V5\'s own undo stack was brought along in the same action');
   assert.deepEqual(p.snaps[0].map((m) => m.content), ['build me a page', 'thanks']);
   const lines = [...out.lines];
-  assert.ok(lines.includes(t('en', 'snap.dropped', { count: 1 })), lines.join(' | '));
+  assert.ok(lines.includes(t('en', 'snap.dropped.one', { count: 1 })), lines.join(' | '));
+  assert.equal(lines.some((l) => /1 messages/.test(l)), false, 'one message is not "1 messages"');
 });
 
 test('snapshots/page: the undo of a restore puts back what it removed, and says how many', async () => {
@@ -194,7 +195,7 @@ test('snapshots/page: the undo of a restore puts back what it removed, and says 
   assert.equal(back.returned.count, 1);
   assert.equal(back.tone, 'ok');
   const lines = [...back.lines];
-  assert.ok(lines.includes(t('en', 'snap.returned', { count: 1 })), lines.join(' | '));
+  assert.ok(lines.includes(t('en', 'snap.returned.one', { count: 1 })), lines.join(' | '));
   assert.equal(p.page.last(), null, 'the undo is not itself undoable');
   // A second undo has nothing to go back to, and says so instead of pretending.
   const again = await p.page.undo();
@@ -283,6 +284,23 @@ test('snapshots/page: the undo is offered only for a restore that changed someth
     const ok = await p.page.restore('files');
     assert.equal(ok.undoable, true);
   })();
+});
+
+test('snapshots/page: a count takes its own form in each language, never "1 files"', () => {
+  assert.equal(pluralForm('en', 1), 'one');
+  assert.equal(pluralForm('en', 2), 'other');
+  assert.equal(pluralForm('ar', 1), 'one');
+  assert.equal(pluralForm('ar', 2), 'two');
+  assert.equal(pluralForm('ar', 5), 'few');
+  assert.equal(pluralForm('ar', 11), 'many');
+  assert.deepEqual([...snapshotLines({ ok: true, restored: ['a.js'], removed: [], refused: [] }, 'en')], ['1 file restored'], 'one file, not "1 files"');
+  assert.deepEqual([...snapshotLines({ ok: true, restored: ['a.js', 'b.js'], removed: [], refused: [] }, 'en')], ['2 files restored']);
+  assert.deepEqual([...snapshotLines({ ok: true, restored: ['a.js'], removed: [], refused: [] }, 'ar')], [t('ar', 'snap.done.restored.one', { count: 1 })]);
+  assert.deepEqual([...snapshotLines({ ok: true, restored: ['a.js', 'b.js'], removed: [], refused: [] }, 'ar')], [t('ar', 'snap.done.restored.two', { count: 2 })]);
+  assert.deepEqual([...snapshotLines({ ok: true, restored: ['a', 'b', 'c', 'd', 'e'], removed: [], refused: [] }, 'ar')], [t('ar', 'snap.done.restored.few', { count: 5 })]);
+  assert.deepEqual([...snapshotLines({ ok: true, restored: [], removed: [], dropped: { count: 1 }, returned: null, refused: [] }, 'en')], ['1 message was removed from the conversation']);
+  assert.deepEqual([...snapshotLines({ ok: true, restored: [], removed: [], dropped: null, returned: { count: 1 }, refused: [] }, 'en')], ['1 message came back to where it was']);
+  assert.deepEqual([...snapshotLines({ ok: true, restored: [], removed: ['a.js'], refused: [] }, 'en')], ['1 file the step created was removed']);
 });
 
 test('snapshots/page: reason codes become string keys, and a missing word falls back to the key', () => {

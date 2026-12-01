@@ -27,6 +27,30 @@ function say(lang, key, vars) {
   try { return t(lang, key, vars || {}); } catch { return key; }
 }
 
+/**
+ * The plural form a count takes in this language. Arabic has its own form for one, for two, for three to ten, and for eleven
+ * and above; English has one and the rest. A count is never left to the reader to guess from a single template: "1 files
+ * restored" is the kind of line that makes a panel look machine-written.
+ * @param {string} lang @param {number} n
+ */
+export function pluralForm(lang, n) {
+  const count = Math.abs(Number(n) || 0);
+  if (lang === 'ar') {
+    if (count === 1) return 'one';
+    if (count === 2) return 'two';
+    if (count >= 3 && count <= 10) return 'few';
+    return 'many';
+  }
+  return count === 1 ? 'one' : 'other';
+}
+
+/** A sentence about a count, in the form that count takes; the base key is the fallback when a form has no line of its own. */
+function countLine(lang, key, n) {
+  const form = `${key}.${pluralForm(lang, n)}`;
+  const line = say(lang, form, { count: n });
+  return line === form ? say(lang, key, { count: n }) : line;
+}
+
 /** The key for a reason code the store can return: 'no-conversation' -> 'snap.refused.noConversation'. */
 export function reasonKey(why) {
   return `snap.refused.${String(why || '').replace(/-([a-z])/g, (_, c) => c.toUpperCase())}`;
@@ -95,15 +119,15 @@ export function snapshotLines(result, lang) {
   }
   const restored = Array.isArray(r.restored) ? r.restored : [];
   const removed = Array.isArray(r.removed) ? r.removed : [];
-  if (restored.length) out.push(say(lang, 'snap.done.restored', { count: restored.length }));
-  if (removed.length) out.push(say(lang, 'snap.removed', { count: removed.length }));
+  if (restored.length) out.push(countLine(lang, 'snap.done.restored', restored.length));
+  if (removed.length) out.push(countLine(lang, 'snap.removed', removed.length));
   for (const item of refused) {
     const path = item && item.path ? String(item.path) : '';
     const why = say(lang, reasonKey(item && item.why));
     out.push(path ? say(lang, 'snap.refusedLine', { path, why }) : why);
   }
-  if (r.dropped && r.dropped.count) out.push(say(lang, 'snap.dropped', { count: r.dropped.count }));
-  if (r.returned && r.returned.count) out.push(say(lang, 'snap.returned', { count: r.returned.count }));
+  if (r.dropped && r.dropped.count) out.push(countLine(lang, 'snap.dropped', r.dropped.count));
+  if (r.returned && r.returned.count) out.push(countLine(lang, 'snap.returned', r.returned.count));
   if (!out.length) out.push(say(lang, 'snap.done.nothing'));
   return out;
 }

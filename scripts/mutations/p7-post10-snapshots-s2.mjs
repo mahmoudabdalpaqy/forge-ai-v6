@@ -60,8 +60,11 @@ const M = [
   ['message ids ignore what the message says', PAGE, '  return `h${index}-${sha256(`${role}\\u0000${content}`).slice(0, 10)}`;', '  return `h${index}-${sha256(role).slice(0, 10)}`;'],
   ['message ids ignore where the message is', PAGE, '  return `h${index}-${sha256(`${role}\\u0000${content}`).slice(0, 10)}`;', '  return `h-${sha256(`${role}\\u0000${content}`).slice(0, 10)}`;'],
   ['an id already on a message is overwritten', PAGE, '    if (typeof m.id !== \'string\' || !m.id) m.id = messageId(m, k);', '    m.id = messageId(m, k);'],
-  ['the dropped count is not reported', PAGE, "  if (r.dropped && r.dropped.count) out.push(say(lang, 'snap.dropped', { count: r.dropped.count }));", '  void r.dropped;'],
-  ['the returned count is not reported', PAGE, "  if (r.returned && r.returned.count) out.push(say(lang, 'snap.returned', { count: r.returned.count }));", '  void r.returned;'],
+  ['the dropped count is not reported', PAGE, "  if (r.dropped && r.dropped.count) out.push(countLine(lang, 'snap.dropped', r.dropped.count));", '  void r.dropped;'],
+  ['the returned count is not reported', PAGE, "  if (r.returned && r.returned.count) out.push(countLine(lang, 'snap.returned', r.returned.count));", '  void r.returned;'],
+  ['a count is written without its own form, so one file reads as "1 files"', PAGE, "  const form = `${key}.${pluralForm(lang, n)}`;", "  const form = key;"],
+  ['Arabic counts use the English forms', PAGE, "  if (lang === 'ar') {", "  if (false) {"],
+  ['the restored count uses the removed sentence', PAGE, "  if (restored.length) out.push(countLine(lang, 'snap.done.restored', restored.length));", "  if (restored.length) out.push(countLine(lang, 'snap.removed', restored.length));"],
   ['a restore that did nothing says nothing at all', PAGE, "  if (!out.length) out.push(say(lang, 'snap.done.nothing'));", '  void out;'],
 
   // ---- the store: a step whose own writes are unknown cannot be restored, and saying "nothing changed" would be a lie.

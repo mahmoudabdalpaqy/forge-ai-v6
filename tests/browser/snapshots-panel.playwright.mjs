@@ -133,10 +133,23 @@ try {
     for (const b of labels.buttons) assert.equal(b.text, labels.expected[b.scope], `${lang}: the ${b.scope} button says what it does`);
     assert.ok(labels.text.includes(labels.expected.step), `${lang}: the row names the step it will go back to (${labels.text})`);
     assert.equal(labels.page <= labels.viewport + 1, true, `${lang}: the page does not scroll sideways (${labels.page} <= ${labels.viewport})`);
-    const shot1 = path.join(OUT, `snapshots-${lang}-380-row.png`);
-    await page.evaluate(() => document.querySelector('#forge-tools-panel [data-forge-snapshots]').scrollIntoView({ block: 'center' }));
-    await page.screenshot({ path: shot1, fullPage: false });
-    report.push({ lang, phase: 'row', shot: shot1, step: step.id, buttons: labels.buttons, text: labels.text });
+    /**
+     * The row itself, at its full height: a viewport shot cuts it off under the tool list, and what a person has to be able to
+     * read is the row - the step, the three buttons, the outcome and the undo.
+     */
+    const shoot = async (phase) => {
+      const file = path.join(OUT, `snapshots-${lang}-380-${phase}.png`);
+      const row = page.locator('#forge-tools-panel [data-forge-snapshots]');
+      await row.scrollIntoViewIfNeeded();
+      const box = await row.boundingBox();
+      assert.ok(box && box.height > 0, `${lang}: the row has a box to photograph (${phase})`);
+      await row.screenshot({ path: file });
+      report.push({ lang, phase, shot: file, row: { width: Math.round(box.width), height: Math.round(box.height) } });
+      return file;
+    };
+
+    await shoot('row');
+    report.push({ lang, phase: 'row-labels', step: step.id, buttons: labels.buttons, text: labels.text });
 
     /**
      * Press a button and wait for the row to report. The marker, not the text: two different restores can say the same words
@@ -162,9 +175,8 @@ try {
     const afterFiles = await page.evaluate(() => ({ files: Forge.state.getFiles(), undo: !!document.querySelector('#forge-tools-panel [data-snap-undo]') }));
     assert.equal(afterFiles.files['app.js'], 'let a = 1;', `${lang}: the file is back to the copy's content`);
     assert.equal(afterFiles.undo, true, `${lang}: the undo of that restore is on screen`);
-    const shot2 = path.join(OUT, `snapshots-${lang}-380-files-restored.png`);
-    await page.screenshot({ path: shot2, fullPage: false });
-    report.push({ lang, phase: 'files-restored', shot: shot2, outcome: filesOut, app: afterFiles.files['app.js'] });
+    await shoot('files-restored');
+    report.push({ lang, phase: 'files-restored-outcome', outcome: filesOut, app: afterFiles.files['app.js'] });
 
     // 2. Undo it: the state the restore replaced comes back, and the row says so.
     const undoOut = await press('#forge-tools-panel [data-snap-undo]');
@@ -172,19 +184,19 @@ try {
     const afterUndo = await page.evaluate(() => ({ files: Forge.state.getFiles(), undo: !!document.querySelector('#forge-tools-panel [data-snap-undo]') }));
     assert.equal(afterUndo.files['app.js'], 'let a = 2;', `${lang}: the undo put back what the restore replaced`);
     assert.equal(afterUndo.undo, false, `${lang}: and there is nothing left to undo`);
-    const shot3 = path.join(OUT, `snapshots-${lang}-380-undo.png`);
-    await page.screenshot({ path: shot3, fullPage: false });
-    report.push({ lang, phase: 'undo', shot: shot3, outcome: undoOut, app: afterUndo.files['app.js'] });
+    await shoot('undo');
+    report.push({ lang, phase: 'undo-outcome', outcome: undoOut, app: afterUndo.files['app.js'] });
 
     // 3. Restore the conversation: the step's model output goes, the user's message stays.
     const convOut = await press('#forge-tools-panel [data-snap-scope="conversation"]');
     assert.equal(convOut.tone, 'ok', `${lang}: the conversation restore is not a refusal`);
     const hist = await page.evaluate(() => Forge.state.hist.map((m) => ({ role: m.role, content: m.content })));
     assert.deepEqual(hist.map((m) => m.content), ['build me a page'], `${lang}: the model's answer is gone and the user's message stays`);
-    assert.equal(convOut.lines.some((l) => /\d/.test(l)), true, `${lang}: the row says how many messages were removed: ${convOut.lines.join(' | ')}`);
-    const shot5 = path.join(OUT, `snapshots-${lang}-380-conversation.png`);
-    await page.screenshot({ path: shot5, fullPage: false });
-    report.push({ lang, phase: 'conversation', shot: shot5, outcome: convOut, hist });
+    // One message, in the singular form of this language - never "1 messages".
+    const expectedDropped = await page.evaluate((l) => ForgeToolStrings.t(l, 'snap.dropped.one', { count: 1 }), lang);
+    assert.ok(convOut.lines.includes(expectedDropped), `${lang}: the row says one message was removed: ${convOut.lines.join(' | ')}`);
+    await shoot('conversation');
+    report.push({ lang, phase: 'conversation-outcome', outcome: convOut, hist });
 
     // 4. Restore both: the files and the transcript in one action.
     const bothOut = await press('#forge-tools-panel [data-snap-scope="both"]');
@@ -192,9 +204,8 @@ try {
     const afterBoth = await page.evaluate(() => ({ files: Forge.state.getFiles(), hist: Forge.state.hist.map((m) => m.content) }));
     assert.deepEqual(afterBoth.hist, ['build me a page'], `${lang}: the transcript is at the step's boundary`);
     assert.equal(afterBoth.files['app.js'], 'let a = 1;', `${lang}: and the file is back to the copy's content`);
-    const shot6 = path.join(OUT, `snapshots-${lang}-380-both.png`);
-    await page.screenshot({ path: shot6, fullPage: false });
-    report.push({ lang, phase: 'both', shot: shot6, outcome: bothOut, app: afterBoth.files['app.js'], hist: afterBoth.hist });
+    await shoot('both');
+    report.push({ lang, phase: 'both-outcome', outcome: bothOut, app: afterBoth.files['app.js'], hist: afterBoth.hist });
 
     // 5. A refused restore: the user edits the file the step wrote, and the restore leaves it alone and says why.
     await page.evaluate(() => { Forge.state.replaceFiles({ ...Forge.state.getFiles(), 'app.js': 'let a = 3; // the user wrote this' }); });
@@ -205,9 +216,8 @@ try {
     assert.equal(refused.lines.some((l) => l.includes('app.js')), true, `${lang}: the refusal names the file: ${refused.lines.join(' | ')}`);
     assert.equal(refused.lines.some((l) => /restored/.test(l) && /\d/.test(l)), false, `${lang}: no line claims a file came back`);
     assert.equal(await page.evaluate(() => !!document.querySelector('#forge-tools-panel [data-snap-undo]')), false, `${lang}: and there is no undo offered for a refusal`);
-    const shot4 = path.join(OUT, `snapshots-${lang}-380-refused.png`);
-    await page.screenshot({ path: shot4, fullPage: false });
-    report.push({ lang, phase: 'refused', shot: shot4, outcome: refused, app: afterRefused });
+    await shoot('refused');
+    report.push({ lang, phase: 'refused-outcome', outcome: refused, app: afterRefused });
 
     assert.equal(pageErrors.length, 0, `${lang}: page errors: ${pageErrors.join(' | ')}`);
     const KNOWN_404 = ['/vendor/monaco/vs/loader.js', '/favicon.ico'];
@@ -234,10 +244,8 @@ try {
       await waited('en: the tools tab after the reload', page.locator('#nav button[data-t="tools"]').waitFor({ state: 'visible', timeout: 10000 }));
       await page.click('#nav button[data-t="tools"]');
       await waited('en: the row is on screen after the reload', page.waitForSelector('#forge-tools-panel [data-snap-scope="files"]', { state: 'visible', timeout: 10000 }));
-      const shot7 = path.join(OUT, 'snapshots-en-380-after-reload.png');
-      await page.evaluate(() => document.querySelector('#forge-tools-panel [data-forge-snapshots]').scrollIntoView({ block: 'center' }));
-      await page.screenshot({ path: shot7, fullPage: false });
-      report.push({ lang, phase: 'after-reload', shot: shot7, step: kept.step });
+      await shoot('after-reload');
+      report.push({ lang, phase: 'after-reload-step', step: kept.step });
     }
     await context.close();
   }
