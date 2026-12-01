@@ -1,0 +1,131 @@
+// P7 post-10, idea 4, slice 2: the run path consults the preset before anything runs.
+// What this proves end to end: allow reaches the executor, deny does not and carries its reason, ask is held as a pending approval
+// and does NOT run, and a spending record - marked, or unmarked on a paid host - never reaches the executor under any preset.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import { createGuardedTools } from '../../packages/tool-runtime/guarded-run.js';
+import { createPresetEngine, PRESETS, PAID_HOSTS } from '../../packages/approvals/preset.js';
+import { describeVerdict, REASONS } from '../../packages/approvals/words.js';
+import { LANGS } from '../../packages/tool-runtime/strings.js';
+
+const rec = (over = {}) => ({
+  id: 'demo.tool',
+  group: 'demo',
+  tier: 'browser',
+  risk: 'read',
+  capabilities: ['files'],
+  egress: { needs: false, hosts: [] },
+  spends: false,
+  ...over,
+});
+
+/** A registry that records every call that actually reached the executor. */
+function registry() {
+  const runs = [];
+  return {
+    runs,
+    configure() {},
+    enabled: () => true,
+    async run(id, args) { runs.push({ id, args }); return { ok: true, tool: id }; },
+  };
+}
+
+const guarded = (preset, records) => {
+  const tools = registry();
+  const approval = createPresetEngine({ preset, now: () => 1700000000000 });
+  const g = createGuardedTools({ tools, records, approval, fetchImpl: async () => ({ ok: false, status: 599 }), mode: 'local-only' });
+  return { tools, g, approval };
+};
+
+test('run wiring: a local read runs and a write asks, and the ask never reaches the executor', async () => {
+  const { tools, g } = guarded('ask-all', [rec({ id: 'a.read' }), rec({ id: 'b.write', risk: 'write' })]);
+  const read = await g.run('a.read', {});
+  assert.equal(read.ok, true);
+  assert.deepEqual(tools.runs.map((r) => r.id), ['a.read']);
+  const write = await g.run('b.write', { path: 'src/a.js' });
+  assert.equal(write.ok, false);
+  assert.equal(write.code, 'E_TOOL_PENDING_APPROVAL');
+  assert.equal(write.why, 'ask-all');
+  assert.deepEqual(tools.runs.map((r) => r.id), ['a.read'], 'an ask is held, not run');
+  assert.equal(g.pending().length, 1);
+  assert.equal(g.pending()[0].toolId, 'b.write');
+  assert.equal(g.pending()[0].pendingId, undefined);
+  assert.equal(write.pendingId, g.pending()[0].id, 'the refusal names the pending approval it created');
+});
+
+test('run wiring: safe-auto runs a project write and holds a write outside the project', async () => {
+  const { tools, g } = guarded('safe-auto', [rec({ id: 'b.write', risk: 'write' })]);
+  const inside = await g.run('b.write', { path: 'src/a.js' });
+  assert.equal(inside.ok, true);
+  assert.equal(tools.runs.length, 1);
+  const outside = await g.run('b.write', { path: '../outside.js' });
+  assert.equal(outside.code, 'E_TOOL_PENDING_APPROVAL');
+  assert.equal(outside.why, 'outside-project');
+  assert.equal(tools.runs.length, 1, 'the outside write did not run');
+});
+
+test('run wiring: full-auto runs what the record permits and still refuses what it does not', async () => {
+  const { tools, g } = guarded('full-auto', [
+    rec({ id: 'b.write', risk: 'write', egress: { needs: true, hosts: ['example.com'] } }),
+    rec({ id: 'c.off', risk: 'write', enabled: false }),
+  ]);
+  const allowed = await g.run('b.write', { path: 'src/a.js' });
+  assert.equal(allowed.ok, true);
+  const off = await g.run('c.off', { path: 'src/a.js' });
+  assert.equal(off.code, 'E_TOOL_DENIED');
+  assert.equal(off.why, 'switched-off');
+  assert.deepEqual(tools.runs.map((r) => r.id), ['b.write']);
+});
+
+test('run wiring: a spending record and an unmarked paid-host record never reach the executor, under all three presets', async () => {
+  const paid = PAID_HOSTS[0];
+  for (const preset of PRESETS) {
+    const marked = guarded(preset, [rec({ id: 'pay.marked', risk: 'write', spends: true })]);
+    const markedResult = await marked.g.run('pay.marked', { path: 'src/a.js' });
+    assert.equal(markedResult.code, 'E_TOOL_DENIED', `${preset}: a marked spending record is refused`);
+    assert.equal(markedResult.why, 'spends');
+    assert.equal(marked.tools.runs.length, 0, `${preset}: it did not reach the executor`);
+
+    const unmarked = guarded(preset, [rec({ id: 'pay.unmarked', risk: 'write', spends: false, egress: { needs: true, hosts: [paid] } })]);
+    const unmarkedResult = await unmarked.g.run('pay.unmarked', { path: 'src/a.js' });
+    assert.equal(unmarkedResult.code, 'E_TOOL_DENIED', `${preset}: an unmarked record naming ${paid} is refused`);
+    assert.equal(unmarkedResult.why, 'spends-host');
+    assert.equal(unmarked.tools.runs.length, 0, `${preset}: it did not reach the executor`);
+  }
+});
+
+test('run wiring: no engine means ask-all, so a call nobody approved does not run', async () => {
+  const tools = registry();
+  const g = createGuardedTools({ tools, records: [rec({ id: 'b.write', risk: 'write' })], fetchImpl: async () => ({}), mode: 'local-only' });
+  const result = await g.run('b.write', { path: 'src/a.js' });
+  assert.equal(result.code, 'E_TOOL_PENDING_APPROVAL');
+  assert.equal(tools.runs.length, 0);
+});
+
+test('run wiring: an unrecorded tool never reaches the executor', async () => {
+  const { tools, g } = guarded('full-auto', []);
+  const result = await g.run('ghost.tool', {});
+  assert.equal(result.code, 'E_TOOL_UNRECORDED');
+  assert.equal(tools.runs.length, 0);
+});
+
+test('run wiring: every reason the engine can give has a plain sentence in both languages', () => {
+  for (const lang of LANGS) {
+    for (const why of REASONS) {
+      const denied = describeVerdict(lang, { decision: 'deny', why });
+      const held = describeVerdict(lang, { decision: 'ask', why });
+      assert.equal(typeof denied, 'string');
+      assert.ok(denied.length > 10, `${lang}/${why}: the denial sentence is a sentence`);
+      assert.ok(held.length > 10, `${lang}/${why}: the held sentence is a sentence`);
+      assert.ok(!denied.includes('{'), `${lang}/${why}: no placeholder is left unfilled`);
+      assert.ok(!held.includes('{'), `${lang}/${why}: no placeholder is left unfilled`);
+    }
+  }
+  // The two decisions read differently, or a person cannot tell "not run" from "waiting for you".
+  assert.notEqual(describeVerdict('en', { decision: 'deny', why: 'spends' }), describeVerdict('en', { decision: 'ask', why: 'spends' }));
+});
+
+test('run wiring: an unknown reason is refused loudly rather than printed as a code', () => {
+  assert.throws(() => describeVerdict('en', { decision: 'deny', why: 'made-up' }));
+});

@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { PRESETS, DEFAULT_PRESET, PAID_HOSTS, resolveProjectPath, decide, createPresetEngine } from '../../packages/approvals/preset.js';
+import { PRESETS, DEFAULT_PRESET, PAID_HOSTS, resolveProjectPath, decide, createPresetEngine, createPresetAuthority, normalizeHost } from '../../packages/approvals/preset.js';
 import { ONLINE_PROVIDER_HOSTS } from '../../packages/model/online-transport.js';
 import { TOOL_RECORDS } from '../../packages/tool-runtime/records.generated.js';
 import { recordFromDefinition, validateManifest, validateRecord } from '../../packages/tool-runtime/manifest.js';
@@ -130,6 +130,33 @@ test('presets: the deny-list contains every host in ONLINE_PROVIDER_HOSTS, so th
   assert.ok(PAID_HOSTS.length > 0);
 });
 
+test('presets: a host list that is not a list is refused, not read as an empty one', () => {
+  for (const bad of [{ host: 'api.openai.com' }, 42, true, null]) {
+    const answer = decide({ record: rec({ risk: 'write', egress: { needs: true, hosts: ['api.openai.com'] } }), call: { path: 'a.txt', hosts: bad }, preset: 'full-auto' });
+    assert.equal(answer.decision, 'deny', `${JSON.stringify(bad)} must not read as a plain local call`);
+    assert.equal(answer.why, 'bad-hosts');
+  }
+  for (const bad of [[42], [''], [null]]) {
+    assert.equal(decide({ record: rec({ risk: 'write' }), call: { path: 'a.txt', hosts: bad }, preset: 'full-auto' }).why, 'bad-hosts');
+  }
+  // A single string is a one-element list, not a refusal - and it is still judged.
+  const one = decide({ record: rec({ risk: 'write', egress: { needs: true, hosts: ['example.com'] } }), call: { path: 'a.txt', hosts: 'example.com' }, preset: 'full-auto' });
+  assert.equal(one.decision, 'allow');
+});
+
+test('presets: a paid host is caught however it is spelled', () => {
+  const spellings = [' api.openai.com ', 'api.openai.com.', 'api.openai.com:443', 'https://api.openai.com/v1', 'HTTPS://API.OPENAI.COM/x?y=1', 'api.stripe.com.', 'user@api.paypal.com'];
+  for (const spelling of spellings) {
+    const host = normalizeHost(spelling);
+    assert.ok(PAID_HOSTS.includes(host), `${spelling} normalises to ${host}, which must be on the paid list`);
+    for (const preset of PRESETS) {
+      const answer = decide({ record: rec({ risk: 'write', egress: { needs: true, hosts: [spelling] }, spends: false }), call: { path: 'a.txt', hosts: [spelling] }, preset });
+      assert.equal(answer.decision, 'deny', `${spelling} under ${preset}`);
+      assert.equal(answer.why, 'spends-host');
+    }
+  }
+});
+
 test('presets: the paid deny-list is exactly the provider hosts plus the named paid and payment hosts', () => {
   // Pinned on purpose: this list is the second net under the spending marker, and a host quietly leaving it is the failure it
   // exists to prevent. The provider hosts come from the model port; the rest are the paid APIs and payment providers named here.
@@ -166,17 +193,28 @@ test('presets: the committed table is exactly the generator\'s own output, marke
 });
 
 test('presets: a preset cannot be set by a manifest, a model reply or a tool call', () => {
-  const engine = createPresetEngine({ preset: 'ask-all' });
-  for (const source of ['manifest', 'model', 'tool', 'settings-ui', '', undefined]) {
-    const refused = engine.setPreset('full-auto', source);
-    assert.equal(refused.ok, false, `source ${JSON.stringify(source)} must not change the preset`);
+  const authority = createPresetAuthority();
+  const engine = createPresetEngine({ preset: 'ask-all', authority });
+  // Every data-driven path carries VALUES, and no value is a reference to the capability: a string that spells the old source,
+  // an object shaped like the capability, and a capability minted elsewhere are all refused.
+  for (const forged of ['settings', { authority: 'preset-settings' }, createPresetAuthority(), null, undefined, 1]) {
+    const refused = engine.setPreset('full-auto', forged);
+    assert.equal(refused.ok, false, `${JSON.stringify(forged)} must not change the preset`);
     assert.equal(refused.code, 'E_PRESET_SOURCE');
     assert.equal(engine.preset(), 'ask-all', 'a refused change leaves the preset where it was');
   }
-  const ok = engine.setPreset('safe-auto', 'settings');
-  assert.equal(ok.ok, true);
+  // The capability is not readable off the engine: an enumerable property would be a way in for anything that can walk the object.
+  assert.deepEqual(Object.keys(engine).sort(), ['evaluate', 'journal', 'preset', 'setPreset', 'trail']);
+  assert.equal(JSON.stringify(engine).includes('preset-settings'), false);
+  for (const key of Object.keys(engine)) assert.notEqual(engine[key], authority, `${key} is not the capability`);
+  // With the capability it works, and an unknown name is still refused.
+  assert.equal(engine.setPreset('safe-auto', authority).ok, true);
   assert.equal(engine.preset(), 'safe-auto');
-  assert.equal(engine.setPreset('everything', 'settings').code, 'E_PRESET_UNKNOWN');
+  assert.equal(engine.setPreset('everything', authority).code, 'E_PRESET_UNKNOWN');
+  // An engine built without a capability cannot be moved by anyone at all.
+  const sealed = createPresetEngine({ preset: 'ask-all' });
+  assert.equal(sealed.setPreset('full-auto', createPresetAuthority()).code, 'E_PRESET_SOURCE');
+  assert.equal(sealed.preset(), 'ask-all');
 });
 
 test('presets: every auto-allow appears in the trail with its preset and rule', () => {
@@ -192,13 +230,18 @@ test('presets: every auto-allow appears in the trail with its preset and rule', 
   engine.evaluate({ record: rec(), call: {} });
   assert.equal(engine.trail().length, 2);
   assert.equal(engine.trail()[1].why, 'read-local');
+  // No clock injected, no clock read: the engine stamps 0 rather than reaching for the wall clock.
+  const timeless = createPresetEngine({ preset: 'ask-all' });
+  timeless.evaluate({ record: rec(), call: {} });
+  assert.equal(timeless.trail()[0].at, 0, 'the engine does not read the clock');
 });
 
 test('presets: switching to ask-all takes effect on the next call', () => {
-  const engine = createPresetEngine({ preset: 'full-auto' });
+  const authority = createPresetAuthority();
+  const engine = createPresetEngine({ preset: 'full-auto', authority });
   const write = { record: rec({ risk: 'write' }), call: { path: 'src/a.js' } };
   assert.equal(engine.evaluate(write).decision, 'allow');
-  const changed = engine.setPreset('ask-all', 'settings');
+  const changed = engine.setPreset('ask-all', authority);
   assert.equal(changed.ok, true);
   assert.equal(engine.evaluate(write).decision, 'ask', 'the change applies to the next call, not the next reload');
   assert.equal(engine.trail().length, 1, 'only the call made before the change was auto-allowed');

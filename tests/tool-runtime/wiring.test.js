@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
+import { createPresetEngine } from '../../packages/approvals/preset.js';
 import { installToolRuntime, FLAG } from '../../packages/tool-runtime/page-wiring.js';
 import { TOOL_RECORDS } from '../../packages/tool-runtime/records.generated.js';
 
@@ -29,7 +30,7 @@ function page(values) {
 test('wiring: with the flag off nothing is installed and the registry is exactly what V5 made', () => {
   const ctx = page({});
   const before = Object.keys(ctx.Forge.tools).sort().join(',');
-  const result = installToolRuntime({ Forge: ctx.Forge, store: ctx.localStorage, records: TOOL_RECORDS, fetchImpl: async () => ({ ok: true }) });
+  const result = installToolRuntime({ approval: createPresetEngine({ preset: 'full-auto' }), Forge: ctx.Forge, store: ctx.localStorage, records: TOOL_RECORDS, fetchImpl: async () => ({ ok: true }) });
   assert.equal(result.installed, false);
   assert.equal(result.reason, 'the flag is off');
   assert.equal(ctx.Forge.toolRuntime, undefined, 'no runtime object on the page');
@@ -38,7 +39,7 @@ test('wiring: with the flag off nothing is installed and the registry is exactly
 
 test('wiring: with the flag on the runtime is installed, and it reads the mode from the same key the model path reads', () => {
   const ctx = page({ [FLAG]: 'on', 'forge.model.mode': 'fallback-online' });
-  const api = installToolRuntime({ Forge: ctx.Forge, store: ctx.localStorage, records: TOOL_RECORDS, fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ full_name: 'x/y' }), text: async () => '{}' }) });
+  const api = installToolRuntime({ approval: createPresetEngine({ preset: 'full-auto' }), Forge: ctx.Forge, store: ctx.localStorage, records: TOOL_RECORDS, fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ full_name: 'x/y' }), text: async () => '{}' }) });
   assert.equal(api.installed, true);
   assert.equal(ctx.Forge.toolRuntime, api);
   assert.equal(api.mode, 'fallback-online');
@@ -48,7 +49,7 @@ test('wiring: with the flag on the runtime is installed, and it reads the mode f
 test('wiring: in local-only a real tool is refused through the page path, with zero fetches', async () => {
   const calls = [];
   const ctx = page({ [FLAG]: 'on', 'forge.model.mode': 'local-only' });
-  const api = installToolRuntime({ Forge: ctx.Forge, store: ctx.localStorage, records: TOOL_RECORDS, fetchImpl: async (u) => { calls.push(String(u)); return { ok: true, status: 200, json: async () => ({}) }; } });
+  const api = installToolRuntime({ approval: createPresetEngine({ preset: 'full-auto' }), Forge: ctx.Forge, store: ctx.localStorage, records: TOOL_RECORDS, fetchImpl: async (u) => { calls.push(String(u)); return { ok: true, status: 200, json: async () => ({}) }; } });
   const r = await api.run('github.repo', { repo: 'x/y' });
   assert.equal(r.ok, false);
   assert.equal(r.code, 'E_TOOL_EGRESS_DENIED');
@@ -58,7 +59,7 @@ test('wiring: in local-only a real tool is refused through the page path, with z
 
 test('wiring: the panel gets the described subset as a record, not a recomputation', () => {
   const ctx = page({ [FLAG]: 'on', 'forge.model.mode': 'local-only' });
-  const api = installToolRuntime({ Forge: ctx.Forge, store: ctx.localStorage, records: TOOL_RECORDS, fetchImpl: async () => ({ ok: true }), now: () => '2026-12-01T00:00:00.000Z' });
+  const api = installToolRuntime({ approval: createPresetEngine({ preset: 'full-auto' }), Forge: ctx.Forge, store: ctx.localStorage, records: TOOL_RECORDS, fetchImpl: async () => ({ ok: true }), now: () => '2026-12-01T00:00:00.000Z' });
   const plan = api.plan({ text: 'read my files', budgetTokens: 3072 });
   assert.equal(api.lastPlan(), plan);
   assert.deepEqual(api.lines(), plan.lines);
@@ -68,8 +69,8 @@ test('wiring: the panel gets the described subset as a record, not a recomputati
 
 test('wiring: installing twice does not stack a second guard, and uninstall leaves no runtime behind', () => {
   const ctx = page({ [FLAG]: 'on' });
-  const first = installToolRuntime({ Forge: ctx.Forge, store: ctx.localStorage, records: TOOL_RECORDS, fetchImpl: async () => ({ ok: true }) });
-  const second = installToolRuntime({ Forge: ctx.Forge, store: ctx.localStorage, records: TOOL_RECORDS, fetchImpl: async () => ({ ok: true }) });
+  const first = installToolRuntime({ approval: createPresetEngine({ preset: 'full-auto' }), Forge: ctx.Forge, store: ctx.localStorage, records: TOOL_RECORDS, fetchImpl: async () => ({ ok: true }) });
+  const second = installToolRuntime({ approval: createPresetEngine({ preset: 'full-auto' }), Forge: ctx.Forge, store: ctx.localStorage, records: TOOL_RECORDS, fetchImpl: async () => ({ ok: true }) });
   assert.equal(second, first, 'the same object comes back');
   assert.equal(first.uninstall(), true);
   assert.equal(ctx.Forge.toolRuntime, undefined);
@@ -88,7 +89,7 @@ test('part 2: while installed, the page\'s own Forge.tools.run is the guarded pa
   const calls = [];
   const ctx = page({ [FLAG]: 'on', 'forge.model.mode': 'local-only' });
   const originalRun = ctx.Forge.tools.run;
-  const api = installToolRuntime({ Forge: ctx.Forge, store: ctx.localStorage, records: TOOL_RECORDS, fetchImpl: async (u) => { calls.push(String(u)); return { ok: true, status: 200, json: async () => ({}) }; } });
+  const api = installToolRuntime({ approval: createPresetEngine({ preset: 'full-auto' }), Forge: ctx.Forge, store: ctx.localStorage, records: TOOL_RECORDS, fetchImpl: async (u) => { calls.push(String(u)); return { ok: true, status: 200, json: async () => ({}) }; } });
   assert.notEqual(ctx.Forge.tools.run, originalRun, 'the registry run is rerouted, not merely shadowed');
   const direct = await ctx.Forge.tools.run('github.repo', { repo: 'x/y' });
   assert.equal(direct.ok, false);
@@ -101,7 +102,7 @@ test('part 2: while installed, the page\'s own Forge.tools.run is the guarded pa
 test('part 2: refresh() re-reads the mode, so a change does not need a reinstall', async () => {
   const calls = [];
   const ctx = page({ [FLAG]: 'on', 'forge.model.mode': 'local-only' });
-  const api = installToolRuntime({ Forge: ctx.Forge, store: ctx.localStorage, records: TOOL_RECORDS, fetchImpl: async (u) => { calls.push(String(u)); return { ok: true, status: 200, json: async () => ({ full_name: 'x/y' }) }; } });
+  const api = installToolRuntime({ approval: createPresetEngine({ preset: 'full-auto' }), Forge: ctx.Forge, store: ctx.localStorage, records: TOOL_RECORDS, fetchImpl: async (u) => { calls.push(String(u)); return { ok: true, status: 200, json: async () => ({ full_name: 'x/y' }) }; } });
   assert.equal(api.mode, 'local-only');
   const denied = await ctx.Forge.tools.run('github.repo', { repo: 'x/y' });
   assert.equal(denied.code, 'E_TOOL_EGRESS_DENIED');
@@ -119,7 +120,7 @@ test('part 2 r1: a tool that calls another tool through the same registry does n
   ctx.Forge.tools.register({ id: 'synth.inner', group: 'x', tier: 'browser', risk: 'read', title: 't', desc: 'd', args: {}, keywords: [], run: async () => { seen.push('inner'); return { ok: true, inner: true }; } });
   ctx.Forge.tools.register({ id: 'synth.outer', group: 'x', tier: 'browser', risk: 'read', title: 't', desc: 'd', args: {}, keywords: [], run: async () => { seen.push('outer'); const r = await ctx.Forge.tools.run('synth.inner', {}); return { ok: true, outer: true, inner: r && r.ok }; } });
   const rec = (id) => ({ id, egress: { needs: false, hosts: [] }, risk: 'read', capabilities: [] });
-  const api = installToolRuntime({ Forge: ctx.Forge, store: ctx.localStorage, records: [...TOOL_RECORDS, rec('synth.outer'), rec('synth.inner')], fetchImpl: async () => ({ ok: true }) });
+  const api = installToolRuntime({ approval: createPresetEngine({ preset: 'full-auto' }), Forge: ctx.Forge, store: ctx.localStorage, records: [...TOOL_RECORDS, rec('synth.outer'), rec('synth.inner')], fetchImpl: async () => ({ ok: true }) });
   const outer = await api.run('synth.outer', {});
   assert.equal(outer.ok, true, JSON.stringify(outer));
   assert.equal(outer.result.inner, true, 'the nested call went through the guard and settled');
@@ -133,7 +134,7 @@ test('part 2 r1: a run that never settles becomes E_TOOL_TIMEOUT and holds the g
   ctx.Forge.tools.register({ id: 'synth.hang', group: 'x', tier: 'browser', risk: 'read', title: 't', desc: 'd', args: {}, keywords: [], run: () => new Promise(() => {}) });
   ctx.Forge.tools.register({ id: 'synth.quick', group: 'x', tier: 'browser', risk: 'read', title: 't', desc: 'd', args: {}, keywords: [], run: async () => ({ ok: true }) });
   const rec = (id) => ({ id, egress: { needs: false, hosts: [] }, risk: 'read', capabilities: [] });
-  const api = installToolRuntime({ Forge: ctx.Forge, store: ctx.localStorage, records: [...TOOL_RECORDS, rec('synth.hang'), rec('synth.quick')], fetchImpl: async () => ({ ok: true }), timeoutMs: 40 });
+  const api = installToolRuntime({ approval: createPresetEngine({ preset: 'full-auto' }), Forge: ctx.Forge, store: ctx.localStorage, records: [...TOOL_RECORDS, rec('synth.hang'), rec('synth.quick')], fetchImpl: async () => ({ ok: true }), timeoutMs: 40 });
   const hung = await api.run('synth.hang', {});
   assert.equal(hung.ok, false);
   assert.equal(hung.code, 'E_TOOL_TIMEOUT');
@@ -144,7 +145,7 @@ test('part 2 r1: a run that never settles becomes E_TOOL_TIMEOUT and holds the g
 
 test('part 2 r1: refresh() keeps the attempt trail, so the panel does not lose the history it reads', async () => {
   const ctx = page({ [FLAG]: 'on', 'forge.model.mode': 'local-only' });
-  const api = installToolRuntime({ Forge: ctx.Forge, store: ctx.localStorage, records: TOOL_RECORDS, fetchImpl: async () => ({ ok: true }) });
+  const api = installToolRuntime({ approval: createPresetEngine({ preset: 'full-auto' }), Forge: ctx.Forge, store: ctx.localStorage, records: TOOL_RECORDS, fetchImpl: async () => ({ ok: true }) });
   await api.run('github.repo', { repo: 'x/y' });
   const before = api.attempts().length;
   assert.ok(before > 0);
@@ -161,7 +162,7 @@ test('part 2 r1b: after a timeout the guard is held, and it releases only when t
   ctx.Forge.tools.register({ id: 'synth.slow', group: 'x', tier: 'browser', risk: 'read', title: 't', desc: 'd', args: {}, keywords: [], run: async () => { await gate; return { ok: true, slow: true }; } });
   ctx.Forge.tools.register({ id: 'synth.quick', group: 'x', tier: 'browser', risk: 'read', title: 't', desc: 'd', args: {}, keywords: [], run: async () => { await new Promise((r) => setTimeout(r, 5)); return { ok: true }; } });
   const rec = (id) => ({ id, egress: { needs: false, hosts: [] }, risk: 'read', capabilities: [] });
-  const api = installToolRuntime({ Forge: ctx.Forge, store: ctx.localStorage, records: [...TOOL_RECORDS, rec('synth.slow'), rec('synth.quick')], fetchImpl: async () => ({ ok: true }), timeoutMs: 30 });
+  const api = installToolRuntime({ approval: createPresetEngine({ preset: 'full-auto' }), Forge: ctx.Forge, store: ctx.localStorage, records: [...TOOL_RECORDS, rec('synth.slow'), rec('synth.quick')], fetchImpl: async () => ({ ok: true }), timeoutMs: 30 });
   const timedOut = await api.run('synth.slow', {});
   assert.equal(timedOut.code, 'E_TOOL_TIMEOUT');
   // The abandoned run still owns the guard: a new top-level call is refused, not run inline alongside it.
@@ -184,7 +185,7 @@ test('part 2 r1c: after overlapping calls, the registry fetch is exactly what it
   ctx.Forge.tools.register({ id: 'synth.slow', group: 'x', tier: 'browser', risk: 'read', title: 't', desc: 'd', args: {}, keywords: [], run: async () => { await gate; return { ok: true }; } });
   ctx.Forge.tools.register({ id: 'synth.quick', group: 'x', tier: 'browser', risk: 'read', title: 't', desc: 'd', args: {}, keywords: [], run: async () => ({ ok: true }) });
   const rec = (id) => ({ id, egress: { needs: false, hosts: [] }, risk: 'read', capabilities: [] });
-  const api = installToolRuntime({ Forge: ctx.Forge, store: ctx.localStorage, records: [...TOOL_RECORDS, rec('synth.slow'), rec('synth.quick')], fetchImpl: async () => ({ ok: true }), timeoutMs: 25 });
+  const api = installToolRuntime({ approval: createPresetEngine({ preset: 'full-auto' }), Forge: ctx.Forge, store: ctx.localStorage, records: [...TOOL_RECORDS, rec('synth.slow'), rec('synth.quick')], fetchImpl: async () => ({ ok: true }), timeoutMs: 25 });
   const first = api.run('synth.slow', {});
   const second = api.run('synth.quick', {});
   assert.equal((await first).code, 'E_TOOL_TIMEOUT');

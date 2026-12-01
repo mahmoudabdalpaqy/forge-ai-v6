@@ -3,9 +3,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createToolFetch, hostOf, toolMode } from '../../packages/tool-runtime/egress.js';
+import { createPresetEngine } from '../../packages/approvals/preset.js';
 import { createGuardedTools } from '../../packages/tool-runtime/guarded-run.js';
 import { classifyLocalResult } from '../../packages/model/fallback.js';
 import { TOOL_RECORDS } from '../../packages/tool-runtime/records.generated.js';
+
+/** These tests are about egress, not approval: they install full-auto so the guard's decision is allow and the egress path
+ *  under test is the one that answers. The approval wiring has its own file (tests/approvals/run-wiring.test.js). */
+const allowAll = () => createPresetEngine({ preset: 'full-auto' });
 
 const record = (id, hosts) => ({ id, egress: { needs: hosts.length > 0, hosts }, risk: 'read', capabilities: hosts.length ? ['network'] : [] });
 // A minimal registry with the one seam the guard needs: run plus configure, which is where the wrapped fetch lives.
@@ -65,7 +70,7 @@ test('guarded run: the real registry runs a real tool through the record fetch, 
 
   const seen = [];
   const log = [];
-  const guarded = createGuardedTools({
+  const guarded = createGuardedTools({ approval: allowAll(),
     tools: registry,
     records: TOOL_RECORDS,
     mode: 'fallback-online',
@@ -81,7 +86,7 @@ test('guarded run: the real registry runs a real tool through the record fetch, 
   // fake network saw nothing. This is the local-only guarantee, made at the tool call and not at the model.
   const seenLocal = [];
   const localLog = [];
-  const localOnly = createGuardedTools({
+  const localOnly = createGuardedTools({ approval: allowAll(),
     tools: registry,
     records: TOOL_RECORDS,
     mode: 'local-only',
@@ -96,7 +101,7 @@ test('guarded run: the real registry runs a real tool through the record fetch, 
   assert.equal(localLog[0].toolId, 'github.repo');
 
   // A tool that fails for its own reason is a tool failure, and is never classified as a dead local model.
-  const broken = createGuardedTools({
+  const broken = createGuardedTools({ approval: allowAll(),
     tools: fakeRegistry(async () => ({ ok: false, tool: 'x', error: 'boom' })),
     records: [record('x', ['api.github.com'])],
     mode: 'fallback-online',
@@ -165,7 +170,7 @@ test('tool failure: a tool that fails never counts as a model failure and never 
   };
 
   // A failing tool, run through the guarded path while the port sits in fallback-online.
-  const broken = createGuardedTools({
+  const broken = createGuardedTools({ approval: allowAll(),
     tools: fakeRegistry(async () => ({ ok: false, tool: 'x', error: 'the service said no' })),
     records: [record('x', ['api.github.com'])],
     mode: 'fallback-online',
@@ -200,7 +205,7 @@ test('defence in depth: a record that says needs:false is refused even if a host
 });
 
 test('guarded run: a tool that THROWS is a tool failure with the tool id, and a throwing denial keeps its egress code', async () => {
-  const thrower = createGuardedTools({
+  const thrower = createGuardedTools({ approval: allowAll(),
     tools: fakeRegistry(async () => { throw new Error('kaboom'); }),
     records: [record('x', ['api.github.com'])],
     mode: 'fallback-online',
@@ -209,7 +214,7 @@ test('guarded run: a tool that THROWS is a tool failure with the tool id, and a 
   const r = await thrower.run('x', {});
   assert.deepEqual({ ok: r.ok, code: r.code, toolId: r.toolId }, { ok: false, code: 'E_TOOL_FAILED', toolId: 'x' });
   assert.match(r.error, /kaboom/);
-  const denyThrow = createGuardedTools({
+  const denyThrow = createGuardedTools({ approval: allowAll(),
     tools: fakeRegistry(async (id, a, c) => { await c.fetch('https://evil.test/x'); }),
     records: [record('x', ['api.github.com'])],
     mode: 'fallback-online',
@@ -235,7 +240,7 @@ test('r1/mode: a mode string that is not exactly fallback-online or online-only 
     assert.equal(calls.length, 0, `mode ${JSON.stringify(mode)} must not reach the network`);
   }
   const calls = [];
-  const g = createGuardedTools({ tools: fakeRegistry(async () => ({ ok: true })), records: [record('x', ['api.github.com'])], mode: 'garbage', fetchImpl: async (u) => { calls.push(u); return { ok: true }; } });
+  const g = createGuardedTools({ approval: allowAll(), tools: fakeRegistry(async () => ({ ok: true })), records: [record('x', ['api.github.com'])], mode: 'garbage', fetchImpl: async (u) => { calls.push(u); return { ok: true }; } });
   assert.equal(g.mode, 'local-only', 'the guarded runner normalises too');
 });
 
@@ -254,7 +259,7 @@ test('r1/restore: the registry gets its own fetch back, and two overlapping runs
   registry.register({ id: 'synth.b', group: 'x', tier: 'browser', risk: 'read', title: 't', desc: 'd', args: {}, keywords: [], run: async (a, c) => { await new Promise((r) => setTimeout(r, 5)); const x = await c.fetch('https://r.jina.ai/b'); await new Promise((r) => setTimeout(r, 40)); return { ok: true, body: String(x && x.ok) }; } });
   const seen = [];
   const log = [];
-  const g = createGuardedTools({
+  const g = createGuardedTools({ approval: allowAll(),
     tools: registry,
     records: [record('synth.a', ['api.github.com']), record('synth.b', ['r.jina.ai'])],
     mode: 'fallback-online',
@@ -266,7 +271,7 @@ test('r1/restore: the registry gets its own fetch back, and two overlapping runs
   // even when two runs interleave).
   const order = [];
   registry.register({ id: 'synth.order', group: 'x', tier: 'browser', risk: 'read', title: 't', desc: 'd', args: {}, keywords: [], run: async () => { order.push('start'); await new Promise((r) => setTimeout(r, 10)); order.push('end'); return { ok: true }; } });
-  const gOrder = createGuardedTools({ tools: registry, records: [record('synth.order', [])], mode: 'fallback-online', fetchImpl: async () => ({ ok: true }) });
+  const gOrder = createGuardedTools({ approval: allowAll(), tools: registry, records: [record('synth.order', [])], mode: 'fallback-online', fetchImpl: async () => ({ ok: true }) });
   await Promise.all([gOrder.run('synth.order', {}), gOrder.run('synth.order', {})]);
   assert.deepEqual(order, ['start', 'end', 'start', 'end'], 'two guarded runs never overlap');
   const [ra, rb] = await Promise.all([g.run('synth.a', {}), g.run('synth.b', {})]);
@@ -281,7 +286,7 @@ test('r1/restore: the registry gets its own fetch back, and two overlapping runs
 });
 
 test('r1/swallowed: a tool that catches the refusal and claims success is still a denial', async () => {
-  const g = createGuardedTools({
+  const g = createGuardedTools({ approval: allowAll(),
     tools: fakeRegistry(async (id, a, ctx) => { try { await ctx.fetch('https://evil.test/x'); } catch { /* swallowed */ } return { ok: true, data: 'pretend' }; }),
     records: [record('x', [])],
     mode: 'fallback-online',
@@ -307,7 +312,7 @@ test('redirect: a response that lands on a host outside the record is refused, n
 
 test('construction: a registry with no configure() is refused, not discovered later as a tool using the page fetch', () => {
   assert.throws(
-    () => createGuardedTools({ tools: { run: async () => ({ ok: true }) }, records: [record('x', ['api.github.com'])], mode: 'fallback-online', fetchImpl: async () => ({ ok: true }) }),
+    () => createGuardedTools({ approval: allowAll(), tools: { run: async () => ({ ok: true }) }, records: [record('x', ['api.github.com'])], mode: 'fallback-online', fetchImpl: async () => ({ ok: true }) }),
     /configure/,
   );
 });

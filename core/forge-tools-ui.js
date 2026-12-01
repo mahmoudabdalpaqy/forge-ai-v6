@@ -324,7 +324,16 @@
     var runtime = null;
     if (typeof root.fetch === 'function') {
       // installToolRuntime is flag-gated: with the flag off it installs nothing and the panel still draws the records.
-      runtime = B.installToolRuntime({ Forge: Forge, records: B.TOOL_RECORDS, store: store(), fetchImpl: root.fetch.bind(root) });
+      // The approval engine comes from the stored preset, which the settings surface owns. Nothing stored means ask-all, so the
+      // page path fails closed: a call nobody approved does not run.
+      var approvals = root.ForgeApprovals || null;
+      runtime = B.installToolRuntime({
+        Forge: Forge,
+        records: B.TOOL_RECORDS,
+        store: store(),
+        fetchImpl: root.fetch.bind(root),
+        approval: approvals ? approvals.createPresetEngine({ preset: approvals.readPreset(store()) }) : undefined,
+      });
     }
     var installed = !!(runtime && runtime.installed);
     loopState.runtime = runtime;

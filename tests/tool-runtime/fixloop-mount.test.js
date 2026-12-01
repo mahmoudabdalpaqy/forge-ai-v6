@@ -99,6 +99,9 @@ function mountPage(opts) {
   if (!o.missing || o.missing !== 'modelInvoke') {
     Forge.modelInvoke = async () => { state.modelCalls += 1; return state.modelAnswer(); };
   }
+  // This file is about the fix loop, not approval: the profile is set to full-auto so the loop's write is allowed and the thing
+  // under test (the loop and its button) is what answers. The approval wiring has its own file.
+  sandbox.localStorage.setItem('forge.approval.preset', 'full-auto');
   vm.createContext(sandbox);
   vm.runInContext(read('core/forge-v6-tools.bundle.js'), sandbox, { filename: 'bundle' });
   vm.runInContext(read('core/forge-tools-ui.js'), sandbox, { filename: 'mount' });

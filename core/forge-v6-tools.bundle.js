@@ -22,18 +22,26 @@ var ForgeV6Tools = (() => {
   var browser_entry_exports = {};
   __export(browser_entry_exports, {
     DEFAULT_LANG: () => DEFAULT_LANG,
+    DEFAULT_PRESET: () => DEFAULT_PRESET,
     FLAG: () => FLAG,
     LANGS: () => LANGS,
     LANG_KEY: () => LANG_KEY,
     MESSAGES: () => MESSAGES,
+    PAID_HOSTS: () => PAID_HOSTS,
+    PRESETS: () => PRESETS,
+    PRESET_KEY: () => PRESET_KEY,
+    REASONS: () => REASONS,
     TOOL_RECORDS: () => TOOL_RECORDS,
     attemptLabel: () => attemptLabel,
     checkResultFromV5: () => checkResultFromV5,
     createFixApplier: () => createFixApplier,
     createPageFixLoop: () => createPageFixLoop,
     createPageSnapshots: () => createPageSnapshots,
+    createPresetEngine: () => createPresetEngine,
     createProposer: () => createProposer,
     createSnapshotStore: () => createSnapshotStore,
+    decide: () => decide,
+    describeVerdict: () => describeVerdict,
     direction: () => direction,
     ensureIds: () => ensureIds,
     fixLoopLines: () => fixLoopLines,
@@ -44,6 +52,7 @@ var ForgeV6Tools = (() => {
     openSnapshotDb: () => openSnapshotDb,
     panelText: () => panelText,
     readLang: () => readLang,
+    readPreset: () => readPreset,
     reasonKey: () => reasonKey,
     renderPanel: () => renderPanel,
     runFixLoop: () => runFixLoop,
@@ -117,6 +126,185 @@ var ForgeV6Tools = (() => {
     }
   }
 
+  // packages/model/online-transport.js
+  var ONLINE_PROVIDER_HOSTS = Object.freeze(["generativelanguage.googleapis.com"]);
+
+  // packages/approvals/preset.js
+  var PRESETS = Object.freeze(["ask-all", "safe-auto", "full-auto"]);
+  var DEFAULT_PRESET = "ask-all";
+  var PRESET_KEY = "forge.approval.preset";
+  var HELPER_TIERS = Object.freeze(["pc", "desktop", "helper"]);
+  var PAID_HOSTS = Object.freeze([.../* @__PURE__ */ new Set([
+    ...ONLINE_PROVIDER_HOSTS,
+    // Paid model APIs the app does not use today. Named so a record that carries one is refused even unmarked.
+    "api.openai.com",
+    "api.anthropic.com",
+    "openai.azure.com",
+    // Payment providers, for the same reason.
+    "api.stripe.com",
+    "checkout.stripe.com",
+    "api.paypal.com",
+    "www.paypal.com"
+  ])].sort());
+  function verdict(decision, why, preset) {
+    const answer = { decision, why, preset };
+    return Object.freeze(answer);
+  }
+  function normalizeHost(raw) {
+    let h = String(raw).trim().toLowerCase();
+    const scheme = h.indexOf("://");
+    if (scheme >= 0) h = h.slice(scheme + 3);
+    const cut = h.search(/[/?#]/);
+    if (cut >= 0) h = h.slice(0, cut);
+    const at = h.lastIndexOf("@");
+    if (at >= 0) h = h.slice(at + 1);
+    const colon = h.lastIndexOf(":");
+    if (colon >= 0 && h.indexOf("]") < colon) h = h.slice(0, colon);
+    if (h.endsWith(".")) h = h.slice(0, -1);
+    return h;
+  }
+  function hostList(v) {
+    if (typeof v === "string") return [normalizeHost(v)];
+    if (!Array.isArray(v)) return null;
+    const out = [];
+    for (const h of v) {
+      if (typeof h !== "string" || !h.trim()) return null;
+      out.push(normalizeHost(h));
+    }
+    return out;
+  }
+  function recordHosts(record) {
+    const egress = record && record.egress && typeof record.egress === "object" ? record.egress : {};
+    return hostList(egress.hosts === void 0 ? [] : egress.hosts);
+  }
+  function resolveProjectPath(raw) {
+    if (typeof raw !== "string") return Object.freeze({ ok: false, why: "unresolvable" });
+    const text = raw.trim();
+    if (!text) return Object.freeze({ ok: false, why: "unresolvable" });
+    if (/[\u0000-\u001f\u007f]/.test(text)) return Object.freeze({ ok: false, why: "unresolvable" });
+    const slashed = text.replace(/\\/g, "/");
+    if (/^[A-Za-z]:/.test(slashed) || slashed.startsWith("//")) return Object.freeze({ ok: false, why: "outside" });
+    if (slashed.startsWith("/")) return Object.freeze({ ok: false, why: "outside" });
+    const parts = [];
+    for (const seg of slashed.split("/")) {
+      if (seg === "" || seg === ".") continue;
+      if (seg === "..") {
+        if (!parts.length) return Object.freeze({ ok: false, why: "outside" });
+        parts.pop();
+        continue;
+      }
+      parts.push(seg);
+    }
+    if (!parts.length) return Object.freeze({ ok: false, why: "unresolvable" });
+    return Object.freeze({ ok: true, path: parts.join("/") });
+  }
+  function readPreset(store) {
+    try {
+      const raw = store && typeof store.getItem === "function" ? store.getItem(PRESET_KEY) : null;
+      return PRESETS.includes(raw) ? raw : DEFAULT_PRESET;
+    } catch {
+      return DEFAULT_PRESET;
+    }
+  }
+  function decide(input) {
+    const i = (
+      /** @type {any} */
+      input || {}
+    );
+    const record = i.record && typeof i.record === "object" ? i.record : null;
+    const call = i.call && typeof i.call === "object" ? i.call : {};
+    const preset = PRESETS.includes(i.preset) ? i.preset : DEFAULT_PRESET;
+    if (!record) return verdict("deny", "no-record", preset);
+    if (record.spends === true) return verdict("deny", "spends", preset);
+    const callHosts = hostList(call.hosts === void 0 ? [] : call.hosts);
+    if (!callHosts) return verdict("deny", "bad-hosts", preset);
+    if (callHosts.some((h) => PAID_HOSTS.includes(h))) return verdict("deny", "spends-host", preset);
+    const named = recordHosts(record);
+    if (!named) return verdict("deny", "host-not-in-record", preset);
+    const unnamed = callHosts.filter((h) => !named.includes(h));
+    if (unnamed.length) return verdict("deny", "host-not-in-record", preset);
+    if (record.enabled === false || call.enabled === false) return verdict("deny", "switched-off", preset);
+    const risk = typeof record.risk === "string" ? record.risk : "";
+    const egressNeeds = !!(record.egress && record.egress.needs === true);
+    const tier = typeof record.tier === "string" ? record.tier : "";
+    const localRead = risk === "read" && !egressNeeds && callHosts.length === 0;
+    const wantsPath = risk === "write" || risk === "run";
+    const rawPath = call.path !== void 0 ? call.path : call.args && (call.args.path || call.args.file);
+    let resolved = null;
+    if (wantsPath && rawPath !== void 0) {
+      resolved = resolveProjectPath(rawPath);
+      if (!resolved.ok && resolved.why === "unresolvable") return verdict("deny", "unresolvable", preset);
+    }
+    if (HELPER_TIERS.includes(tier)) {
+      if (resolved && !resolved.ok) return verdict("deny", "outside-helper-root", preset);
+      if (call.realPath !== void 0) {
+        const real = resolveProjectPath(call.realPath);
+        if (!real.ok) return verdict("deny", "outside-helper-root", preset);
+      }
+      return verdict("ask", "helper-asks", preset);
+    }
+    if (localRead) return verdict("allow", "read-local", preset);
+    if (preset === "ask-all") return verdict("ask", "ask-all", preset);
+    if (preset === "safe-auto") {
+      if (egressNeeds || callHosts.length) return verdict("ask", "egress", preset);
+      if (risk === "write") {
+        if (resolved && !resolved.ok) return verdict("ask", "outside-project", preset);
+        if (resolved && resolved.ok) return verdict("allow", "project-write", preset);
+        return verdict("ask", "ask-all", preset);
+      }
+      if (risk === "run") return verdict("ask", "run", preset);
+      return verdict("ask", "ask-all", preset);
+    }
+    return verdict("allow", "full-auto", preset);
+  }
+  function createPresetEngine(input) {
+    const i = (
+      /** @type {any} */
+      input || {}
+    );
+    const trail = Array.isArray(i.trail) ? i.trail : [];
+    const journal = Array.isArray(i.journal) ? i.journal : [];
+    const now = typeof i.now === "function" ? i.now : () => 0;
+    const authority = i.authority && typeof i.authority === "object" ? i.authority : null;
+    let preset = PRESETS.includes(i.preset) ? i.preset : DEFAULT_PRESET;
+    return Object.freeze({
+      preset: () => preset,
+      trail: () => trail.slice(),
+      journal: () => journal.slice(),
+      /** Decide, and write the trail entry when the answer was an allow nobody was asked about. */
+      evaluate(call) {
+        const c = (
+          /** @type {any} */
+          call || {}
+        );
+        const answer = decide({ record: c.record, call: c.call, preset });
+        if (answer.decision === "allow") {
+          trail.push(Object.freeze({
+            at: now(),
+            toolId: String(c.record && c.record.id || ""),
+            decision: "allow",
+            preset: answer.preset,
+            why: answer.why,
+            hosts: hostList(c.call && c.call.hosts)
+          }));
+        }
+        return answer;
+      },
+      /**
+       * Change the preset. `source` must be the settings surface; every other caller is refused with a code, so the refusal is
+       * visible in a test rather than a silent no-op.
+       */
+      setPreset(next, token) {
+        if (!authority || token !== authority) return Object.freeze({ ok: false, code: "E_PRESET_SOURCE", reason: "only the settings surface may change the preset, and only through the capability it was given" });
+        if (!PRESETS.includes(next)) return Object.freeze({ ok: false, code: "E_PRESET_UNKNOWN", reason: `${JSON.stringify(next)} is not a preset; the vocabulary is ${PRESETS.join(", ")}` });
+        const from = preset;
+        preset = next;
+        journal.push(Object.freeze({ at: now(), from, to: next }));
+        return Object.freeze({ ok: true, from, to: next });
+      }
+    });
+  }
+
   // packages/tool-runtime/guarded-run.js
   var NETWORK_MODES = Object.freeze(["fallback-online", "online-only"]);
   var DEFAULT_RUN_TIMEOUT_MS = 12e4;
@@ -134,6 +322,9 @@ var ForgeV6Tools = (() => {
     const mode = NETWORK_MODES.includes(i.mode) ? i.mode : "local-only";
     const log = Array.isArray(i.log) ? i.log : [];
     const timeoutMs = Number.isFinite(Number(i.timeoutMs)) && Number(i.timeoutMs) > 0 ? Number(i.timeoutMs) : DEFAULT_RUN_TIMEOUT_MS;
+    const approval = i.approval && typeof i.approval.evaluate === "function" ? i.approval : createPresetEngine({ preset: i.preset });
+    const now = typeof i.now === "function" ? i.now : () => Date.now();
+    const pending = [];
     const configured = typeof tools.configure === "function";
     const baselineFetch = configured ? (tools.configure({}) || {}).fetch : void 0;
     let depth = 0;
@@ -167,14 +358,31 @@ var ForgeV6Tools = (() => {
       if (!record) {
         return Object.freeze({ ok: false, code: "E_TOOL_UNRECORDED", error: `tool ${id} has no record, so it is not run` });
       }
+      const a = args && typeof args === "object" ? args : {};
+      const decision = approval.evaluate({
+        record,
+        call: {
+          path: a.path !== void 0 ? a.path : a.file,
+          hosts: record.egress && Array.isArray(record.egress.hosts) ? record.egress.hosts : [],
+          enabled: typeof tools.enabled === "function" ? tools.enabled(id) : void 0
+        }
+      });
+      if (decision.decision !== "allow") {
+        if (decision.decision === "deny") {
+          return Object.freeze({ ok: false, code: "E_TOOL_DENIED", toolId: id, why: decision.why, preset: decision.preset, error: `tool ${id} was not run: ${decision.why}` });
+        }
+        const entry = Object.freeze({ id: `pending-${pending.length + 1}`, at: now(), toolId: id, why: decision.why, preset: decision.preset, args: { ...a } });
+        pending.push(entry);
+        return Object.freeze({ ok: false, code: "E_TOOL_PENDING_APPROVAL", toolId: id, why: decision.why, preset: decision.preset, pendingId: entry.id, error: `tool ${id} is waiting for your approval: ${decision.why}` });
+      }
       const toolFetch = createToolFetch({ record, mode, fetchImpl: i.fetchImpl, log });
       const callCtx = { ...ctx || {}, fetch: toolFetch };
       const start = log.length;
-      const deniedHere = () => log.slice(start).some((a) => a && a.decision === "denied");
+      const deniedHere = () => log.slice(start).some((a2) => a2 && a2.decision === "denied");
       if (configured) tools.configure({ fetch: toolFetch });
       depth += 1;
       try {
-        const result = await tools.run(id, args || {}, callCtx);
+        const result = await tools.run(id, a, callCtx);
         if (deniedHere() && !(result && result.ok === false)) {
           return Object.freeze({ ok: false, code: "E_TOOL_EGRESS_DENIED", toolId: id, error: `tool ${id} was refused network access and reported success anyway` });
         }
@@ -202,6 +410,8 @@ var ForgeV6Tools = (() => {
     }
     return Object.freeze({
       mode,
+      approval: () => approval,
+      pending: () => pending.slice(),
       attempts: () => log.slice(),
       recordFor: (id) => records.get(id) || null,
       /**
@@ -396,7 +606,7 @@ var ForgeV6Tools = (() => {
     const base = { run: originalRun, configure: (c) => originalConfigure.call(tools, c) };
     const trail = Array.isArray(i.log) ? i.log : [];
     let mode = toolMode(store);
-    let guarded = createGuardedTools({ tools: base, records, mode, fetchImpl: i.fetchImpl, log: trail, timeoutMs: i.timeoutMs });
+    let guarded = createGuardedTools({ tools: base, records, mode, fetchImpl: i.fetchImpl, log: trail, timeoutMs: i.timeoutMs, approval: i.approval });
     const describer = createDescriber({ now: i.now });
     const apiMode = { value: guarded.mode };
     const api = Object.freeze({
@@ -409,11 +619,13 @@ var ForgeV6Tools = (() => {
       /** Re-read the mode (and with it the guard) without reinstalling. */
       refresh() {
         mode = toolMode(store);
-        guarded = createGuardedTools({ tools: base, records, mode, fetchImpl: i.fetchImpl, log: trail, timeoutMs: i.timeoutMs });
+        guarded = createGuardedTools({ tools: base, records, mode, fetchImpl: i.fetchImpl, log: trail, timeoutMs: i.timeoutMs, approval: i.approval });
         apiMode.value = guarded.mode;
         return guarded.mode;
       },
       attempts: () => guarded.attempts(),
+      pending: () => guarded.pending(),
+      approval: () => guarded.approval(),
       recordFor: (id) => guarded.recordFor(id),
       plan: (planInput) => describer.plan({ records, ...planInput || {} }),
       lastPlan: () => describer.last(),
@@ -518,6 +730,24 @@ var ForgeV6Tools = (() => {
       "snap.refused.boundaryMissing": "\u0627\u0644\u0631\u0633\u0627\u0644\u0629 \u0627\u0644\u062A\u064A \u0628\u062F\u0623\u062A \u0639\u0646\u062F\u0647\u0627 \u0627\u0644\u062E\u0637\u0648\u0629 \u0644\u0645 \u062A\u0639\u062F \u0641\u064A \u0627\u0644\u0645\u062D\u0627\u062F\u062B\u0629",
       "snap.refused.noConversation": "\u0647\u0630\u0647 \u0627\u0644\u0646\u0633\u062E\u0629 \u0644\u0627 \u062A\u062D\u062A\u0641\u0638 \u0628\u0627\u0644\u0631\u0633\u0627\u0626\u0644 \u0627\u0644\u0645\u062D\u0630\u0648\u0641\u0629\u060C \u0641\u0644\u0627 \u064A\u0645\u0643\u0646 \u0625\u0631\u062C\u0627\u0639 \u0627\u0644\u0645\u062D\u0627\u062F\u062B\u0629",
       "snap.refused.notRecorded": "\u0644\u0645 \u062A\u064F\u0633\u062C\u064E\u0651\u0644 \u0645\u0644\u0641\u0627\u062A \u0647\u0630\u0647 \u0627\u0644\u062E\u0637\u0648\u0629\u060C \u0641\u0644\u0646 \u0646\u0644\u0645\u0633 \u0634\u064A\u0626\u064B\u0627",
+      "preset.denied": "\u0644\u0645 \u064A\u064F\u0634\u063A\u064E\u0651\u0644: {reason}",
+      "preset.pending": "\u064A\u062D\u062A\u0627\u062C \u0645\u0648\u0627\u0641\u0642\u062A\u0643: {reason}",
+      "preset.why.spends": "\u0647\u0630\u0647 \u0627\u0644\u0623\u062F\u0627\u0629 \u062A\u0635\u0631\u0641 \u0645\u0627\u0644\u064B\u0627\u060C \u0648\u0644\u0627 \u0628\u062F \u0645\u0646 \u0645\u0648\u0627\u0641\u0642\u062A\u0643 \u0641\u064A \u0643\u0644 \u0645\u0631\u0629",
+      "preset.why.spends-host": "\u0647\u0630\u0627 \u0627\u0644\u0639\u0646\u0648\u0627\u0646 \u0645\u062F\u0641\u0648\u0639\u060C \u0648\u0644\u0627 \u0628\u062F \u0645\u0646 \u0645\u0648\u0627\u0641\u0642\u062A\u0643 \u0641\u064A \u0643\u0644 \u0645\u0631\u0629",
+      "preset.why.bad-hosts": "\u0642\u0627\u0626\u0645\u0629 \u0627\u0644\u0639\u0646\u0627\u0648\u064A\u0646 \u0641\u064A \u0647\u0630\u0627 \u0627\u0644\u0637\u0644\u0628 \u063A\u064A\u0631 \u0645\u0641\u0647\u0648\u0645\u0629",
+      "preset.why.host-not-in-record": "\u0647\u0630\u0647 \u0627\u0644\u0623\u062F\u0627\u0629 \u063A\u064A\u0631 \u0645\u0633\u0645\u0648\u062D \u0644\u0647\u0627 \u0628\u0647\u0630\u0627 \u0627\u0644\u0639\u0646\u0648\u0627\u0646",
+      "preset.why.switched-off": "\u0647\u0630\u0647 \u0627\u0644\u0623\u062F\u0627\u0629 \u0645\u062A\u0648\u0642\u0641\u0629",
+      "preset.why.no-record": "\u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0644\u0627 \u064A\u0639\u0631\u0641 \u0647\u0630\u0647 \u0627\u0644\u0623\u062F\u0627\u0629",
+      "preset.why.unresolvable": "\u0627\u0644\u0645\u0633\u0627\u0631 \u063A\u064A\u0631 \u0645\u0641\u0647\u0648\u0645",
+      "preset.why.outside-project": "\u0627\u0644\u0645\u0633\u0627\u0631 \u062E\u0627\u0631\u062C \u0627\u0644\u0645\u0634\u0631\u0648\u0639",
+      "preset.why.outside-helper-root": "\u0627\u0644\u0645\u0633\u0627\u0631 \u062E\u0627\u0631\u062C \u0627\u0644\u0645\u062C\u0644\u062F \u0627\u0644\u0645\u0633\u0645\u0648\u062D \u0639\u0644\u0649 \u062C\u0647\u0627\u0632\u0643",
+      "preset.why.helper-asks": "\u0623\u0648\u0627\u0645\u0631 \u062C\u0647\u0627\u0632\u0643 \u062A\u064F\u0633\u0623\u0644 \u062F\u0627\u0626\u0645\u064B\u0627 \u0642\u0628\u0644 \u0627\u0644\u062A\u0646\u0641\u064A\u0630",
+      "preset.why.ask-all": "\u0627\u0644\u0625\u0630\u0646 \u0627\u0644\u062D\u0627\u0644\u064A: \u064A\u0633\u0623\u0644\u0646\u064A \u0642\u0628\u0644 \u0623\u064A \u0634\u064A\u0621",
+      "preset.why.egress": "\u0647\u0630\u0647 \u0627\u0644\u0623\u062F\u0627\u0629 \u062A\u062A\u0635\u0644 \u0628\u0627\u0644\u0634\u0628\u0643\u0629",
+      "preset.why.run": "\u0647\u0630\u0647 \u0627\u0644\u0623\u062F\u0627\u0629 \u062A\u0634\u063A\u0651\u0644 \u0623\u0645\u0631\u064B\u0627",
+      "preset.why.read-local": "\u0642\u0631\u0627\u0621\u0629 \u0645\u062D\u0644\u064A\u0629",
+      "preset.why.project-write": "\u0643\u062A\u0627\u0628\u0629 \u062F\u0627\u062E\u0644 \u0627\u0644\u0645\u0634\u0631\u0648\u0639",
+      "preset.why.full-auto": "\u0627\u0644\u0625\u0630\u0646 \u0627\u0644\u062D\u0627\u0644\u064A: \u0643\u0644 \u0645\u0627 \u064A\u0633\u062A\u0637\u064A\u0639\u0647 \u0627\u0644\u062A\u0637\u0628\u064A\u0642",
       "notice.close": "\u0625\u063A\u0644\u0627\u0642",
       "notice.title": "\u0627\u0644\u0631\u062F \u062F\u0647 \u062C\u0627\u064A \u0645\u0646 \u0628\u0631\u0651\u0647 \u062C\u0647\u0627\u0632\u0643",
       "notice.cause.down": "\u0627\u0644\u0645\u0648\u062F\u064A\u0644 \u0627\u0644\u0645\u062D\u0644\u064A \u0645\u0634 \u0634\u063A\u0627\u0644 \u062F\u0644\u0648\u0642\u062A\u064A\u060C \u0641\u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u062D\u0648\u0651\u0644 \u0644\u0644\u0631\u062F \u0623\u0648\u0646\u0644\u0627\u064A\u0646.",
@@ -600,6 +830,24 @@ var ForgeV6Tools = (() => {
       "snap.refused.boundaryMissing": "the message the step started at is no longer in the conversation",
       "snap.refused.noConversation": "this copy does not hold the messages that were removed, so the conversation cannot be restored",
       "snap.refused.notRecorded": "what this step wrote was never recorded, so nothing is touched",
+      "preset.denied": "not run: {reason}",
+      "preset.pending": "needs your approval: {reason}",
+      "preset.why.spends": "this tool spends money, so it needs your approval every time",
+      "preset.why.spends-host": "that host costs money, so it needs your approval every time",
+      "preset.why.bad-hosts": "the host list on this call cannot be read",
+      "preset.why.host-not-in-record": "this tool is not allowed to reach that host",
+      "preset.why.switched-off": "this tool is switched off",
+      "preset.why.no-record": "the app has no record of this tool",
+      "preset.why.unresolvable": "that path cannot be read",
+      "preset.why.outside-project": "that path is outside the project",
+      "preset.why.outside-helper-root": "that path is outside the folder allowed on your computer",
+      "preset.why.helper-asks": "commands on your computer always ask first",
+      "preset.why.ask-all": "the current setting asks before anything",
+      "preset.why.egress": "this tool uses the network",
+      "preset.why.run": "this tool runs a command",
+      "preset.why.read-local": "a local read",
+      "preset.why.project-write": "a write inside the project",
+      "preset.why.full-auto": "the current setting allows everything the app can do",
       "notice.close": "Close",
       "notice.title": "This reply came from outside your machine",
       "notice.cause.down": "The local model is not usable right now, so the app fell back to answering online.",
@@ -3997,6 +4245,32 @@ ${body}
     return Object.freeze(api);
   }
 
+  // packages/approvals/words.js
+  var REASONS = Object.freeze([
+    "spends",
+    "spends-host",
+    "bad-hosts",
+    "host-not-in-record",
+    "switched-off",
+    "no-record",
+    "unresolvable",
+    "outside-project",
+    "outside-helper-root",
+    "helper-asks",
+    "ask-all",
+    "egress",
+    "run",
+    "read-local",
+    "project-write",
+    "full-auto"
+  ]);
+  function describeVerdict(lang, verdict2) {
+    const v = verdict2 || {};
+    const reason = t(lang, `preset.why.${v.why}`);
+    const key = v.decision === "deny" ? "preset.denied" : "preset.pending";
+    return t(lang, key, { reason });
+  }
+
   // packages/tool-runtime/browser-entry.js
   var root = (
     /** @type {any} */
@@ -4018,6 +4292,7 @@ ${body}
     DB_NAME,
     DB_VERSION
   });
+  root.ForgeApprovals = Object.freeze({ createPresetEngine, decide, readPreset, describeVerdict, PRESETS, DEFAULT_PRESET, PRESET_KEY, PAID_HOSTS, REASONS });
   root.ForgeFixLoop = Object.freeze({
     fixLoopLines,
     fixLoopText,

@@ -3,6 +3,7 @@
 // a model code, so a denied tool can never read as a dead local model and spend an online call.
 
 import { createToolFetch } from './egress.js';
+import { createPresetEngine } from '../approvals/preset.js';
 
 const NETWORK_MODES = Object.freeze(['fallback-online', 'online-only']);
 /** How long one guarded run may hold the chain before it is reported as timed out. A frozen page is worse than an error. */
@@ -10,7 +11,7 @@ export const DEFAULT_RUN_TIMEOUT_MS = 120000;
 
 /**
  * @param {{tools: {run: Function, configure: Function}, records?: any[], mode?: string, fetchImpl: Function,
- *   log?: any[], timeoutMs?: number}} input
+ *   log?: any[], timeoutMs?: number, approval?: {evaluate: Function}, preset?: string, now?: () => number}} input
  */
 export function createGuardedTools(input) {
   const i = /** @type {any} */ (input || {});
@@ -26,6 +27,12 @@ export function createGuardedTools(input) {
   const mode = NETWORK_MODES.includes(i.mode) ? i.mode : 'local-only';
   const log = Array.isArray(i.log) ? i.log : [];
   const timeoutMs = Number.isFinite(Number(i.timeoutMs)) && Number(i.timeoutMs) > 0 ? Number(i.timeoutMs) : DEFAULT_RUN_TIMEOUT_MS;
+  // The approval decision. No engine handed in means ask-all, which is V5's behaviour and fails closed: a call nobody approved
+  // never reaches the executor. The engine is the only thing consulted, so there is no path around it.
+  const approval = i.approval && typeof i.approval.evaluate === 'function' ? i.approval : createPresetEngine({ preset: i.preset });
+  const now = typeof i.now === 'function' ? i.now : () => Date.now();
+  // Calls the preset asked about and nobody has answered. Each is one call, not a standing permission: slice 3 surfaces these.
+  const pending = [];
   // The fetch the registry had BEFORE any guarded run: the one thing every run restores to. Restoring a per-run "previous" is
   // not ordering-proof - two calls that both start before the first times out hand each other a dead fetch - so the baseline is
   // captured once, here, and the registry is exactly what V5 made whenever nothing is running.
@@ -66,6 +73,26 @@ export function createGuardedTools(input) {
     if (!record) {
       return Object.freeze({ ok: false, code: 'E_TOOL_UNRECORDED', error: `tool ${id} has no record, so it is not run` });
     }
+    const a = args && typeof args === 'object' ? args : {};
+    // Decided here, before the fetch, before the executor: allow runs, deny is refused with its reason, and ask is held as a
+    // pending approval and does NOT run. The record's own hosts are the hosts this call may reach, so a record naming a paid host
+    // is caught by the money net even when it never marked itself as spending.
+    const decision = approval.evaluate({
+      record,
+      call: {
+        path: a.path !== undefined ? a.path : a.file,
+        hosts: record.egress && Array.isArray(record.egress.hosts) ? record.egress.hosts : [],
+        enabled: typeof tools.enabled === 'function' ? tools.enabled(id) : undefined,
+      },
+    });
+    if (decision.decision !== 'allow') {
+      if (decision.decision === 'deny') {
+        return Object.freeze({ ok: false, code: 'E_TOOL_DENIED', toolId: id, why: decision.why, preset: decision.preset, error: `tool ${id} was not run: ${decision.why}` });
+      }
+      const entry = Object.freeze({ id: `pending-${pending.length + 1}`, at: now(), toolId: id, why: decision.why, preset: decision.preset, args: { ...a } });
+      pending.push(entry);
+      return Object.freeze({ ok: false, code: 'E_TOOL_PENDING_APPROVAL', toolId: id, why: decision.why, preset: decision.preset, pendingId: entry.id, error: `tool ${id} is waiting for your approval: ${decision.why}` });
+    }
     const toolFetch = createToolFetch({ record, mode, fetchImpl: i.fetchImpl, log });
     const callCtx = { ...(ctx || {}), fetch: toolFetch };
     const start = log.length;
@@ -78,7 +105,7 @@ export function createGuardedTools(input) {
     if (configured) tools.configure({ fetch: toolFetch });
     depth += 1;
     try {
-      const result = await tools.run(id, args || {}, callCtx);
+      const result = await tools.run(id, a, callCtx);
       if (deniedHere() && !(result && result.ok === false)) {
         // Whatever the tool claims, a call that was stopped at the door did not succeed.
         return Object.freeze({ ok: false, code: 'E_TOOL_EGRESS_DENIED', toolId: id, error: `tool ${id} was refused network access and reported success anyway` });
@@ -106,6 +133,8 @@ export function createGuardedTools(input) {
 
   return Object.freeze({
     mode,
+    approval: () => approval,
+    pending: () => pending.slice(),
     attempts: () => log.slice(),
     recordFor: (id) => records.get(id) || null,
     /**

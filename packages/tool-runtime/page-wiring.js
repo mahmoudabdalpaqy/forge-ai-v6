@@ -52,7 +52,9 @@ export function installToolRuntime(input) {
   // Rebuilt by refresh(): the mode and the flag are read when the runtime is installed, and a change takes a refresh (the same
   // rule the model port follows, where a mode change takes a reload).
   let mode = toolMode(store);
-  let guarded = createGuardedTools({ tools: base, records, mode, fetchImpl: i.fetchImpl, log: trail, timeoutMs: i.timeoutMs });
+  // The approval engine travels with the installation, and no engine means ask-all inside the guard: the page path cannot install a
+  // runtime that runs calls nobody approved.
+  let guarded = createGuardedTools({ tools: base, records, mode, fetchImpl: i.fetchImpl, log: trail, timeoutMs: i.timeoutMs, approval: i.approval });
   // Rerouting is what makes the flag mean anything: while the runtime is installed, the page's own `Forge.tools.run` IS the
   // guarded path, so a direct call from V5 code cannot bypass it. The original is kept and put back by uninstall().
   const describer = createDescriber({ now: i.now });
@@ -66,11 +68,13 @@ export function installToolRuntime(input) {
     /** Re-read the mode (and with it the guard) without reinstalling. */
     refresh() {
       mode = toolMode(store);
-      guarded = createGuardedTools({ tools: base, records, mode, fetchImpl: i.fetchImpl, log: trail, timeoutMs: i.timeoutMs });
+      guarded = createGuardedTools({ tools: base, records, mode, fetchImpl: i.fetchImpl, log: trail, timeoutMs: i.timeoutMs, approval: i.approval });
       apiMode.value = guarded.mode;
       return guarded.mode;
     },
     attempts: () => guarded.attempts(),
+    pending: () => guarded.pending(),
+    approval: () => guarded.approval(),
     recordFor: (id) => guarded.recordFor(id),
     plan: (planInput) => describer.plan({ records, ...(planInput || {}) }),
     lastPlan: () => describer.last(),

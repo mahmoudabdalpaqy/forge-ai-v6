@@ -12,6 +12,8 @@ export const PRESETS = Object.freeze(['ask-all', 'safe-auto', 'full-auto']);
 /** What V5 does today: every call that is not a plain local read asks. A fresh profile starts here, and so does a profile that
  * was never asked, so "no preset chosen" and "ask me" are the same state. */
 export const DEFAULT_PRESET = 'ask-all';
+/** The stored choice: one key, one place, read the same way the model port reads its mode. */
+export const PRESET_KEY = 'forge.approval.preset';
 /** The tool tiers that run on the user's own computer through the desktop helper. A preset never authorises these: the helper
  * asks before every command, and that is the point of it. */
 export const HELPER_TIERS = Object.freeze(['pc', 'desktop', 'helper']);
@@ -42,15 +44,47 @@ function verdict(decision, why, preset) {
   return Object.freeze(answer);
 }
 
-/** @param {unknown} v @returns {string[]} */
-function hostList(v) {
-  return (Array.isArray(v) ? v : []).filter((h) => typeof h === 'string' && h).map((h) => h.toLowerCase());
+/**
+ * One host, normalised for comparison: trimmed, lowercased, scheme stripped, port stripped, path stripped, one trailing dot
+ * dropped. Without this ` api.openai.com `, `https://api.openai.com/v1` and `api.openai.com:443` all read as different strings
+ * and walk past a paid-host check that only compares exact text.
+ * @param {string} raw
+ */
+export function normalizeHost(raw) {
+  let h = String(raw).trim().toLowerCase();
+  const scheme = h.indexOf('://');
+  if (scheme >= 0) h = h.slice(scheme + 3);
+  const cut = h.search(/[/?#]/);
+  if (cut >= 0) h = h.slice(0, cut);
+  const at = h.lastIndexOf('@');
+  if (at >= 0) h = h.slice(at + 1);
+  const colon = h.lastIndexOf(':');
+  if (colon >= 0 && h.indexOf(']') < colon) h = h.slice(0, colon);
+  if (h.endsWith('.')) h = h.slice(0, -1);
+  return h;
 }
 
-/** @param {any} record */
+/**
+ * A call's host list, or null when the shape is not a host list. `null` is a refusal, never an empty list: a string, a bare
+ * object, a number or null must not read as "a plain local call" and walk past both the paid net and the record's own hosts.
+ * @param {unknown} v
+ * @returns {string[]|null}
+ */
+function hostList(v) {
+  if (typeof v === 'string') return [normalizeHost(v)];
+  if (!Array.isArray(v)) return null;
+  const out = [];
+  for (const h of v) {
+    if (typeof h !== 'string' || !h.trim()) return null;
+    out.push(normalizeHost(h));
+  }
+  return out;
+}
+
+/** @param {any} record @returns {string[]|null} */
 function recordHosts(record) {
   const egress = record && record.egress && typeof record.egress === 'object' ? record.egress : {};
-  return hostList(egress.hosts);
+  return hostList(egress.hosts === undefined ? [] : egress.hosts);
 }
 
 /**
@@ -84,6 +118,20 @@ export function resolveProjectPath(raw) {
 }
 
 /**
+ * The preset a page is set to. Anything unrecognised, missing or unreadable is ask-all: a store that cannot be read is not a
+ * reason to run without asking.
+ * @param {{getItem?: Function}|null} store
+ */
+export function readPreset(store) {
+  try {
+    const raw = store && typeof store.getItem === 'function' ? store.getItem(PRESET_KEY) : null;
+    return PRESETS.includes(raw) ? raw : DEFAULT_PRESET;
+  } catch {
+    return DEFAULT_PRESET;
+  }
+}
+
+/**
  * One call, decided. Order matters and is the whole design:
  *  1. money, before any preset is read;
  *  2. the record's own limits (hosts it does not name, its kill switch, a helper command);
@@ -103,12 +151,14 @@ export function decide(input) {
   // 1. Money. `record.spends` is what the tool's own definition declares, and a paid host is the net for a record that forgot.
   //    Nothing below this line can turn these two into an allow, and no preset name reaches them.
   if (record.spends === true) return verdict('deny', 'spends', preset);
-  const callHosts = hostList(call.hosts);
+  const callHosts = hostList(call.hosts === undefined ? [] : call.hosts);
+  if (!callHosts) return verdict('deny', 'bad-hosts', preset);
   if (callHosts.some((h) => PAID_HOSTS.includes(h))) return verdict('deny', 'spends-host', preset);
 
   // 2. What the record itself allows. A host the record does not name is refused whatever the preset: `full-auto` means "what
   //    this record permits, without asking", not "anything".
   const named = recordHosts(record);
+  if (!named) return verdict('deny', 'host-not-in-record', preset);
   const unnamed = callHosts.filter((h) => !named.includes(h));
   if (unnamed.length) return verdict('deny', 'host-not-in-record', preset);
   if (record.enabled === false || call.enabled === false) return verdict('deny', 'switched-off', preset);
@@ -165,16 +215,30 @@ export function decide(input) {
 }
 
 /**
+ * The capability the setter requires. The settings surface creates ONE of these and hands it to the engine at construction; the
+ * engine keeps it in a closure and never puts it on itself. What this stops: every data-driven path - a model reply, a tool
+ * call's arguments, an imported manifest, a stored value - because those carry VALUES, and no value can be a reference to this
+ * object. What it does NOT stop: code that already runs in the page, which can call this factory itself and get a token - though
+ * a token made here is not the token a given engine holds, so it still cannot move that engine's preset.
+ */
+export function createPresetAuthority() {
+  return Object.freeze({ authority: 'preset-settings' });
+}
+
+/**
  * The engine around `decide`: the current preset, the trail of what it allowed without asking, and the journal of who changed
- * it. The setter takes a source and refuses anything that is not the settings surface, so a model reply, a tool call and an
- * imported manifest cannot move it: they have no way to pass `settings` that is not the settings surface's own call.
+ * it. The setter requires the authority object the settings surface passed in; a string, an object of the same shape, or a
+ * token minted elsewhere are all refused, and with no authority at construction nobody can move the preset at all.
  * @param {{preset?: string, trail?: any[], journal?: any[], now?: () => number}} [input]
  */
 export function createPresetEngine(input) {
   const i = /** @type {any} */ (input || {});
   const trail = Array.isArray(i.trail) ? i.trail : [];
   const journal = Array.isArray(i.journal) ? i.journal : [];
-  const now = typeof i.now === 'function' ? i.now : () => Date.now();
+  // The engine does not read the clock: a trail entry is stamped by the clock the caller injected, or with 0.
+  const now = typeof i.now === 'function' ? i.now : () => 0;
+  // Held in a closure, never on the object below, so nothing can read it off the engine.
+  const authority = i.authority && typeof i.authority === 'object' ? i.authority : null;
   let preset = PRESETS.includes(i.preset) ? i.preset : DEFAULT_PRESET;
 
   return Object.freeze({
@@ -201,8 +265,8 @@ export function createPresetEngine(input) {
      * Change the preset. `source` must be the settings surface; every other caller is refused with a code, so the refusal is
      * visible in a test rather than a silent no-op.
      */
-    setPreset(next, source) {
-      if (source !== 'settings') return Object.freeze({ ok: false, code: 'E_PRESET_SOURCE', reason: 'only the settings surface may change the preset' });
+    setPreset(next, token) {
+      if (!authority || token !== authority) return Object.freeze({ ok: false, code: 'E_PRESET_SOURCE', reason: 'only the settings surface may change the preset, and only through the capability it was given' });
       if (!PRESETS.includes(next)) return Object.freeze({ ok: false, code: 'E_PRESET_UNKNOWN', reason: `${JSON.stringify(next)} is not a preset; the vocabulary is ${PRESETS.join(', ')}` });
       const from = preset;
       preset = next;

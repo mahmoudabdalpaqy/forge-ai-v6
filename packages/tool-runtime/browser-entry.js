@@ -18,6 +18,8 @@ import { createFixApplier } from '../fixloop/apply.js';
 import { openSnapshotDb, STORE_NAMES, DB_NAME, DB_VERSION } from '../snapshots/idb.js';
 import { createSnapshotStore, LIMITS as SNAP_LIMITS, REFUSED as SNAP_REFUSED } from '../snapshots/store.js';
 import { createPageSnapshots, snapshotLines, ensureIds, messageId, reasonKey } from '../snapshots/page.js';
+import { createPresetEngine, decide, readPreset, PRESETS, DEFAULT_PRESET, PRESET_KEY, PAID_HOSTS } from '../approvals/preset.js';
+import { describeVerdict, REASONS } from '../approvals/words.js';
 
 const root = /** @type {any} */ (typeof globalThis !== 'undefined' ? globalThis : {});
 
@@ -28,10 +30,11 @@ root.ForgeSnapshots = Object.freeze({
   openSnapshotDb, createSnapshotStore, createPageSnapshots, snapshotLines, ensureIds, messageId, reasonKey,
   LIMITS: SNAP_LIMITS, REFUSED: SNAP_REFUSED, STORE_NAMES, DB_NAME, DB_VERSION,
 });
+root.ForgeApprovals = Object.freeze({ createPresetEngine, decide, readPreset, describeVerdict, PRESETS, DEFAULT_PRESET, PRESET_KEY, PAID_HOSTS, REASONS });
 root.ForgeFixLoop = Object.freeze({
   fixLoopLines, fixLoopText, attemptLabel, stopLabel,
   createPageFixLoop, createProposer, checkResultFromV5, runFixLoop, createFixApplier,
   GUARDED_APPLY, NO_PROPOSER, NO_MODEL_CODES, MAX_CHARS, MAX_FILE_CHARS,
 });
 
-export { installToolRuntime, renderPanel, panelText, t, readLang, keys, direction, MESSAGES, LANGS, DEFAULT_LANG, LANG_KEY, FLAG, TOOL_RECORDS, fixLoopLines, fixLoopText, attemptLabel, stopLabel, createPageFixLoop, createProposer, checkResultFromV5, runFixLoop, createFixApplier, openSnapshotDb, createSnapshotStore, createPageSnapshots, snapshotLines, ensureIds, messageId, reasonKey };
+export { createPresetEngine, decide, readPreset, describeVerdict, PRESETS, DEFAULT_PRESET, PRESET_KEY, PAID_HOSTS, REASONS, installToolRuntime, renderPanel, panelText, t, readLang, keys, direction, MESSAGES, LANGS, DEFAULT_LANG, LANG_KEY, FLAG, TOOL_RECORDS, fixLoopLines, fixLoopText, attemptLabel, stopLabel, createPageFixLoop, createProposer, checkResultFromV5, runFixLoop, createFixApplier, openSnapshotDb, createSnapshotStore, createPageSnapshots, snapshotLines, ensureIds, messageId, reasonKey };
