@@ -8,4 +8,13 @@ When on, every tool call is refused unless the guard has granted the matching pe
 
 The check sits inside each tool's own `run`, wrapped when the tool registers, so `Forge.tools.run`, `Forge.tools.get(id).run` and a `run` reference captured earlier all reach it.
 
-Limits: the grant is per risk class, not per tool. A tool registered before `core/forge-broker.js` loads would not be wrapped (none today; index.html loads the broker first). There is no UI for the flag. The wired-on case is tested with a probe tool and a real V5 tool; it has not been exercised against the live tool backends.
+## What this is and is not
+
+This is a **policy tripwire, not a security boundary**. Everything runs in the same page: any code in the page (including a script the app loads, or anyone at the console) can call `Forge.broker.grant(...)`, `Forge.broker.enable()`, `Forge.broker.disable()`, or write the `forge.broker.enforce` flag directly. The broker makes a tool call visible and refusable under a policy; it cannot stop code that is determined to go around it. It is worth having because it puts one decision point in front of the registry and makes bypasses testable, not because it isolates anything.
+
+## Limits
+
+- The grant is per risk class, not per tool: `file.read` admits every tool with `risk: 'read'`, including network reads such as `github.*`, `wiki.*` and `npm.info`, which are not file reads at all. Granting `file.read` to use one local read tool also opens those.
+- A tool registered before `core/forge-broker.js` loads would not be wrapped (none today; index.html loads the broker first).
+- There is no UI for the flag.
+- The wired-on case is tested with a probe tool and a real V5 tool in the test runtime. **No real tool backend has been exercised under the broker** - no network call, no helper call, no file actually written.

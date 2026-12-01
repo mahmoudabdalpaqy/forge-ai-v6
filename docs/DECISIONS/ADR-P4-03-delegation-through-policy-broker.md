@@ -43,6 +43,10 @@ target, and the deliverable is NOT met until each one exists:
    enumeration actually bites.
 A tool that is registered but unreachable through the broker is a defect to report, not a tool to leave alone.
 
+## What the broker is (added after review, 2026-12-01)
+
+A **policy tripwire, not a security boundary**. Page code can call `Forge.broker.grant/enable/disable` or set the `forge.broker.enforce` flag directly, so the broker cannot stop code that means to go around it; it puts one visible, refusable decision in front of the registry and makes a bypass testable. Its permission classes are coarse: `file.read` admits every `risk: 'read'` tool, including network reads (`github.*`, `wiki.*`, `npm.info`). No real tool backend has been exercised under it.
+
 Status 2026-12-01 (slice 5, tag p4-slice5): steps 1 and 3 now exist as tests that bite - every registered tool id resolves
 a decision at runtime, and a live bypass probe proves a refused call never reaches the implementation; step 2 exists for
 the tool modules by discovery from index.html, and for the manager's workspace bridge only as a source tripwire. The
