@@ -103,6 +103,30 @@ test('run wiring: no engine means ask-all, so a call nobody approved does not ru
   assert.equal(tools.runs.length, 0);
 });
 
+test('run wiring: a granted call runs once, cannot be replayed, and a refused one never runs', async () => {
+  const { tools, g } = guarded('ask-all', [rec({ id: 'b.write', risk: 'write' })]);
+  const held = await g.run('b.write', { path: 'src/a.js' });
+  assert.equal(held.code, 'E_TOOL_PENDING_APPROVAL');
+  const granted = await g.resolvePending(held.pendingId, 'grant');
+  assert.equal(granted.ok, true);
+  assert.equal(granted.granted, true);
+  assert.deepEqual(tools.runs.map((r) => r.id), ['b.write'], 'the granted call ran exactly once');
+  assert.equal(g.pending().length, 0, 'the entry left the list');
+  const replay = await g.resolvePending(held.pendingId, 'grant');
+  assert.equal(replay.ok, false);
+  assert.equal(replay.code, 'E_PENDING_UNKNOWN', 'an answer cannot be replayed');
+  assert.equal(tools.runs.length, 1);
+
+  const held2 = await g.run('b.write', { path: 'src/b.js' });
+  const refused = await g.resolvePending(held2.pendingId, 'refuse');
+  assert.equal(refused.ok, true);
+  assert.equal(refused.granted, false);
+  assert.equal(tools.runs.length, 1, 'a refused call never reaches the executor');
+  // A grant is one call, not a standing permission: the next call asks again.
+  const held3 = await g.run('b.write', { path: 'src/c.js' });
+  assert.equal(held3.code, 'E_TOOL_PENDING_APPROVAL');
+});
+
 test('run wiring: an unrecorded tool never reaches the executor', async () => {
   const { tools, g } = guarded('full-auto', []);
   const result = await g.run('ghost.tool', {});

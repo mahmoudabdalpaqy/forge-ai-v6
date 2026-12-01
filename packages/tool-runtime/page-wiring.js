@@ -74,6 +74,7 @@ export function installToolRuntime(input) {
     },
     attempts: () => guarded.attempts(),
     pending: () => guarded.pending(),
+    resolvePending: (id, action) => guarded.resolvePending(id, action),
     approval: () => guarded.approval(),
     recordFor: (id) => guarded.recordFor(id),
     plan: (planInput) => describer.plan({ records, ...(planInput || {}) }),

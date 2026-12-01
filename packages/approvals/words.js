@@ -8,7 +8,7 @@ import { t } from '../tool-runtime/strings.js';
 /** Every reason `decide` can answer with. A new reason without a line here fails the test that walks this list. */
 export const REASONS = Object.freeze([
   'spends', 'spends-host', 'bad-hosts', 'host-not-in-record', 'switched-off', 'no-record', 'unresolvable',
-  'outside-project', 'outside-helper-root', 'helper-asks', 'ask-all', 'egress', 'run',
+  'outside-project', 'outside-helper-root', 'helper-asks', 'helper-read', 'helper-full-auto', 'ask-all', 'egress', 'run',
   'read-local', 'project-write', 'full-auto',
 ]);
 

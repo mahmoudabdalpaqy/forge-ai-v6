@@ -39,6 +39,7 @@ var ForgeV6Tools = (() => {
     createPageSnapshots: () => createPageSnapshots,
     createPresetEngine: () => createPresetEngine,
     createProposer: () => createProposer,
+    createSettingsSurface: () => createSettingsSurface,
     createSnapshotStore: () => createSnapshotStore,
     decide: () => decide,
     describeVerdict: () => describeVerdict,
@@ -228,7 +229,7 @@ var ForgeV6Tools = (() => {
     const egressNeeds = !!(record.egress && record.egress.needs === true);
     const tier = typeof record.tier === "string" ? record.tier : "";
     const localRead = risk === "read" && !egressNeeds && callHosts.length === 0;
-    const wantsPath = risk === "write" || risk === "run";
+    const wantsPath = risk === "write" || risk === "run" || HELPER_TIERS.includes(tier);
     const rawPath = call.path !== void 0 ? call.path : call.args && (call.args.path || call.args.file);
     let resolved = null;
     if (wantsPath && rawPath !== void 0) {
@@ -236,11 +237,13 @@ var ForgeV6Tools = (() => {
       if (!resolved.ok && resolved.why === "unresolvable") return verdict("deny", "unresolvable", preset);
     }
     if (HELPER_TIERS.includes(tier)) {
-      if (resolved && !resolved.ok) return verdict("deny", "outside-helper-root", preset);
       if (call.realPath !== void 0) {
         const real = resolveProjectPath(call.realPath);
         if (!real.ok) return verdict("deny", "outside-helper-root", preset);
       }
+      const inside = !!(resolved && resolved.ok);
+      if (inside && risk === "read" && preset !== "ask-all") return verdict("allow", "helper-read", preset);
+      if (preset === "full-auto") return verdict("allow", "helper-full-auto", preset);
       return verdict("ask", "helper-asks", preset);
     }
     if (localRead) return verdict("allow", "read-local", preset);
@@ -256,6 +259,9 @@ var ForgeV6Tools = (() => {
       return verdict("ask", "ask-all", preset);
     }
     return verdict("allow", "full-auto", preset);
+  }
+  function createPresetAuthority() {
+    return Object.freeze({ authority: "preset-settings" });
   }
   function createPresetEngine(input) {
     const i = (
@@ -355,13 +361,14 @@ var ForgeV6Tools = (() => {
         return o ? o.done : void 0;
       });
     };
-    async function runOnce(id, args, ctx) {
+    async function runOnce(id, args, ctx, options) {
       const record = records.get(id) || null;
       if (!record) {
         return Object.freeze({ ok: false, code: "E_TOOL_UNRECORDED", error: `tool ${id} has no record, so it is not run` });
       }
       const a = args && typeof args === "object" ? args : {};
-      const decision = approval.evaluate({
+      const approved = !!(options && options.approved === true);
+      const decision = approved ? Object.freeze({ decision: "allow", why: "granted", preset: approval.preset ? approval.preset() : "ask-all" }) : approval.evaluate({
         record,
         call: {
           path: a.path !== void 0 ? a.path : a.file,
@@ -416,6 +423,18 @@ var ForgeV6Tools = (() => {
       mode,
       approval: () => approval,
       pending: () => pending.slice(),
+      /**
+       * Answer a held call: grant runs it once and only once, refuse drops it. The entry leaves the list either way, so an answer
+       * cannot be replayed, and a granted entry carries no standing permission - the next call asks again.
+       */
+      resolvePending(pendingId, action) {
+        const index = pending.findIndex((entry2) => entry2.id === pendingId);
+        if (index < 0) return Promise.resolve(Object.freeze({ ok: false, code: "E_PENDING_UNKNOWN", error: `no held call with id ${pendingId}` }));
+        const entry = pending[index];
+        pending.splice(index, 1);
+        if (action !== "grant") return Promise.resolve(Object.freeze({ ok: true, granted: false, toolId: entry.toolId }));
+        return runOnce(entry.toolId, entry.args, null, { approved: true }).then((outcome) => Object.freeze({ ok: !!(outcome && outcome.ok), granted: true, toolId: entry.toolId, result: outcome }));
+      },
       attempts: () => log.slice(),
       recordFor: (id) => records.get(id) || null,
       /**
@@ -629,6 +648,7 @@ var ForgeV6Tools = (() => {
       },
       attempts: () => guarded.attempts(),
       pending: () => guarded.pending(),
+      resolvePending: (id, action) => guarded.resolvePending(id, action),
       approval: () => guarded.approval(),
       recordFor: (id) => guarded.recordFor(id),
       plan: (planInput) => describer.plan({ records, ...planInput || {} }),
@@ -734,6 +754,22 @@ var ForgeV6Tools = (() => {
       "snap.refused.boundaryMissing": "\u0627\u0644\u0631\u0633\u0627\u0644\u0629 \u0627\u0644\u062A\u064A \u0628\u062F\u0623\u062A \u0639\u0646\u062F\u0647\u0627 \u0627\u0644\u062E\u0637\u0648\u0629 \u0644\u0645 \u062A\u0639\u062F \u0641\u064A \u0627\u0644\u0645\u062D\u0627\u062F\u062B\u0629",
       "snap.refused.noConversation": "\u0647\u0630\u0647 \u0627\u0644\u0646\u0633\u062E\u0629 \u0644\u0627 \u062A\u062D\u062A\u0641\u0638 \u0628\u0627\u0644\u0631\u0633\u0627\u0626\u0644 \u0627\u0644\u0645\u062D\u0630\u0648\u0641\u0629\u060C \u0641\u0644\u0627 \u064A\u0645\u0643\u0646 \u0625\u0631\u062C\u0627\u0639 \u0627\u0644\u0645\u062D\u0627\u062F\u062B\u0629",
       "snap.refused.notRecorded": "\u0644\u0645 \u062A\u064F\u0633\u062C\u064E\u0651\u0644 \u0645\u0644\u0641\u0627\u062A \u0647\u0630\u0647 \u0627\u0644\u062E\u0637\u0648\u0629\u060C \u0641\u0644\u0646 \u0646\u0644\u0645\u0633 \u0634\u064A\u0626\u064B\u0627",
+      "preset.title": "\u0625\u0630\u0646 \u0627\u0644\u0623\u062F\u0648\u0627\u062A",
+      "preset.current": "\u0627\u0644\u0625\u0630\u0646 \u0627\u0644\u062D\u0627\u0644\u064A: {name}",
+      "preset.askAll": "\u064A\u0633\u0623\u0644\u0646\u064A \u0642\u0628\u0644 \u0623\u064A \u0634\u064A\u0621",
+      "preset.safeAuto": "\u064A\u0639\u0645\u0644 \u0648\u062D\u062F\u0647 \u062F\u0627\u062E\u0644 \u0627\u0644\u0645\u0634\u0631\u0648\u0639",
+      "preset.fullAuto": "\u0643\u0644 \u0645\u0627 \u064A\u0633\u062A\u0637\u064A\u0639\u0647 \u0627\u0644\u062A\u0637\u0628\u064A\u0642",
+      "preset.what.askAll": "\u0643\u0644 \u0643\u062A\u0627\u0628\u0629 \u0648\u0643\u0644 \u0623\u0645\u0631 \u064A\u0633\u0623\u0644. \u0627\u0644\u0642\u0631\u0627\u0621\u0629 \u0627\u0644\u0645\u062D\u0644\u064A\u0629 \u0641\u0642\u0637 \u062A\u0639\u0645\u0644 \u0648\u062D\u062F\u0647\u0627.",
+      "preset.what.safeAuto": "\u064A\u0639\u0645\u0644 \u0648\u062D\u062F\u0647 \u0641\u064A \u0642\u0631\u0627\u0621\u0629 \u0627\u0644\u0645\u0644\u0641\u0627\u062A \u0648\u0627\u0644\u0643\u062A\u0627\u0628\u0629 \u062F\u0627\u062E\u0644 \u0627\u0644\u0645\u0634\u0631\u0648\u0639. \u064A\u0633\u0623\u0644 \u0639\u0646 \u0627\u0644\u0634\u0628\u0643\u0629 \u0648\u0627\u0644\u0623\u0648\u0627\u0645\u0631 \u0648\u0623\u064A \u0645\u0633\u0627\u0631 \u062E\u0627\u0631\u062C \u0627\u0644\u0645\u0634\u0631\u0648\u0639\u060C \u0648\u0642\u0631\u0627\u0621\u0629 \u0645\u0644\u0641 \u0639\u0644\u0649 \u062C\u0647\u0627\u0632\u0643 \u062F\u0627\u062E\u0644 \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u062A\u0639\u0645\u0644 \u0648\u062D\u062F\u0647\u0627.",
+      "preset.what.fullAuto": "\u064A\u0639\u0645\u0644 \u0648\u062D\u062F\u0647 \u0641\u064A \u0643\u0644 \u0645\u0627 \u062A\u0633\u0645\u062D \u0628\u0647 \u0627\u0644\u0623\u062F\u0627\u0629 \u0646\u0641\u0633\u0647\u0627. \u064A\u0638\u0644 \u064A\u0645\u0646\u0639 \u0645\u0627 \u064A\u0635\u0631\u0641 \u0645\u0627\u0644\u064B\u0627\u060C \u0648\u0645\u0627 \u0644\u0645 \u062A\u0633\u0645\u062D \u0628\u0647 \u0627\u0644\u0623\u062F\u0627\u0629\u060C \u0648\u064A\u0638\u0644 \u064A\u0633\u0623\u0644 \u0639\u0646 \u0623\u0645\u0631 \u0639\u0644\u0649 \u062C\u0647\u0627\u0632\u0643 \u0644\u0627 \u064A\u062E\u0635 \u0627\u0644\u0645\u0634\u0631\u0648\u0639.",
+      "preset.helperLine": "\u0623\u0648\u0627\u0645\u0631 \u062C\u0647\u0627\u0632\u0643 \u062A\u064F\u0633\u0623\u0644 \u062F\u0627\u0626\u0645\u064B\u0627 \u0642\u0628\u0644 \u0627\u0644\u062A\u0646\u0641\u064A\u0630\u060C \u0625\u0644\u0627 \u0645\u0627 \u064A\u0639\u0645\u0644 \u0648\u062D\u062F\u0647 \u0639\u0644\u0649 \u062C\u0647\u0627\u0632\u0643 \u0641\u064A \u0627\u0644\u0625\u0630\u0646 \u0627\u0644\u0623\u062E\u064A\u0631.",
+      "preset.pendingTitle": "\u0641\u064A \u0627\u0646\u062A\u0638\u0627\u0631 \u0645\u0648\u0627\u0641\u0642\u062A\u0643",
+      "preset.pendingNone": "\u0644\u0627 \u0634\u064A\u0621 \u0641\u064A \u0627\u0644\u0627\u0646\u062A\u0638\u0627\u0631",
+      "preset.grant": "\u0648\u0627\u0641\u0642 \u0639\u0644\u0649 \u0647\u0630\u0647 \u0627\u0644\u0645\u0631\u0629",
+      "preset.refuse": "\u0627\u0631\u0641\u0636",
+      "preset.granted": "\u062A\u0645 \u0627\u0644\u062A\u0646\u0641\u064A\u0630 \u0628\u0639\u062F \u0645\u0648\u0627\u0641\u0642\u062A\u0643",
+      "preset.grantedFailed": "\u0646\u064F\u0641\u0650\u0651\u0630 \u0628\u0639\u062F \u0645\u0648\u0627\u0641\u0642\u062A\u0643\u060C \u0648\u0627\u0644\u0623\u062F\u0627\u0629 \u0623\u0628\u0644\u063A\u062A \u0639\u0646 \u062E\u0637\u0623",
+      "preset.refusedByUser": "\u0644\u0645 \u064A\u064F\u0646\u0641\u064E\u0651\u0630: \u0631\u0641\u0636\u062A\u0647",
       "preset.denied": "\u0644\u0645 \u064A\u064F\u0634\u063A\u064E\u0651\u0644: {reason}",
       "preset.pending": "\u064A\u062D\u062A\u0627\u062C \u0645\u0648\u0627\u0641\u0642\u062A\u0643: {reason}",
       "preset.why.spends": "\u0647\u0630\u0647 \u0627\u0644\u0623\u062F\u0627\u0629 \u062A\u0635\u0631\u0641 \u0645\u0627\u0644\u064B\u0627\u060C \u0641\u0644\u0646 \u062A\u064F\u0634\u063A\u064E\u0651\u0644",
@@ -745,7 +781,9 @@ var ForgeV6Tools = (() => {
       "preset.why.unresolvable": "\u0627\u0644\u0645\u0633\u0627\u0631 \u063A\u064A\u0631 \u0645\u0641\u0647\u0648\u0645",
       "preset.why.outside-project": "\u0627\u0644\u0645\u0633\u0627\u0631 \u062E\u0627\u0631\u062C \u0627\u0644\u0645\u0634\u0631\u0648\u0639",
       "preset.why.outside-helper-root": "\u0627\u0644\u0645\u0633\u0627\u0631 \u062E\u0627\u0631\u062C \u0627\u0644\u0645\u062C\u0644\u062F \u0627\u0644\u0645\u0633\u0645\u0648\u062D \u0639\u0644\u0649 \u062C\u0647\u0627\u0632\u0643",
-      "preset.why.helper-asks": "\u0623\u0648\u0627\u0645\u0631 \u062C\u0647\u0627\u0632\u0643 \u062A\u064F\u0633\u0623\u0644 \u062F\u0627\u0626\u0645\u064B\u0627 \u0642\u0628\u0644 \u0627\u0644\u062A\u0646\u0641\u064A\u0630",
+      "preset.why.helper-asks": "\u0647\u0630\u0627 \u064A\u0639\u0645\u0644 \u0639\u0644\u0649 \u062C\u0647\u0627\u0632\u0643\u060C \u0641\u064A\u064F\u0633\u0623\u0644 \u0642\u0628\u0644 \u0627\u0644\u062A\u0646\u0641\u064A\u0630",
+      "preset.why.helper-read": "\u0642\u0631\u0627\u0621\u0629 \u0645\u0644\u0641 \u0639\u0644\u0649 \u062C\u0647\u0627\u0632\u0643 \u062F\u0627\u062E\u0644 \u0627\u0644\u0645\u0634\u0631\u0648\u0639",
+      "preset.why.helper-full-auto": "\u0627\u0644\u0625\u0630\u0646 \u0627\u0644\u062D\u0627\u0644\u064A: \u0643\u0644 \u0645\u0627 \u064A\u0633\u062A\u0637\u064A\u0639\u0647 \u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0639\u0644\u0649 \u062C\u0647\u0627\u0632\u0643",
       "preset.why.ask-all": "\u0627\u0644\u0625\u0630\u0646 \u0627\u0644\u062D\u0627\u0644\u064A: \u064A\u0633\u0623\u0644\u0646\u064A \u0642\u0628\u0644 \u0623\u064A \u0634\u064A\u0621",
       "preset.why.egress": "\u0647\u0630\u0647 \u0627\u0644\u0623\u062F\u0627\u0629 \u062A\u062A\u0635\u0644 \u0628\u0627\u0644\u0634\u0628\u0643\u0629",
       "preset.why.run": "\u0647\u0630\u0647 \u0627\u0644\u0623\u062F\u0627\u0629 \u062A\u0634\u063A\u0651\u0644 \u0623\u0645\u0631\u064B\u0627",
@@ -834,6 +872,22 @@ var ForgeV6Tools = (() => {
       "snap.refused.boundaryMissing": "the message the step started at is no longer in the conversation",
       "snap.refused.noConversation": "this copy does not hold the messages that were removed, so the conversation cannot be restored",
       "snap.refused.notRecorded": "what this step wrote was never recorded, so nothing is touched",
+      "preset.title": "Tool permissions",
+      "preset.current": "Current permission: {name}",
+      "preset.askAll": "Ask me before anything",
+      "preset.safeAuto": "Work on its own inside the project",
+      "preset.fullAuto": "Everything the app can do",
+      "preset.what.askAll": "Every write and every command asks. Only local reads run on their own.",
+      "preset.what.safeAuto": "Runs on its own for reads and for writes inside the project. Asks about the network, commands and any path outside the project; a file read on your computer inside the project runs on its own.",
+      "preset.what.fullAuto": "Runs on its own for anything the tool itself permits. It still refuses what spends money and what the tool does not allow, and it still asks about a command on your computer that is not about the project.",
+      "preset.helperLine": "Commands on your computer still ask first, except what the last permission runs on its own there.",
+      "preset.pendingTitle": "Waiting for you",
+      "preset.pendingNone": "Nothing is waiting",
+      "preset.grant": "Allow this once",
+      "preset.refuse": "Refuse",
+      "preset.granted": "ran after your approval",
+      "preset.grantedFailed": "ran after your approval, and the tool reported a failure",
+      "preset.refusedByUser": "not run: you refused it",
       "preset.denied": "not run: {reason}",
       "preset.pending": "needs your approval: {reason}",
       "preset.why.spends": "this tool spends money, so it will not run",
@@ -845,7 +899,9 @@ var ForgeV6Tools = (() => {
       "preset.why.unresolvable": "that path cannot be read",
       "preset.why.outside-project": "that path is outside the project",
       "preset.why.outside-helper-root": "that path is outside the folder allowed on your computer",
-      "preset.why.helper-asks": "commands on your computer always ask first",
+      "preset.why.helper-asks": "this runs on your computer, so it asks first",
+      "preset.why.helper-read": "a file read on your computer, inside the project",
+      "preset.why.helper-full-auto": "the current setting allows anything the app can do on your computer",
       "preset.why.ask-all": "the current setting asks before anything",
       "preset.why.egress": "this tool uses the network",
       "preset.why.run": "this tool runs a command",
@@ -979,6 +1035,73 @@ var ForgeV6Tools = (() => {
         const list3 = el(doc, "ul");
         for (const line of lines) list3.appendChild(el(doc, "li", String(line)));
         box.appendChild(list3);
+      }
+      root2.appendChild(box);
+    }
+    const presets = i.presets || null;
+    if (presets) {
+      const box = el(doc, "section");
+      box.setAttribute("data-forge-presets", "1");
+      box.appendChild(el(doc, "h3", t(lang, "preset.title")));
+      const current = String(presets.current || "ask-all");
+      const keyOf = (name) => `preset.${String(name).replace(/-([a-z])/g, (_, c) => c.toUpperCase())}`;
+      box.appendChild(el(doc, "p", t(lang, "preset.current", { name: t(lang, keyOf(current)) })));
+      const row = el(doc, "div");
+      row.className = "preset-actions";
+      for (const name of ["ask-all", "safe-auto", "full-auto"]) {
+        const button = el(doc, "button", t(lang, keyOf(name)));
+        button.setAttribute("type", "button");
+        button.setAttribute("data-preset", name);
+        if (name === current) button.setAttribute("data-current", "1");
+        if (typeof presets.onPick === "function" && typeof button.addEventListener === "function") {
+          button.addEventListener("click", () => {
+            presets.onPick(name);
+          });
+        }
+        row.appendChild(button);
+      }
+      box.appendChild(row);
+      box.appendChild(el(doc, "p", t(lang, `preset.what.${keyOf(current).slice("preset.".length)}`)));
+      box.appendChild(el(doc, "p", t(lang, "preset.helperLine")));
+      root2.appendChild(box);
+    }
+    const pending = i.pending || null;
+    if (pending) {
+      const box = el(doc, "section");
+      box.setAttribute("data-forge-pending", "1");
+      box.appendChild(el(doc, "h3", t(lang, "preset.pendingTitle")));
+      const items = Array.isArray(pending.items) ? pending.items : [];
+      if (!items.length) box.appendChild(el(doc, "p", t(lang, "preset.pendingNone")));
+      else {
+        const list2 = el(doc, "ul");
+        for (const item of items) {
+          const li = el(doc, "li");
+          li.setAttribute("data-pending-id", String(item.id));
+          li.appendChild(el(doc, "span", String(item.tool)));
+          li.appendChild(el(doc, "span", String(item.line)));
+          const grant = el(doc, "button", t(lang, "preset.grant"));
+          grant.setAttribute("type", "button");
+          grant.setAttribute("data-pending-grant", String(item.id));
+          if (typeof pending.onGrant === "function" && typeof grant.addEventListener === "function") grant.addEventListener("click", () => {
+            pending.onGrant(String(item.id));
+          });
+          const refuse2 = el(doc, "button", t(lang, "preset.refuse"));
+          refuse2.setAttribute("type", "button");
+          refuse2.setAttribute("data-pending-refuse", String(item.id));
+          if (typeof pending.onRefuse === "function" && typeof refuse2.addEventListener === "function") refuse2.addEventListener("click", () => {
+            pending.onRefuse(String(item.id));
+          });
+          li.appendChild(grant);
+          li.appendChild(refuse2);
+          list2.appendChild(li);
+        }
+        box.appendChild(list2);
+      }
+      if (pending.lastLine) {
+        const done = el(doc, "div");
+        done.setAttribute("data-pending-outcome", pending.lastTone === "refused" ? "refused" : "ok");
+        done.appendChild(el(doc, "p", String(pending.lastLine)));
+        box.appendChild(done);
       }
       root2.appendChild(box);
     }
@@ -4261,6 +4384,8 @@ ${body}
     "outside-project",
     "outside-helper-root",
     "helper-asks",
+    "helper-read",
+    "helper-full-auto",
     "ask-all",
     "egress",
     "run",
@@ -4273,6 +4398,38 @@ ${body}
     const reason = t(lang, `preset.why.${v.why}`);
     const key = v.decision === "deny" ? "preset.denied" : "preset.pending";
     return t(lang, key, { reason });
+  }
+
+  // packages/approvals/settings.js
+  function createSettingsSurface(input) {
+    const i = (
+      /** @type {any} */
+      input || {}
+    );
+    const store = i.store || null;
+    const authority = createPresetAuthority();
+    const engine = createPresetEngine({ preset: readPreset(store), authority, now: i.now, journal: i.journal });
+    return Object.freeze({
+      key: PRESET_KEY,
+      preset: () => engine.preset(),
+      /** The engine for whoever has to decide a call. It carries no capability: the setter on it is closed to everyone but us. */
+      engine: () => engine,
+      journal: () => engine.journal(),
+      /**
+       * Choose a preset. The stored value is written only after the engine accepted the change, so a refused name cannot leave a
+       * store that disagrees with the engine. A store that cannot be written is not fatal for this session (the engine already
+       * moved) but the next load reads the old value, which is the fail-closed direction.
+       */
+      set(next) {
+        const result = engine.setPreset(next, authority);
+        if (!result.ok) return result;
+        try {
+          if (store && typeof store.setItem === "function") store.setItem(PRESET_KEY, next);
+        } catch {
+        }
+        return result;
+      }
+    });
   }
 
   // packages/tool-runtime/browser-entry.js
@@ -4296,7 +4453,7 @@ ${body}
     DB_NAME,
     DB_VERSION
   });
-  root.ForgeApprovals = Object.freeze({ createPresetEngine, decide, readPreset, describeVerdict, PRESETS, DEFAULT_PRESET, PRESET_KEY, PAID_HOSTS, REASONS });
+  root.ForgeApprovals = Object.freeze({ createPresetEngine, createSettingsSurface, decide, readPreset, describeVerdict, PRESETS, DEFAULT_PRESET, PRESET_KEY, PAID_HOSTS, REASONS });
   root.ForgeFixLoop = Object.freeze({
     fixLoopLines,
     fixLoopText,

@@ -276,24 +276,58 @@ test('presets: an unresolvable path is denied with why "unresolvable", under eve
   }
 });
 
-test('presets: a helper path outside the helper root is denied even under full-auto', () => {
-  const helper = rec({ tier: 'pc', risk: 'run', capabilities: ['shell', 'files'] });
-  const inside = decide({ record: helper, call: { path: 'proj/a.txt' }, preset: 'full-auto' });
-  assert.equal(inside.decision, 'ask', 'the helper asks before every command, whatever the preset');
-  assert.equal(inside.why, 'helper-asks');
-  const outside = decide({ record: helper, call: { path: '/usr/local/bin/x' }, preset: 'full-auto' });
-  assert.equal(outside.decision, 'deny');
-  assert.equal(outside.why, 'outside-helper-root');
+test('presets: a helper read inside the project is allowed under safe-auto and full-auto, and asked under ask-all', () => {
+  const helper = rec({ tier: 'pc', risk: 'read', capabilities: ['shell', 'files'] });
+  const askAll = decide({ record: helper, call: { path: 'proj/a.txt' }, preset: 'ask-all' });
+  assert.equal(askAll.decision, 'ask');
+  assert.equal(askAll.why, 'helper-asks');
+  for (const preset of ['safe-auto', 'full-auto']) {
+    const answer = decide({ record: helper, call: { path: 'proj/a.txt' }, preset });
+    assert.equal(answer.decision, 'allow', `${preset}: a file read on his own machine must not prompt every time`);
+    assert.equal(answer.why, 'helper-read');
+  }
+});
+
+test('presets: a helper read outside the project is asked under safe-auto and allowed under full-auto', () => {
+  const helper = rec({ tier: 'pc', risk: 'read', capabilities: ['shell', 'files'] });
+  const outside = decide({ record: helper, call: { path: '/etc/hosts' }, preset: 'safe-auto' });
+  assert.equal(outside.decision, 'ask');
+  assert.equal(outside.why, 'helper-asks');
+  const auto = decide({ record: helper, call: { path: '/etc/hosts' }, preset: 'full-auto' });
+  assert.equal(auto.decision, 'allow');
+  assert.equal(auto.why, 'helper-full-auto');
+  for (const preset of PRESETS) {
+    const bad = decide({ record: helper, call: { path: '' }, preset });
+    assert.equal(bad.decision, 'deny');
+    assert.equal(bad.why, 'unresolvable');
+  }
+});
+
+test('presets: a helper write or command is asked under safe-auto and allowed under full-auto', () => {
+  const write = rec({ tier: 'pc', risk: 'write', capabilities: ['shell', 'files'] });
+  const command = rec({ tier: 'pc', risk: 'run', capabilities: ['shell', 'files'] });
+  for (const record of [write, command]) {
+    const asked = decide({ record, call: { path: 'proj/a.txt' }, preset: 'safe-auto' });
+    assert.equal(asked.decision, 'ask', `${record.risk}: safe-auto asks`);
+    assert.equal(asked.why, 'helper-asks');
+    const auto = decide({ record, call: { path: 'proj/a.txt' }, preset: 'full-auto' });
+    assert.equal(auto.decision, 'allow');
+    assert.equal(auto.why, 'helper-full-auto');
+    const outside = decide({ record, call: { path: '../outside.txt' }, preset: 'safe-auto' });
+    assert.equal(outside.decision, 'ask');
+  }
 });
 
 test('presets: a helper call whose real path lands outside the root is denied, symlink or not', () => {
-  const helper = rec({ tier: 'pc', risk: 'write', capabilities: ['shell', 'files'] });
-  const answer = decide({ record: helper, call: { path: 'proj/link.txt', realPath: '../outside.txt' }, preset: 'full-auto' });
-  assert.equal(answer.decision, 'deny');
-  assert.equal(answer.why, 'outside-helper-root');
-  const fine = decide({ record: helper, call: { path: 'proj/link.txt', realPath: 'proj/real.txt' }, preset: 'full-auto' });
-  assert.equal(fine.decision, 'ask');
-  assert.equal(fine.why, 'helper-asks');
+  const helper = rec({ tier: 'pc', risk: 'read', capabilities: ['shell', 'files'] });
+  for (const preset of PRESETS) {
+    const answer = decide({ record: helper, call: { path: 'proj/link.txt', realPath: '../outside.txt' }, preset });
+    assert.equal(answer.decision, 'deny', `${preset}: a link out of the root is refused`);
+    assert.equal(answer.why, 'outside-helper-root');
+  }
+  const fine = decide({ record: helper, call: { path: 'proj/link.txt', realPath: 'proj/real.txt' }, preset: 'safe-auto' });
+  assert.equal(fine.decision, 'allow');
+  assert.equal(fine.why, 'helper-read');
 });
 
 test('presets: an unrecorded tool is denied under every preset', () => {

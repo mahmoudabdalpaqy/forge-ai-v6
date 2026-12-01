@@ -205,6 +205,10 @@ input.u,select.u,textarea.u{margin-left:0;background:var(--p2)}
    third button's top edge cuts across the two above it (the reviewer saw it in the plain row shot). A flex row with a real gap
    makes the wrap deterministic in both directions; flex-start is the start edge, which is the right one in Arabic. */
 #forge-tools-panel .snap-actions{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-start}
+/* The permission row wraps the same way, for the same reason: three labels do not fit across 380px, and inline-blocks have no
+   vertical gap when they wrap. */
+#forge-tools-panel .preset-actions{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-start}
+#forge-tools-panel .preset-actions button[data-current="1"]{border-color:var(--a);color:var(--t)}
 
 /* Narrow screens: nine tabs do not fit across 380px, and V5's eight already collided there (flex:1 shrinks the boxes until the
    labels overlap). Below 800px the tab row keeps each label at its own width and scrolls if it must, so every tab stays

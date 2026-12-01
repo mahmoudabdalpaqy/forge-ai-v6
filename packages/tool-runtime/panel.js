@@ -111,6 +111,72 @@ export function renderPanel(input) {
     root.appendChild(box);
   }
 
+  // P7 post-10, idea 4, slice 3: the permission row - three presets, the one in force, what it still asks for, and the line that
+  // says what a preset does not touch. The panel draws what it is handed and calls back; it never decides anything itself.
+  const presets = i.presets || null;
+  if (presets) {
+    const box = el(doc, 'section');
+    box.setAttribute('data-forge-presets', '1');
+    box.appendChild(el(doc, 'h3', t(lang, 'preset.title')));
+    const current = String(presets.current || 'ask-all');
+    const keyOf = (name) => `preset.${String(name).replace(/-([a-z])/g, (_, c) => c.toUpperCase())}`;
+    box.appendChild(el(doc, 'p', t(lang, 'preset.current', { name: t(lang, keyOf(current)) })));
+    const row = el(doc, 'div');
+    row.className = 'preset-actions';
+    for (const name of ['ask-all', 'safe-auto', 'full-auto']) {
+      const button = el(doc, 'button', t(lang, keyOf(name)));
+      button.setAttribute('type', 'button');
+      button.setAttribute('data-preset', name);
+      if (name === current) button.setAttribute('data-current', '1');
+      if (typeof presets.onPick === 'function' && typeof button.addEventListener === 'function') {
+        button.addEventListener('click', () => { presets.onPick(name); });
+      }
+      row.appendChild(button);
+    }
+    box.appendChild(row);
+    box.appendChild(el(doc, 'p', t(lang, `preset.what.${keyOf(current).slice('preset.'.length)}`)));
+    box.appendChild(el(doc, 'p', t(lang, 'preset.helperLine')));
+    root.appendChild(box);
+  }
+
+  // The calls the preset asked about and nobody has answered. Each is one call: grant runs it once, refuse drops it.
+  const pending = i.pending || null;
+  if (pending) {
+    const box = el(doc, 'section');
+    box.setAttribute('data-forge-pending', '1');
+    box.appendChild(el(doc, 'h3', t(lang, 'preset.pendingTitle')));
+    const items = Array.isArray(pending.items) ? pending.items : [];
+    if (!items.length) box.appendChild(el(doc, 'p', t(lang, 'preset.pendingNone')));
+    else {
+      const list = el(doc, 'ul');
+      for (const item of items) {
+        const li = el(doc, 'li');
+        li.setAttribute('data-pending-id', String(item.id));
+        li.appendChild(el(doc, 'span', String(item.tool)));
+        li.appendChild(el(doc, 'span', String(item.line)));
+        const grant = el(doc, 'button', t(lang, 'preset.grant'));
+        grant.setAttribute('type', 'button');
+        grant.setAttribute('data-pending-grant', String(item.id));
+        if (typeof pending.onGrant === 'function' && typeof grant.addEventListener === 'function') grant.addEventListener('click', () => { pending.onGrant(String(item.id)); });
+        const refuse = el(doc, 'button', t(lang, 'preset.refuse'));
+        refuse.setAttribute('type', 'button');
+        refuse.setAttribute('data-pending-refuse', String(item.id));
+        if (typeof pending.onRefuse === 'function' && typeof refuse.addEventListener === 'function') refuse.addEventListener('click', () => { pending.onRefuse(String(item.id)); });
+        li.appendChild(grant);
+        li.appendChild(refuse);
+        list.appendChild(li);
+      }
+      box.appendChild(list);
+    }
+    if (pending.lastLine) {
+      const done = el(doc, 'div');
+      done.setAttribute('data-pending-outcome', pending.lastTone === 'refused' ? 'refused' : 'ok');
+      done.appendChild(el(doc, 'p', String(pending.lastLine)));
+      box.appendChild(done);
+    }
+    root.appendChild(box);
+  }
+
   // P7 post-10, idea 3, slice 2: the step's own row - the three restores, what the last one did, and the undo of it. The panel
   // draws the words it is handed; it never decides whether a restore worked. A refusal is drawn as a refusal.
   const snapshots = i.snapshots || null;

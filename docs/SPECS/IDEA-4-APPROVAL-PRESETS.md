@@ -167,3 +167,42 @@ Built: `packages/approvals/preset.js` (`PRESETS`, `PAID_HOSTS`, `resolveProjectP
 - **The product's voice is Fusha.** Main's register decision (2026-12-01 22:19): the UI is what Mahmoud shows and sells, and his
   branding rule is Fusha for anything published; colloquial is for chat with him. The snapshot row was rewritten in Fusha in the
   same pass, and "align the rest of the panel to the same register" is a later pass, not this one.
+
+## 10. Slice 2 built, and what main changed about the helper
+Built: the run path consults `decide` before the fetch and before the executor (`packages/tool-runtime/guarded-run.js`), deny is
+`E_TOOL_DENIED` with its reason, ask is `E_TOOL_PENDING_APPROVAL` and does NOT run, held in `pending()` with a counter id and a cap
+of 50. `packages/approvals/words.js` gives every reason a plain sentence in both languages; a denial says it will not run and never
+offers an approval, because a deny has no route to one. `page-wiring` passes the engine through and exposes `pending()`.
+
+**The helper rule changed (main, 2026-12-01 22:51).** Holding every pc-tier record was wrong: 56 of 83 records run on the user's
+computer, and a coding agent that asks before every file read is not a product anyone uses. What `safe-auto` means for the helper
+now, and what the tests and mutation rows pin:
+- helper read inside the project: allowed under safe-auto and full-auto, asked under ask-all;
+- helper read outside the project: asked under safe-auto, allowed under full-auto;
+- helper write and helper command: asked under safe-auto, allowed under full-auto (a helper write outside the project stays asked
+  under safe-auto, like any outside write);
+- a path that cannot be resolved, or a real path after a link that lands outside the root, is refused under every preset;
+- the money floor is untouched: a spending record or a paid host is denied before any of this is read.
+
+**The floor's own boundaries, in this spec's words.** The decision is only live when the tool runtime is installed, which is
+`forge.toolruntime.enforce` on; with the flag off, `Forge.tools.run` is V5's own and no preset is consulted. Two boundaries are
+known and are not closed here: a reference to `Forge.tools.run` taken BEFORE the runtime was installed still points at the
+unguarded function, and a tool that ignores the fetch the guard configured reaches the network without the egress check. Slice 3
+must not assume either is closed.
+
+**The setter's authority.** `packages/approvals/settings.js` mints the capability, owns `forge.approval.preset` and is the only
+writer. Until the settings row ships, nothing mints one in the page, so the app is fixed at ask-all: that is the honest wording
+and it is what the app does.
+
+## 11. Slice 3 built: the settings row, the held calls, and the answers
+- `packages/approvals/settings.js` is the only writer: it mints the capability, owns `forge.approval.preset`, writes it only after
+  the engine accepted the change, and hands out the engine (not the capability). A store that cannot be read or written fails
+  closed to ask-all.
+- `packages/tool-runtime/panel.js` draws the permission row (`[data-forge-presets]`): three presets, the one in force marked
+  `data-current="1"`, a sentence for what that preset still asks for, and the line that says what a preset does not touch. It also
+  draws the held calls (`[data-forge-pending]`): each with its id, its plain sentence and the two answers, and the line for what
+  the last answer did.
+- The guard answers a held call exactly once: `resolvePending(id, 'grant'|'refuse')` removes the entry and runs it on grant. A
+  grant is one call, never a standing permission; a replay of the same id is `E_PENDING_UNKNOWN`.
+- `tests/browser/presets-panel.playwright.mjs` proves it in the real page at 380px in both languages: the row, a choice written
+  to the store, a real `project.write` held, granted (and it actually wrote), then held again and refused (and it did not).

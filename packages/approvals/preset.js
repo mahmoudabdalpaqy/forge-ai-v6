@@ -172,7 +172,8 @@ export function decide(input) {
 
   // A write's destination, resolved once, for every preset that has to care about it. A path that cannot be read is refused
   // under all three: guessing at a path is how a restore lands somewhere nobody asked for.
-  const wantsPath = risk === 'write' || risk === 'run';
+  // A helper call names a real path even when it only reads, so its path is resolved too.
+  const wantsPath = risk === 'write' || risk === 'run' || HELPER_TIERS.includes(tier);
   const rawPath = call.path !== undefined ? call.path : (call.args && (call.args.path || call.args.file));
   let resolved = null;
   if (wantsPath && rawPath !== undefined) {
@@ -180,16 +181,21 @@ export function decide(input) {
     if (!resolved.ok && resolved.why === 'unresolvable') return verdict('deny', 'unresolvable', preset);
   }
 
-  // 3. The desktop helper asks before every command, and no preset changes that. A helper call is therefore never auto-allowed;
-  //    a helper call whose path is outside the helper's own root is refused outright.
+  // 3. The desktop helper. It runs on the user's own computer, so its calls are judged by where they point: inside the project or
+  //    outside it. A read inside the project is the everyday case - a coding agent that asks before every file read is not a
+  //    product anyone uses - so safe-auto and full-auto allow it. Everything else on the helper asks under safe-auto and is only
+  //    auto-allowed under full-auto. A path that cannot be resolved, or that lands outside the root after a link, is refused
+  //    under every preset, and money was already refused above.
   if (HELPER_TIERS.includes(tier)) {
-    if (resolved && !resolved.ok) return verdict('deny', 'outside-helper-root', preset);
     // A helper call that names the path it really resolved to (after the helper followed a symlink) is judged on that path too:
     // a link that lands outside the root is refused, whatever the preset.
     if (call.realPath !== undefined) {
       const real = resolveProjectPath(call.realPath);
       if (!real.ok) return verdict('deny', 'outside-helper-root', preset);
     }
+    const inside = !!(resolved && resolved.ok);
+    if (inside && risk === 'read' && preset !== 'ask-all') return verdict('allow', 'helper-read', preset);
+    if (preset === 'full-auto') return verdict('allow', 'helper-full-auto', preset);
     return verdict('ask', 'helper-asks', preset);
   }
 
@@ -229,7 +235,7 @@ export function createPresetAuthority() {
  * The engine around `decide`: the current preset, the trail of what it allowed without asking, and the journal of who changed
  * it. The setter requires the authority object the settings surface passed in; a string, an object of the same shape, or a
  * token minted elsewhere are all refused, and with no authority at construction nobody can move the preset at all.
- * @param {{preset?: string, trail?: any[], journal?: any[], now?: () => number}} [input]
+ * @param {{preset?: string, trail?: any[], journal?: any[], now?: () => number, authority?: object}} [input]
  */
 export function createPresetEngine(input) {
   const i = /** @type {any} */ (input || {});

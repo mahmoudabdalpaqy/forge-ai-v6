@@ -53,8 +53,13 @@ const M = [
   ['an empty path resolves to the project root', PRESET, "  if (!parts.length) return Object.freeze({ ok: false, why: 'unresolvable' });", "  if (!parts.length) return Object.freeze({ ok: true, path: '.' });"],
 
   // ---- the desktop helper: a preset never authorises it.
+  ['a helper read inside the project asks even when the preset says otherwise', PRESET, "    if (inside && risk === 'read' && preset !== 'ask-all') return verdict('allow', 'helper-read', preset);", '    void inside;'],
+  ['a helper read outside the project is allowed under safe-auto too', PRESET, "    if (preset === 'full-auto') return verdict('allow', 'helper-full-auto', preset);", "    return verdict('allow', 'helper-full-auto', preset);"],
+  ['a helper write is auto-allowed under safe-auto', PRESET, "    if (inside && risk === 'read' && preset !== 'ask-all')", "    if (inside && preset !== 'ask-all')"],
+  ['the helper path is never resolved, so inside and outside read the same', PRESET, '    const inside = !!(resolved && resolved.ok);', '    const inside = true;'],
+  ['the helper real-path check is skipped', PRESET, '    if (call.realPath !== undefined) {', '    if (false) {'],
   ['the helper stops asking and runs on its own', PRESET, "    return verdict('ask', 'helper-asks', preset);", "    return verdict('allow', 'helper-asks', preset);"],
-  ['a helper path outside its root is allowed', PRESET, "    if (resolved && !resolved.ok) return verdict('deny', 'outside-helper-root', preset);", '    void resolved;'],
+  ['an unresolvable helper path is asked about instead of refused', PRESET, "    if (!resolved.ok && resolved.why === 'unresolvable') return verdict('deny', 'unresolvable', preset);", '    void resolved;'],
   ['a helper symlink target outside the root is not judged', PRESET, '    if (call.realPath !== undefined) {', '    if (false) {'],
 
   // ---- the trail and the setter.

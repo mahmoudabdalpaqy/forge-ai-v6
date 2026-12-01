@@ -74,7 +74,7 @@ export function createGuardedTools(input) {
     });
   };
 
-  async function runOnce(id, args, ctx) {
+  async function runOnce(id, args, ctx, options) {
     const record = records.get(id) || null;
     if (!record) {
       return Object.freeze({ ok: false, code: 'E_TOOL_UNRECORDED', error: `tool ${id} has no record, so it is not run` });
@@ -83,14 +83,19 @@ export function createGuardedTools(input) {
     // Decided here, before the fetch, before the executor: allow runs, deny is refused with its reason, and ask is held as a
     // pending approval and does NOT run. The record's own hosts are the hosts this call may reach, so a record naming a paid host
     // is caught by the money net even when it never marked itself as spending.
-    const decision = approval.evaluate({
+    // A call the user granted is not asked about again. It cannot be a money call: a spending record and a paid host are DENIED
+    // before any preset is read, so they never become pending and there is nothing to grant.
+    const approved = !!(options && options.approved === true);
+    const decision = approved
+      ? Object.freeze({ decision: 'allow', why: 'granted', preset: approval.preset ? approval.preset() : 'ask-all' })
+      : approval.evaluate({
       record,
       call: {
         path: a.path !== undefined ? a.path : a.file,
         hosts: record.egress && Array.isArray(record.egress.hosts) ? record.egress.hosts : [],
         enabled: typeof tools.enabled === 'function' ? tools.enabled(id) : undefined,
       },
-    });
+      });
     if (decision.decision !== 'allow') {
       if (decision.decision === 'deny') {
         return Object.freeze({ ok: false, code: 'E_TOOL_DENIED', toolId: id, why: decision.why, preset: decision.preset, error: `tool ${id} was not run: ${decision.why}` });
@@ -143,6 +148,18 @@ export function createGuardedTools(input) {
     mode,
     approval: () => approval,
     pending: () => pending.slice(),
+    /**
+     * Answer a held call: grant runs it once and only once, refuse drops it. The entry leaves the list either way, so an answer
+     * cannot be replayed, and a granted entry carries no standing permission - the next call asks again.
+     */
+    resolvePending(pendingId, action) {
+      const index = pending.findIndex((entry) => entry.id === pendingId);
+      if (index < 0) return Promise.resolve(Object.freeze({ ok: false, code: 'E_PENDING_UNKNOWN', error: `no held call with id ${pendingId}` }));
+      const entry = pending[index];
+      pending.splice(index, 1);
+      if (action !== 'grant') return Promise.resolve(Object.freeze({ ok: true, granted: false, toolId: entry.toolId }));
+      return runOnce(entry.toolId, entry.args, null, { approved: true }).then((outcome) => Object.freeze({ ok: !!(outcome && outcome.ok), granted: true, toolId: entry.toolId, result: outcome }));
+    },
     attempts: () => log.slice(),
     recordFor: (id) => records.get(id) || null,
     /**

@@ -66,6 +66,8 @@
   // P7 post-10, idea 2, slice 3: the fix loop on the page. The loop itself decides nothing here - it is built from the pieces the
   // page already has, and it runs only when the button the panel draws is pressed. Nothing below starts a check, a model call or
   // a write on its own.
+  var settingsSurface = null;
+  var lastApproval = null;
   var loopState = { runtime: null, loop: null, lastRun: null, watching: null };
 
   // Every piece the loop needs, named. A missing piece means no offer: a loop that cannot write must not offer to try.
@@ -118,9 +120,59 @@
       attempts: loopState.runtime && loopState.runtime.installed ? loopState.runtime.attempts() : null,
       fixloop: { offer: offer, offerLabel: label, lines: lines, onRun: function () { runFixLoopFromPanel(el); } },
       snapshots: snapshotsInput(),
+      presets: settingsSurface ? {
+        current: settingsSurface.preset(),
+        onPick: function (name) { settingsSurface.set(name); redrawPanel(el); },
+      } : null,
+      pending: loopState.runtime && loopState.runtime.installed ? {
+        items: pendingItems(),
+        onGrant: function (id) { answerPending(el, id, 'grant'); },
+        onRefuse: function (id) { answerPending(el, id, 'refuse'); },
+        lastLine: lastApproval ? lastApproval.line : null,
+        lastTone: lastApproval ? lastApproval.tone : 'ok',
+      } : null,
     });
   }
   var drawFixLoop = drawPanel;
+
+  /** Redraw the panel; a failed redraw must not lose the answer that caused it. */
+  function redrawPanel(el) { try { drawPanel(el); } catch (e) { /* the state is kept; the next redraw draws it */ } }
+
+  /** The held calls, as a person reads them: the tool, and the plain sentence for why it is waiting. */
+  function pendingItems() {
+    var rt = loopState.runtime;
+    var A = root.ForgeApprovals;
+    if (!rt || !rt.installed || typeof rt.pending !== 'function') return [];
+    var lg = lang();
+    return rt.pending().map(function (entry) {
+      return {
+        id: entry.id,
+        tool: entry.toolId,
+        line: A && typeof A.describeVerdict === 'function' ? A.describeVerdict(lg, { decision: 'ask', why: entry.why }) : String(entry.why),
+      };
+    });
+  }
+
+  /** Grant runs the call once; refuse drops it. Either way the entry leaves the list and the panel says what happened. */
+  function answerPending(el, id, action) {
+    var rt = loopState.runtime;
+    var S = strings();
+    var lg = lang();
+    if (!rt || !rt.installed || typeof rt.resolvePending !== 'function') return Promise.resolve(null);
+    return rt.resolvePending(id, action).then(function (out) {
+      var granted = !!(out && out.granted);
+      // A granted call that the tool itself failed is not a success: the line says both things.
+      var ok = granted && !!(out && out.result && out.result.ok);
+      var key = !granted ? 'preset.refusedByUser' : (ok ? 'preset.granted' : 'preset.grantedFailed');
+      lastApproval = { tone: ok ? 'ok' : 'refused', line: S ? S.t(lg, key) : String(action) };
+      redrawPanel(el);
+      return out;
+    }, function () {
+      lastApproval = { tone: 'refused', line: S ? S.t(lg, 'preset.refusedByUser') : String(action) };
+      redrawPanel(el);
+      return null;
+    });
+  }
 
   function runFixLoopFromPanel(el) {
     var loop = ensureLoop();
@@ -327,12 +379,17 @@
       // The approval engine comes from the stored preset, which the settings surface owns. Nothing stored means ask-all, so the
       // page path fails closed: a call nobody approved does not run.
       var approvals = root.ForgeApprovals || null;
+      // The settings surface is the only writer of the preset, and the only holder of the capability the setter requires. Its
+      // engine is what the guard consults; nothing else here can move the preset.
+      settingsSurface = approvals && typeof approvals.createSettingsSurface === 'function'
+        ? approvals.createSettingsSurface({ store: store() })
+        : null;
       runtime = B.installToolRuntime({
         Forge: Forge,
         records: B.TOOL_RECORDS,
         store: store(),
         fetchImpl: root.fetch.bind(root),
-        approval: approvals ? approvals.createPresetEngine({ preset: approvals.readPreset(store()) }) : undefined,
+        approval: settingsSurface ? settingsSurface.engine() : undefined,
       });
     }
     var installed = !!(runtime && runtime.installed);
@@ -341,7 +398,18 @@
     loopState.loop = null;
     var plan = installed && typeof runtime.lastPlan === 'function' ? runtime.lastPlan() : null;
     var attempts = installed ? runtime.attempts() : null;
-    B.renderPanel({ doc: root.document, root: el, store: store(), records: B.TOOL_RECORDS, plan: plan, attempts: attempts, snapshots: snapshotsInput() });
+    B.renderPanel({
+      doc: root.document, root: el, store: store(), records: B.TOOL_RECORDS, plan: plan, attempts: attempts, snapshots: snapshotsInput(),
+      // The permission row is drawn from the first paint, not only when the fix loop is ready: it is the app's own setting.
+      presets: settingsSurface ? { current: settingsSurface.preset(), onPick: function (name) { settingsSurface.set(name); redrawPanel(el); } } : null,
+      pending: installed ? {
+        items: pendingItems(),
+        onGrant: function (id) { answerPending(el, id, 'grant'); },
+        onRefuse: function (id) { answerPending(el, id, 'refuse'); },
+        lastLine: lastApproval ? lastApproval.line : null,
+        lastTone: lastApproval ? lastApproval.tone : 'ok',
+      } : null,
+    });
     el.setAttribute('data-forge-tools-installed', installed ? '1' : '0');
     // The fix loop's surface: nothing is offered until a check fails, and nothing runs until the button is pressed.
     var missing = missingPieces();
