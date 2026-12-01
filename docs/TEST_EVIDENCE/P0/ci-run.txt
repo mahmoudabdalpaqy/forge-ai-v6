@@ -7,6 +7,7 @@ CI check:syntax: PASS (~1.8s)         <- 74 files, node --check
 CI lint: PASS (~3.9s)                 <- tsc 93 baselined / eslint 6 baselined, 0 new (portable path keys)
 CI unit-tests: PASS (~23.3s)          <- 158/158 (153 + 5 lint-gate path regression tests)
 CI build: PASS (~0.7s)                <- vite toolchain proof + 48 classic scripts + style.css + vendor/jszip copied into dist
-CI check:dist: PASS (~0.1s)           <- 49/49 html refs + runtime local deps present, no absolute paths (was 1/49 before fix)
+CI check:dist: PASS (~0.1s)           <- 49/49 html refs + 1/1 collected runtime local dep present, no absolute paths;
+                                         known-excluded optional component named in output: vendor/monaco/vs/loader.js (absent by design, textarea fallback)
 
 Unit suite: 158 tests, 158 pass, 0 fail (node --test).
