@@ -93,6 +93,38 @@ export function createSnapshotStore(input) {
     return bytes;
   }
 
+  /** How many restores of this step the journal has recorded. The undo slot of a restore is named after this count. */
+  async function restoresOf(stepId) {
+    const journal = (await db.all('journal')) || [];
+    return journal.filter((x) => x && x.stepId === stepId).length;
+  }
+
+  /**
+   * Which snapshot a restore request means. A step is restored from its own copy. A step's undo (`before-restore:<stepId>`) means
+   * the LATEST restore of that step, so undoing walks back one restore at a time; a copy stored under the bare name, from before
+   * slots existed, is the last resort.
+   */
+  async function resolveTarget(stepId) {
+    const direct = await db.get('snapshots', stepId);
+    const prefix = 'before-restore:';
+    if (typeof stepId !== 'string' || !stepId.startsWith(prefix)) return direct ? { snapshot: direct, slot: false } : null;
+    const base = stepId.slice(prefix.length);
+    const all = (await db.all('snapshots')) || [];
+    const slots = [];
+    for (const snap of all) {
+      const id = typeof snap.stepId === 'string' ? snap.stepId : '';
+      if (!id.startsWith(`${prefix}${base}:`)) continue;
+      const rest = id.slice(prefix.length + base.length + 1);
+      if (!/^[0-9]+$/.test(rest)) continue;
+      slots.push({ snapshot: snap, n: Number(rest) });
+    }
+    if (slots.length) {
+      slots.sort((a, b) => a.n - b.n);
+      return { snapshot: slots[slots.length - 1].snapshot, slot: true };
+    }
+    return direct ? { snapshot: direct, slot: true } : null;
+  }
+
   const api = {
     limits,
 
@@ -232,8 +264,8 @@ export function createSnapshotStore(input) {
 
     /**
      * Restore one step. `files` is the live project map, `conversation` is `{hist, snaps}` - V5's own arrays. Nothing is
-     * mutated until the state being replaced has been captured, so a restore is always undoable by restoring
-     * `before-restore:<stepId>`.
+     * mutated until the state being replaced has been captured, so a restore is always undoable: each restore writes its own
+     * copy as `before-restore:<stepId>:<n>`, and restoring `before-restore:<stepId>` undoes the latest one.
      * @param {{stepId: string, scope: string, files?: Record<string, string>, conversation?: {hist: any[], snaps: any[]}}} req
      */
     async restore(req) {
@@ -241,7 +273,8 @@ export function createSnapshotStore(input) {
       const refuseAll = (why) => Object.freeze({ ok: false, scope: r.scope, restored: Object.freeze([]), removed: Object.freeze([]), refused: Object.freeze([{ path: null, why }]), dropped: null, returned: null });
       if (!SCOPES.includes(r.scope)) throw err('E_SCOPE', `snapshots: ${JSON.stringify(r.scope)} is not a scope`);
       if (inflight.get()) return refuseAll('in-flight');
-      const snapshot = await db.get('snapshots', r.stepId);
+      const target = await resolveTarget(r.stepId);
+      const snapshot = target ? target.snapshot : null;
       if (!snapshot) return refuseAll('no-snapshot');
 
       // ---- the conversation plan is checked FIRST: if it cannot be restored consistently, nothing is restored at all.
@@ -274,22 +307,16 @@ export function createSnapshotStore(input) {
         // straight after the one it followed; the recorded position is the fallback for when that neighbour is gone, because a
         // position counted in an older transcript can point between two messages that have since moved apart.
         const returned = [];
-        const place = new Map();
         for (const entry of held || []) {
           const message = entry && entry.message;
           if (!message || !message.id) continue;
           if (next.some((m) => m && m.id === message.id)) continue;
           const anchorId = entry.afterId || null;
           const anchor = anchorId ? next.findIndex((m) => m && m.id === anchorId) : -1;
-          let at;
-          if (anchor >= 0) {
-            const from = place.has(anchorId) ? place.get(anchorId) : anchor;
-            at = Math.min(from + 1, next.length);
-          } else {
-            at = Math.max(0, Math.min(Number.isInteger(entry.at) ? entry.at : next.length, next.length));
-          }
+          const at = anchor >= 0
+            ? anchor + 1
+            : Math.max(0, Math.min(Number.isInteger(entry.at) ? entry.at : next.length, next.length));
           next.splice(at, 0, message);
-          if (anchorId) place.set(anchorId, at);
           returned.push(message.id);
         }
         conversationPlan = { hist: next, drop: drop.map((x) => x.message), dropAt: drop, returned };
@@ -349,28 +376,19 @@ export function createSnapshotStore(input) {
       }
 
       // ---- capture the state this restore is about to replace, BEFORE anything is mutated, and record the restore itself as
-      // a step, so restoring `before-restore:<stepId>` puts the replaced state back exactly.
-      const beforeId = `before-restore:${r.stepId}`;
+      // a step, so restoring `before-restore:<stepId>` puts the replaced state back exactly. Every restore of a step gets its
+      // own slot: a copy's positions and neighbours only mean something inside the one transcript state they were taken from,
+      // and merging two of them is what made the order impossible to reconstruct.
+      const slotNumber = (await restoresOf(r.stepId)) + 1;
+      const beforeId = `before-restore:${r.stepId}:${slotNumber}`;
       const beforeFiles = {};
       for (const key of Object.keys(files || {})) beforeFiles[key] = files[key];
-      // One slot per step, so a second restore of the same step must not throw away what the first one dropped: the slot keeps
-      // every message it already held, in order, and adds what this restore is about to drop.
-      const priorCopy = await db.get('snapshots', beforeId);
-      const heldBefore = priorCopy && priorCopy.conversation && Array.isArray(priorCopy.conversation.messages) ? priorCopy.conversation.messages : [];
-      const keptMessages = [];
-      const seenIds = new Set();
-      for (const entry of [...heldBefore, ...(conversationPlan ? conversationPlan.dropAt : [])]) {
-        const id = entry && entry.message ? entry.message.id : null;
-        if (id && seenIds.has(id)) continue;
-        if (id) seenIds.add(id);
-        keptMessages.push(entry);
-      }
       await api.capture({
         stepId: beforeId,
         kind: 'before-restore',
         files: beforeFiles,
         boundary: snapshot.boundary,
-        conversation: conversationPlan ? { messages: keptMessages } : null,
+        conversation: conversationPlan ? { messages: conversationPlan.dropAt } : null,
       });
       const writtenForBefore = [];
       const deletedForBefore = [];
@@ -414,6 +432,9 @@ export function createSnapshotStore(input) {
 
       const record = { id: `${r.stepId}:${now()}`, stepId: r.stepId, at: now(), scope: r.scope, restored: [...restored], removed: [...removed], refused: refused.map((x) => ({ ...x })), dropped, returned, before: beforeId };
       await db.put('journal', record);
+      // The slot this undo consumed is spent: the next undo of the same step walks back to the restore before it, rather than
+      // replaying one whose messages are already back.
+      if (target.slot) await db.del('snapshots', snapshot.id);
       return Object.freeze({ ok: true, scope: r.scope, restored: Object.freeze([...restored]), removed: Object.freeze([...removed]), refused: Object.freeze(refused.map((x) => Object.freeze({ ...x }))), dropped, returned, before: beforeId });
     },
   };

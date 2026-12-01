@@ -71,9 +71,11 @@ restore({ stepId, scope, files, conversation }) -> { restored: [...], refused: [
 - `both`: files first, then conversation, as one journaled action.
 
 ### 3.3 A restore is itself reversible, the conversation included
-Before restoring, the current state is captured as a snapshot named `before-restore:<stepId>`. A restore that turns out to be
-the wrong one is undone the same way. A restore is written to the journal with time, scope and step, so the panel and the
-transcript both say what happened.
+Before restoring, the current state is captured as a snapshot named `before-restore:<stepId>:<n>`, where `n` is that step's
+restore count taken from its journal records. Every restore gets its own slot: a copy's positions and neighbours only mean
+something inside the one transcript state they were taken from, and merging two restores into one slot is what made the order
+impossible to reconstruct. A restore that turns out to be the wrong one is undone the same way. A restore is written to the
+journal with time, scope and step, so the panel and the transcript both say what happened.
 
 That promise has to hold for the conversation too, and files alone do not carry it: the cut removes message objects, so the
 copy has to hold them. The copy of a restore that touched the conversation carries
@@ -88,9 +90,13 @@ id of the message it followed.
 - A conversation restore from a copy with no `conversation` field (a copy made before this rule, or one taken for a files-only
   restore) is **refused** with `no-conversation` and `ok: false` - never `ok: true` over a transcript that cannot come back.
   The copy is recognised as an undo copy by its `kind` or, for older ones, by the `before-restore:` name it is stored under.
-- One slot per step: a second restore of the same step keeps the messages the earlier one dropped (union by message id), so
-  restoring the same step twice does not destroy the undo. A files-only restore of that step replaces the slot, and the
-  conversation undo of it is then refused rather than approximated.
+- Undoing a step (`before-restore:<stepId>`) means the **latest** restore of that step, so it returns the transcript to the
+  state just before that restore and nothing more. A copy stored under the bare name, from before slots existed, is the last
+  resort when no numbered slot is left.
+- A successful undo **removes the slot it consumed**, so undoing again walks back to the restore before it; with no slot left
+  the restore is refused with `no-snapshot` rather than reporting a success that changed nothing.
+- A slot with no `conversation` field - a files-only restore, or a copy from before this rule - refuses a conversation undo
+  with `no-conversation` instead of approximating one.
 
 ### 3.4 Fail-closed rules
 - A file that changed on disk since the snapshot (hash differs and it is not part of the step) is **refused**, not
@@ -147,8 +153,9 @@ New string keys in the existing table (plain words, both languages):
 - `snapshots: undoing a conversation restore puts the dropped messages back in their places, in order`
 - `snapshots: an undo does not add a second copy of a message that is already back in the transcript`
 - `snapshots: a before-restore copy with no conversation is refused, never reported as a restore`
-- `snapshots: a second restore of the same step does not throw away the messages the first one dropped`
-- `snapshots: an undo after a later restore puts every message back in order, not at a stale position`
+- `snapshots: three restores of one step each get their own slot, and undoing walks back one at a time`
+- `snapshots: undoing the second restore returns only what it dropped, and leaves the first restore alone`
+- `snapshots: an undo puts a message back after the message it followed, not at the index it held`
 - `snapshots: a message whose neighbour is gone falls back to its recorded position`
 - `snapshots: restore both ...` asserts the CONTENT the undo puts back, not only that the restore ran
 
@@ -165,7 +172,9 @@ path overwritten instead of refused; a declared creation accepted with no conten
 back; the splice ignoring the position a message held; the splice adding a message that is already back; a copy that cannot undo
 a conversation reporting success; an older undo copy recognised only by a marker it does not carry; a second restore of the same
 step wiping the undo copy; the messages an undo put back not reported; a refusal reporting a returned count instead of nothing; a dropped message recording
-no neighbour; the neighbour not carried by the copy; the splice ignoring the neighbour; the place a message was put forgotten.
+no neighbour; the neighbour not carried by the copy; the splice ignoring the neighbour; the position used where the neighbour is
+known; every restore of a step sharing one slot; the slot number not taken from the journal; an undo targeting the oldest slot;
+a numbered slot ignored; the consumed slot kept so the next undo replays it.
 
 ## 7. Effort
 Two slices: (a) the store, capture and the three scopes with an in-memory IndexedDB double that can be made to fail a quota;

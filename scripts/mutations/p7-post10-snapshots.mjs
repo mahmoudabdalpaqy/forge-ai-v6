@@ -22,7 +22,7 @@ const M = [
   ['the conversation boundary is replaced by "drop the last message"', STORE, '        const cut = conv.hist.findIndex((m) => m && m.id === boundaryId);', '        const cut = Math.max(0, conv.hist.length - 2);'],
   ['the undo stack is left untouched by a conversation restore', STORE, '        snaps.push(JSON.parse(JSON.stringify(conversationPlan.hist)));\n', ''],
   ['the dropped ids are not recorded', STORE, '        dropped = Object.freeze({ count: conversationPlan.drop.length, ids: Object.freeze(conversationPlan.drop.map((m) => (m && m.id) || null)) });', '        dropped = Object.freeze({ count: conversationPlan.drop.length, ids: Object.freeze([]) });'],
-  ['the pre-restore capture is removed', STORE, `      await api.capture({\n        stepId: beforeId,\n        kind: 'before-restore',\n        files: beforeFiles,\n        boundary: snapshot.boundary,\n        conversation: conversationPlan ? { messages: keptMessages } : null,\n      });`, '      void beforeId;'],
+  ['the pre-restore capture is removed', STORE, `      await api.capture({\n        stepId: beforeId,\n        kind: 'before-restore',\n        files: beforeFiles,\n        boundary: snapshot.boundary,\n        conversation: conversationPlan ? { messages: conversationPlan.dropAt } : null,\n      });`, '      void beforeId;'],
   ['a conversation restore runs with no undo stack to update', STORE, "        if (!conv || !Array.isArray(conv.hist) || !Array.isArray(conv.snaps)) return refuseAll('no-boundary');", "        if (!conv || !Array.isArray(conv.hist)) return refuseAll('no-boundary');"],
   ['an unknown boundary is approximated instead of refused', STORE, "        if (cut < 0) return refuseAll('boundary-missing');", "        if (false) return refuseAll('boundary-missing');"],
   ['the pre-restore copy is taken from the state after the change', STORE, '      for (const key of Object.keys(files || {})) beforeFiles[key] = files[key];', '      void files;'],
@@ -34,36 +34,33 @@ const M = [
   ['a re-created path is overwritten instead of refused', STORE, "          if (!stepWrote || currentSha !== stepWrote) { refused.push({ path, why: 'changed' }); continue; }", '          if (false) { refused.push({ path, why: \'changed\' }); continue; }'],
   ['a declared creation needs no content', STORE, "        if (!writtenPaths.has(String(c))) throw err('E_NO_HASH', `snapshots: a created path needs the content it was created with (${String(c)})`);", '        void c;'],
   ['a written path is recorded with no hash', STORE, "        if (typeof sha !== 'string' || !sha) throw err('E_NO_HASH', `snapshots: recordStep needs the content of every written path (${path})`);", '        void path;'],
-  ['the messages a restore drops are not held by its copy', STORE, '        conversation: conversationPlan ? { messages: keptMessages } : null,', '        conversation: null,'],
+  ['the messages a restore drops are not held by its copy', STORE, '        conversation: conversationPlan ? { messages: conversationPlan.dropAt } : null,', '        conversation: null,'],
+  ['every restore of a step shares one undo slot', STORE, '      const beforeId = `before-restore:${r.stepId}:${slotNumber}`;', '      const beforeId = `before-restore:${r.stepId}`;'],
+  ['the slot number is not taken from the journal', STORE, '      const slotNumber = (await restoresOf(r.stepId)) + 1;', '      const slotNumber = 1;'],
+  ['an undo targets the oldest slot instead of the latest', STORE, '      return { snapshot: slots[slots.length - 1].snapshot, slot: true };', '      return { snapshot: slots[0].snapshot, slot: true };'],
+  ['a numbered slot is ignored and only a bare copy is found', STORE, '    if (slots.length) {', '    if (false) {'],
+  ['the slot an undo consumed is kept, so the next undo replays it', STORE, "      if (target.slot) await db.del('snapshots', snapshot.id);", '      if (false) await db.del("snapshots", snapshot.id);'],
   ['the undo copy is not spliced back, so the undo reports success and returns nothing', STORE, `        const returned = [];
-        const place = new Map();
         for (const entry of held || []) {
           const message = entry && entry.message;
           if (!message || !message.id) continue;
           if (next.some((m) => m && m.id === message.id)) continue;
           const anchorId = entry.afterId || null;
           const anchor = anchorId ? next.findIndex((m) => m && m.id === anchorId) : -1;
-          let at;
-          if (anchor >= 0) {
-            const from = place.has(anchorId) ? place.get(anchorId) : anchor;
-            at = Math.min(from + 1, next.length);
-          } else {
-            at = Math.max(0, Math.min(Number.isInteger(entry.at) ? entry.at : next.length, next.length));
-          }
+          const at = anchor >= 0
+            ? anchor + 1
+            : Math.max(0, Math.min(Number.isInteger(entry.at) ? entry.at : next.length, next.length));
           next.splice(at, 0, message);
-          if (anchorId) place.set(anchorId, at);
           returned.push(message.id);
         }
 `, ''],
-  ['the splice ignores the position a message held', STORE, '            at = Math.max(0, Math.min(Number.isInteger(entry.at) ? entry.at : next.length, next.length));', '            at = next.length;'],
+  ['the splice ignores the position a message held', STORE, '            : Math.max(0, Math.min(Number.isInteger(entry.at) ? entry.at : next.length, next.length));', '            : next.length;'],
   ['a dropped message records no neighbour, only a position', STORE, '          .map((m, k) => ({ at: cut + 1 + k, afterId: (conv.hist[cut + k] && conv.hist[cut + k].id) || null, message: m }))', '          .map((m, k) => ({ at: cut + 1 + k, afterId: null, message: m }))'],
   ['the neighbour is not carried by the copy', STORE, "afterId: typeof (m && m.afterId) === 'string' ? m.afterId : null, ", ''],
   ['the splice ignores the neighbour a message followed', STORE, '          const anchor = anchorId ? next.findIndex((m) => m && m.id === anchorId) : -1;', '          const anchor = -1;'],
-  ['the place a message was put is forgotten, so its siblings go before it', STORE, '            const from = place.has(anchorId) ? place.get(anchorId) : anchor;', '            const from = anchor;'],
   ['the splice adds a message that is already back', STORE, '          if (next.some((m) => m && m.id === message.id)) continue;', '          void 0;'],
   ['a copy that cannot undo a conversation reports success', STORE, "        if (undoCopy && !held) return refuseAll('no-conversation');", "        if (false) return refuseAll('no-conversation');"],
   ['an older undo copy is recognised only by a marker it does not have', STORE, "        const undoCopy = snapshot.kind === 'before-restore' || String(snapshot.stepId || '').startsWith('before-restore:');", "        const undoCopy = snapshot.kind === 'before-restore';"],
-  ['a second restore of the same step wipes the undo copy', STORE, '      for (const entry of [...heldBefore, ...(conversationPlan ? conversationPlan.dropAt : [])]) {', '      for (const entry of [...(conversationPlan ? conversationPlan.dropAt : [])]) {'],
   ['the messages an undo put back are not reported', STORE, '        returned = Object.freeze({ count: conversationPlan.returned.length, ids: Object.freeze([...conversationPlan.returned]) });', '        returned = Object.freeze({ count: 0, ids: Object.freeze([]) });'],
   ['a refusal reports a returned count instead of nothing', STORE, "refused: Object.freeze([{ path: null, why }]), dropped: null, returned: null });", "refused: Object.freeze([{ path: null, why }]), dropped: null, returned: Object.freeze({ count: 0, ids: Object.freeze([]) }) });"],
   ['a restore runs while a step is in flight', STORE, "      if (inflight.get()) return refuseAll('in-flight');", "      if (false) return refuseAll('in-flight');"],
