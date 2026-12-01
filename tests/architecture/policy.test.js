@@ -248,3 +248,59 @@ test('P5 review (P5-1): call("/run") is gated exactly like run() - boundary, con
     assert.equal(read.content, 'x', 'reads open');
   } finally { rt.destroy(); }
 });
+
+test('P5 review (round 2): helper-path classification - /run/kill and /approve are the human channel, never run', () => {
+  const rt = createForgeRuntime();
+  try {
+    const C = rt.ctx.Forge.helperPaths.classify;
+    assert.equal(C('/run').kind, 'run');
+    assert.equal(C('/run/kill').kind, 'auth', '/run/kill classified as run would let estop and the policy refuse the stop button');
+    assert.equal(C('/approve').kind, 'auth');
+    assert.equal(C('/pair').kind, 'auth');
+    assert.equal(C('/revoke').kind, 'auth');
+    assert.equal(C('/run/status').kind, 'read', 'polling a run must stay open during a stop');
+    assert.equal(C('/fs/write').kind, 'write');
+    assert.equal(C('/nope').kind, 'unknown');
+    assert.equal(C('/run/kill/extra').kind, 'unknown');
+    assert.equal(C('__proto__').kind, 'unknown');
+  } finally { rt.destroy(); }
+});
+
+test('P5 review (round 2): the stop button and approvals work through every layer while stopped and policy-gated', async () => {
+  const rt = createForgeRuntime();
+  try {
+    const F = rt.ctx.Forge;
+    const stub = makeFetch({
+      '/pair': { body: { token: 'tok-1' } }, '/health': { body: { ok: true } }, '/info': { body: {} },
+      '/run/kill': { body: { ok: true } }, '/approve': { body: { ok: true } },
+    });
+    F.helper.configure({ fetch: stub.fetch });
+    await F.helper.pair('1234');
+    F.helperTrust.enable(); F.policy.enable(); F.broker.wrapAll(); F.broker.enable();
+    await F.helperTrust.emergencyStop();
+    await F.helper.call('/run/kill', { id: 'x' });
+    await F.helper.call('/approve', { id: 'x', approve: false });
+    assert.ok(stub.seen.some((r) => r.url.endsWith('/run/kill')) && stub.seen.some((r) => r.url.endsWith('/approve')), 'kill and approve reached the helper through trust, policy and broker');
+  } finally { rt.destroy(); }
+});
+
+test('P5 review (round 2): a concurrent burst past the admit gap still respects the cap', async () => {
+  const rt = createForgeRuntime();
+  try {
+    const F = rt.ctx.Forge;
+    let n = 0;
+    const stub = makeFetch({
+      '/pair': { body: { token: 'tok-1' } }, '/health': { body: { ok: true } }, '/info': { body: {} },
+      '/run': async () => { await new Promise((r) => setTimeout(r, 20)); n += 1; return { body: { id: 'b-' + n, command: 'x', approveMode: 'auto' } }; },
+    });
+    F.helper.configure({ fetch: stub.fetch });
+    await F.helper.pair('1234');
+    F.helperTrust.enable(); F.policy.enable();
+    F.policy.setResources({ maxConcurrentRuns: 2 });
+    const results = await Promise.allSettled(Array.from({ length: 6 }, () => F.helper.call('/run', { program: 'x' })));
+    const ok = results.filter((r) => r.status === 'fulfilled').length;
+    assert.equal(ok, 2, 'six simultaneous /run calls: exactly the cap is admitted, the rest refuse');
+    assert.ok(results.filter((r) => r.status === 'rejected').every((r) => r.reason.code === 'E_POLICY_CONCURRENCY'));
+    assert.equal(stub.seen.filter((x) => x.url.endsWith('/run')).length, 2, 'only two /run requests reached the helper');
+  } finally { rt.destroy(); }
+});

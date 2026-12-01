@@ -35,8 +35,10 @@ wrapper. The host list is the one the census recorded (tests/architecture/execut
 
 URL parsing is strict (review P5-3): only plain http(s) URLs; userinfo (`127.0.0.1:1@evil.example`), protocol-relative,
 other schemes, IPv6 literals and non-numeric ports refuse; the host must match exactly. Key detection (review P5-4)
-covers plain-object headers (case-insensitive), `Headers` instances and arrays of pairs; inputs may be a string, a
-`URL` or a Request-like `{url}`.
+covers ONLY `init.headers` given as a plain object (case-insensitive), a `Headers` instance or an array of pairs. NOT
+covered: the headers of a `Request` object passed as the first argument, keys in the query string (`?key=...`), the
+port (any numeric port on an allowed host passes), and redirects (the check is on the first URL only). Inputs may be a
+string, a `URL` or a Request-like `{url}`; only the URL is read from the last two.
 Unknown host: `E_EGRESS_HOST`. Key-bearing request (authorization / x-goog-api-key / api-key / x-api-key header) to a
 no-keys host: `E_EGRESS_KEYS`. Both refuse before the network. `Forge.policy.checkEgress(url, headers)` is the pure
 decision, exported for tests. This bounds where keys can go; it does not remove cloud providers (P7).

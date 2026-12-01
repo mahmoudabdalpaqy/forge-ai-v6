@@ -12,10 +12,15 @@ Page code can flip the flag - the same tripwire limit as the broker (T1), not a 
   `setUrl()` to another origin refuses (`E_HELPER_ORIGIN`), and every token-carrying call re-checks the CURRENT url
   against the pinned origin before the network is touched - so direct localStorage tampering does not get the token
   sent elsewhere either. A token with no pin record fails closed (`E_HELPER_UNPINNED`).
-- **Client-side token expiry.** `pair()` records an expiry: the shorter of a 12 hour client-side default and the
-  `expiresAt` (or `tokenExpiresAt`, epoch ms) the helper exposes on `GET /info` after pairing (review P5-7; V5 `pair()`
-  discards the `/pair` response body, so `/info` is where the app reads it). An expired token is never sent (`E_HELPER_TOKEN_EXPIRED`); the user re-pairs.
-- **Live pairing.** `Forge.helperTrust.paired()` is a live `GET /health` plus a token-carrying `/info` call. V5
+- **Client-side token expiry.** `pair()` records a 12 hour client-side expiry. This matches the CURRENT helper only by
+  coincidence: the real helper reports its TTL in the `/pair` response (`expiresInHours: 12`), and V5 `pair()` discards
+  that body, so the app does not read it. The app also reads an `expiresAt` / `tokenExpiresAt` (epoch ms) from
+  `GET /info` if a helper ever exposes one; the CURRENT helper does not, so that read never fires today - it is the
+  contract for a future helper, not current behaviour (review rounds 1-2, P5-7). Reading `/pair`'s `expiresInHours`
+  needs a change to the V5 client and is not done. An expired token is never sent (`E_HELPER_TOKEN_EXPIRED`); the user re-pairs.
+- **Live pairing.** `Forge.helperTrust.paired()` is a live `GET /health` plus a token-carrying `/info` call, and while
+  the trust flag is on it is also false whenever the app would refuse the token (unpinned, expired, origin moved), so
+  the capability report never claims a helper the app refuses. V5
   `connected()` stays as it was (`!!token`) and is NOT pairing.
 - **Emergency stop (T4).** `Forge.helperTrust.emergencyStop()` sets the stopped state (refuses every `run` and the
   helper write paths `/fs/write`, `/fs/undo`, and any unknown path; reads stay open - read/plan-only), then kills every

@@ -373,6 +373,32 @@ test('P5 review (P5-2): emergency stop kills commands started by DIRECT call("/r
   } finally { rt.destroy(); }
 });
 
+test('P5 review (round 2): paired() and the capability report agree with what the app refuses (reload -> unpinned)', async () => {
+  const rt = createForgeRuntime();
+  try {
+    const F = rt.ctx.Forge;
+    const stub = makeFetch(pairRoutes({ '/fs/read': { body: { content: 'x' } } }));
+    F.helper.configure({ fetch: stub.fetch });
+    F.helperTrust.enable(); F.policy.enable();
+    await F.helper.pair('1234');
+    assert.equal(await F.helperTrust.paired(), true);
+    // Simulate a reload on the same storage: a fresh runtime with the old token and no closure pin.
+    const rt2 = createForgeRuntime();
+    try {
+      const F2 = rt2.ctx.Forge;
+      const stub2 = makeFetch(pairRoutes({ '/fs/read': { body: { content: 'x' } } }));
+      F2.helper.configure({ fetch: stub2.fetch });
+      F2.helperTrust.enable(); F2.policy.enable();
+      rt2.ctx.localStorage.setItem('forge.helper.token', 'leftover-token');
+      await assert.rejects(() => F2.helper.call('/fs/read', { path: 'a' }), (e) => e.code === 'E_HELPER_UNPINNED');
+      assert.equal(await F2.helperTrust.paired(), false, 'paired() is false while the app refuses the token');
+      assert.equal((await F2.policy.capabilityReport()).helperPaired, false, 'the report does not claim a helper the app refuses');
+      F2.helperTrust.disable(); // flag off = V5 pass-through: the token is used, so paired reflects the live helper
+      assert.equal(await F2.helperTrust.paired(), true);
+    } finally { rt2.destroy(); }
+  } finally { rt.destroy(); }
+});
+
 test('P5 slice 3 (ADR-P5-06): the sandbox adapter contract - stub isolates nothing, malformed adapters fail closed', async () => {
   const rt = createForgeRuntime();
   try {

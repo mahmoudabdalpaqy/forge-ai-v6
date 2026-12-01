@@ -167,6 +167,9 @@
   // ---- live pairing: a token in localStorage is not pairing ------------------------------------------------------
   async function paired() {
     try {
+      // Consistency with what the app will actually do (review round 2): while this layer enforces, a token it would
+      // refuse (unpinned after a reload, expired, origin moved) is NOT a paired helper, whatever the helper answers.
+      if (enforcing() && tokenProblem()) return false;
       if (!(await h.ping())) return false; // live GET /health
       await rawCall.apply(h, ['/info', {}]); // live, token-carrying: proves the helper accepts this token right now
       return true;
