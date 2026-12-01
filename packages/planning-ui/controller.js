@@ -115,6 +115,9 @@ export function createPlanningController({ storage, hash, hashOf = () => null })
           throw new ForgeError(ERROR_CODES.CONTRACT_INVALID, `draft ${t.id} refused: ${first.message}`, {});
         }
         data.drafts = next;
+        // Changing the drafts invalidates a plan that was built from the old ones (review follow-up: Clear drafts left a
+        // live plan behind, so Start run launched the old plan and the task rows answered E_CONFLICT).
+        plan = null;
       });
     },
     /** @param {string} id */
@@ -124,12 +127,14 @@ export function createPlanningController({ storage, hash, hashOf = () => null })
         const next = data.drafts.filter((d) => d.id !== id);
         if (next.length === data.drafts.length) throw new ForgeError(ERROR_CODES.CONFLICT, `no task draft ${id}`, {});
         data.drafts = next;
+        plan = null;
       });
     },
     clearDrafts() {
       guard(() => {
         if (data.journal.length) throw new ForgeError(ERROR_CODES.CONFLICT, 'a run already exists for this plan; reset the run before changing tasks', {});
         data.drafts = [];
+        plan = null;
       });
     },
     /** Validate drafts and, if the spec is ready, build the plan. */

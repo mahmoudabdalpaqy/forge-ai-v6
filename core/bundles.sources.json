@@ -1,0 +1,21 @@
+{
+  "generatedBy": "scripts/build-v6-core.mjs",
+  "bundles": {
+    "core/forge-v6-core.bundle.js": {
+      "entry": "packages/core/index.js",
+      "roots": [
+        "packages/core"
+      ],
+      "sha256": "f5883dd44aeaf5b421f720057eb4fa40d011098852c5bd31a90bab89ed298374"
+    },
+    "core/forge-v6-planning.bundle.js": {
+      "entry": "packages/planning-ui/browser-entry.js",
+      "roots": [
+        "packages/planning-ui",
+        "packages/planning",
+        "packages/contracts"
+      ],
+      "sha256": "561b2263c07feb1a454bd9ea8056146469184e2aea45e64e4938cb7bbd5ebb17"
+    }
+  }
+}

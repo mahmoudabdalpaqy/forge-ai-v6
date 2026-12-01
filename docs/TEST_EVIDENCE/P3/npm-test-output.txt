@@ -1,13 +1,13 @@
 == commit
-f66fee7 P4 ADRs: ground the adapter checklist, validation matrix, broker entry-point enumeration, independence record, checksum storage and harness label in the real V5 code
+fa9d8bb P4 slice 4: registry adapter over live V5 entries (property sources explicit, missing properties refused) and an honest Policy Broker coverage inventory with a detector self-check
 
 == npm test
-# tests 337
-# pass 337
+# tests 370
+# pass 370
 # fail 0
 
 == check:syntax
-All 161 JavaScript files passed node --check.
+All 175 JavaScript files passed node --check.
 
 == lint
 [eslint] findings: 6 total, 6 baselined, 0 new, 0 fixed

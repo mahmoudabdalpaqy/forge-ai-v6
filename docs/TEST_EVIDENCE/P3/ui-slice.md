@@ -76,5 +76,5 @@ are fixed with regressions (tests/planning-ui/panel.test.js, 9 tests):
 - UI-5: a half-typed clarification answer survives a refresh (the panel keeps a draft per clarification id).
 - UI-6: stated as a limit - the console records Done with EMPTY outputs, so output-hash stale detection is core-only and
   is not exercised by the UI. Not claimed for the console.
-- Minor: the Plan nav button and its tab are removed when `FORGE_V6_DISABLE` is set, and the button's padding is compact
-  so the eighth nav button fits at 420/390.
+- Minor: the Plan nav button and its tab are removed when `FORGE_V6_DISABLE` is set, and the button's padding is compact, which narrows the nav overflow
+  rather than removing it (424/420 at 420px, 398/390 at 390px - Settings is still clipped a few pixels and the nav scrolls).

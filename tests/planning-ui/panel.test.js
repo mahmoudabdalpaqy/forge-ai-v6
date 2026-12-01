@@ -282,3 +282,37 @@ test('P3 planning panel: a half-typed clarification answer survives a refresh (r
     rt.destroy();
   }
 });
+
+test('P3 planning panel: changing drafts after Build plan invalidates the plan, so Start run cannot launch a stale one', () => {
+  const rt = createForgeRuntime();
+  try {
+    const c = rt.run('Forge.v6Planning.controller');
+    rt.run(`document.querySelector('#plan-req').value = 'ship it'`);
+    rt.run(`document.querySelector('#plan-add-req').click()`);
+    rt.run(`document.querySelector('#plan-task-id').value = 't1'`);
+    rt.run(`document.querySelector('#plan-task-writes').value = 'src/a.js'`);
+    rt.run(`document.querySelector('#plan-add-task').click()`);
+    rt.run(`document.querySelector('#plan-build').click()`);
+    assert.equal(c.view().tasks.length, 1, 'the plan is built');
+    // Clear drafts used to leave the built plan live: task rows then answered E_CONFLICT and Start run launched it.
+    rt.run(`document.querySelector('#plan-clear-drafts').click()`);
+    const v = c.view();
+    assert.equal(v.drafts.length, 0);
+    assert.equal(v.tasks.length, 0, 'no stale plan survives a draft change');
+    assert.match(rt.document.querySelector('#plan-tasks').textContent, /no tasks yet/);
+    rt.run(`document.querySelector('#plan-start').click()`);
+    assert.match(rt.document.querySelector('#plan-notice').textContent, /build the plan first/);
+    assert.equal(c.view().hasRun, false);
+    // Same for Remove: rebuilding is required after any draft change.
+    rt.run(`document.querySelector('#plan-task-id').value = 't1'`);
+    rt.run(`document.querySelector('#plan-add-task').click()`);
+    rt.run(`document.querySelector('#plan-build').click()`);
+    assert.equal(c.view().tasks.length, 1);
+    rt.run(`document.querySelector('#plan-remove-t1').click()`);
+    assert.equal(c.view().tasks.length, 0);
+    rt.run(`document.querySelector('#plan-start').click()`);
+    assert.match(rt.document.querySelector('#plan-notice').textContent, /build the plan first/);
+  } finally {
+    rt.destroy();
+  }
+});
