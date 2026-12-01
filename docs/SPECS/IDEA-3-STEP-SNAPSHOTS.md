@@ -36,6 +36,11 @@ restore({ stepId, scope, files, conversation }) -> { restored: [...], refused: [
 - Each entry stores `path`, `sha256` and the content ONCE per hash, so ten steps that touch the same file cost one copy.
 - `limits`: 2 MB per file, 8 MB per snapshot, 24 MB total, oldest dropped first with a recorded reason. A file over the
   per-file cap is recorded as `not-captured` with its size - **never** a partial copy, and the step says so.
+- **Removing a snapshot takes its garbage with it.** Eviction and the slot an undo consumed both go through one collection
+  step: every blob that no surviving snapshot names is deleted, and the usage counter is rewritten from what is actually held.
+  A blob that nothing names is invisible to the total, so nothing would ever count it again or delete it, and the cap would
+  quietly stop being the real size - the user would only find out when real quota ran out and captures began coming back
+  `incomplete` with reason `quota`.
 - A quota failure (the browser refuses the write, `QuotaExceededError`) is a **recorded `incomplete` capture**: the snapshot
   keeps the entries that were written, marks the rest `not-captured` with `reason: 'quota'`, and returns normally. It is never
   a throw, and never a snapshot that looks complete and is not.
@@ -157,6 +162,7 @@ New string keys in the existing table (plain words, both languages):
 - `snapshots: undoing the second restore returns only what it dropped, and leaves the first restore alone`
 - `snapshots: an undo puts a message back after the message it followed, not at the index it held`
 - `snapshots: a message whose neighbour is gone falls back to its recorded position`
+- `snapshots: an undo deletes the copy it consumed and every blob only that copy used`
 - `snapshots: restore both ...` asserts the CONTENT the undo puts back, not only that the restore ran
 
 ## 6. Mutations
@@ -174,7 +180,8 @@ a conversation reporting success; an older undo copy recognised only by a marker
 step wiping the undo copy; the messages an undo put back not reported; a refusal reporting a returned count instead of nothing; a dropped message recording
 no neighbour; the neighbour not carried by the copy; the splice ignoring the neighbour; the position used where the neighbour is
 known; every restore of a step sharing one slot; the slot number not taken from the journal; an undo targeting the oldest slot;
-a numbered slot ignored; the consumed slot kept so the next undo replays it.
+a numbered slot ignored; the consumed slot kept so the next undo replays it; a consumed slot deleted but its blobs kept; the
+counter not rewritten after a delete; eviction dropping a snapshot but keeping the blobs only it used.
 
 ## 7. Effort
 Two slices: (a) the store, capture and the three scopes with an in-memory IndexedDB double that can be made to fail a quota;

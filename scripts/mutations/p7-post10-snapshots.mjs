@@ -39,7 +39,10 @@ const M = [
   ['the slot number is not taken from the journal', STORE, '      const slotNumber = (await restoresOf(r.stepId)) + 1;', '      const slotNumber = 1;'],
   ['an undo targets the oldest slot instead of the latest', STORE, '      return { snapshot: slots[slots.length - 1].snapshot, slot: true };', '      return { snapshot: slots[0].snapshot, slot: true };'],
   ['a numbered slot is ignored and only a bare copy is found', STORE, '    if (slots.length) {', '    if (false) {'],
-  ['the slot an undo consumed is kept, so the next undo replays it', STORE, "      if (target.slot) await db.del('snapshots', snapshot.id);", '      if (false) await db.del("snapshots", snapshot.id);'],
+  ['the slot an undo consumed is kept, so the next undo replays it', STORE, '      if (target.slot) {', '      if (false) {'],
+  ['the consumed slot is deleted but the blobs only it used are kept', STORE, `        await db.del('snapshots', snapshot.id);\n        const left = await collect();\n        await saveMeta({ bytes: left.total, order: (await meta()).order || 0 });`, `        await db.del('snapshots', snapshot.id);`],
+  ['the counter is not rewritten after a slot is deleted', STORE, '        await saveMeta({ bytes: left.total, order: (await meta()).order || 0 });\n', ''],
+  ['eviction drops a snapshot but keeps the blobs only it used', STORE, '      const left = await collect();', '      const left = { total: await totalOf() };'],
   ['the undo copy is not spliced back, so the undo reports success and returns nothing', STORE, `        const returned = [];
         for (const entry of held || []) {
           const message = entry && entry.message;

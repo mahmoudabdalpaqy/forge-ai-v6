@@ -435,6 +435,30 @@ test('snapshots: undoing the second restore returns only what it dropped, and le
   assert.equal(hist.some((m) => m.id === 'm2' || m.id === 'm3'), false, 'the first restore messages stay gone');
 });
 
+test('snapshots: an undo deletes the copy it consumed and every blob only that copy used', async () => {
+  // A blob no surviving snapshot names is invisible to the total, so nothing would ever count it or delete it again: the cap
+  // would stop being the real size and the user would only find out when real quota ran out.
+  const db = memoryDb();
+  const s = createSnapshotStore({ db });
+  const files = { 'a.js': 'a'.repeat(4000), 'b.js': 'b'.repeat(4000) };
+  await s.capture({ stepId: 'st', files });
+  await s.recordStep({ stepId: 'st', written: [{ path: 'a.js', content: 'A'.repeat(4000) }] });
+  files['a.js'] = 'A'.repeat(4000);
+  await s.restore({ stepId: 'st', scope: 'files', files });
+  assert.equal(db.data.blobs.size, 3, 'the step copy, plus the content the restore replaced');
+  const back = await s.restore({ stepId: 'before-restore:st', scope: 'files', files });
+  assert.equal(back.ok, true);
+  assert.equal(files['a.js'], 'A'.repeat(4000), 'the undo puts back what the restore replaced');
+  const referencedHashes = new Set();
+  for (const snap of db.data.snapshots.values()) for (const e of snap.entries || []) if (e.sha256) referencedHashes.add(e.sha256);
+  const orphans = [...db.data.blobs.keys()].filter((k) => !referencedHashes.has(k));
+  assert.deepEqual(orphans, [], 'no blob is held that no surviving copy uses');
+  assert.equal(db.data.blobs.size, 2, 'only the two contents a surviving copy still needs');
+  const held = [...referencedHashes].reduce((n, k) => n + (db.data.blobs.get(k) ? db.data.blobs.get(k).bytes : 0), 0);
+  const meta = db.data.meta.get('usage');
+  assert.equal(meta.bytes, held, 'the counter is what is held now, not what was once written');
+});
+
 test('snapshots: a capture whose write throws gives the in-flight flag back, so the next restore is not refused forever', async () => {
   const flag = { v: false };
   const db = memoryDb();
@@ -509,4 +533,8 @@ test('snapshots: the oldest snapshot is dropped with a reason when the store is 
   assert.equal(list.some((x) => x.stepId === 'a'), false, 'the oldest went first');
   assert.equal(list.some((x) => x.stepId === 'c'), true);
   assert.equal(bytesOf('abc'), 3, 'the caps are counted in UTF-8 bytes');
+  // Eviction goes through the same collection: the dropped copy's blobs do not stay behind.
+  const referencedHashes = new Set();
+  for (const snap of db.data.snapshots.values()) for (const e of snap.entries || []) if (e.sha256) referencedHashes.add(e.sha256);
+  assert.deepEqual([...db.data.blobs.keys()].filter((k) => !referencedHashes.has(k)), [], 'nothing is held that no copy uses');
 });

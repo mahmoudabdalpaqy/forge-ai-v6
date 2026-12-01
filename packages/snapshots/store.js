@@ -60,6 +60,20 @@ export function createSnapshotStore(input) {
     return set;
   };
 
+  /**
+   * Delete every blob no surviving snapshot references, and report the store's real size. Every path that removes a snapshot
+   * goes through this: a copy's blobs are only garbage once the copy is gone, and a blob that no snapshot names is invisible to
+   * the total, so nothing would ever count it again or delete it.
+   */
+  async function collect() {
+    const keep = await referenced();
+    for (const blob of (await db.all('blobs')) || []) {
+      if (keep.has(blob.id)) continue;
+      await db.del('blobs', blob.id);
+    }
+    return { total: await totalOf() };
+  }
+
   /** Drop the oldest snapshots until the store fits, and say which went. */
   async function evict() {
     const dropped = [];
@@ -69,13 +83,9 @@ export function createSnapshotStore(input) {
       if (!all.length) break;
       const oldest = all.sort((a, b) => (a.order || 0) - (b.order || 0))[0];
       await db.del('snapshots', oldest.id);
-      const keep = await referenced();
-      for (const e of oldest.entries || []) {
-        if (!e.sha256 || keep.has(e.sha256)) continue;
-        await db.del('blobs', e.sha256);
-      }
+      const left = await collect();
       dropped.push({ id: oldest.id, reason: 'total-cap' });
-      total = await totalOf();
+      total = left.total;
     }
     return { total, dropped };
   }
@@ -433,8 +443,12 @@ export function createSnapshotStore(input) {
       const record = { id: `${r.stepId}:${now()}`, stepId: r.stepId, at: now(), scope: r.scope, restored: [...restored], removed: [...removed], refused: refused.map((x) => ({ ...x })), dropped, returned, before: beforeId };
       await db.put('journal', record);
       // The slot this undo consumed is spent: the next undo of the same step walks back to the restore before it, rather than
-      // replaying one whose messages are already back.
-      if (target.slot) await db.del('snapshots', snapshot.id);
+      // replaying one whose messages are already back. Its blobs go with it, and the counter is rewritten from what is left.
+      if (target.slot) {
+        await db.del('snapshots', snapshot.id);
+        const left = await collect();
+        await saveMeta({ bytes: left.total, order: (await meta()).order || 0 });
+      }
       return Object.freeze({ ok: true, scope: r.scope, restored: Object.freeze([...restored]), removed: Object.freeze([...removed]), refused: Object.freeze(refused.map((x) => Object.freeze({ ...x }))), dropped, returned, before: beforeId });
     },
   };
