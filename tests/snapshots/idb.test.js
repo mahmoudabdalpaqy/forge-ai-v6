@@ -11,15 +11,16 @@ import { sha256 } from '../../packages/planning-ui/sha256.js';
 const clone = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
 
 /**
- * A fake `indexedDB` factory. `openMode` picks how opening goes; `failPuts` is how many writes the browser refuses, each of
- * which aborts its transaction the way a quota failure does (no request event at all - the abort is the only signal), unless
- * `failKind` is 'error', in which case the transaction reports a failure and does not abort; `failIn` names the store those
- * refusals happen in, and `failGets` is how many reads fail at the request level.
+ * A fake `indexedDB` factory. `openMode` picks how opening goes. `failPuts` is how many writes the browser refuses, each of
+ * which aborts its transaction the way a quota failure does - `failKind: 'error'` reports the failure on the transaction without
+ * aborting, and `abortAfterSuccess: n` lets the request succeed and then aborts the transaction, which is the case a request's
+ * own `onsuccess` cannot see. `failIn` names the store those refusals happen in, and `failGets` is how many reads fail at the
+ * request level. Every successful operation ends with the transaction's own `oncomplete`.
  */
 function fakeIndexedDb(options) {
   const opts = options || {};
   const data = new Map(); // store name -> Map of id -> record
-  const state = { opens: 0, transactions: 0, aborts: 0, errors: 0, closed: false, failPuts: opts.failPuts || 0, failGets: opts.failGets || 0 };
+  const state = { opens: 0, transactions: 0, aborts: 0, errors: 0, completes: 0, closed: false, failPuts: opts.failPuts || 0, failGets: opts.failGets || 0, abortAfterSuccess: opts.abortAfterSuccess || 0 };
 
   const db = {
     objectStoreNames: { contains: (name) => data.has(name) },
@@ -30,68 +31,70 @@ function fakeIndexedDb(options) {
       if (state.closed) throw Object.assign(new Error('InvalidStateError: the database is closed'), { name: 'InvalidStateError' });
       if (!data.has(name)) throw Object.assign(new Error(`NotFoundError: no store ${name}`), { name: 'NotFoundError' });
       const rows = data.get(name);
-      const tx = { error: null, onabort: null, onerror: null, mode };
+      const tx = { error: null, onabort: null, onerror: null, oncomplete: null, mode };
+      const complete = () => {
+        state.completes += 1;
+        setTimeout(() => { if (tx.oncomplete) tx.oncomplete(); }, 0);
+      };
       const abort = (error) => {
         state.aborts += 1;
         tx.error = error;
         // The browser reports the abort on the transaction, after the request that caused it. Nothing else fires.
         setTimeout(() => { if (tx.onabort) tx.onabort(); }, 0);
       };
-      tx.objectStore = () => ({
-        get: (key) => {
-          const req = { result: undefined, error: null, onsuccess: null, onerror: null };
-          setTimeout(() => {
-            if (state.failGets > 0) {
-              state.failGets -= 1;
-              req.error = Object.assign(new Error('DataError: the read failed'), { name: 'DataError' });
+      /** One request: succeed, then complete the transaction - or hand the refusal to the caller's `fail`. */
+      const op = (read, fail) => {
+        const req = { result: undefined, error: null, onsuccess: null, onerror: null };
+        setTimeout(() => {
+          // A `fail` hands back an Error to report on the request, 'handled' when it already reported the failure elsewhere
+          // (an abort, or a transaction error), or nothing when there is no failure.
+          const refused = fail ? fail() : null;
+          if (refused) {
+            if (refused !== 'handled') {
+              req.error = refused;
               if (req.onerror) req.onerror();
-              return;
             }
-            req.result = clone(rows.get(key));
-            if (req.onsuccess) req.onsuccess();
-          }, 0);
-          return req;
-        },
-        put: (value) => {
-          const req = { result: undefined, error: null, onsuccess: null, onerror: null };
-          setTimeout(() => {
-            if (state.failPuts > 0 && (!opts.failIn || opts.failIn === name)) {
-              state.failPuts -= 1;
-              const error = Object.assign(new Error('QuotaExceededError'), { name: 'QuotaExceededError' });
-              if (opts.failKind === 'error') {
-                // A transaction that reports a failure without aborting: the request says nothing at all.
-                state.errors += 1;
-                if (tx.onerror) tx.onerror();
-                return;
-              }
-              // A refused write does not report success first: the transaction aborts and that is all the caller hears.
-              abort(error);
-              return;
-            }
-            rows.set(value.id, clone(value));
-            req.result = value.id;
-            if (req.onsuccess) req.onsuccess();
-          }, 0);
-          return req;
-        },
-        delete: (key) => request(() => { rows.delete(key); return undefined; }),
-        getAll: () => request(() => [...rows.values()].map(clone)),
+            return;
+          }
+          req.result = read();
+          if (req.onsuccess) req.onsuccess();
+          if (state.abortAfterSuccess > 0 && (!opts.failIn || opts.failIn === name)) {
+            state.abortAfterSuccess -= 1;
+            // The write looked like it worked, and the transaction gave up anyway: no `oncomplete` ever comes.
+            abort(Object.assign(new Error('QuotaExceededError'), { name: 'QuotaExceededError' }));
+            return;
+          }
+          complete();
+        }, 0);
+        return req;
+      };
+      const putRefusal = () => {
+        if (!(state.failPuts > 0 && (!opts.failIn || opts.failIn === name))) return null;
+        state.failPuts -= 1;
+        const error = Object.assign(new Error('QuotaExceededError'), { name: 'QuotaExceededError' });
+        if (opts.failKind === 'error') {
+          // A transaction that reports a failure without aborting: the request says nothing at all.
+          state.errors += 1;
+          if (tx.onerror) tx.onerror();
+          return 'handled';
+        }
+        // A refused write does not report success first: the transaction aborts and that is all the caller hears.
+        abort(error);
+        return 'handled';
+      };
+      tx.objectStore = () => ({
+        get: (key) => op(() => clone(rows.get(key)), () => {
+          if (!(state.failGets > 0)) return null;
+          state.failGets -= 1;
+          return Object.assign(new Error('DataError: the read failed'), { name: 'DataError' });
+        }),
+        put: (value) => op(() => { rows.set(value.id, clone(value)); return value.id; }, putRefusal),
+        delete: (key) => op(() => { rows.delete(key); return undefined; }),
+        getAll: () => op(() => [...rows.values()].map(clone)),
       });
       return tx;
     },
   };
-
-  function request(run) {
-    const req = { result: undefined, error: null, onsuccess: null, onerror: null };
-    // A request settles after the caller has had a chance to attach its handlers, as a real one does.
-    setTimeout(() => {
-      let out;
-      try { out = run(); } catch (e) { req.error = e; if (req.onerror) req.onerror(); return; }
-      req.result = out;
-      if (req.onsuccess) req.onsuccess();
-    }, 0);
-    return req;
-  }
 
   const factory = {
     open(name, version) {
@@ -160,10 +163,29 @@ test('snapshots/idb: a transaction that fails without aborting still rejects', a
   assert.equal(state.aborts, 0, 'nothing aborted: the failure was reported on the transaction alone');
 });
 
-test('snapshots/idb: a read that fails rejects with its error', async () => {
+test('snapshots/idb: a read whose request fails rejects with the request\'s error', async () => {
   const { factory } = fakeIndexedDb({ failGets: 1 });
   const db = await openSnapshotDb({ indexedDB: factory });
   await assert.rejects(() => db.get('blobs', 'x'), /DataError/);
+  // The adapter is still usable: one failed read is not a broken database.
+  assert.equal(await db.get('blobs', 'x'), null);
+});
+
+test('snapshots/idb: a write that succeeds and is then aborted by its transaction rejects', async () => {
+  // The case `req.onsuccess` cannot see: the request looked fine and the transaction gave up afterwards (a quota failure at
+  // commit time). Resolving on the request would report a write the browser threw away.
+  const { factory, state } = fakeIndexedDb({ abortAfterSuccess: 1 });
+  const db = await openSnapshotDb({ indexedDB: factory });
+  await assert.rejects(() => db.put('blobs', { id: 'b1', text: 'x' }), (e) => e && e.name === 'QuotaExceededError');
+  assert.equal(state.aborts, 1);
+  assert.equal(state.completes, 0, 'no transaction completed for that write');
+  // And over the store: the capture is recorded as incomplete, never as complete.
+  const second = fakeIndexedDb({ abortAfterSuccess: 1, failIn: 'blobs' });
+  const db2 = await openSnapshotDb({ indexedDB: second.factory });
+  const store = createSnapshotStore({ db: db2, now: (() => { let t = 1000; return () => (t += 1); })() });
+  const out = await store.capture({ stepId: 'step-1', files: { 'app.js': 'v1' } });
+  assert.equal(out.status, 'incomplete');
+  assert.equal(out.entries[0].reason, 'quota');
 });
 
 test('snapshots/idb: with no argument the adapter uses the browser\'s own indexedDB', async () => {

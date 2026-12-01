@@ -3212,21 +3212,32 @@ ${body}
         reject(e);
         return;
       }
-      tx.onabort = () => reject(tx.error || new Error("indexeddb: the transaction was aborted"));
-      tx.onerror = () => reject(tx.error || new Error("indexeddb: the transaction failed"));
+      let result;
+      let settled = false;
+      const fail = (e) => {
+        if (settled) return;
+        settled = true;
+        reject(e);
+      };
+      tx.onabort = () => fail(tx.error || new Error("indexeddb: the transaction was aborted"));
+      tx.onerror = () => fail(tx.error || new Error("indexeddb: the transaction failed"));
+      tx.oncomplete = () => {
+        if (settled) return;
+        settled = true;
+        resolve(result);
+      };
       let req;
       try {
         req = request(tx.objectStore(storeName));
       } catch (e) {
-        reject(e);
+        fail(e);
         return;
       }
-      if (!req) {
-        resolve(void 0);
-        return;
-      }
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error || new Error("indexeddb: the request failed"));
+      if (!req) return;
+      req.onsuccess = () => {
+        result = req.result;
+      };
+      req.onerror = () => fail(req.error || new Error("indexeddb: the request failed"));
     });
     return Object.freeze({
       /** One record, or null: the store distinguishes "not there" from "there" and never from undefined. */

@@ -29,9 +29,9 @@ const TESTS = [
 
 const M = [
   // ---- the adapter: every way a browser can say no becomes a rejection, or null at startup, and nothing else.
-  ['a refused transaction resolves instead of rejecting', IDB, '    tx.onabort = () => reject(tx.error || new Error(\'indexeddb: the transaction was aborted\'));', '    tx.onabort = () => resolve(undefined);'],
-  ['a failed transaction reports success', IDB, '    tx.onerror = () => reject(tx.error || new Error(\'indexeddb: the transaction failed\'));', '    tx.onerror = () => resolve(undefined);'],
-  ['a failed request reports success', IDB, '    req.onerror = () => reject(req.error || new Error(\'indexeddb: the request failed\'));', '    req.onerror = () => resolve(undefined);'],
+  ['a refused transaction resolves instead of rejecting', IDB, "    tx.onabort = () => fail(tx.error || new Error('indexeddb: the transaction was aborted'));", '    tx.onabort = () => { if (!settled) { settled = true; resolve(result); } };'],
+  ['a failed transaction reports success', IDB, "    tx.onerror = () => fail(tx.error || new Error('indexeddb: the transaction failed'));", '    tx.onerror = () => { if (!settled) { settled = true; resolve(result); } };'],
+  ['a failed request reports success', IDB, "    req.onerror = () => fail(req.error || new Error('indexeddb: the request failed'));", '    req.onerror = () => { if (!settled) { settled = true; resolve(result); } };'],
   ['a missing key reads as undefined instead of null', IDB, '      return value === undefined ? null : value;', '      return value;'],
   ['an open that errors hands back a database anyway', IDB, '    req.onerror = () => resolve(null);', '    req.onerror = () => resolve(adapter(req.result));'],
   ['a blocked upgrade hands back a database anyway', IDB, '    req.onblocked = () => resolve(null);', '    req.onblocked = () => resolve(adapter(req.result));'],
@@ -40,6 +40,8 @@ const M = [
   ['an open that hands back nothing is not checked', IDB, '    if (!req || typeof req !== \'object\') { resolve(null); return; }', '    void req;'],
   ['the upgrade creates no stores', IDB, '          db.createObjectStore(s, { keyPath: \'id\' });', '          void s;'],
   ['all() reads nothing', IDB, '      return Array.isArray(value) ? value : [];', '      return [];'],
+  ['a write resolves on its request, before the transaction commits', IDB, '    req.onsuccess = () => { result = req.result; };', '    req.onsuccess = () => { result = req.result; if (!settled) { settled = true; resolve(result); } };'],
+  ['a write never resolves at all', IDB, '    tx.oncomplete = () => {\n      if (settled) return;\n      settled = true;\n      resolve(result);\n    };', '    void 0;'],
 
   // ---- the page: the copy is taken before the step writes, the diff is what a restore compares against, and the words never
   // turn a refusal into a success.
@@ -68,6 +70,8 @@ const M = [
   ['a restore that did nothing says nothing at all', PAGE, "  if (!out.length) out.push(say(lang, 'snap.done.nothing'));", '  void out;'],
 
   // ---- the store: a step whose own writes are unknown cannot be restored, and saying "nothing changed" would be a lie.
+  ['a consumed undo slot keeps the blobs only it used', STORE, '        const left = await collect();', '        const left = { total: await totalOf() };'],
+  ['eviction keeps the blobs only the dropped copy used', STORE, '      const left = await collect();', '      const left = { total: await totalOf() };'],
   ['an unrecorded step restores nothing and reports success', STORE, "      if (!recorded && (r.scope === 'files' || r.scope === 'both')) return refuseAll('not-recorded');", '      void recorded;'],
 
   // ---- the panel: the row says what it is handed, and a refusal is marked as one.

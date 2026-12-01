@@ -49,7 +49,12 @@ export function openSnapshotDb(input) {
 
 /** The store interface, over one open database. */
 function adapter(db) {
-  /** One transaction, one request, and a promise that settles on the request's own outcome. */
+  /**
+   * One transaction, one request, and a promise that settles on the TRANSACTION's outcome - not the request's. A request can
+   * succeed and its transaction still abort (a quota failure arrives exactly that way, and so does a commit failure), so
+   * resolving on `req.onsuccess` would report a write the browser gave up on and the store would record a complete capture it
+   * does not have. The request's result is kept and handed over when the transaction commits.
+   */
   const run = (storeName, mode, request) => new Promise((resolve, reject) => {
     let tx;
     try {
@@ -58,20 +63,32 @@ function adapter(db) {
       reject(e);
       return;
     }
+    let result;
+    let settled = false;
+    const fail = (e) => {
+      if (settled) return;
+      settled = true;
+      reject(e);
+    };
     // A quota failure arrives as a transaction abort, not only as a request error: both must reject, or the store would wait
     // forever on a write the browser already gave up on.
-    tx.onabort = () => reject(tx.error || new Error('indexeddb: the transaction was aborted'));
-    tx.onerror = () => reject(tx.error || new Error('indexeddb: the transaction failed'));
+    tx.onabort = () => fail(tx.error || new Error('indexeddb: the transaction was aborted'));
+    tx.onerror = () => fail(tx.error || new Error('indexeddb: the transaction failed'));
+    tx.oncomplete = () => {
+      if (settled) return;
+      settled = true;
+      resolve(result);
+    };
     let req;
     try {
       req = request(tx.objectStore(storeName));
     } catch (e) {
-      reject(e);
+      fail(e);
       return;
     }
-    if (!req) { resolve(undefined); return; }
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error || new Error('indexeddb: the request failed'));
+    if (!req) return; // nothing to read: the transaction's completion is the answer
+    req.onsuccess = () => { result = req.result; };
+    req.onerror = () => fail(req.error || new Error('indexeddb: the request failed'));
   });
 
   return Object.freeze({
