@@ -1,28 +1,34 @@
-# ADR-P7-02: one injected transport, loopback-only, redirect and proxy refused
-Status: DRAFT r1 - proposed
+# ADR-P7-02: one injected transport, two enforcement profiles
+Status: DRAFT r2 - proposed (revised after design review 1, R1)
 Phase: P7 (Local Model Runtime)
 Supersedes: none
 
 ## Context
-core/forge-policy.js already has a strict URL parser (no userinfo, no odd ports, http(s) only) and an EGRESS allowlist,
-but it guards helper calls, is off by default, and its allowlist includes `*.ts.net`. Model calls in V5 use bare `fetch`
-(app.js:97, :122) with no host check at all. A redirect or a proxy turns any host check into decoration.
+Review 1 found the load-bearing gap: the first draft never said where `packages/model` runs. In a page you cannot pin
+DNS, cannot read proxy environment variables, and cannot assert that an attempt "never left the process". Writing those
+as page guarantees would have been a false claim. Meanwhile V5's model calls use bare `fetch` (app.js:97, :122) with no
+host check, and core/forge-policy.js's parser (which does exist) guards helper calls only.
 
 ## Decision
-The runtime has exactly one network entry point: an injected `transport` with a fetch-shaped signature, and every
-adapter takes it. The runtime never calls global `fetch` itself. The transport refuses, before the socket:
-- any URL that is not `http:` (or `https:` when the base URL says TLS) with no userinfo and an explicit or default port;
-- any host that is not a literal loopback address (`127.0.0.0/8`, `::1`) or `localhost` whose resolved address is
-  loopback at connect time (a name that resolves elsewhere is `E_NON_LOOPBACK`);
-- any redirect: requests are issued with `redirect: 'error'`, so a 3xx is `E_REDIRECT`, never followed;
-- any proxy: `HTTP_PROXY`/`HTTPS_PROXY`/`ALL_PROXY` set for this path is `E_PROXY`, and the transport never constructs a
-  proxy agent;
-- unix sockets, `0.0.0.0`, link-local, and any `*.ts.net` name.
-Codes: `E_NON_LOOPBACK`, `E_REDIRECT`, `E_PROXY`, `E_BAD_URL`. The check is a pure function (`classifyBaseUrl`) with its
-own tests, so the rule is testable without a socket, and it is exercised end to end against a real loopback stub server.
+Exactly one network entry point: an injected `transport` with a fetch-shaped signature; every adapter takes it and the
+runtime never calls global `fetch` itself. Two profiles, because two environments can enforce different things.
+Browser profile (the page, where V6 runs) enforces, before any socket:
+- the host is a LITERAL loopback address (`127.0.0.0/8`, `::1`); hostnames are refused outright, `localhost` included,
+  which disposes of DNS rebinding by construction instead of by a resolution check;
+- `http:`, or `https:` when the base URL says TLS; an explicit port; no userinfo; no `0.0.0.0`, no link-local, no unix
+  socket, no `*.ts.net`;
+- `redirect: 'error'`, so a 3xx is `E_REDIRECT` and is never followed.
+Node harness profile (tests and scripts, where evidence is produced) enforces the same rules plus proxy-environment
+refusal (`HTTP_PROXY` / `HTTPS_PROXY` / `ALL_PROXY` -> `E_PROXY`, never constructing a proxy agent), plus the capture and
+deny-all transports.
+The rule itself is a pure function (`classifyBaseUrl`) with its own tests, so it is testable without a socket; the
+end-to-end cases run against a real `http.createServer` stub on `127.0.0.1`.
 
 ## Consequences
-- Multi-device use is out by construction; V5's tunnel advice (app.js:221) is not a V6 feature and the design says so.
-- A proxy-only environment cannot run V6; that is the intended refusal, and it is visible as `E_PROXY`.
-- Loopback is not safety: the daemon behind it is trusted (M7), and the runtime says so.
-- The transport is the only place egress policy applies to models, so a future allowlist change is one edit, not a hunt.
+- Claims split by environment, and the close wording says which is which: in the page, "the transport refuses any host
+  that is not a literal loopback address"; in the Node harness, "zero non-loopback attempts on the V6 model path", read
+  from the capture log. DNS pinning and proxy refusal are harness-only proofs.
+- Multi-device use is out by construction; V5's tunnel advice (app.js:221) is not a V6 feature.
+- A proxy-only environment cannot run the V6 path; that is the intended refusal, visible as `E_PROXY`.
+- Loopback is not safety: the daemon behind it is trusted (M7), and any other page in the same browser can reach it. P7
+  neither causes nor prevents that second fact.

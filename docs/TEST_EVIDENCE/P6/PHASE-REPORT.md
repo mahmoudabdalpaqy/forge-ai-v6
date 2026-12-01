@@ -31,19 +31,15 @@ Windows: deferred by the user's own WhatsApp of 2026-12-01 07:49:27 (wamid.HBgMM
 - No IndexedDB pack adapter, no Quality and Delivery UI, no helper-endpoint proof (that endpoint is verified on the
   user's device, not here).
 
-## Bounds of the slice 7 manifest (review closure, narrowed wording)
-- A marker proves a test title exists; it does not prove meaningful coverage of the mapped file.
-- Markers and the test-file reference check are substring matches, so a short marker can match a longer or unrelated
-  title.
-- Minimum-set markers are not bound to a file: they resolve against any real test title.
-- An unmapped entry's owner is not checked against the repo, and a whitespace-only reason passes.
-- The built-runtime half checks presence, not intactness: a listed script present but emptied would pass it.
-- The global owner check is declaration-shaped: it proves the named file contains a declaration of that name, not that
-  the name is what the app resolves at runtime.
-- Script completeness means exactly the lines of `scripts/script-files.txt`; a V5 script missing from that list is
-  outside the gate.
-- Freshness of `scripts/script-globals.txt` is manual (`gen-eslint-config.mjs` has no `--check`), so a new global added
-  to V5 without regenerating the list is outside the gate too.
+## Bounds of the slice 7 manifest (review closure - the reviewer's own sentences)
+- A marker proves that a test title exists in the named file. It does not prove that the test is meaningful, or that it covers the mapped file.
+- Markers and the test-file reference are substring matches with no minimum length, so a one-character marker passes and a script named only inside a comment counts as referenced.
+- A minimum-set marker is not bound to a file: those entries carry no file, so a title from any test file satisfies them.
+- An unmapped entry's owner is never checked against the repo, and a whitespace-only reason passes.
+- The built-runtime half checks that a listed script file is present, not that it is intact: a script emptied to zero bytes passes unless it was the declarer of a mapped global.
+- The global owner check is declaration-shaped, not scope-aware: a function-local const registers as the declaring file.
+- Script completeness means exactly the lines of scripts/script-files.txt; a file added under a V5 root but not to that list has no entry requirement.
+- scripts/script-globals.txt is refreshed only by a manual run of gen-eslint-config.mjs, which has no --check mode, so global completeness is bounded by a list whose freshness nothing verifies.
 
 ## Hardening list for the next phase (non-blocking, from the slice 7 review)
 - H1: `MINIMUM_SET_MARKER` and `MINIMUM_SET_STALE` work but no test pins them; only the missing and unmapped refusals
@@ -51,7 +47,9 @@ Windows: deferred by the user's own WhatsApp of 2026-12-01 07:49:27 (wamid.HBgMM
 - H2: 17 of the reviewer's 38 mutations survive on coverage, not correctness: `MANIFEST_VERSION`, `MANIFEST_SHAPE`,
   `SCRIPT_DUPLICATE`, `GLOBAL_DUPLICATE`, `GLOBAL_STALE_ENTRY`, `GLOBAL_UNMAPPED_NO_REASON`, `GLOBAL_OWNER_MISSING`,
   `MAPPED_INCOMPLETE`, `TEST_FILE_MISSING`, `BASELINE_SHAPE`, both global baseline directions, the two minimum-set
-  guards above, and the `check:v5` step in `scripts/ci.mjs`. Six to eight small tests close the worst of it.
+  guards above, the `class` branch in `declarationOwners` (inert for the real data: no mapped global is declared only by
+  a class), `splitDeclarators`' quote/depth handling (a naive `split(',')` survives on the current sample text), and the
+  `check:v5` step in `scripts/ci.mjs`. Six to eight small tests close the worst of it.
 - H3: check an unmapped entry's owner against the repo and refuse a whitespace-only reason.
 - H4: bind minimum-set markers to a test file.
 - H5: markers and the reference check are substring matches with no minimum length; consider a minimum marker length and

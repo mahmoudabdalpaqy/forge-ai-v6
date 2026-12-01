@@ -1,26 +1,30 @@
-# ADR-P7-05: cloud removed from the V6 execution path, V5 preserved
-Status: DRAFT r1 - proposed
+# ADR-P7-05: cloud removed from the V6 path now; V5 cloud removal is a gated migration slice
+Status: DRAFT r2 - proposed (revised after design review 1, R5)
 Phase: P7 (Local Model Runtime)
 Supersedes: none
 
 ## Context
-The spec's P7 scope says to remove cloud providers and cloud key flows from the execution path. The user's standing rule
-for this build is additive-only and V5 preserved: no V5 file is rewritten. The shipped execution path (app.js) IS V5 and
-its cloud UI, key handling and provider failover are V5 behaviour. Both cannot be satisfied by one edit, so the split has
-to be named rather than blurred.
+The spec's P7 scope says to remove cloud providers and cloud key flows from the execution path. The user's own words for
+this build, WhatsApp 2026-12-01 01:38:46 (wamid.HBgMMjAxMTMxNTc5NDYzFQIAEhggQUNENkVGODFFQTRBRDE1MEE5OUUwREI3MjlDREEyMDEA): "يحافظ على كل وظائف V5" (preserves all V5 functions) and
+"لا يستخدم أي API مدفوع أو نموذج سحابي أو Cloud Fallback" (no paid API, no cloud model, no cloud fallback). Review 1 corrected a provenance error in the first draft: additive-only, "no V5 file rewritten" and
+"byte-identical" are the BUILD's scope convention (docs/P6_DESIGN.md, docs/PLANNING.md), not the user's instruction, and
+they must not be attributed to him. The shipped execution path is V5 app.js, and today V5's only working model path is
+cloud; the user tests at the end.
 
 ## Decision
-In P7, cloud is removed from the V6 execution path completely: the V6 gateway has no cloud adapter, no `allowCloud` and
-no `cloudConsent` flag, no key input, and no code path that reads a key. A cloud URL is `E_CLOUD_DISABLED` before any
-socket, and the refusal is a test, not a comment.
-V5 stays byte-identical: `app.js` and `brain/model-gateway.js` keep their provider list and cloud adapters, and the app
-keeps its V5 UI. The V5 cloud removal is recorded as a carry for a migration slice with the user's approval, and the
-close wording says "V5's own cloud path is carried", not "cloud is gone".
-The V6 brain port (`core/forge-brains.js:66`, currently "not wired to a model gateway yet") is wired to the V6 gateway
-behind `forge.model.enforce`, off by default, so the switch is one boolean and V5 behaviour does not change when it is off.
+Two steps, both named:
+1. In P7's own path, cloud is removed completely: no cloud adapter, no `allowCloud`, no `cloudConsent`, no key input, no
+   code path that reads a key. A cloud URL is `E_CLOUD_DISABLED` before any socket, and the refusal is a test.
+2. V5's cloud removal is slice 8, a NAMED MIGRATION SLICE INSIDE P7, after the gateway slices. It removes V5's cloud
+   adapters, provider key flows and cloud UI path while keeping every local provider and every other V5 function, and it
+   uses the V5 regression manifest to show nothing else moved. It EXECUTES ONLY ON THE USER'S EXPLICIT APPROVAL, because
+   removing the only working model path before a local daemon runs on his machine would break the app he tests at the
+   end. Until that approval the design and the phase report state plainly: the shipped app still carries V5's cloud path,
+   and "no cloud request" is met on the V6 model path only.
+The V6 brain port (`core/forge-brains.js:66`) is wired to the V6 gateway behind `forge.model.enforce`, off by default, so
+V5 behaviour is unchanged when the switch is off.
 
 ## Consequences
-- The phase exit "no cloud request" is provable for the V6 path only; the V5 path is stated, not claimed.
-- A user who turns the V6 switch on loses the app's cloud providers for V6-driven runs; that is the point, and it is
-  visible in Settings rather than silent.
-- The carry is written in ADR-P6-06/07 style so it cannot be dropped at the phase close.
+- The phase exit "no cloud request" is provable on the V6 model path only; the V5 path is stated, not claimed.
+- Slice 8 is open until the user says yes, and the phase report says so rather than quietly closing it.
+- The build's scope convention is labelled as the build's, and the user's two sentences are quoted as his.
