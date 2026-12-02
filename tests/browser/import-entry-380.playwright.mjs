@@ -77,6 +77,7 @@ async function readPanel(page) {
       startText: (document.getElementById('import-start') || {}).textContent ? document.getElementById('import-start').textContent.trim() : null,
       exportText: (document.getElementById('import-export') || {}).textContent ? document.getElementById('import-export').textContent.trim() : null,
       status: (document.getElementById('import-status') || {}).textContent ? document.getElementById('import-status').textContent.trim() : null,
+      marker: localStorage.getItem('forge.import.done'),
       storage: (() => { const o = {}; for (let i = 0; i < localStorage.length; i += 1) { const k = localStorage.key(i); if (k !== 'forge.files') o[k] = localStorage.getItem(k); } return JSON.stringify(o); })(),
       bodyText: panel ? panel.innerText : '',
       scrollX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
@@ -95,10 +96,10 @@ try {
   for (const [lang, expect] of [
     ['ar', { entry: 'استيراد مشروع من نسخة أقدم', title: 'ما الذي سيُستورد من المشروع الأقدم', only: 'معاينة فقط',
       tick: 'معي نسخة من المشروع', needBackup: 'احفظ نسخة من المشروع أولًا، ثم يمكنك التحقق من الاستيراد.', backupTaken: 'حُفظت النسخة على جهازك. يمكنك الآن التحقق من الاستيراد.', ready: 'جاهز للتحقق، ولا يتغيّر شيء في مشروعك.',
-      match: 'الخطة مطابقة لما رأيته، ولم يتغيّر شيء.', stale: 'تغيّر المشروع منذ المعاينة. خُذ معاينة جديدة.', counts: ['سيُستورد 5 عناصر', 'لن يبقى أي عنصر خارج الاستيراد', '13 عنصرًا غير موجود في هذا المتصفح'] }],
+      done: 'تم الاستيراد. سيفتح مشروعك من النسخة الجديدة في المرة القادمة.', stale: 'تغيّر المشروع منذ المعاينة. خُذ معاينة جديدة.', counts: ['سيُستورد 5 عناصر', 'لن يبقى أي عنصر خارج الاستيراد', '13 عنصرًا غير موجود في هذا المتصفح'] }],
     ['en', { entry: 'Preview a project from an older version', title: 'What will move from the older project', only: 'preview only',
       tick: 'I have a copy of my project', needBackup: 'Save a copy of the project first, then you can check the import.', backupTaken: 'The copy is saved on your device. You can check the import now.', ready: 'Ready to check, and nothing in your project changes.',
-      match: 'The plan matches what you saw, and nothing changed.', stale: 'The project changed since the preview. Take a new preview.', counts: ['5 items will move', 'No items will be left out', '13 items are not in this browser'] }],
+      done: 'The import is done. Your project will open from the new copy next time.', stale: 'The project changed since the preview. Take a new preview.', counts: ['5 items will move', 'No items will be left out', '13 items are not in this browser'] }],
   ]) {
     const context = await browser.newContext({ viewport: { width: WIDTH, height: HEIGHT }, deviceScaleFactor: 2 });
     const page = await context.newPage();
@@ -163,21 +164,28 @@ try {
     if (ticked.status !== expect.backupTaken) fail(`${lang}: after the backup the panel says ${JSON.stringify(ticked.status)}, expected ${JSON.stringify(expect.backupTaken)}`);
     const beforePress = ticked.storage;
     await page.evaluate(() => { const b = document.getElementById('import-start'); if (b) b.click(); });
+    await page.waitForFunction(() => { const s = document.getElementById('import-status'); return s && s.textContent.trim() && s.textContent.trim() !== 'جارٍ الاستيراد...' && s.textContent.trim() !== 'Importing...'; }, null, { timeout: 15000 }).catch(() => {});
     const checked = await readPanel(page);
-    if (checked.status !== expect.match) fail(`${lang}: pressing the check says ${JSON.stringify(checked.status)}, expected ${JSON.stringify(expect.match)}`);
-    if (checked.storage !== beforePress) fail(`${lang}: the check wrote to storage`);
+    if (checked.status !== expect.done) fail(`${lang}: pressing the check says ${JSON.stringify(checked.status)}, expected ${JSON.stringify(expect.done)}`);
+    if (!checked.marker) fail(`${lang}: the import finished and left no marker, so nothing would ever read from the store`);
+    // The raw side is untouched apart from the marker the run writes: nothing is deleted by an import.
+    const withoutMarker = (json) => { try { const o = JSON.parse(json); delete o['forge.import.done']; return JSON.stringify(o); } catch { return json; } };
+    if (withoutMarker(checked.storage) !== withoutMarker(beforePress)) fail(`${lang}: the import changed the raw side beyond its marker`);
     // The branch a person sees when everything is in order, kept as its own shot: the refusal shot below shows the same card with a
     // red line, and one picture of the two states is what a reader needs to tell a working check from a failing one.
     if (!process.env.FORGE_NO_SHOTS) await page.screenshot({ path: path.join(OUT, `import-entry-ready-${lang}-380.png`) });
     // The source changes under the preview: the check must refuse rather than report a plan that is no longer true.
     await page.evaluate(() => { localStorage.setItem('forge.files', JSON.stringify({ 'src/b.js': 'console.log(2)' })); });
+    // A refusal after an import needs a fresh confirmation, so the tick and the control are opened again for this press.
+    await page.evaluate(() => { const t = document.getElementById('import-backup'); if (t) { t.disabled = false; t.checked = true; t.dispatchEvent(new Event('change')); } });
     await page.evaluate(() => { const b = document.getElementById('import-start'); if (b) b.click(); });
+    await page.waitForTimeout(400);
     const stale = await readPanel(page);
     if (stale.status !== expect.stale) fail(`${lang}: after the source changed the panel says ${JSON.stringify(stale.status)}, expected ${JSON.stringify(expect.stale)}`);
     // The screen has to agree with the state it is in: after a refusal the confirmation is gone and the control is closed again.
     if (stale.tickChecked || !stale.tickDisabled) fail(`${lang}: after a refusal the old copy still counts as a backup`);
     if (!stale.startDisabled) fail(`${lang}: after a refusal the check can be pressed against the plan that was just refused`);
-    if (stale.storage !== beforePress) fail(`${lang}: refusing a stale plan still wrote to storage`);
+    if (withoutMarker(stale.storage) !== withoutMarker(checked.storage)) fail(`${lang}: refusing a stale plan still wrote to storage`);
     if (after.cfg !== stale.cfg) fail(`${lang}: the stale check changed the project in storage`);
     if (after.cfg !== before.cfg) fail(`${lang}: opening the preview changed the project in storage`);
     for (const f of bannerFailures({ present: true, visible: after.panelOpen, text: after.lines[0] || '', hint: after.lines[after.lines.length - 1] || '', box: await page.evaluate(() => { const c = document.getElementById('import-card'); if (!c) return null; const r = c.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right }; }), children: await page.evaluate(() => Array.from(document.querySelectorAll('#import-body .import-row')).map((c) => { const r = c.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right }; })), scrollX: after.scrollX }, { id: 'import-preview', lang, width: WIDTH, expectedText: after.lines[0] || '', forbid: ['planImport', 'forge.import.commit', 'undefined'] })) fail(f);

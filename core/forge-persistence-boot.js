@@ -61,7 +61,7 @@
         ? function (key, params) { return R.shellT(R.shellLang(g.localStorage), key, params); }
         : function (key) { return key; };
       var lang = R && typeof R.shellLang === 'function' ? R.shellLang(g.localStorage) : 'ar';
-      return P.mountImportEntry({ doc: g.document, storage: g.localStorage, t: t, lang: lang });
+      return P.mountImportEntry({ doc: g.document, storage: g.localStorage, t: t, lang: lang, store: function () { return /** @type {any} */ (g).ForgeKeyStore || null; } });
     } catch (e) { return null; }
   }
 

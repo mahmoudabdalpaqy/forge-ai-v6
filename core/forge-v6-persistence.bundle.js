@@ -669,6 +669,137 @@ var ForgeV6Persistence = (() => {
     return { ok: !blocked, blocked, kind, state, divergences };
   }
 
+  // packages/persistence/read-source.js
+  var READ_SIDE = Object.freeze({ RAW: "localStorage", STORE: "store" });
+  var IMPORT_MARKER_KEY = "forge.import.done";
+  var READ_SIDE_KEY = "forge.v6.readSide";
+  var TIMEOUTS = Object.freeze({ openMs: 2e3, getMs: 1e3, verifyMs: 3e3 });
+  function withTimeout(promise, ms, fallback) {
+    let timer;
+    const timeout = new Promise((resolve) => {
+      timer = globalThis.setTimeout(() => resolve(fallback), ms);
+    });
+    return Promise.race([Promise.resolve(promise).catch(() => fallback), timeout]).finally(() => globalThis.clearTimeout(timer));
+  }
+  function readSwitch(storage) {
+    try {
+      return storage && typeof storage.getItem === "function" ? storage.getItem(READ_SIDE_KEY) === "new" : false;
+    } catch {
+      return false;
+    }
+  }
+  function setSwitch(storage, on) {
+    try {
+      storage.setItem(READ_SIDE_KEY, on ? "new" : "old");
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  function readMarker(storage) {
+    let raw;
+    try {
+      raw = storage && typeof storage.getItem === "function" ? storage.getItem(IMPORT_MARKER_KEY) : null;
+    } catch {
+      return null;
+    }
+    if (typeof raw !== "string" || raw === "") return null;
+    let parsed;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return null;
+    }
+    if (!parsed || typeof parsed !== "object") return null;
+    if (!Array.isArray(parsed.keys) || !parsed.checksums || typeof parsed.checksums !== "object") return null;
+    if (parsed.keys.length === 0) return null;
+    for (const key of parsed.keys) {
+      if (typeof key !== "string" || typeof parsed.checksums[key] !== "string" || parsed.checksums[key] === "") return null;
+    }
+    return { at: parsed.at || null, keys: parsed.keys.slice(), checksums: { ...parsed.checksums } };
+  }
+  async function verifyStore(options) {
+    const { storage, store, marker } = options;
+    if (!store || store.available !== true) return { ok: false, reason: "store-unavailable" };
+    if (!marker) return { ok: false, reason: "no-marker" };
+    for (const key of marker.keys) {
+      let rawValue;
+      try {
+        rawValue = storage.getItem(key);
+      } catch {
+        return { ok: false, reason: "raw-unreadable", key };
+      }
+      if (rawValue === null || rawValue === void 0) return { ok: false, reason: "raw-missing-key", key };
+      if (checksumOf(String(rawValue)) !== marker.checksums[key]) return { ok: false, reason: "marker-stale", key };
+      const stored = await withTimeout(store.get(key), TIMEOUTS.getMs, void 0);
+      if (stored === void 0) return { ok: false, reason: "store-timeout", key };
+      if (stored === null || stored === void 0) return { ok: false, reason: "store-missing-key", key };
+      if (typeof stored !== "string") return { ok: false, reason: "store-not-text", key };
+      if (checksumOf(stored) !== marker.checksums[key]) return { ok: false, reason: "store-mismatch", key };
+    }
+    return { ok: true, reason: "verified" };
+  }
+  function chooseReadSide(input = {}) {
+    if (input.demoted) return { side: READ_SIDE.RAW, reason: `demoted-${input.demoted}`, demoted: true };
+    if (input.switchOn !== true) return { side: READ_SIDE.RAW, reason: "switch-off" };
+    const v = input.verification || { ok: false, reason: "not-verified" };
+    if (!v.ok) return { side: READ_SIDE.RAW, reason: v.reason || "not-verified" };
+    return { side: READ_SIDE.STORE, reason: "verified" };
+  }
+  function writeMarker(storage, marker) {
+    const at = typeof marker.at === "number" ? marker.at : Date.now();
+    const payload = JSON.stringify({ at, keys: marker.keys.slice().sort(), checksums: { ...marker.checksums } });
+    storage.setItem(IMPORT_MARKER_KEY, payload);
+    return payload;
+  }
+
+  // packages/persistence/import-run.js
+  async function runImport(options) {
+    const { storage, store, plan } = options;
+    const now = typeof options.now === "number" ? options.now : Date.now();
+    if (!storage || typeof storage.getItem !== "function") return { ok: false, reason: "no-raw", written: 0, keys: [] };
+    if (!store || store.available !== true) return { ok: false, reason: "store-unavailable", written: 0, keys: [] };
+    if (!plan || !Array.isArray(plan.carried) || plan.carried.length === 0) return { ok: false, reason: "empty-plan", written: 0, keys: [] };
+    const keys = [];
+    const checksums = {};
+    let written = 0;
+    for (const item of plan.carried) {
+      const key = item.key;
+      let raw;
+      try {
+        raw = storage.getItem(key);
+      } catch {
+        return { ok: false, reason: "raw-unreadable", key, written, keys };
+      }
+      if (raw === null || raw === void 0) return { ok: false, reason: "raw-missing", key, written, keys };
+      const text = String(raw);
+      if (checksumOf(text) !== plan.checksums[key]) return { ok: false, reason: "source-changed", key, written, keys };
+      try {
+        await store.set(key, text);
+      } catch {
+        return { ok: false, reason: "store-write-failed", key, written, keys };
+      }
+      let back;
+      try {
+        back = await store.get(key);
+      } catch {
+        return { ok: false, reason: "store-read-failed", key, written, keys };
+      }
+      if (back === null || back === void 0) return { ok: false, reason: "store-empty", key, written, keys };
+      if (typeof back !== "string") return { ok: false, reason: "store-not-text", key, written, keys };
+      if (checksumOf(back) !== plan.checksums[key]) return { ok: false, reason: "store-mismatch", key, written, keys };
+      keys.push(key);
+      checksums[key] = plan.checksums[key];
+      written += 1;
+    }
+    try {
+      writeMarker(storage, { keys, checksums, at: now });
+    } catch {
+      return { ok: false, reason: "marker-not-written", written, keys };
+    }
+    return { ok: true, reason: "imported", written, keys, marker: IMPORT_MARKER_KEY };
+  }
+
   // packages/persistence/import-ui.js
   var el = (doc, tag, props = {}, kids = []) => {
     const e = doc.createElement(tag);
@@ -759,7 +890,7 @@ var ForgeV6Persistence = (() => {
       if (start) start.disabled = !ticked;
       say(ticked ? t("shell.import.start.ready") : t("shell.import.start.needBackup"), false);
     }
-    function check() {
+    async function check() {
       if (!backupTick() || !backupTick().checked) {
         syncStart();
         return "refused-no-backup";
@@ -769,6 +900,24 @@ var ForgeV6Persistence = (() => {
       const keys = Object.keys(seen.checksums);
       const sameKeys = keys.length === Object.keys(fresh.checksums).length && keys.every((k) => Object.prototype.hasOwnProperty.call(fresh.checksums, k));
       const sameValues = sameKeys && keys.every((k) => fresh.checksums[k] === seen.checksums[k]);
+      if (sameValues) {
+        say(t("shell.import.running"), false);
+        const store = typeof options.store === "function" ? options.store() : options.store;
+        const outcome = await runImport({ storage, store, plan: seen, now: options.now });
+        if (outcome.ok) {
+          say(t("shell.import.done"), false);
+          const tick = backupTick();
+          if (tick) {
+            tick.checked = false;
+            tick.disabled = true;
+          }
+          const start = startButton();
+          if (start) start.disabled = true;
+          return "imported";
+        }
+        say(t("shell.import.runFailed"), true);
+        return "run-failed";
+      }
       if (!sameValues) {
         drawPreview();
         const tick = backupTick();
@@ -822,90 +971,6 @@ var ForgeV6Persistence = (() => {
     return { button, open, check, close: () => {
       if (panel) panel.style.display = "none";
     }, currentPlan: () => plan };
-  }
-
-  // packages/persistence/read-source.js
-  var READ_SIDE = Object.freeze({ RAW: "localStorage", STORE: "store" });
-  var IMPORT_MARKER_KEY = "forge.import.done";
-  var READ_SIDE_KEY = "forge.v6.readSide";
-  var TIMEOUTS = Object.freeze({ openMs: 2e3, getMs: 1e3, verifyMs: 3e3 });
-  function withTimeout(promise, ms, fallback) {
-    let timer;
-    const timeout = new Promise((resolve) => {
-      timer = globalThis.setTimeout(() => resolve(fallback), ms);
-    });
-    return Promise.race([Promise.resolve(promise).catch(() => fallback), timeout]).finally(() => globalThis.clearTimeout(timer));
-  }
-  function readSwitch(storage) {
-    try {
-      return storage && typeof storage.getItem === "function" ? storage.getItem(READ_SIDE_KEY) === "new" : false;
-    } catch {
-      return false;
-    }
-  }
-  function setSwitch(storage, on) {
-    try {
-      storage.setItem(READ_SIDE_KEY, on ? "new" : "old");
-      return true;
-    } catch {
-      return false;
-    }
-  }
-  function readMarker(storage) {
-    let raw;
-    try {
-      raw = storage && typeof storage.getItem === "function" ? storage.getItem(IMPORT_MARKER_KEY) : null;
-    } catch {
-      return null;
-    }
-    if (typeof raw !== "string" || raw === "") return null;
-    let parsed;
-    try {
-      parsed = JSON.parse(raw);
-    } catch {
-      return null;
-    }
-    if (!parsed || typeof parsed !== "object") return null;
-    if (!Array.isArray(parsed.keys) || !parsed.checksums || typeof parsed.checksums !== "object") return null;
-    if (parsed.keys.length === 0) return null;
-    for (const key of parsed.keys) {
-      if (typeof key !== "string" || typeof parsed.checksums[key] !== "string" || parsed.checksums[key] === "") return null;
-    }
-    return { at: parsed.at || null, keys: parsed.keys.slice(), checksums: { ...parsed.checksums } };
-  }
-  async function verifyStore(options) {
-    const { storage, store, marker } = options;
-    if (!store || store.available !== true) return { ok: false, reason: "store-unavailable" };
-    if (!marker) return { ok: false, reason: "no-marker" };
-    for (const key of marker.keys) {
-      let rawValue;
-      try {
-        rawValue = storage.getItem(key);
-      } catch {
-        return { ok: false, reason: "raw-unreadable", key };
-      }
-      if (rawValue === null || rawValue === void 0) return { ok: false, reason: "raw-missing-key", key };
-      if (checksumOf(String(rawValue)) !== marker.checksums[key]) return { ok: false, reason: "marker-stale", key };
-      const stored = await withTimeout(store.get(key), TIMEOUTS.getMs, void 0);
-      if (stored === void 0) return { ok: false, reason: "store-timeout", key };
-      if (stored === null || stored === void 0) return { ok: false, reason: "store-missing-key", key };
-      if (typeof stored !== "string") return { ok: false, reason: "store-not-text", key };
-      if (checksumOf(stored) !== marker.checksums[key]) return { ok: false, reason: "store-mismatch", key };
-    }
-    return { ok: true, reason: "verified" };
-  }
-  function chooseReadSide(input = {}) {
-    if (input.demoted) return { side: READ_SIDE.RAW, reason: `demoted-${input.demoted}`, demoted: true };
-    if (input.switchOn !== true) return { side: READ_SIDE.RAW, reason: "switch-off" };
-    const v = input.verification || { ok: false, reason: "not-verified" };
-    if (!v.ok) return { side: READ_SIDE.RAW, reason: v.reason || "not-verified" };
-    return { side: READ_SIDE.STORE, reason: "verified" };
-  }
-  function writeMarker(storage, marker) {
-    const at = typeof marker.at === "number" ? marker.at : Date.now();
-    const payload = JSON.stringify({ at, keys: marker.keys.slice().sort(), checksums: { ...marker.checksums } });
-    storage.setItem(IMPORT_MARKER_KEY, payload);
-    return payload;
   }
 
   // packages/persistence/read-side-ui.js
