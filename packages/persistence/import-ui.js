@@ -124,8 +124,8 @@ export function mountImportEntry(options) {
       ]),
       el(doc, 'div', { id: 'import-status', class: 'import-status', role: 'status' }),
       el(doc, 'div', { class: 'import-actions' }, [
-        el(doc, 'button', { id: 'import-start', type: 'button', class: 'import-start', text: t('shell.import.start'), onclick: check }),
-        el(doc, 'button', { id: 'import-close', class: 'pri', type: 'button', text: t('shell.import.close'), onclick: () => { if (panel) panel.style.display = 'none'; } }),
+        el(doc, 'button', { id: 'import-start', type: 'button', class: 'pri import-start', text: t('shell.import.start'), onclick: check }),
+        el(doc, 'button', { id: 'import-close', type: 'button', class: 'import-close', text: t('shell.import.close'), onclick: () => { if (panel) panel.style.display = 'none'; } }),
       ]),
     ]);
     panel.appendChild(card);

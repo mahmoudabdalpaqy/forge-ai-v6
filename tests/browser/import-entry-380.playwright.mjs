@@ -71,6 +71,7 @@ async function readPanel(page) {
       titleText: (document.getElementById('import-title') || {}).textContent ? document.getElementById('import-title').textContent.trim() : null,
       closeText: close ? close.textContent.trim() : null,
       tickChecked: !!(document.getElementById('import-backup') || {}).checked,
+      tickText: (() => { const t = document.querySelector('label.import-tick span'); return t ? t.textContent.trim() : null; })(),
       startDisabled: !!(document.getElementById('import-start') || {}).disabled,
       startText: (document.getElementById('import-start') || {}).textContent ? document.getElementById('import-start').textContent.trim() : null,
       exportText: (document.getElementById('import-export') || {}).textContent ? document.getElementById('import-export').textContent.trim() : null,
@@ -92,10 +93,10 @@ try {
   // Arabic plural (عناصر), 13 the singular accusative (عنصرًا), and 0 takes no numeral at all.
   for (const [lang, expect] of [
     ['ar', { entry: 'استيراد مشروع من نسخة أقدم', title: 'ما الذي سيُستورد من المشروع الأقدم', only: 'معاينة فقط',
-      needBackup: 'صدّر نسخة أولًا، ثم يمكنك التحقق من الاستيراد.', ready: 'جاهز للتحقق، ولا يتغيّر شيء في مشروعك.',
+      tick: 'معي نسخة من المشروع', needBackup: 'صدّر نسخة أولًا، ثم يمكنك التحقق من الاستيراد.', ready: 'جاهز للتحقق، ولا يتغيّر شيء في مشروعك.',
       match: 'الخطة مطابقة لما رأيته. الاستيراد نفسه غير مُفعَّل بعد، ولم يتغيّر شيء في مشروعك.', stale: 'تغيّر المشروع منذ المعاينة. خُذ معاينة جديدة.', counts: ['سيُستورد 5 عناصر', 'لن يبقى أي عنصر خارج الاستيراد', '13 عنصرًا غير موجود في هذا المتصفح'] }],
     ['en', { entry: 'Preview a project from an older version', title: 'What will move from the older project', only: 'preview only',
-      needBackup: 'Export a copy first, then you can check the import.', ready: 'Ready to check, and nothing in your project changes.',
+      tick: 'I have a copy of my project', needBackup: 'Export a copy first, then you can check the import.', ready: 'Ready to check, and nothing in your project changes.',
       match: 'The plan matches what you saw. The import itself is not enabled yet, and nothing in your project changed.', stale: 'The project changed since the preview. Take a new preview.', counts: ['5 items will move', 'No items will be left out', '13 items are not in this browser'] }],
   ]) {
     const context = await browser.newContext({ viewport: { width: WIDTH, height: HEIGHT }, deviceScaleFactor: 2 });
@@ -133,6 +134,7 @@ try {
     if (after.scrollX > 0) fail(`${lang}: the page scrolls sideways by ${after.scrollX}px`);
     // The way back comes before the button that could need it: a tick that has to be set, and the export control beside it.
     if (!after.exportText) fail(`${lang}: there is no export control beside the backup tick`);
+    if (after.tickText !== expect.tick) fail(`${lang}: the backup tick reads ${JSON.stringify(after.tickText)}, expected ${JSON.stringify(expect.tick)}`);
     if (!after.startText) fail(`${lang}: there is no start control in the panel`);
     if (after.tickChecked) fail(`${lang}: the backup tick is already set before anyone set it`);
     if (!after.startDisabled) fail(`${lang}: the start control can be pressed before a copy has been confirmed`);
