@@ -1,54 +1,159 @@
 // tests/persistence/storage-quota.test.js
-// What this file proves, and what it does not.
+// The chunked write against a store that behaves like the one the layer talks to.
 //
-// Proves: a genuine QuotaExceededError (a real DOMException, as the browser raises it) is named storage-too-small by the layer's
-// write path, and any other write error keeps its own name, so the shell shows the right state rather than a generic failure.
-// Also proves the chunk split is fixed-size, ordered, and that identical bytes get identical keys - the property the whole
-// "write only the dirty chunks" shape rests on.
+// The fake fires EXACTLY what packages/persistence/index.js listens for and nothing else: a request with onsuccess/onerror,
+// and a transaction with oncomplete/onabort/onerror and .error. The first two attempts at this fake hung because it returned a
+// wrapper object from db.transaction() while its timer fired on a different object, so the layer set handlers nothing ever
+// called - the fake was wrong, not the layer. That divergence is written down here because it cost two attempts and it is the
+// only place this fake is allowed to differ from a browser.
 //
-// Does NOT prove the write counts against a real store: the fake IndexedDB built for that never fired the transaction events
-// the layer listens for, so those tests were removed rather than left passing on a fake that does not behave like the browser.
-// The end-to-end path is covered by tests/browser/storage-too-small-380.playwright.mjs (open -> probe -> state -> screen) and
-// tests/browser/db-reload.playwright.mjs (write -> flush -> reload -> read).
+// Divergences that remain, all deliberate: one store, no key generators, no version upgrades after open, byte accounting by
+// byteLength, and a write that would exceed the budget refuses the whole transaction with QuotaExceededError (the browser may
+// instead fail the request). Those do not change what is being proven here: which chunks get written.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFailure, chunkKey, splitChunks } from '../../packages/persistence/index.js';
+import { writeImage, readImage, probeStorage, writeFailure } from '../../packages/persistence/index.js';
 
-test('a genuine QuotaExceededError is named storage-too-small', () => {
-  const tx = { error: new DOMException('the quota has been exceeded', 'QuotaExceededError') };
-  const err = writeFailure('chunk abc', tx);
-  assert.equal(err.code, 'storage-too-small');
-  assert.match(err.message, /storage is full or too small/);
-  assert.match(err.message, /chunk abc/, 'the message says which write failed');
+function makeIdb({ maxBytes = Infinity } = {}) {
+  const data = new Map();
+  let budget = maxBytes;
+  let puts = 0;
+  // A missing entry costs nothing: the first version returned 8 for undefined, so a new key looked like a no-op and the
+  // quota test passed on a store that never refused. That is the same class as a green test on a fake that cannot fail.
+  const bytes = (v) => (v === undefined || v === null ? 0 : v.byteLength !== undefined ? v.byteLength : 8);
+  const total = () => [...data.values()].reduce((n, v) => n + bytes(v), 0);
+
+  function transaction(storeName, mode) {
+    const ops = [];
+    const t = { mode, error: null, oncomplete: null, onabort: null, onerror: null };
+    let scheduled = false;
+    const schedule = () => {
+      if (scheduled) return;
+      scheduled = true;
+      queueMicrotask(() => {
+        let failure = null;
+        for (const op of ops.splice(0)) { try { failure = op() || null; } catch (e) { failure = e; } if (failure) break; }
+        if (failure) { t.error = failure; if (t.onerror) t.onerror(); if (t.onabort) t.onabort(); }
+        else if (t.oncomplete) t.oncomplete();
+      });
+    };
+    const store = {
+      put(value, key) {
+        const req = { result: undefined, onsuccess: null, onerror: null };
+        ops.push(() => {
+          puts += 1;
+          const add = bytes(value) - bytes(data.get(key));
+          if (total() + add > budget) throw new DOMException('quota exceeded in the fake store', 'QuotaExceededError');
+          data.set(key, value);
+          if (req.onsuccess) req.onsuccess();
+          return null;
+        });
+        schedule();
+        return req;
+      },
+      get(key) {
+        const req = { result: undefined, onsuccess: null, onerror: null };
+        ops.push(() => { req.result = data.get(key); if (req.onsuccess) req.onsuccess(); return null; });
+        schedule();
+        return req;
+      },
+      getKey(key) {
+        const req = { result: undefined, onsuccess: null, onerror: null };
+        ops.push(() => { req.result = data.has(key) ? key : undefined; if (req.onsuccess) req.onsuccess(); return null; });
+        schedule();
+        return req;
+      },
+    };
+    t.objectStore = () => store;
+    return t;
+  }
+
+  const db = { objectStoreNames: { contains: () => true }, transaction, close() {} };
+  const indexedDB = {
+    open() {
+      const req = { result: db, error: null, onupgradeneeded: null, onsuccess: null, onerror: null, onblocked: null };
+      queueMicrotask(() => { if (req.onsuccess) req.onsuccess(); });
+      return req;
+    },
+  };
+  return { indexedDB, data, puts: () => puts, setBudget: (b) => { budget = b; } };
+}
+
+const install = (fake) => { globalThis.indexedDB = fake.indexedDB; };
+
+test('an image round-trips through chunks, and a second write of the same bytes writes nothing', async () => {
+  const fake = makeIdb();
+  install(fake);
+  const image = new Uint8Array(2 * 1024 * 1024 + 123);
+  for (let i = 0; i < image.length; i += 1) image[i] = i % 251;
+
+  const first = await writeImage('forge', image);
+  assert.equal(first.chunks, 3, 'a 2 MB + 123 B image is three chunks');
+  assert.equal(first.written, 3);
+  assert.equal(fake.puts(), 4, 'three chunk puts plus the manifest pointer, and nothing else');
+
+  const back = await readImage('forge');
+  assert.equal(back.length, image.length);
+  assert.deepEqual(Buffer.from(back), Buffer.from(image));
+
+  const before = fake.puts();
+  const second = await writeImage('forge', image);
+  assert.equal(second.chunks, 3);
+  assert.equal(second.written, 0, 'every chunk is already stored, so unchanged bytes write nothing');
+  assert.equal(fake.puts() - before, 1, 'the only put on a no-change flush is the manifest pointer');
 });
 
-test('any other write error keeps the generic name, so the two states do not collapse into one', () => {
-  const err = writeFailure('the manifest', { error: new DOMException('aborted', 'AbortError') });
-  assert.equal(err.code, 'image-write-failed');
-  assert.match(err.message, /the manifest/);
-  const noError = writeFailure('chunk x', {});
-  assert.equal(noError.code, 'image-write-failed');
-  assert.match(noError.message, /undefined|failed/);
+test('only the changed chunk is written when one chunk of the image changes', async () => {
+  const fake = makeIdb();
+  install(fake);
+  const image = new Uint8Array(3 * 1024 * 1024);
+  image.fill(7);
+  await writeImage('forge', image);
+  const changed = Uint8Array.from(image);
+  changed[2 * 1024 * 1024 + 5] = 9;
+  const before = fake.puts();
+  const again = await writeImage('forge', changed);
+  assert.equal(again.chunks, 3);
+  assert.equal(again.written, 1, 'the third chunk changed and the first two did not');
+  assert.equal(fake.puts() - before, 2, 'one chunk put plus the pointer');
 });
 
-test('the chunk split is fixed-size and ordered, and the last chunk carries the remainder', () => {
-  const bytes = new Uint8Array(2 * 1024 * 1024 + 123);
-  const chunks = splitChunks(bytes);
-  assert.equal(chunks.length, 3);
-  assert.equal(chunks[0].length, 1024 * 1024);
-  assert.equal(chunks[1].length, 1024 * 1024);
-  assert.equal(chunks[2].length, 123);
-  const total = chunks.reduce((n, c) => n + c.length, 0);
-  assert.equal(total, bytes.length, 'the chunks reconstruct the image exactly, with nothing dropped');
-  assert.equal(chunks[0][0], bytes[0]);
-  assert.equal(chunks[2][122], bytes[bytes.length - 1]);
+test('a genuine QuotaExceededError from the store is named storage-too-small', async () => {
+  const fake = makeIdb({ maxBytes: 1024 * 1024 + 512 * 1024 });
+  install(fake);
+  // Varying bytes on purpose: an all-zero image dedupes to one chunk and never reaches the budget, which is how this test
+  // passed while proving nothing the first time it was written.
+  const image = new Uint8Array(3 * 1024 * 1024);
+  for (let i = 0; i < image.length; i += 1) image[i] = i % 251;
+  await assert.rejects(() => writeImage('forge', image), (err) => {
+    assert.equal(err.code, 'storage-too-small', `expected storage-too-small, got ${err.code}: ${err.message}`);
+    assert.match(err.message, /storage is full or too small/);
+    return true;
+  });
 });
 
-test('identical bytes get identical keys and a one-byte change gets a different one', () => {
-  const a = new Uint8Array(4096); a.fill(5);
-  const b = new Uint8Array(4096); b.fill(5);
-  const c = new Uint8Array(4096); c.fill(5); c[4000] = 6;
-  assert.equal(chunkKey(a), chunkKey(b), 'the same bytes address the same chunk, which is what makes a rewrite write nothing');
-  assert.notEqual(chunkKey(a), chunkKey(c));
-  assert.match(chunkKey(a), /^[0-9a-f]{16}$/);
+test('the open-time probe reports too-small under a full budget and ok otherwise', async () => {
+  install(makeIdb({ maxBytes: 0 }));
+  assert.equal(await probeStorage(), 'too-small');
+  install(makeIdb({ maxBytes: 1024 }));
+  assert.equal(await probeStorage(), 'ok');
+});
+
+test('a torn image refuses instead of returning half of one', async () => {
+  const fake = makeIdb();
+  install(fake);
+  const image = new Uint8Array(2 * 1024 * 1024);
+  image.fill(3);
+  await writeImage('forge', image);
+  for (const key of [...fake.data.keys()]) if (String(key).startsWith('chunk:')) { fake.data.delete(key); break; }
+  await assert.rejects(() => readImage('forge'), (err) => {
+    assert.equal(err.code, 'image-torn');
+    return true;
+  });
+});
+
+test('a genuine QuotaExceededError and any other write error keep different names', () => {
+  assert.equal(writeFailure('chunk abc', { error: new DOMException('the quota has been exceeded', 'QuotaExceededError') }).code, 'storage-too-small');
+  assert.equal(writeFailure('the manifest', { error: new DOMException('aborted', 'AbortError') }).code, 'image-write-failed');
+  assert.equal(writeFailure('chunk x', {}).code, 'image-write-failed');
 });
