@@ -1,12 +1,13 @@
-# ADR-P8-03: repositories are the only writers; the read path, the ownership mapping and the write-cache seam are slice work
+# ADR-P8-03: repositories are the only writers; ownership is enforced per key; the read path and the write-cache seam are slice work
 
 Status: PROPOSED (design draft, nothing built).
 
 ## Context
 V5 writes `localStorage` through several shapes: `J()/S()` with literal keys, `Forge.storage.writeJson/writeText`, raw
-`localStorage`, and prefix families built at runtime (`docs/P8_V5_KEYS.md`: 54 literals, 4 prefixes). There is no single
-writer, no transaction, no shape validation. Three review findings constrain how a repository can be installed:
-`packages/core` has no `localStorage` access and the facade only declares a storage namespace
+`localStorage`, and prefix families built at runtime. `docs/P8_V5_KEYS.md` measures it in this revision: 58 `forge.*` literals
+in scope, 9 of them not keys, 44 single keys and 5 prefix families, and 19 keys passed directly as a literal to an accessor.
+There is no single writer, no transaction, no shape validation. Three review findings constrain how a repository can be
+installed: `packages/core` has no `localStorage` access and the facade only declares a storage namespace
 (`packages/core/facade.js:47`, four methods, no read-source field); the ownership registry
 (`packages/core/state-ownership.js:19`) declares twelve in-memory keys with no mapping to `forge.*` storage keys; and
 `core/forge-storage.js` caches the last written string per key and returns early on a repeat (lines 8, 160, 181), which would
@@ -14,13 +15,25 @@ silently swallow a repository write installed after that check.
 
 ## Decision
 - One repository per store, `get`/`list`/`put`/`delete`, one transaction each; nothing outside `packages/persistence` holds the
-  database object. Every write is gated by a **store-owner table declared by the repositories themselves**.
+  database object.
+- **Ownership is enforced per key, not per store.** P1's registry enforces one owner per `Forge.state` key and refuses a write
+  from anyone else; a per-store gate would let any writer of a store write every key in it, which is the hole this decision
+  closes. Two layers, with the granular one deciding:
+  - **per key, at write time:** `put` resolves the storage key to its state key through the mapping table and asks P1's own
+    ownership check. A key with no state owner is refused unless the table declares it `not-state`.
+  - **per store, as a coarse outer gate:** each repository declares one store and one owning module, and the persistence
+    package refuses a write to a store from a module that is not its owner. It catches a module reaching into the wrong store;
+    it cannot catch two legitimate writers of the same store, which is why it is not the decision.
 - **The read path is new work, delivered by a slice:** a storage implementation behind the facade's declared namespace, a
   `source` field on every read result (`store` or `v5`), and the compatibility rule (migrated keys from the repository,
-  unmigrated from `localStorage`, the caller can see which). It is not claimed as a P1 capability, because it does not exist.
+  unmigrated from `localStorage`, the caller can see which). Slice 4's gate is `tests/persistence/read-path.test.js`: a
+  migrated key reports `store`, an unmigrated one reports `v5`, and a key present in both reports `store` with the raw value
+  still readable.
 - **The ownership mapping is data, delivered by a slice:** a `STATE_KEY -> [storage keys]` table with a test that every one of
   the twelve declared state keys maps to at least one storage key **or is recorded as having none**, and that every migrated
-  storage key maps to exactly one state key or is declared "not state". Until that table exists, no gate is claimed.
+  storage key maps to exactly one state key or is declared `not-state`. Slice 3's gate also names the test the review asked
+  for: **a repository write by a non-owner is refused** - the `files` module writes a key owned by `cfg`, the refusal comes
+  from the per-key check and names the key, then the same write from the owner lands.
 - **The seam goes before the `_lastW` cache check**, and a test pins it: write the same value twice through
   `Forge.storage.writeJson` with the seam installed and assert both the store and `localStorage` hold it.
 - The V5 import writes through the repositories; V5 code keeps its own reads until a slice moves a reader, and the source field
@@ -31,3 +44,4 @@ silently swallow a repository write installed after that check.
 - Two new pieces of data (store owners, state-key mapping) are reviewable artifacts rather than implied conventions.
 - A repeat write that V5 used to drop now reaches the store; that is a behaviour change in the write path and it is
   deliberate, tested, and named in the slice report.
+- A key with no state owner needs an explicit `not-state` row, so a new V5 key cannot be imported silently.

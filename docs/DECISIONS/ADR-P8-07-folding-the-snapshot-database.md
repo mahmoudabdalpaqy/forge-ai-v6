@@ -1,4 +1,4 @@
-# ADR-P8-07: the snapshot database is folded in by its own slice, with a named cutover and a crash rule
+# ADR-P8-07: the snapshot database is folded in by its own slice, with dual-write at the cutover, a store-by-store mapping, and marks that mean what they say
 
 Status: PROPOSED (design draft, nothing built).
 
@@ -8,20 +8,52 @@ builds the page's store) and `packages/tool-runtime/browser-entry.js:18` (import
 databases would mean two recovery paths, two backup stories and two ways for the panel to be half-restored. But the fold
 cannot be a line inside another slice, and it cannot be one transaction: an IndexedDB transaction cannot span two databases.
 
+The second review found three holes in the previous version. Its "copy, verify, mark, delete" sequence lost writes: between
+the copy and the delete, the panel's snapshot writes went to the old database while the mark claimed the fold was complete, so
+a resume never picked them up. It had no record mapping, so "copy every record" hid the fact that `blobs` is keyed by content
+hash and the new schema prefixes those keys, that `snapshots` rows reference those keys, that the old `journal` store holds
+restore records rather than the event journal's hash chain, and that `meta` had no named destination.
+
 ## Decision
-- The fold is **its own slice**, with its own gate, its own tests and a named cutover that switches BOTH consumers in the same
+- The fold is **its own slice**, with its own gate, its own tests, and a named cutover that switches BOTH consumers in the same
   commit. A consumer left pointing at the old database is a review reject.
-- The fold is **copy, verify, mark, delete**, each step durable on its own: copy every record into the new schema, verify every
-  checksum against the source, mark the fold complete in `meta`, then delete the old database.
-- **The crash rule is stated, not hidden:** a crash between copy and delete leaves both databases in place and the fold is
-  resumable from its mark, because copy and verify are idempotent. A crash in the middle loses nothing already copied, but
-  snapshot writes made through the panel in that window go to the old database and are not in the copy - they are copied by
-  the resume, and the window is named in the phase report rather than called impossible.
-- The old database is deleted only after the verification pass reports every record present, and the deletion is recorded in
-  `meta` so a later inspection can tell "never folded" from "folded and cleaned".
+- **The order, so no write can reach only the old database:**
+  1. **Copy** every record into the new schema while the old database is still the live one. The copy is keyed and idempotent.
+  2. **Cut over, with dual-write.** The same commit points both consumers at the fold-aware adapter: reads from the new
+     schema, and **writes go to both stores** (deletes too). From this commit on, a record cannot exist only in the old
+     database.
+  3. **Verify again.** Re-read the old database, compare every record against the new one, copy and verify anything that
+     differs, and repeat until a pass finds nothing. This pass is what closes the copy-to-cutover interval.
+  4. **Mark `copy verified, delete pending`** in `meta.fold`, with counts, the verified set's checksum, the old database's
+     version and the time, written in its own transaction after the verification pass.
+  5. **Delete** the old database.
+  6. **Mark `folded and cleaned`**, and remove the dual-write branch in the same slice so no dead path stays behind.
+- **The mark means exactly what it says:** `delete-pending` is "the copy is verified and the source still has to go", never
+  "the fold is complete". A resume that finds `delete-pending` re-verifies before deleting - it does not trust the mark alone,
+  because the mark records a past verification and the source may have changed since. If the old database is already gone
+  under `delete-pending` (a crash between delete and the cleaned mark), the resume records `folded and cleaned` with the note
+  that the old database was absent, which is the only honest reading of that state.
+- **The store-by-store mapping** (all four stores, since "copy every record" is not a mapping):
+
+| old store | new destination | key change | what "verified" means |
+|---|---|---|---|
+| `blobs` (rows `{id, sha256, text, bytes}`, `packages/snapshots/store.js:181`) | the artifact store, under the artifact namespace prefix | key `sha` becomes `snapshot:<sha>`; the `sha256` field keeps the content hash | the bytes stored at the new key hash to the row's `sha256`, and the new key equals `snapshot:` + `sha256`. The checksum is verified **against the rewritten key**, not the old one |
+| `snapshots` (id = step id, `:211`) | the `snapshots` store | each file entry gains `blobKey = 'snapshot:' + entry.sha256` (`:372,382` read blobs by that field); `sha256` is kept for verification | every entry's `blobKey` exists in the new blob store and its content hashes to the entry's `sha256`; a row naming a missing blob aborts the fold with `fold:missing-blob` rather than copying a dangling reference |
+| `journal` (restore records `{id, stepId, at, scope, restored, removed, refused, dropped, returned, before}`, `:449-450`) | a new **`restoreLog`** store of its own | ids unchanged | each record copied and checksum-compared. This store holds restore records, not a hash chain, so it is **not** the event journal and is never merged into it; the event journal stays `packages/planning/journal.js` |
+| `meta` (row `{id:'usage', bytes, order}`, `:52-53`) | the `meta` store under the `snapshot:` key prefix | `usage` becomes `snapshot:usage` | `bytes` and `order` equal the source; the fold's own records live under `fold:` and the backups under `backup:`, so no key collides |
+
+- **Crash rules, stated rather than called impossible:** a crash before the cutover resumes by re-running the copy (idempotent,
+  nothing that matters was written to the new schema); a crash after the cutover and before the mark resumes by re-running the
+  verify, and loses nothing because dual-write was already in effect; a crash under `delete-pending` re-verifies, then
+  deletes; a crash after the delete records `folded and cleaned` with the old database absent.
+- The old database is deleted only after a verification pass reports every record present and equal.
 
 ## Consequences
-- One database, one recovery path, and a fold that can be interrupted without corrupting either side.
-- The cutover is a reviewable commit: two files, one commit, both consumers.
-- The phase report names the copy-to-delete window as the one interval where a snapshot can be written to the old store; that
-  is the honest cost of a two-database cutover inside a browser.
+- One database, one recovery path, and a fold that can be interrupted at any of its steps without corrupting either side.
+- The write-loss window is empty by construction: after the cutover commit a snapshot write reaches both stores, so the worst
+  case for a crash is a duplicate record, which the keyed copy collapses, never a lost one.
+- The cutover is a reviewable commit: two consumer files, one commit, both pointing at the fold-aware adapter.
+- The cost is one extra verification pass and a temporary dual-write branch, removed in the same slice. The gate names three
+  tests: a write landing after the cutover reaches the new store, a kill between copy and delete re-verifies and finishes, and
+  a kill between delete and the cleaned mark records the honest state.
+- `restoreLog` is a new store name in the schema, so it lands at slice 2, not at slice 6.

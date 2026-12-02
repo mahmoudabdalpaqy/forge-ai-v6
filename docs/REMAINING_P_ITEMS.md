@@ -17,7 +17,7 @@ qualification (EXCEPTION-001, his message 2026-12-01 07:49:27); it is not tested
 | P5 | policy layer, isolation, escape suite | CLOSED (rounds 1-2 applied) | every enforcement flag is off by default, so the shipped configuration enforces none of it; the OS sandbox adapter waits for Windows (ADR-P5-06) |
 | P6 | quality model, checks, evidence pack, gate | closed (slices 1-7) | no in-app caller of the gate or the pack; the helper-side real-browser requirement (ADR-P6-04) unbuilt; no Quality and Delivery UI |
 | P7 | local model runtime, tool runtime, egress, approvals | closed through slice 10(d) and the post-10 ideas 2, 3, 4 | the approval floor is live only with `forge.toolruntime.enforce` on; a pre-install `Forge.tools.run` reference and a tool that ignores the configured fetch are known boundaries (IDEA-4 section 10) |
-| **P8** | **persistence and recovery** | **design only** - `docs/P8_DESIGN.md` and ADR-P8-01..07 are PROPOSED, no code, and the engine choice is with the user | the whole phase: slices 2-8 of the design |
+| **P8** | **persistence and recovery** | **design only** - `docs/P8_DESIGN.md` (r3) and ADR-P8-01..07 are PROPOSED, no code, and the engine choice is with the user | the whole phase: slices 2-8 of the design |
 | **P9** | **Windows productization** | **NOT STARTED** - deferred by the user to the end | the whole phase |
 | **P10** | **qualification and stable release** | **NOT STARTED** - after P0-P9 by the spec's own order | the whole phase |
 
@@ -27,9 +27,11 @@ same document governs. Nothing in this list treats that header as current.
 
 ## P8 - Persistence and recovery (the next unbuilt phase)
 
-Design state: `docs/P8_DESIGN.md` (DRAFT r2) and ADR-P8-01..07 are PROPOSED and awaiting review, and ADR-P8-01 is blocked on
+Design state: `docs/P8_DESIGN.md` (DRAFT r3) and ADR-P8-01..07 are PROPOSED and awaiting review, and ADR-P8-01 is blocked on
 the user's engine answer (IndexedDB as proposed, or a wasm SQLite file over OPFS). The measured key inventory is
-`docs/P8_V5_KEYS.md`. No P8 code exists yet.
+`docs/P8_V5_KEYS.md` (58 literals in scope, 9 of them not keys, 44 single keys and 5 prefix families, 19 keys reached through
+an accessor with a literal). The shipped first open is designed as: verified backup, then the migration's preview summary,
+then one confirmation, then the run with a rollback on failure. No P8 code exists yet.
 
 What the spec asks for, in its own items: SQLite migrations, repositories and transactions; an idempotent migration of V5
 settings, brains, skills, templates and state; an event journal, an artifact store and checkpoint manifests; backup and
