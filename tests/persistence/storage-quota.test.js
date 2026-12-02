@@ -18,6 +18,7 @@ function makeIdb({ maxBytes = Infinity } = {}) {
   const data = new Map();
   let budget = maxBytes;
   let puts = 0;
+  let failManifest = false;
   // A missing entry costs nothing: the first version returned 8 for undefined, so a new key looked like a no-op and the
   // quota test passed on a store that never refused. That is the same class as a green test on a fake that cannot fail.
   const bytes = (v) => (v === undefined || v === null ? 0 : v.byteLength !== undefined ? v.byteLength : 8);
@@ -32,7 +33,10 @@ function makeIdb({ maxBytes = Infinity } = {}) {
       scheduled = true;
       queueMicrotask(() => {
         let failure = null;
-        for (const op of ops.splice(0)) { try { failure = op() || null; } catch (e) { failure = e; } if (failure) break; }
+        for (const op of ops.splice(0)) {
+          try { failure = op.apply() || null; } catch (e) { failure = e; if (op.request && op.request.onerror) op.request.onerror(); }
+          if (failure) break;
+        }
         if (failure) { t.error = failure; if (t.onerror) t.onerror(); if (t.onabort) t.onabort(); }
         else if (t.oncomplete) t.oncomplete();
       });
@@ -40,38 +44,41 @@ function makeIdb({ maxBytes = Infinity } = {}) {
     const store = {
       put(value, key) {
         const req = { result: undefined, onsuccess: null, onerror: null };
-        ops.push(() => {
+        ops.push({ request: req, apply: () => {
           puts += 1;
           const add = bytes(value) - bytes(data.get(key));
           if (total() + add > budget) throw new DOMException('quota exceeded in the fake store', 'QuotaExceededError');
           data.set(key, value);
           if (req.onsuccess) req.onsuccess();
           return null;
-        });
+        } });
         schedule();
         return req;
       },
       get(key) {
         const req = { result: undefined, onsuccess: null, onerror: null };
-        ops.push(() => { req.result = data.get(key); if (req.onsuccess) req.onsuccess(); return null; });
+        ops.push({ request: req, apply: () => {
+          if (failManifest && String(key).endsWith(':manifest')) throw new DOMException('manifest unreadable in the fake', 'NotReadableError');
+          req.result = data.get(key); if (req.onsuccess) req.onsuccess(); return null;
+        } });
         schedule();
         return req;
       },
       getAllKeys() {
         const req = { result: undefined, onsuccess: null, onerror: null };
-        ops.push(() => { req.result = [...data.keys()]; if (req.onsuccess) req.onsuccess(); return null; });
+        ops.push({ request: req, apply: () => { req.result = [...data.keys()]; if (req.onsuccess) req.onsuccess(); return null; } });
         schedule();
         return req;
       },
       delete(key) {
         const req = { result: undefined, onsuccess: null, onerror: null };
-        ops.push(() => { data.delete(key); if (req.onsuccess) req.onsuccess(); return null; });
+        ops.push({ request: req, apply: () => { data.delete(key); if (req.onsuccess) req.onsuccess(); return null; } });
         schedule();
         return req;
       },
       getKey(key) {
         const req = { result: undefined, onsuccess: null, onerror: null };
-        ops.push(() => { req.result = data.has(key) ? key : undefined; if (req.onsuccess) req.onsuccess(); return null; });
+        ops.push({ request: req, apply: () => { req.result = data.has(key) ? key : undefined; if (req.onsuccess) req.onsuccess(); return null; } });
         schedule();
         return req;
       },
@@ -88,7 +95,7 @@ function makeIdb({ maxBytes = Infinity } = {}) {
       return req;
     },
   };
-  return { indexedDB, data, puts: () => puts, setBudget: (b) => { budget = b; } };
+  return { indexedDB, data, puts: () => puts, setBudget: (b) => { budget = b; }, failManifestReads: (v) => { failManifest = v; } };
 }
 
 const install = (fake) => { globalThis.indexedDB = fake.indexedDB; };
@@ -187,6 +194,23 @@ test('compacting one image does not touch a chunk another image still names', as
   await writeImage('two', a);
   assert.deepEqual(Buffer.from(await readImage('one')), Buffer.from(a), 'the first image still reads back');
   assert.deepEqual(Buffer.from(await readImage('two')), Buffer.from(a));
+});
+
+test('a sweep that cannot read a manifest deletes nothing, because an unreadable manifest names nothing', async () => {
+  // This is the bug the 24 MiB gate found: a manifest read that failed was treated as "this manifest names no chunks", so every
+  // chunk looked unreachable and the sweep deleted the live image. A skipped sweep is a leak; a wrong sweep is lost work.
+  const fake = makeIdb();
+  install(fake);
+  const image = new Uint8Array(2 * 1024 * 1024); for (let i = 0; i < image.length; i += 1) image[i] = i % 251;
+  await writeImage('forge', image);
+  const chunksBefore = [...fake.data.keys()].filter((k) => String(k).startsWith('chunk:')).length;
+  fake.failManifestReads(true);
+  const second = await writeImage('forge', image);
+  assert.equal(second.swept, 0, 'nothing is swept when a manifest cannot be read');
+  const chunksAfter = [...fake.data.keys()].filter((k) => String(k).startsWith('chunk:')).length;
+  assert.equal(chunksAfter, chunksBefore, 'and no chunk was deleted');
+  fake.failManifestReads(false);
+  assert.deepEqual(Buffer.from(await readImage('forge')), Buffer.from(image), 'the image still reads back');
 });
 
 test('a torn image refuses instead of returning half of one', async () => {

@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.dirname(path.dirname(path.dirname(fileURLToPath(import.meta.url))));
 const INDEX = path.join(ROOT, 'packages/persistence/index.js');
 const PROBE = 'tests/browser/flush-failed-380.playwright.mjs';
+const CAP_PROBE = 'tests/browser/quota-cap-380.playwright.mjs';
 
 const orig = fs.readFileSync(INDEX, 'utf8');
 const restore = () => fs.writeFileSync(INDEX, orig);
@@ -25,9 +26,9 @@ function build() {
   execFileSync('npm', ['run', 'build'], { cwd: ROOT, stdio: 'pipe', timeout: 300000, shell: process.platform === 'win32' });
 }
 
-function probe() {
+function probe(which = PROBE) {
   try {
-    execFileSync(process.execPath, [PROBE], { cwd: ROOT, stdio: 'pipe', timeout: 120000 });
+    execFileSync(process.execPath, [which], { cwd: ROOT, stdio: 'pipe', timeout: 180000 });
     return 0;
   } catch (e) { return e.status === 2 ? 2 : 1; }
 }
@@ -49,12 +50,12 @@ if (baseline !== 0) {
 
 const rows = [];
 let killed = 0;
-for (const [desc, file, from, to] of M) {
+for (const [desc, file, from, to, which] of M) {
   const text = fs.readFileSync(file, 'utf8');
   if (!text.includes(from)) { rows.push([desc, 'STALE']); continue; }
   fs.writeFileSync(file, text.replace(from, to));
   build();
-  const status = probe();
+  const status = probe(which || PROBE);
   restore();
   build();
   const verdict = status === 2 ? 'PENDING' : status === 0 ? 'SURVIVED' : 'killed';

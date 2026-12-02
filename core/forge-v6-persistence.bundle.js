@@ -248,18 +248,31 @@ var ForgeV6Persistence = (() => {
     }
   }
   async function opfsCompact(dir) {
+    let names;
+    try {
+      names = await opfsNames(dir);
+    } catch {
+      return 0;
+    }
     const live = /* @__PURE__ */ new Set();
-    for (const fileName of (await opfsNames(dir)).filter((f) => f.endsWith(".manifest") || f.endsWith(".manifest.prev"))) {
-      const bytes = await opfsReadFile(dir, fileName);
-      if (!bytes) continue;
+    for (const fileName of names.filter((f) => f.endsWith(".manifest") || f.endsWith(".manifest.prev"))) {
+      let bytes;
       try {
-        const m = JSON.parse(new G["TextDecoder"]().decode(bytes));
-        if (m && Array.isArray(m.chunks)) for (const k of m.chunks) live.add(`chunk-${k}`);
+        bytes = await opfsReadFile(dir, fileName);
       } catch {
+        return 0;
       }
+      if (!bytes) continue;
+      let m;
+      try {
+        m = JSON.parse(new G["TextDecoder"]().decode(bytes));
+      } catch {
+        return 0;
+      }
+      if (m && Array.isArray(m.chunks)) for (const k of m.chunks) live.add(`chunk-${k}`);
     }
     let swept = 0;
-    for (const fileName of await opfsNames(dir)) {
+    for (const fileName of names) {
       if (!fileName.startsWith("chunk-") || live.has(fileName)) continue;
       try {
         await dir.removeEntry(fileName);
@@ -382,25 +395,27 @@ var ForgeV6Persistence = (() => {
   async function idbCompact() {
     const db = await openIdb();
     try {
-      const live = /* @__PURE__ */ new Set();
-      const allKeys = await new Promise((resolve) => {
+      const allKeys = await new Promise((resolve, reject) => {
         const tx = db.transaction(IDB_STORE, "readonly");
         const req = tx.objectStore(IDB_STORE).getAllKeys();
         req.onsuccess = () => resolve(req.result || []);
-        req.onerror = () => resolve([]);
+        req.onerror = () => reject(writeFailure("the sweep", tx));
       });
+      const live = /* @__PURE__ */ new Set();
       const manifestKeys = allKeys.filter((k) => String(k).endsWith(":manifest") || String(k).endsWith(":manifest.prev"));
       for (const manifestKey of manifestKeys) {
         const manifest = await new Promise((resolve) => {
           const tx = db.transaction(IDB_STORE, "readonly");
           const req = tx.objectStore(IDB_STORE).get(manifestKey);
           req.onsuccess = () => resolve(req.result || null);
-          req.onerror = () => resolve(null);
+          req.onerror = () => resolve(void 0);
         });
-        if (manifest && Array.isArray(manifest.chunks)) for (const k of manifest.chunks) live.add(`chunk:${k}`);
+        if (manifest === void 0) return 0;
+        if (!manifest) continue;
+        if (!Array.isArray(manifest.chunks)) return 0;
+        for (const k of manifest.chunks) live.add(`chunk:${k}`);
       }
-      const keys = allKeys;
-      const dead = keys.filter((k) => String(k).startsWith("chunk:") && !live.has(String(k)));
+      const dead = allKeys.filter((k) => String(k).startsWith("chunk:") && !live.has(String(k)));
       if (!dead.length) return 0;
       await new Promise((resolve, reject) => {
         const tx = db.transaction(IDB_STORE, "readwrite");
@@ -575,6 +590,7 @@ var ForgeV6Persistence = (() => {
         }
       }
     };
+    let flushing = null;
     let failure = storage === "too-small" ? { code: "storage-too-small", ar: STRINGS.tooSmallAr, en: STRINGS.tooSmallEn, message: "storage refused a write at open" } : null;
     let closed = false;
     async function flushNow() {
@@ -584,22 +600,32 @@ var ForgeV6Persistence = (() => {
         clearT(timer);
         timer = null;
       }
-      const bytes = db.export();
+      const previous = flushing ? flushing.catch(() => {
+      }) : Promise.resolve();
+      const mine = previous.then(async () => {
+        const bytes = db.export();
+        try {
+          await writeImage(name, bytes);
+          writesSinceFlush = 0;
+          failure = null;
+          notifyFailure(null);
+        } catch (err) {
+          const tooSmall = err && err.code === "storage-too-small";
+          failure = {
+            code: err.code || "flush-failed",
+            ar: tooSmall ? STRINGS.tooSmallAr : STRINGS.notSavedAr,
+            en: tooSmall ? STRINGS.tooSmallEn : STRINGS.notSavedEn,
+            message: String(err && err.message)
+          };
+          notifyFailure(failure);
+          throw err;
+        }
+      });
+      flushing = mine;
       try {
-        await writeImage(name, bytes);
-        writesSinceFlush = 0;
-        failure = null;
-        notifyFailure(null);
-      } catch (err) {
-        const tooSmall = err && err.code === "storage-too-small";
-        failure = {
-          code: err.code || "flush-failed",
-          ar: tooSmall ? STRINGS.tooSmallAr : STRINGS.notSavedAr,
-          en: tooSmall ? STRINGS.tooSmallEn : STRINGS.notSavedEn,
-          message: String(err && err.message)
-        };
-        notifyFailure(failure);
-        throw err;
+        return await mine;
+      } finally {
+        if (flushing === mine) flushing = null;
       }
     }
     function schedule() {

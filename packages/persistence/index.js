@@ -87,19 +87,27 @@ async function opfsWriteFile(dir, fileName, bytes) {
   }
 }
 
-/** Delete the chunks neither the live manifest nor the previous one names. After the flip, never before. */
+/**
+ * Delete the chunks neither the live manifest nor the previous one names. After the flip, never before.
+ *
+ * The rule that makes this safe is not "delete what nothing names" but "only when every manifest was read". If a manifest cannot
+ * be listed, read or parsed, the sweep does not run at all: an unreadable manifest names nothing, and treating that as "these
+ * chunks are unreachable" would delete the image. A skipped sweep is a leak; a wrong sweep is lost work.
+ */
 async function opfsCompact(dir) {
+  let names;
+  try { names = await opfsNames(dir); } catch { return 0; }
   const live = new Set();
-  for (const fileName of (await opfsNames(dir)).filter((f) => f.endsWith('.manifest') || f.endsWith('.manifest.prev'))) {
-    const bytes = await opfsReadFile(dir, fileName);
+  for (const fileName of names.filter((f) => f.endsWith('.manifest') || f.endsWith('.manifest.prev'))) {
+    let bytes;
+    try { bytes = await opfsReadFile(dir, fileName); } catch { return 0; }
     if (!bytes) continue;
-    try {
-      const m = JSON.parse(new (G['TextDecoder'])().decode(bytes));
-      if (m && Array.isArray(m.chunks)) for (const k of m.chunks) live.add(`chunk-${k}`);
-    } catch { /* an unreadable manifest names nothing; it cannot make a chunk reachable */ }
+    let m;
+    try { m = JSON.parse(new (G['TextDecoder'])().decode(bytes)); } catch { return 0; }
+    if (m && Array.isArray(m.chunks)) for (const k of m.chunks) live.add(`chunk-${k}`);
   }
   let swept = 0;
-  for (const fileName of await opfsNames(dir)) {
+  for (const fileName of names) {
     if (!fileName.startsWith('chunk-') || live.has(fileName)) continue;
     try { await dir.removeEntry(fileName); swept += 1; } catch { /* a chunk that will not delete is a leak, not a wrong image */ }
   }
@@ -225,29 +233,36 @@ export async function readImage(name) {
   return idbReadImage(name);
 }
 
-/** Delete the chunk keys neither the live manifest nor the previous one names. After the flip, never before. */
+/**
+ * Delete the chunk keys neither the live manifest nor the previous one names. After the flip, never before.
+ *
+ * Same rule as the OPFS sweep: if any manifest cannot be read or parsed, nothing is deleted, because an unreadable manifest names
+ * nothing and would make the whole image look unreachable.
+ */
 async function idbCompact() {
   const db = await openIdb();
   try {
-    const live = new Set();
-    const allKeys = await new Promise((resolve) => {
+    const allKeys = await new Promise((resolve, reject) => {
       const tx = db.transaction(IDB_STORE, 'readonly');
       const req = tx.objectStore(IDB_STORE).getAllKeys();
       req.onsuccess = () => resolve(req.result || []);
-      req.onerror = () => resolve([]);
+      req.onerror = () => reject(writeFailure('the sweep', tx));
     });
+    const live = new Set();
     const manifestKeys = allKeys.filter((k) => String(k).endsWith(':manifest') || String(k).endsWith(':manifest.prev'));
     for (const manifestKey of manifestKeys) {
       const manifest = await new Promise((resolve) => {
         const tx = db.transaction(IDB_STORE, 'readonly');
         const req = tx.objectStore(IDB_STORE).get(manifestKey);
         req.onsuccess = () => resolve(req.result || null);
-        req.onerror = () => resolve(null);
+        req.onerror = () => resolve(undefined);
       });
-      if (manifest && Array.isArray(manifest.chunks)) for (const k of manifest.chunks) live.add(`chunk:${k}`);
+      if (manifest === undefined) return 0;   // could not read it: refuse to sweep
+      if (!manifest) continue;                // absent: names nothing
+      if (!Array.isArray(manifest.chunks)) return 0; // not a manifest we understand: refuse to sweep
+      for (const k of manifest.chunks) live.add(`chunk:${k}`);
     }
-    const keys = allKeys;
-    const dead = keys.filter((k) => String(k).startsWith('chunk:') && !live.has(String(k)));
+    const dead = allKeys.filter((k) => String(k).startsWith('chunk:') && !live.has(String(k)));
     if (!dead.length) return 0;
     await new Promise((resolve, reject) => {
       const tx = db.transaction(IDB_STORE, 'readwrite');
@@ -420,6 +435,7 @@ async function openWritable(name, { flushMs, writeTrigger, lock }) {
   let writesSinceFlush = 0;
   const failureListeners = new Set();
   const notifyFailure = (state) => { for (const cb of failureListeners) { try { cb(state); } catch { /* a listener that throws is not a reason to fail the flush */ } } };
+  let flushing = null;         // the flush in flight, so a burst of writes cannot start a second one
   let failure = storage === 'too-small'
     ? { code: 'storage-too-small', ar: STRINGS.tooSmallAr, en: STRINGS.tooSmallEn, message: 'storage refused a write at open' }
     : null;                      // the named failed-flush state; writes refuse while it is set
@@ -428,7 +444,12 @@ async function openWritable(name, { flushMs, writeTrigger, lock }) {
   async function flushNow() {
     if (closed) return;
     if (inTransaction) throw new PersistenceError('flush-in-transaction', 'export() cannot run inside an open write transaction');
+    // One flush at a time. A burst of writes can trigger several flushes; running them concurrently makes two writers race over
+    // the same chunk files, and the loser's chunks disappear while the winner's manifest still names them - a torn image with no
+    // error. The 24 MiB gate found this: 25 chunks named, 18 on disk. A second request joins the flush already in flight.
     if (timer) { clearT(timer); timer = null; }
+    const previous = flushing ? flushing.catch(() => {}) : Promise.resolve();
+    const mine = previous.then(async () => {
     const bytes = db.export();            // the committed image; nothing uncommitted can be in it
     try {
       await writeImage(name, bytes);
@@ -446,6 +467,9 @@ async function openWritable(name, { flushMs, writeTrigger, lock }) {
       notifyFailure(failure);
       throw err;
     }
+    });
+    flushing = mine;
+    try { return await mine; } finally { if (flushing === mine) flushing = null; }
   }
 
   function schedule() {
