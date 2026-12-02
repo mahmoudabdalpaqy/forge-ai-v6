@@ -53,9 +53,8 @@ const SEED = `(() => {
 const report = [];
 const fail = (m) => report.push(`FAIL: ${m}`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-// With an app copy present the wait is bound at 2500 ms from boot start, and verifying the saved copy takes reads after the open. An open at
-// 2000 ms leaves too little for the 'undated' case to finish inside the bound (the ruled outcome is the app copy and the 'late' line), so that
-// mode defaults to 1500 ms, where the saved copy can still win. Set DELAY to override.
+// Two outcomes are pinned: an open at 1500 ms (the saved copy wins) and one at 3500 ms (the app copy, with the 'late' line). The middle is left
+// unpinned on purpose: where it falls depends on how long verifying takes on the machine. The 'undated' mode defaults to 1500 ms for that reason.
 const DELAY = Number(process.env.DELAY || (process.env.APP === 'undated' ? 1500 : 2000));
 const LANG = process.env.LANG_ONLY || 'en';
 // APP: 'newer' (default) = the app's copy is the later one; 'none' = no app copy, the saved copy holds the project; 'undated' = an app copy with no time.

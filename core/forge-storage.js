@@ -189,6 +189,11 @@
     return h1.toString(16).padStart(8, '0') + h2.toString(16).padStart(8, '0');
   }
 
+  // The length of the family prefix a key starts with, or 0 for a named key. A key that is only the prefix is not a member.
+  function longestPrefixLen(key) {
+    for (let i = 0; i < MIRRORED_PREFIXES.length; i += 1) if (String(key).indexOf(MIRRORED_PREFIXES[i]) === 0) return MIRRORED_PREFIXES[i].length;
+    return 0;
+  }
   function isMirrored(key) {
     if (MIRRORED.indexOf(key) >= 0) return true;
     for (let i = 0; i < MIRRORED_PREFIXES.length; i += 1) if (String(key).indexOf(MIRRORED_PREFIXES[i]) === 0) return true;
@@ -229,9 +234,10 @@
     const have = parsed ? Promise.resolve(parsed) : (storeUp ? within(store.get(MARKER), MIRROR_TIMEOUT_MS, null).then(parseMarkerText) : Promise.resolve(null));
     return have.then(function (p) {
       if (!p) return;
-      // A key the carried set names exactly but the marker never listed (the project gained it after the import) joins the marker on its
-      // next successful save, so the copy can catch up with it. Only by exact name: never a family member, never a key that is merely in raw.
-      if (p.keys.indexOf(key) < 0) { if (MIRRORED.indexOf(key) < 0) return; p.keys.push(key); }
+      // A key the carried set names exactly, or a member of a family the import already carries (a prefix plus a name), that the marker never
+      // listed (the project gained it after the import) joins the marker on its next successful save, so the copy can catch up with it.
+      // Never a key outside those, and never a key that is merely in raw: only a key being saved through the writer right now.
+      if (p.keys.indexOf(key) < 0) { if (!isMirrored(key) || key.length <= longestPrefixLen(key)) return; p.keys.push(key); }
       const now = Date.now();
       const legacy = typeof p.at === 'number' ? p.at : 0;
       const times = p.times && typeof p.times === 'object' ? p.times : {};

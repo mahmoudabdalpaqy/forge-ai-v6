@@ -221,15 +221,48 @@ test('a key the carried set names but the marker never listed joins the marker o
   assert.equal(m.times['forge.files'], 100, 'the files time did not move');
 });
 
-test('a key outside the carried set, and a new family member, are never added to the marker', async () => {
+test('a key outside the carried set, an unknown prefix and the bare family prefix are never added to the marker', async () => {
   const store = memoryStore();
   const { ctx, data } = load(store);
   const marker = JSON.stringify({ at: 100, keys: ['forge.files'], checksums: { 'forge.files': 'x' } });
   data.set('forge.import.done', marker);
   ctx.Forge.storage.writeText('forge.other', 'x');
-  ctx.Forge.storage.writeText('forge.brain.mem.new', 'x');
+  ctx.Forge.storage.writeText('forge.brain.other.x', 'x');
+  ctx.Forge.storage.writeText('forge.brain.mem.', 'x');
   await settle();
   assert.deepEqual(JSON.parse(data.get('forge.import.done')).keys, ['forge.files']);
+});
+
+test('a new member of a family the import carries joins the marker on its next save, and the copy then verifies', async () => {
+  const store = memoryStore();
+  const { ctx, data } = load(store);
+  const files = '{"a.js":"1"}';
+  data.set('forge.files', files);
+  store.map.set('forge.files', files);
+  const marker = JSON.stringify({ at: 100, times: { 'forge.files': 100 }, keys: ['forge.files'], checksums: { 'forge.files': checksumOf(files) } });
+  data.set('forge.import.done', marker);
+  store.map.set('forge.import.done', marker);
+  data.set('forge.brain.mem.fresh', 'v1'); // the project gained a brain memory after the import
+  const rawView = { getItem: (k) => (data.has(k) ? data.get(k) : null), keys: () => [...data.keys()] };
+  const before = await verifyStore({ storage: rawView, store, marker: readMarker(rawView) });
+  assert.equal(before.reason, 'raw-has-family-key', 'behind for that key until it is saved');
+  ctx.Forge.storage.writeText('forge.brain.mem.fresh', 'v2');
+  await settle();
+  const m = JSON.parse(data.get('forge.import.done'));
+  assert.ok(m.keys.includes('forge.brain.mem.fresh'));
+  assert.equal(m.checksums['forge.brain.mem.fresh'], checksumOf('v2'));
+  assert.equal(store.map.get('forge.brain.mem.fresh'), 'v2');
+  const after = await verifyStore({ storage: rawView, store, marker: readMarker(rawView) });
+  assert.equal(after.ok, true, 'the sentence is true for a family member too');
+  assert.equal(m.times['forge.files'], 100);
+});
+
+test('the family prefixes the page mirrors are the families the verifier enumerates', () => {
+  const text = fs.readFileSync('core/forge-storage.js', 'utf8');
+  const prefixes = [...text.match(/const MIRRORED_PREFIXES = \[([^\]]*)\]/)[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
+  const src = fs.readFileSync('packages/persistence/ownership.js', 'utf8');
+  assert.ok(prefixes.length > 0);
+  for (const pre of prefixes) assert.ok(src.includes(pre), `${pre} is mirrored as a family but the verifier's family list (ownership.js PREFIX_STATE) does not name it`);
 });
 
 test('every key the page mirrors by name is a key the carried set enumerates', () => {
