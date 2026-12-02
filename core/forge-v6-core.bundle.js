@@ -282,6 +282,24 @@ var ForgeV6Core = (() => {
 
   // packages/core/state-ownership.js
   var STATE_KEYS = Object.freeze(["cfg", "files", "hist", "snaps", "mem", "run", "queue", "checkpoints", "modelStats", "heldPatch", "ui", "ide"]);
+  var V5_STATE_OWNERS = Object.freeze({
+    settings: Object.freeze(["cfg"]),
+    editor: Object.freeze(["files"]),
+    history: Object.freeze(["hist"]),
+    snapshots: Object.freeze(["snaps"]),
+    memory: Object.freeze(["mem"]),
+    runs: Object.freeze(["run"]),
+    queue: Object.freeze(["queue"]),
+    checkpoints: Object.freeze(["checkpoints"]),
+    models: Object.freeze(["modelStats"]),
+    patches: Object.freeze(["heldPatch"]),
+    ui: Object.freeze(["ui"]),
+    ide: Object.freeze(["ide"])
+  });
+  var V5_STATE_WRITERS = Object.freeze({
+    files: Object.freeze(["editor", "patches", "brain"]),
+    ui: Object.freeze(["ui", "runtime"])
+  });
   function createOwnershipRegistry(options = {}) {
     const declared = /* @__PURE__ */ new Map();
     const owners = options.owners || {};

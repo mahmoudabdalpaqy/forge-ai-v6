@@ -20,6 +20,32 @@ import { ERROR_CODES, ForgeError } from '../contracts/index.js';
 export const STATE_KEYS = Object.freeze(['cfg', 'files', 'hist', 'snaps', 'mem', 'run', 'queue', 'checkpoints', 'modelStats', 'heldPatch', 'ui', 'ide']);
 
 /**
+ * The owner table the app installs (core/forge-v6-loader.js carries the same rows as a classic script, which cannot import this
+ * module). tests/persistence/ownership.test.js parses the loader and asserts the two agree, so a key cannot be owned in one
+ * place and unowned in the other.
+ */
+export const V5_STATE_OWNERS = Object.freeze({
+  settings: Object.freeze(['cfg']),
+  editor: Object.freeze(['files']),
+  history: Object.freeze(['hist']),
+  snapshots: Object.freeze(['snaps']),
+  memory: Object.freeze(['mem']),
+  runs: Object.freeze(['run']),
+  queue: Object.freeze(['queue']),
+  checkpoints: Object.freeze(['checkpoints']),
+  models: Object.freeze(['modelStats']),
+  patches: Object.freeze(['heldPatch']),
+  ui: Object.freeze(['ui']),
+  ide: Object.freeze(['ide']),
+});
+
+/** Additional writers the app allows, per state key. The primary owner is always a writer. */
+export const V5_STATE_WRITERS = Object.freeze({
+  files: Object.freeze(['editor', 'patches', 'brain']),
+  ui: Object.freeze(['ui', 'runtime']),
+});
+
+/**
  * @param {{ owners?: Record<string, string[]>, writers?: Record<string, string[]> }} [options]
  */
 export function createOwnershipRegistry(options = {}) {
