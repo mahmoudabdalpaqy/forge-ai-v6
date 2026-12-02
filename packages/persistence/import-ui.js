@@ -6,7 +6,6 @@
 // Everything it shows comes from planImport, so the preview cannot drift from the plan the run will apply: there is one plan and
 // this draws it.
 import { planImport } from './import-v5.js';
-import { runImport } from './import-run.js';
 
 const el = (doc, tag, props = {}, kids = []) => {
   const e = doc.createElement(tag);
@@ -113,30 +112,13 @@ export function mountImportEntry(options) {
 
   // The run itself, minus the write. It re-reads the source and compares it with the plan the person actually saw: a source that
   // changed between the preview and the press is refused, because applying a stale plan is exactly the case the checksums exist for.
-  async function check() {
+  function check() {
     if (!backupTick() || !backupTick().checked) { syncStart(); return 'refused-no-backup'; }
     const seen = plan;
     const fresh = planImport({ storage, now: options.now });
     const keys = Object.keys(seen.checksums);
     const sameKeys = keys.length === Object.keys(fresh.checksums).length && keys.every((k) => Object.prototype.hasOwnProperty.call(fresh.checksums, k));
     const sameValues = sameKeys && keys.every((k) => fresh.checksums[k] === seen.checksums[k]);
-    if (sameValues) {
-      // The plan the person saw is the plan that runs. Every key goes into the store, every key is read back and compared, and the
-      // marker that lets the app read from there is written last, only if all of them matched.
-      say(t('shell.import.running'), false);
-      const store = typeof options.store === 'function' ? options.store() : options.store;
-      const outcome = await runImport({ storage, store, plan: seen, now: options.now });
-      if (outcome.ok) {
-        say(t('shell.import.done'), false);
-        const tick = backupTick();
-        if (tick) { tick.checked = false; tick.disabled = true; }
-        const start = startButton();
-        if (start) start.disabled = true;
-        return 'imported';
-      }
-      say(t('shell.import.runFailed'), true);
-      return 'run-failed';
-    }
     if (!sameValues) {
       // The screen and the state have to agree: redraw from the source as it is now, then say why the old plan was not applied. The
       // tick is cleared with it, because the copy that was taken belongs to the plan that no longer holds.

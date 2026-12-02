@@ -96,10 +96,10 @@ try {
   for (const [lang, expect] of [
     ['ar', { entry: 'استيراد مشروع من نسخة أقدم', title: 'ما الذي سيُستورد من المشروع الأقدم', only: 'معاينة فقط',
       tick: 'معي نسخة من المشروع', needBackup: 'احفظ نسخة من المشروع أولًا، ثم يمكنك التحقق من الاستيراد.', backupTaken: 'حُفظت النسخة على جهازك. يمكنك الآن التحقق من الاستيراد.', ready: 'جاهز للتحقق، ولا يتغيّر شيء في مشروعك.',
-      done: 'تم الاستيراد. سيفتح مشروعك من النسخة الجديدة في المرة القادمة.', stale: 'تغيّر المشروع منذ المعاينة. خُذ معاينة جديدة.', counts: ['سيُستورد 5 عناصر', 'لن يبقى أي عنصر خارج الاستيراد', '13 عنصرًا غير موجود في هذا المتصفح'] }],
+      match: 'الخطة مطابقة لما رأيته، ولم يتغيّر شيء.', stale: 'تغيّر المشروع منذ المعاينة. خُذ معاينة جديدة.', counts: ['سيُستورد 5 عناصر', 'لن يبقى أي عنصر خارج الاستيراد', '13 عنصرًا غير موجود في هذا المتصفح'] }],
     ['en', { entry: 'Preview a project from an older version', title: 'What will move from the older project', only: 'preview only',
       tick: 'I have a copy of my project', needBackup: 'Save a copy of the project first, then you can check the import.', backupTaken: 'The copy is saved on your device. You can check the import now.', ready: 'Ready to check, and nothing in your project changes.',
-      done: 'The import is done. Your project will open from the new copy next time.', stale: 'The project changed since the preview. Take a new preview.', counts: ['5 items will move', 'No items will be left out', '13 items are not in this browser'] }],
+      match: 'The plan matches what you saw, and nothing changed.', stale: 'The project changed since the preview. Take a new preview.', counts: ['5 items will move', 'No items will be left out', '13 items are not in this browser'] }],
   ]) {
     const context = await browser.newContext({ viewport: { width: WIDTH, height: HEIGHT }, deviceScaleFactor: 2 });
     const page = await context.newPage();
@@ -164,10 +164,10 @@ try {
     if (ticked.status !== expect.backupTaken) fail(`${lang}: after the backup the panel says ${JSON.stringify(ticked.status)}, expected ${JSON.stringify(expect.backupTaken)}`);
     const beforePress = ticked.storage;
     await page.evaluate(() => { const b = document.getElementById('import-start'); if (b) b.click(); });
-    await page.waitForFunction(() => { const s = document.getElementById('import-status'); return s && s.textContent.trim() && s.textContent.trim() !== 'جارٍ الاستيراد...' && s.textContent.trim() !== 'Importing...'; }, null, { timeout: 15000 }).catch(() => {});
+
     const checked = await readPanel(page);
-    if (checked.status !== expect.done) fail(`${lang}: pressing the check says ${JSON.stringify(checked.status)}, expected ${JSON.stringify(expect.done)}`);
-    if (!checked.marker) fail(`${lang}: the import finished and left no marker, so nothing would ever read from the store`);
+    if (checked.status !== expect.match) fail(`${lang}: pressing the check says ${JSON.stringify(checked.status)}, expected ${JSON.stringify(expect.match)}`);
+    if (checked.marker) fail(`${lang}: the panel wrote a marker, so it is no longer a preview that changes nothing`);
     // The raw side is untouched apart from the marker the run writes: nothing is deleted by an import.
     const withoutMarker = (json) => { try { const o = JSON.parse(json); delete o['forge.import.done']; return JSON.stringify(o); } catch { return json; } };
     if (withoutMarker(checked.storage) !== withoutMarker(beforePress)) fail(`${lang}: the import changed the raw side beyond its marker`);

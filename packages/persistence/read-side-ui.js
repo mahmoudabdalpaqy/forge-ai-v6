@@ -12,6 +12,10 @@ export function mountReadSide(options) {
   const host = doc.getElementById('setbox');
   if (!host) throw new Error('read-side-ui: the Settings tab is not in the page');
 
+  // Settings is redrawn from scratch every time it is opened, so this is called after the redraw, not once at boot.
+  const old = doc.getElementById('read-side');
+  if (old && old.parentNode) old.parentNode.removeChild(old);
+
   const box = doc.createElement('div');
   box.id = 'read-side';
   box.className = 'read-side';

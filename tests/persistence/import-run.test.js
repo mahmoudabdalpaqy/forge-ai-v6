@@ -89,3 +89,25 @@ test('nothing is deleted from the raw side by a run', async () => {
   await runImport({ storage, store, plan });
   for (const [k, v] of before) assert.equal(storage.getItem(k), v, `${k} is still there`);
 });
+
+test('a plan with a refused key writes nothing and leaves no marker', async () => {
+  const storage = rawOf({ 'forge.cfg': '{"theme":"dark"}', 'forge.hist': 'not json at all' });
+  const store = memoryKeyStore();
+  const plan = planImport({ storage, now: 1000 });
+  assert.ok(plan.refused.length > 0, 'the plan has a refused key');
+  const result = await runImport({ storage, store, plan });
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, 'refused-keys');
+  assert.equal(storage.getItem(IMPORT_MARKER_KEY), null);
+  assert.deepEqual(await store.keys(), [], 'nothing reached the store');
+});
+
+test('a store write that never settles stops the run instead of hanging it', async () => {
+  const storage = source();
+  const stuck = { available: true, set: () => new Promise(() => {}), get: async () => null };
+  const plan = planImport({ storage, now: 1000 });
+  const result = await runImport({ storage, store: stuck, plan });
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, 'store-write-failed');
+  assert.equal(storage.getItem(IMPORT_MARKER_KEY), null);
+});

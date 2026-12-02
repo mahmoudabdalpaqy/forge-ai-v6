@@ -17,6 +17,8 @@ export async function runImport(options) {
   if (!storage || typeof storage.getItem !== 'function') return { ok: false, reason: 'no-raw', written: 0, keys: [] };
   if (!store || store.available !== true) return { ok: false, reason: 'store-unavailable', written: 0, keys: [] };
   if (!plan || !Array.isArray(plan.carried) || plan.carried.length === 0) return { ok: false, reason: 'empty-plan', written: 0, keys: [] };
+  // A marker over the carried keys only, with refused keys left out, would verify while the project it describes is missing them.
+  if (Array.isArray(plan.refused) && plan.refused.length > 0) return { ok: false, reason: 'refused-keys', written: 0, keys: [] };
 
   const keys = [];
   const checksums = {};
@@ -28,7 +30,12 @@ export async function runImport(options) {
     if (raw === null || raw === undefined) return { ok: false, reason: 'raw-missing', key, written, keys };
     const text = String(raw);
     if (checksumOf(text) !== plan.checksums[key]) return { ok: false, reason: 'source-changed', key, written, keys };
-    try { await store.set(key, text); } catch { return { ok: false, reason: 'store-write-failed', key, written, keys }; }
+    try {
+      await Promise.race([
+        store.set(key, text),
+        new Promise((_, reject) => { globalThis.setTimeout(() => reject(new Error('timeout')), 1000); }),
+      ]);
+    } catch { return { ok: false, reason: 'store-write-failed', key, written, keys }; }
     let back;
     try { back = await store.get(key); } catch { return { ok: false, reason: 'store-read-failed', key, written, keys }; }
     if (back === null || back === undefined) return { ok: false, reason: 'store-empty', key, written, keys };

@@ -67,6 +67,7 @@ async function readSettings(page) {
       line: line ? line.textContent.trim() : null,
       side: (window.ForgeReadSide || {}).side || null,
       reason: (window.ForgeReadSide || {}).reason || null,
+      visible: (() => { const r = box ? box.getBoundingClientRect() : null; return !!(r && r.height > 0 && r.width > 0); })(),
       scrollX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
     };
   });
@@ -93,16 +94,31 @@ try {
     await page.addInitScript(SEED(c.switchValue, c.marker));
     await page.goto(srv.origin + '/index.html', { waitUntil: 'load' });
     await page.waitForFunction(() => !!document.getElementById('read-side'), null, { timeout: 30000 }).catch(() => {});
-    await page.waitForTimeout(300);
+    // Settings is a tab, not the screen the app opens on: without this the block exists in the DOM and nobody ever sees it, which is
+    // exactly what a screenshot of the chat screen proved.
+    await page.evaluate(() => { const b = document.querySelector('#nav button[data-t="set"]'); if (b) b.click(); });
+    await page.waitForTimeout(400);
     const seen = await readSettings(page);
     if (!seen.present) { fail(`${c.lang}: there is no read-side block in Settings`); await context.close(); continue; }
     if (!seen.inSettingsTab) fail(`${c.lang}: the block is not in the Settings tab`);
+    if (!seen.visible) fail(`${c.lang}: the block is in the page but not on the screen when Settings is open`);
     if (seen.title !== c.title) fail(`${c.lang}: the title reads ${JSON.stringify(seen.title)}, expected ${JSON.stringify(c.title)}`);
     if (seen.line !== c.line) fail(`${c.lang}: the line reads ${JSON.stringify(seen.line)}, expected ${JSON.stringify(c.line)}`);
     if (seen.checked !== c.checked) fail(`${c.lang}: the switch reads ${JSON.stringify(seen.checked)}, expected ${JSON.stringify(c.checked)}`);
     if (seen.side !== 'localStorage') fail(`${c.lang}: the decision came out as ${JSON.stringify(seen.side)} with reason ${JSON.stringify(seen.reason)}`);
     if (seen.reason !== c.reason) fail(`${c.lang}: the reason reads ${JSON.stringify(seen.reason)}, expected ${JSON.stringify(c.reason)}`);
     if (seen.scrollX > 0) fail(`${c.lang}: the page scrolls sideways by ${seen.scrollX}px`);
+    // The block sits below the provider list on a long Settings page, so the shot is taken with it in the viewport: a picture of the
+    // top of the page proves nothing about a line nobody scrolled to.
+    await page.evaluate(() => { const b = document.getElementById('read-side'); if (b) { b.scrollIntoView({ block: 'center' }); window.scrollBy(0, 140); } });
+    await page.waitForTimeout(200);
+    const inView = await page.evaluate(() => {
+      const b = document.getElementById('read-side');
+      if (!b) return false;
+      const r = b.getBoundingClientRect();
+      return r.top >= 0 && r.bottom <= window.innerHeight + 1;
+    });
+    if (!inView) fail(`${c.lang}: the block cannot be brought into the viewport`);
     if (!process.env.FORGE_NO_SHOTS) await page.screenshot({ path: path.join(OUT, `${c.shot}-${c.lang}-380.png`) });
     report.push(`${c.lang}: switch ${c.checked ? 'on' : 'off'} -> ${JSON.stringify(seen.line)} (${seen.reason})`);
     if (errors.length) fail(`${c.lang}: page errors: ${errors.join(' | ')}`);

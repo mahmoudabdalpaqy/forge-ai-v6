@@ -14,7 +14,7 @@
 // The marker is written by a completed import and by nothing else, and it is compared with raw rather than trusted on its own, so an
 // edit after the import closes the door again instead of serving yesterday's value.
 
-import { checksumOf } from './import-v5.js';
+import { checksumOf, CARRIED_KEYS } from './import-v5.js';
 
 export const READ_SIDE = Object.freeze({ RAW: 'localStorage', STORE: 'store' });
 
@@ -31,7 +31,7 @@ export const IMPORT_MARKER_KEY = 'forge.import.done';
 /** The stored preference. Absent means the old side, which is where the project is today. */
 export const READ_SIDE_KEY = 'forge.v6.readSide';
 
-export const TIMEOUTS = Object.freeze({ openMs: 2000, getMs: 1000, verifyMs: 3000 });
+export const TIMEOUTS = Object.freeze({ openMs: 2000, getMs: 1000 });
 
 /** Resolve with the promise's value, or with `fallback` when it does not settle in time. Never throws, never hangs. */
 export function withTimeout(promise, ms, fallback) {
@@ -74,6 +74,13 @@ export async function verifyStore(options) {
   const { storage, store, marker } = options;
   if (!store || store.available !== true) return { ok: false, reason: 'store-unavailable' };
   if (!marker) return { ok: false, reason: 'no-marker' };
+  // The marker's own list is not the whole question: a carried key that raw has gained since the import must send the page to raw,
+  // because the store cannot hold it and it would read blank.
+  for (const key of CARRIED_KEYS) {
+    let present;
+    try { present = storage.getItem(key); } catch { return { ok: false, reason: 'raw-unreadable', key }; }
+    if (present !== null && present !== undefined && !marker.keys.includes(key)) return { ok: false, reason: 'raw-has-new-key', key };
+  }
   for (const key of marker.keys) {
     let rawValue;
     try { rawValue = storage.getItem(key); } catch { return { ok: false, reason: 'raw-unreadable', key }; }
@@ -81,7 +88,9 @@ export async function verifyStore(options) {
     if (checksumOf(String(rawValue)) !== marker.checksums[key]) return { ok: false, reason: 'marker-stale', key };
     // Three-way agreement: the marker, the value raw holds now, and the value read back out of the store all have to be the same
     // bytes. Two out of three is how a store corrupted while raw sat untouched would open a door onto the wrong project.
-    const stored = await withTimeout(store.get(key), TIMEOUTS.getMs, undefined);
+    let pending;
+    try { pending = store.get(key); } catch { return { ok: false, reason: 'store-threw', key }; }
+    const stored = await withTimeout(pending, TIMEOUTS.getMs, undefined);
     if (stored === undefined) return { ok: false, reason: 'store-timeout', key };
     if (stored === null || stored === undefined) return { ok: false, reason: 'store-missing-key', key };
     if (typeof stored !== 'string') return { ok: false, reason: 'store-not-text', key };

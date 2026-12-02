@@ -134,3 +134,20 @@ test('withTimeout resolves to the fallback rather than throwing, whatever the pr
   assert.equal(await withTimeout(new Promise(() => {}), 10, 'fallback'), 'fallback');
   assert.equal(await withTimeout(Promise.resolve('value'), 50, 'fallback'), 'value');
 });
+
+test('a carried key raw gained after the import sends the page to raw', async () => {
+  const { raw, store } = await importedPair();
+  raw.setItem('forge.mem', '{"note":"added later"}');
+  const verification = await verifyStore({ storage: raw, store, marker: readMarker(raw) });
+  assert.equal(verification.ok, false);
+  assert.equal(verification.reason, 'raw-has-new-key');
+  assert.equal(chooseReadSide({ switchOn: true, verification }).side, READ_SIDE.RAW);
+});
+
+test('a store that throws synchronously is reported as a throw, not as a timeout', async () => {
+  const { raw } = await importedPair();
+  const angry = { available: true, get: () => { throw new Error('boom'); } };
+  const verification = await verifyStore({ storage: raw, store: angry, marker: readMarker(raw) });
+  assert.equal(verification.ok, false);
+  assert.equal(verification.reason, 'store-threw');
+});
