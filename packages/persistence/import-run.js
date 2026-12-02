@@ -7,9 +7,15 @@
 import { checksumOf } from './import-v5.js';
 import { writeMarker, IMPORT_MARKER_KEY } from './read-source.js';
 
+const timed = (promise) => {
+  let timer;
+  const limit = new Promise((_, reject) => { timer = globalThis.setTimeout(() => reject(new Error('timeout')), 1000); });
+  return Promise.race([promise, limit]).finally(() => globalThis.clearTimeout(timer));
+};
+
 /**
  * @param {{ storage: any, store: any, plan: any, now?: number }} options
- * @returns {Promise<{ ok: boolean, reason: string, key?: string, written: number, keys: string[], marker?: string }>}
+ * @returns {Promise<{ ok: boolean, reason: string, key?: string, written: number, keys: string[], marker?: string, markerInStore?: boolean }>}
  */
 export async function runImport(options) {
   const { storage, store, plan } = options;
@@ -30,11 +36,6 @@ export async function runImport(options) {
     if (raw === null || raw === undefined) return { ok: false, reason: 'raw-missing', key, written, keys };
     const text = String(raw);
     if (checksumOf(text) !== plan.checksums[key]) return { ok: false, reason: 'source-changed', key, written, keys };
-    const timed = (promise) => {
-      let timer;
-      const limit = new Promise((_, reject) => { timer = globalThis.setTimeout(() => reject(new Error('timeout')), 1000); });
-      return Promise.race([promise, limit]).finally(() => globalThis.clearTimeout(timer));
-    };
     try { await timed(store.set(key, text)); } catch { return { ok: false, reason: 'store-write-failed', key, written, keys }; }
     let back;
     try { back = await timed(store.get(key)); } catch { return { ok: false, reason: 'store-read-failed', key, written, keys }; }
@@ -47,10 +48,18 @@ export async function runImport(options) {
   }
 
   // Last, and only now: the door the read side opens on.
+  let payload;
   try {
-    writeMarker(storage, { keys, checksums, at: now });
+    payload = writeMarker(storage, { keys, checksums, at: now });
   } catch {
     return { ok: false, reason: 'marker-not-written', written, keys };
   }
-  return { ok: true, reason: 'imported', written, keys, marker: IMPORT_MARKER_KEY };
+  // The marker also lives in the store: when the browser's own copy is lost, the marker goes with it, and a copy nobody can verify
+  // brings nothing back. Read back like the keys; a failure here leaves the import done and says the marker has no second home.
+  let markerInStore = false;
+  try {
+    await timed(store.set(IMPORT_MARKER_KEY, payload));
+    markerInStore = (await timed(store.get(IMPORT_MARKER_KEY))) === payload;
+  } catch { markerInStore = false; }
+  return { ok: true, reason: 'imported', written, keys, marker: IMPORT_MARKER_KEY, markerInStore };
 }

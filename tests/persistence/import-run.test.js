@@ -121,3 +121,12 @@ test('a store whose set succeeds and whose get never settles stops the run inste
   assert.equal(result.reason, 'store-read-failed');
   assert.equal(storage.getItem(IMPORT_MARKER_KEY), null);
 });
+
+test('the marker is also in the store, because a wipe takes the browser copy of it with the project', async () => {
+  const storage = source();
+  const store = memoryKeyStore();
+  const plan = planImport({ storage, now: 1000 });
+  const result = await runImport({ storage, store, plan, now: 2000 });
+  assert.equal(result.markerInStore, true);
+  assert.equal(await store.get(IMPORT_MARKER_KEY), storage.getItem(IMPORT_MARKER_KEY));
+});

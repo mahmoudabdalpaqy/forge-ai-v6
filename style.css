@@ -248,6 +248,20 @@ input.u,select.u,textarea.u{margin-left:0;background:var(--p2)}
 #flush-failed .hint,
 #import-blocked .hint { opacity: 0.85; font-size: 12px; }
 
+/* restored: a notice, not a failure, so blue rather than red or amber. Two lines, never run together: the second names the copy's time. */
+#restored {
+  display: flex; flex-direction: column; gap: 2px; margin: 8px 0; padding: 8px 10px;
+  border: 1px solid #2563eb; border-inline-start: 4px solid #2563eb; border-radius: 6px;
+  background: rgba(37, 99, 235, 0.14); color: inherit; font-size: 13px; line-height: 1.5;
+}
+#restored[hidden] { display: none; }
+#restored .hint { opacity: 0.85; font-size: 12px; }
+
+/* The saved-copy line in Settings: a status, with no control in it. */
+#copy-status { margin: 10px 0; padding: 10px; border: 1px solid #2a3040; border-radius: 10px; }
+#copy-status .copy-status-title { font-weight: 600; margin-bottom: 4px; }
+#copy-status .copy-status-line { font-size: 13px; line-height: 1.5; opacity: 0.9; }
+
 /* The import preview: a control in the Files tab and the panel it opens. Deliberately not shaped like the export button, because it
    does not give a copy - it reports what a transfer would do. */
 #import-entry { margin: 8px 0; padding: 8px 10px; font-size: 13px; border: 1px solid #2f4a78; border-radius: 6px; background: #13213d; color: inherit; }

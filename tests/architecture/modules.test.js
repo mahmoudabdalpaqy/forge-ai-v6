@@ -205,7 +205,7 @@ test('Forge.ui settings panels render in deterministic order without duplication
 
     assert.deepEqual(
       Array.from(res.panels, p => p.id),
-      ['checkpoints', 'step-queue', 'spec-queue-import', 'project-memory', 'providers-status']
+      ['checkpoints', 'step-queue', 'spec-queue-import', 'project-memory', 'providers-status', 'saved-copy']
     );
     assert.equal(res.cpBoxes, 1);
     assert.equal(res.qBoxes, 1);

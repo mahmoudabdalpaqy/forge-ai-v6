@@ -39,8 +39,14 @@ export function mountPlanningPanel({ window: win, document: doc, Forge }) {
       return files && typeof files === 'object' ? files : {};
     } catch { return {}; }
   };
+  // Plan state is a project key: its writes go through the one writer so the saved copy catches up, and a write that does not land
+  // throws, as the raw setItem would, because the controller words its own "not saved" line from that.
+  const writer = Forge && Forge.storage && typeof Forge.storage.writeText === 'function' ? Forge.storage : null;
+  const routed = writer && storage
+    ? { getItem: (/** @type {string} */ k) => storage.getItem(k), setItem: (/** @type {string} */ k, /** @type {string} */ v) => { if (writer.writeText(k, v) !== true) throw new Error('the write did not land'); } }
+    : storage;
   const controller = createPlanningController({
-    storage,
+    storage: routed,
     hash: sha256,
     hashOf: (/** @type {string} */ p) => {
       const files = filesOf();

@@ -24,9 +24,11 @@ const clearT = /** @type {any} */ (G['clearTimeout']).bind(G);
 
 export { openImportGate, webStore } from './import-gate.js';
 export { mountImportEntry } from './import-ui.js';
-export { mountReadSide } from './read-side-ui.js';
+export { renderCopyStatus, copyTime } from './copy-status-ui.js';
 export { materialise } from './materialise.js';
-export { chooseReadSide, verifyStore, readMarker, writeMarker, readSwitch, setSwitch, READ_SIDE, READ_SIDE_KEY, IMPORT_MARKER_KEY } from './read-source.js';
+export { planImport } from './import-v5.js';
+export { runImport } from './import-run.js';
+export { chooseReadSide, verifyStore, readMarker, parseMarker, writeMarker, readSwitch, setSwitch, READ_SIDE, READ_SIDE_KEY, IMPORT_MARKER_KEY } from './read-source.js';
 export { openKeyStore, memoryKeyStore, KeyStoreError } from './key-store.js';
 
 const IDB_NAME = 'forge-p8';

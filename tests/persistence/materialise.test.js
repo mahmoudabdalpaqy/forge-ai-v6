@@ -30,6 +30,7 @@ async function pair(entries = project, at = 1234) {
 
 test('a verified store is written back into the copy every reader uses, and says when the copy was taken', async () => {
   const { raw, store } = await pair();
+  for (const k of Object.keys(project)) raw.removeItem(k);
   const result = await materialise({ storage: raw, store, marker: readMarker(raw) });
   assert.equal(result.materialised, true);
   assert.equal(result.reason, 'restored');
@@ -68,4 +69,47 @@ test('the write goes through staging and leaves nothing behind', async () => {
   await materialise({ storage: raw, store, marker: readMarker(raw) });
   assert.equal([...raw.map.keys()].filter((k) => k.startsWith(STAGING_PREFIX)).length, 0, 'no staging left behind');
   assert.equal(raw.getItem(COMMIT_KEY), null, 'no commit record left behind');
+});
+
+test('a wipe takes the marker with the project: the marker the store holds restores both, and the marker goes back beside them', async () => {
+  const { raw, store } = await pair();
+  await store.set('forge.import.done', raw.getItem('forge.import.done'));
+  const { parseMarker } = await import('../../packages/persistence/read-source.js');
+  const wiped = rawOf({});
+  const marker = parseMarker(await store.get('forge.import.done'));
+  assert.ok(marker, 'the store holds a marker the same rule accepts');
+  const result = await materialise({ storage: wiped, store, marker });
+  assert.equal(result.materialised, true);
+  assert.equal(wiped.getItem('forge.files'), project['forge.files']);
+  assert.ok(readMarker(wiped), 'the marker is back beside the project, so the next open verifies as usual');
+  assert.equal(result.at, 1234);
+});
+
+test('a wipe with a corrupted store restores nothing and writes nothing', async () => {
+  const { raw, store } = await pair();
+  const { parseMarker } = await import('../../packages/persistence/read-source.js');
+  const marker = parseMarker(raw.getItem('forge.import.done'));
+  await store.set('forge.files', '{"src/a.js":"tampered"}');
+  const wiped = rawOf({});
+  const result = await materialise({ storage: wiped, store, marker });
+  assert.equal(result.materialised, false);
+  assert.equal(wiped.map.size, 0);
+});
+
+test('a partly missing project is not restored and does not claim to be: raw-partial, nothing written', async () => {
+  const { raw, store } = await pair();
+  raw.removeItem('forge.files');
+  const result = await materialise({ storage: raw, store, marker: readMarker(raw) });
+  assert.equal(result.materialised, false);
+  assert.equal(result.reason, 'raw-partial');
+  assert.equal(raw.getItem('forge.files'), null);
+});
+
+test('a project that is there and matches is the normal open: nothing is written and nothing is announced', async () => {
+  const { raw, store } = await pair();
+  const before = new Map(raw.map);
+  const result = await materialise({ storage: raw, store, marker: readMarker(raw) });
+  assert.equal(result.materialised, false);
+  assert.equal(result.reason, 'in-sync');
+  assert.deepEqual([...raw.map], [...before]);
 });

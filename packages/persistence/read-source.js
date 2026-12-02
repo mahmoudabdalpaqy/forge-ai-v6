@@ -55,6 +55,14 @@ export function setSwitch(storage, on) {
 export function readMarker(storage) {
   let raw;
   try { raw = storage && typeof storage.getItem === 'function' ? storage.getItem(IMPORT_MARKER_KEY) : null; } catch { return null; }
+  return parseMarker(raw);
+}
+
+/**
+ * The marker's own validation, on text: the localStorage copy and the copy the store holds are read by the same rule.
+ * @param {any} raw
+ */
+export function parseMarker(raw) {
   if (typeof raw !== 'string' || raw === '') return null;
   let parsed;
   try { parsed = JSON.parse(raw); } catch { return null; }
@@ -103,14 +111,19 @@ export async function verifyStore(options) {
   // All or nothing on the raw side. Every marker key present is the ordinary case and is verified three-way. Every one missing is the
   // case the store exists for - the project was wiped - and is verified two-way against the marker, because there is no raw value to
   // disagree with. Some present and some missing is a half-wiped state nobody should guess about, so it reads raw.
+  // "Gone" is judged on the keys a person's work lives in, not on every carried key: the app writes its own defaults for a few of
+  // them the moment it opens, so a wiped project is never literally empty by the time anyone looks. The project is gone when none of
+  // the anchors the marker names is in raw; any anchor still there means raw holds work, and the half-wiped rule applies.
+  const ANCHORS = ['forge.files', 'forge.cfg'].filter((k) => marker.keys.includes(k));
   let present = 0;
+  let anchorsPresent = 0;
   for (const key of marker.keys) {
     let rawValue;
     try { rawValue = storage.getItem(key); } catch { return { ok: false, reason: 'raw-unreadable', key }; }
-    if (rawValue !== null && rawValue !== undefined) present += 1;
+    if (rawValue !== null && rawValue !== undefined) { present += 1; if (ANCHORS.includes(key)) anchorsPresent += 1; }
   }
-  if (present > 0 && present < marker.keys.length) return { ok: false, reason: 'raw-partial' };
-  const restoring = present === 0;
+  const restoring = ANCHORS.length > 0 ? anchorsPresent === 0 : present === 0;
+  if (!restoring && present < marker.keys.length) return { ok: false, reason: 'raw-partial' };
 
   for (const key of marker.keys) {
     let rawValue;

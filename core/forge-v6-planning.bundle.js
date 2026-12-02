@@ -1559,8 +1559,12 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
         return {};
       }
     };
+    const writer = Forge && Forge.storage && typeof Forge.storage.writeText === "function" ? Forge.storage : null;
+    const routed = writer && storage ? { getItem: (k) => storage.getItem(k), setItem: (k, v) => {
+      if (writer.writeText(k, v) !== true) throw new Error("the write did not land");
+    } } : storage;
     const controller = createPlanningController({
-      storage,
+      storage: routed,
       hash: sha256,
       hashOf: (p) => {
         const files = filesOf();

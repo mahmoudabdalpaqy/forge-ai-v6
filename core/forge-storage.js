@@ -146,7 +146,8 @@
   // single place where an unchanged value is skipped instead of paying for a multi-MB synchronous write.
   function writeRaw(key, str) {
     try {
-      if (_lastW[key] === str) return true;
+      // Skipped only when raw really holds it: another tab or an outside edit may have changed the key since this page wrote it.
+      if (_lastW[key] === str && root.localStorage.getItem(key) === str) return true;
       root.localStorage.setItem(key, str);
       _lastW[key] = str;
     } catch (err) {
@@ -204,14 +205,26 @@
     if (parsed.keys.indexOf(key) < 0) return;
     parsed.checksums[key] = checksumOf(str);
     parsed.at = Date.now();
-    try { root.localStorage.setItem(MARKER, JSON.stringify(parsed)); } catch (e) { Forge.errors.record(e, 'MARKER_WRITE_ERROR', { key }); }
+    const text = JSON.stringify(parsed);
+    try { root.localStorage.setItem(MARKER, text); } catch (e) { Forge.errors.record(e, 'MARKER_WRITE_ERROR', { key }); return; }
+    // The marker's second home, so a lost browser copy can still be verified. Off the critical path like the key itself.
+    try {
+      const store = root.ForgeKeyStore;
+      if (store && store.available === true) within(store.set(MARKER, text), MIRROR_TIMEOUT_MS, false);
+    } catch (e) { Forge.errors.record(e, 'MARKER_MIRROR_ERROR', { key }); }
   }
+
+  // Keys written before the store opened. The app writes some of its own state the moment it starts, before the store has answered;
+  // without this those writes are never caught up and the copy stays behind until the next save of each key. Only the names are
+  // kept: what is mirrored later is what raw holds then, never a value from the past.
+  const pendingMirror = new Set();
 
   function mirrorToStore(key, str) {
     try {
       if (!isMirrored(key)) return;
       const store = root.ForgeKeyStore;
-      if (!store || store.available !== true) return;
+      if (!store) { pendingMirror.add(key); return; }
+      if (store.available !== true) return;
       const written = within(store.set(key, str), MIRROR_TIMEOUT_MS, false);
       written.then(function (ok) {
         if (ok === false) return;
@@ -226,6 +239,20 @@
   }
 
   const storage = {
+    // The store has opened and the page has decided it is not restoring: bring the copy up to what raw holds now.
+    flushPendingMirror() {
+      const keys = Array.from(pendingMirror);
+      pendingMirror.clear();
+      for (let i = 0; i < keys.length; i += 1) {
+        let now = null;
+        try { now = root.localStorage.getItem(keys[i]); } catch (e) { now = null; }
+        if (typeof now === 'string') mirrorToStore(keys[i], now);
+      }
+      return keys.length;
+    },
+    // The store has just put the project back over what the app wrote on its own: those early writes are not work, and mirroring
+    // them would overwrite the copy that was just restored from.
+    dropPendingMirror() { pendingMirror.clear(); },
     readJson(key, fallback) {
       try {
         const raw = root.localStorage.getItem(key);

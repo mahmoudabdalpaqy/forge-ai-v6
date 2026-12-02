@@ -178,3 +178,20 @@ test('a family key raw gained after the import sends the page to raw, because a 
   assert.equal(verification.reason, 'raw-has-family-key');
   assert.equal(chooseReadSide({ switchOn: true, verification }).side, READ_SIDE.RAW);
 });
+
+test('a wiped project the app has already written defaults over is still a wipe: the work is gone, and the defaults are not work', async () => {
+  const { raw, store } = await importedPair();
+  raw.map.delete('forge.files');
+  raw.map.delete('forge.cfg');
+  const verification = await verifyStore({ storage: raw, store, marker: readMarker(raw) });
+  assert.equal(verification.ok, true);
+  assert.equal(verification.reason, 'restore');
+});
+
+test('one anchor still in raw is work in raw: a half-wiped project is not restored over it', async () => {
+  const { raw, store } = await importedPair();
+  raw.map.delete('forge.cfg');
+  const verification = await verifyStore({ storage: raw, store, marker: readMarker(raw) });
+  assert.equal(verification.ok, false);
+  assert.equal(verification.reason, 'raw-partial');
+});

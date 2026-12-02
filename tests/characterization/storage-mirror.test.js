@@ -101,3 +101,46 @@ test('a family key is mirrored, because the family is part of the project', asyn
   await settle();
   assert.equal(store.map.get('forge.brain.mem.one'), 'a note');
 });
+
+test('a refreshed marker is kept in the store too, so a wipe that takes the browser copy still leaves one to verify against', async () => {
+  const store = memoryStore();
+  const { ctx, data } = load(store);
+  data.set('forge.import.done', markerFor(['forge.cfg']));
+  ctx.Forge.storage.writeJson('forge.cfg', { theme: 'dark' });
+  await settle();
+  assert.equal(store.map.get('forge.import.done'), data.get('forge.import.done'), 'the store holds the same marker raw holds');
+});
+
+test('a write made before the store opened is caught up once it has, from what raw holds then', async () => {
+  const { ctx, data } = load(null);
+  data.set('forge.import.done', markerFor(['forge.cfg']));
+  ctx.Forge.storage.writeJson('forge.cfg', { theme: 'early' });
+  ctx.Forge.storage.writeJson('forge.cfg', { theme: 'later' });
+  const store = memoryStore();
+  ctx.ForgeKeyStore = store;
+  assert.equal(ctx.Forge.storage.flushPendingMirror(), 1);
+  await settle();
+  assert.equal(store.map.get('forge.cfg'), '{"theme":"later"}', 'the copy holds what raw holds now');
+  assert.notEqual(JSON.parse(data.get('forge.import.done')).checksums['forge.cfg'], 'stale');
+});
+
+test('early writes are dropped, not mirrored, when the project was just restored over them', async () => {
+  const { ctx, data } = load(null);
+  data.set('forge.import.done', markerFor(['forge.cfg']));
+  ctx.Forge.storage.writeJson('forge.cfg', { theme: 'default' });
+  const store = memoryStore();
+  store.map.set('forge.cfg', '{"theme":"saved"}');
+  ctx.ForgeKeyStore = store;
+  ctx.Forge.storage.dropPendingMirror();
+  assert.equal(ctx.Forge.storage.flushPendingMirror(), 0);
+  await settle();
+  assert.equal(store.map.get('forge.cfg'), '{"theme":"saved"}', 'the restored copy is not overwritten by the app\'s own defaults');
+});
+
+test('a write is not skipped as unchanged when something else has changed the key since: raw is what decides', () => {
+  const { ctx, data } = load(null);
+  ctx.Forge.storage.writeJson('forge.cfg', { theme: 'dark' });
+  data.set('forge.cfg', '{"theme":"edited elsewhere"}');
+  ctx.Forge.storage.writeJson('forge.cfg', { theme: 'dark' });
+  assert.equal(data.get('forge.cfg'), '{"theme":"dark"}');
+});

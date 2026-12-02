@@ -27,7 +27,11 @@
   function writeChecksums(map) {
     var ls = store();
     if (!ls) return false;
-    try { ls.setItem(CHECKSUM_KEY, JSON.stringify(map)); return true; } catch (e) { return false; }
+    // Through the one writer every project key goes through, so the saved copy catches up with it. Same bytes as before.
+    try {
+      if (Forge.storage && typeof Forge.storage.writeJson === 'function') return Forge.storage.writeJson(CHECKSUM_KEY, map) === true;
+      ls.setItem(CHECKSUM_KEY, JSON.stringify(map)); return true;
+    } catch (e) { return false; }
   }
 
   // The hash the port pins a definition to: the sha256 the app already ships (packages/planning-ui/sha256.js, re-exported by

@@ -28,17 +28,21 @@ var ForgeV6Persistence = (() => {
     READ_SIDE_KEY: () => READ_SIDE_KEY,
     chooseReadSide: () => chooseReadSide,
     chunkKey: () => chunkKey,
+    copyTime: () => copyTime,
     materialise: () => materialise,
     memoryKeyStore: () => memoryKeyStore,
     mountImportEntry: () => mountImportEntry,
-    mountReadSide: () => mountReadSide,
     openDatabase: () => openDatabase,
     openImportGate: () => openImportGate,
     openKeyStore: () => openKeyStore,
+    parseMarker: () => parseMarker,
+    planImport: () => planImport,
     probeStorage: () => probeStorage,
     readImage: () => readImage,
     readMarker: () => readMarker,
     readSwitch: () => readSwitch,
+    renderCopyStatus: () => renderCopyStatus,
+    runImport: () => runImport,
     setSwitch: () => setSwitch,
     splitChunks: () => splitChunks,
     verifyStore: () => verifyStore,
@@ -856,6 +860,36 @@ var ForgeV6Persistence = (() => {
     }, currentPlan: () => plan };
   }
 
+  // packages/persistence/copy-status-ui.js
+  function copyTime(at, lang) {
+    if (!at) return "";
+    const d = new Date(at);
+    if (Number.isNaN(d.getTime())) return "";
+    try {
+      return d.toLocaleString(lang === "ar" ? "ar-EG" : "en-GB", { dateStyle: "short", timeStyle: "short" });
+    } catch {
+      return d.toISOString().slice(0, 16).replace("T", " ");
+    }
+  }
+  function renderCopyStatus(options) {
+    const { doc, box, t, lang, status } = options;
+    if (!doc || !box || !status) return null;
+    const node = doc.createElement("div");
+    node.id = "copy-status";
+    node.className = "copy-status";
+    const title = doc.createElement("div");
+    title.className = "copy-status-title";
+    title.textContent = t("shell.copy.title");
+    const line = doc.createElement("div");
+    line.id = "copy-status-line";
+    line.className = "copy-status-line";
+    line.textContent = status.verified ? t("shell.copy.ok", { time: copyTime(status.at, lang) }) : t("shell.copy.bad");
+    node.appendChild(title);
+    node.appendChild(line);
+    box.appendChild(node);
+    return node;
+  }
+
   // packages/persistence/read-source.js
   var READ_SIDE = Object.freeze({ RAW: "localStorage", STORE: "store" });
   var READS_ROUTED = false;
@@ -891,6 +925,9 @@ var ForgeV6Persistence = (() => {
     } catch {
       return null;
     }
+    return parseMarker(raw);
+  }
+  function parseMarker(raw) {
     if (typeof raw !== "string" || raw === "") return null;
     let parsed;
     try {
@@ -940,7 +977,9 @@ var ForgeV6Persistence = (() => {
         if (!marker.keys.includes(key)) return { ok: false, reason: "raw-has-family-key", key };
       }
     }
+    const ANCHORS = ["forge.files", "forge.cfg"].filter((k) => marker.keys.includes(k));
     let present = 0;
+    let anchorsPresent = 0;
     for (const key of marker.keys) {
       let rawValue;
       try {
@@ -948,10 +987,13 @@ var ForgeV6Persistence = (() => {
       } catch {
         return { ok: false, reason: "raw-unreadable", key };
       }
-      if (rawValue !== null && rawValue !== void 0) present += 1;
+      if (rawValue !== null && rawValue !== void 0) {
+        present += 1;
+        if (ANCHORS.includes(key)) anchorsPresent += 1;
+      }
     }
-    if (present > 0 && present < marker.keys.length) return { ok: false, reason: "raw-partial" };
-    const restoring = present === 0;
+    const restoring = ANCHORS.length > 0 ? anchorsPresent === 0 : present === 0;
+    if (!restoring && present < marker.keys.length) return { ok: false, reason: "raw-partial" };
     for (const key of marker.keys) {
       let rawValue;
       try {
@@ -989,56 +1031,6 @@ var ForgeV6Persistence = (() => {
     return payload;
   }
 
-  // packages/persistence/read-side-ui.js
-  function mountReadSide(options) {
-    const { doc, storage, t, side } = options;
-    if (!doc || typeof doc.createElement !== "function") throw new Error("read-side-ui: a document is required");
-    const host = doc.getElementById("setbox");
-    if (!host) throw new Error("read-side-ui: the Settings tab is not in the page");
-    const old = doc.getElementById("read-side");
-    if (old && old.parentNode) old.parentNode.removeChild(old);
-    const box = doc.createElement("div");
-    box.id = "read-side";
-    box.className = "read-side";
-    const title = doc.createElement("div");
-    title.className = "read-side-title";
-    title.textContent = t("shell.readSide.title");
-    const label = doc.createElement("label");
-    label.className = "read-side-toggle";
-    const input = doc.createElement("input");
-    input.type = "checkbox";
-    input.id = "read-side-switch";
-    input.checked = readSwitch(storage);
-    const span = doc.createElement("span");
-    span.textContent = t("shell.readSide.toggle");
-    label.appendChild(input);
-    label.appendChild(span);
-    const line = doc.createElement("div");
-    line.id = "read-side-line";
-    line.className = "read-side-line";
-    const describe = () => {
-      if (side.side === READ_SIDE.STORE) return t("shell.readSide.new");
-      if (side.demoted) return t("shell.readSide.fallback");
-      return t("shell.readSide.old");
-    };
-    line.textContent = describe();
-    input.addEventListener("change", () => {
-      if (!setSwitch(storage, !!input.checked)) {
-        input.checked = readSwitch(storage);
-        line.textContent = t("shell.readSide.notStored");
-        return;
-      }
-      line.textContent = t("shell.readSide.nextOpen");
-    });
-    box.appendChild(title);
-    box.appendChild(label);
-    box.appendChild(line);
-    host.appendChild(box);
-    return { box, input, line, refresh: () => {
-      line.textContent = describe();
-    } };
-  }
-
   // packages/persistence/materialise.js
   async function materialise(options) {
     const { storage, store, marker } = options;
@@ -1047,6 +1039,7 @@ var ForgeV6Persistence = (() => {
     if (!marker) return { materialised: false, reason: "no-marker", keys: [], at: null };
     const verification = await verifyStore({ storage, store, marker });
     if (!verification.ok) return { materialised: false, reason: verification.reason || "not-verified", keys: [], at: null };
+    if (verification.reason !== "restore") return { materialised: false, reason: "in-sync", keys: [], at: null };
     const carried = [];
     const checksums = {};
     for (const key of marker.keys) {
@@ -1071,7 +1064,76 @@ var ForgeV6Persistence = (() => {
     if (!result || result.applied !== true) {
       return { materialised: false, reason: result && result.reason || "apply-failed", keys: [], at: null };
     }
+    if (!readMarker(storage)) {
+      try {
+        writeMarker(storage, { keys: marker.keys, checksums: marker.checksums, at: typeof marker.at === "number" ? marker.at : void 0 });
+      } catch {
+      }
+    }
     return { materialised: true, reason: "restored", keys: carried.map((c) => c.key), at: typeof marker.at === "number" ? marker.at : null };
+  }
+
+  // packages/persistence/import-run.js
+  var timed = (promise) => {
+    let timer;
+    const limit = new Promise((_, reject) => {
+      timer = globalThis.setTimeout(() => reject(new Error("timeout")), 1e3);
+    });
+    return Promise.race([promise, limit]).finally(() => globalThis.clearTimeout(timer));
+  };
+  async function runImport(options) {
+    const { storage, store, plan } = options;
+    const now = typeof options.now === "number" ? options.now : Date.now();
+    if (!storage || typeof storage.getItem !== "function") return { ok: false, reason: "no-raw", written: 0, keys: [] };
+    if (!store || store.available !== true) return { ok: false, reason: "store-unavailable", written: 0, keys: [] };
+    if (!plan || !Array.isArray(plan.carried) || plan.carried.length === 0) return { ok: false, reason: "empty-plan", written: 0, keys: [] };
+    if (Array.isArray(plan.refused) && plan.refused.length > 0) return { ok: false, reason: "refused-keys", written: 0, keys: [] };
+    const keys = [];
+    const checksums = {};
+    let written = 0;
+    for (const item of plan.carried) {
+      const key = item.key;
+      let raw;
+      try {
+        raw = storage.getItem(key);
+      } catch {
+        return { ok: false, reason: "raw-unreadable", key, written, keys };
+      }
+      if (raw === null || raw === void 0) return { ok: false, reason: "raw-missing", key, written, keys };
+      const text = String(raw);
+      if (checksumOf(text) !== plan.checksums[key]) return { ok: false, reason: "source-changed", key, written, keys };
+      try {
+        await timed(store.set(key, text));
+      } catch {
+        return { ok: false, reason: "store-write-failed", key, written, keys };
+      }
+      let back;
+      try {
+        back = await timed(store.get(key));
+      } catch {
+        return { ok: false, reason: "store-read-failed", key, written, keys };
+      }
+      if (back === null || back === void 0) return { ok: false, reason: "store-empty", key, written, keys };
+      if (typeof back !== "string") return { ok: false, reason: "store-not-text", key, written, keys };
+      if (checksumOf(back) !== plan.checksums[key]) return { ok: false, reason: "store-mismatch", key, written, keys };
+      keys.push(key);
+      checksums[key] = plan.checksums[key];
+      written += 1;
+    }
+    let payload;
+    try {
+      payload = writeMarker(storage, { keys, checksums, at: now });
+    } catch {
+      return { ok: false, reason: "marker-not-written", written, keys };
+    }
+    let markerInStore = false;
+    try {
+      await timed(store.set(IMPORT_MARKER_KEY, payload));
+      markerInStore = await timed(store.get(IMPORT_MARKER_KEY)) === payload;
+    } catch {
+      markerInStore = false;
+    }
+    return { ok: true, reason: "imported", written, keys, marker: IMPORT_MARKER_KEY, markerInStore };
   }
 
   // packages/persistence/key-store.js

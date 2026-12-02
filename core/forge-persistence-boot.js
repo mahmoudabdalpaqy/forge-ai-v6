@@ -65,29 +65,37 @@
     } catch (e) { return null; }
   }
 
-  // The read side: one decision for the page, made from the marker and the store's own answer, and a line in Settings that says which
-  // side came out. Nothing here changes what the app reads yet; the decision is what the run will switch on.
-  function decideReadSide(P, storeAvailable, store) {
+  // The saved copy's status for Settings: re-verified after any restore, so the line says what is true now. No marker, no line.
+  function copyStatus(P, store) {
     try {
-      var switchOn = P && typeof P.readSwitch === 'function' ? P.readSwitch(g.localStorage) : false;
       var marker = P && typeof P.readMarker === 'function' ? P.readMarker(g.localStorage) : null;
-      var verify = P && typeof P.verifyStore === 'function'
-        ? P.verifyStore({ storage: g.localStorage, store: store || null, marker: marker })
-        : Promise.resolve({ ok: false, reason: 'no-verifier' });
-      return verify.then(function (verification) {
-        var decided = P && typeof P.chooseReadSide === 'function'
-          ? P.chooseReadSide({ switchOn: switchOn, verification: verification, demoted: /** @type {any} */ (g).ForgeReadSideDemoted || null })
-          : { side: 'localStorage', reason: 'no-decision' };
-        /** @type {any} */ (g).ForgeReadSide = decided;
-        var UI = /** @type {any} */ (g).ForgeReadSideUI;
-        if (UI && typeof UI.refresh === 'function') UI.refresh();
-        return decided;
-      }).catch(function () { return { side: 'localStorage', reason: 'decide-failed' }; });
-    } catch (e) {
-      var fallback = { side: 'localStorage', reason: 'decide-failed' };
-      /** @type {any} */ (g).ForgeReadSide = fallback;
-      return Promise.resolve(fallback);
-    }
+      if (!marker || typeof P.verifyStore !== 'function') { /** @type {any} */ (g).ForgeCopyStatus = null; return Promise.resolve(null); }
+      return P.verifyStore({ storage: g.localStorage, store: store || null, marker: marker }).then(function (v) {
+        /** @type {any} */ (g).ForgeCopyStatus = { verified: !!(v && v.ok), at: marker.at || null };
+      }).catch(function () { /** @type {any} */ (g).ForgeCopyStatus = { verified: false, at: null }; });
+    } catch (e) { return Promise.resolve(null); }
+  }
+
+  // Settings is redrawn from scratch each time it opens, so the line is a registered panel and not a node added once.
+  function registerCopyPanel(P) {
+    try {
+      var F = /** @type {any} */ (g).Forge;
+      if (!F || !F.ui || typeof F.ui.registerSettingsPanel !== 'function' || !P || typeof P.renderCopyStatus !== 'function') return;
+      F.ui.registerSettingsPanel('saved-copy', 50, function (box) {
+        var R = /** @type {any} */ (g).ForgeToolRuntime;
+        var lang = R && typeof R.shellLang === 'function' ? R.shellLang(g.localStorage) : 'ar';
+        var t = R && typeof R.shellT === 'function' ? function (k, p) { return R.shellT(lang, k, p); } : function (k) { return k; };
+        // Verified when Settings opens, not once at boot: a save a moment before the page settled has not reached the copy yet, and a
+        // line fixed at boot would say the copy cannot be verified when it only had not caught up.
+        if (!g.document || typeof g.document.getElementById !== 'function') return;
+        copyStatus(P, /** @type {any} */ (g).ForgeKeyStore || null).then(function () {
+          var old = g.document.getElementById('copy-status');
+          if (old && old.parentNode) old.parentNode.removeChild(old);
+          var host = g.document.getElementById('setbox') || box;
+          P.renderCopyStatus({ doc: g.document, box: host, t: t, lang: lang, status: /** @type {any} */ (g).ForgeCopyStatus || null });
+        });
+      });
+    } catch (e) { /* Settings without the line still has a working project */ }
   }
 
   // Bringing the project back from the durable copy, and saying so. A restore that happens without a word is how a person stops
@@ -96,14 +104,25 @@
     try {
       if (!P || typeof P.materialise !== 'function') return Promise.resolve(null);
       var marker = typeof P.readMarker === 'function' ? P.readMarker(g.localStorage) : null;
-      if (!marker) return Promise.resolve(null);
-      return P.materialise({ storage: g.localStorage, store: store, marker: marker }).then(function (result) {
+      // No marker in the browser's copy is exactly what a wipe leaves: the store's own copy of it is read, and verified like any other.
+      var found = marker ? Promise.resolve(marker) : Promise.resolve(store && store.available === true ? store.get(P.IMPORT_MARKER_KEY) : null).then(function (text) { return typeof P.parseMarker === 'function' ? P.parseMarker(text) : null; });
+      return found.then(function (m) { return m ? P.materialise({ storage: g.localStorage, store: store, marker: m }) : null; }).then(function (result) {
         if (!result || result.materialised !== true) return result;
-        showRestored(result.at);
+        // The app read its project before the copy came back, so what is on the screen is the empty one. The page opens again once,
+        // on the restored project, and says so there: the note carries the copy's time across that open.
+        var prev = readNote();
+        var recent = prev && typeof prev.ts === 'number' && Date.now() - prev.ts < 10000;
+        writeNote({ at: result.at, ts: Date.now() });
+        if (recent) { showRestored(result.at); return result; }
+        try { g.location.reload(); } catch (e) { showRestored(result.at); }
         return result;
       }).catch(function () { return null; });
     } catch (e) { return Promise.resolve(null); }
   }
+
+  var NOTE_KEY = 'forge.restore.note';
+  function readNote() { try { var r = g.sessionStorage.getItem(NOTE_KEY); return r ? JSON.parse(r) : null; } catch (e) { return null; } }
+  function writeNote(n) { try { g.sessionStorage.setItem(NOTE_KEY, JSON.stringify(n)); } catch (e) { /* the restore still happened; the line may not show */ } }
 
   function showRestored(at) {
     try {
@@ -127,18 +146,25 @@
     if (!P || typeof P.openDatabase !== 'function') return;
     var gate = importGate(P);
     mountImport(P, gate);
-    // The Settings block is NOT mounted yet: with nothing able to change where the project is read from, a switch that says the
-    // project is read from the old copy reads as broken. It ships with the materialise, when turning it on does something.
+    // Settings gets a status line and no switch: the project is read from one place and the saved copy sits behind it.
+    registerCopyPanel(P);
+    var note = readNote();
+    if (note) showRestored(note.at);
     try {
       if (typeof P.openKeyStore === 'function') {
         P.openKeyStore({ indexedDB: /** @type {any} */ (g).indexedDB }).then(function (store) {
           /** @type {any} */ (g).ForgeKeyStore = store;
-          return decideReadSide(P, !!(store && store.available === true), store).then(function () {
-            return materialiseProject(P, store);
+          return materialiseProject(P, store).then(function (result) {
+            // Writes the app made before the store opened: caught up when nothing was restored, dropped when the project was.
+            try {
+              var S = /** @type {any} */ (g).Forge && /** @type {any} */ (g).Forge.storage;
+              if (S) { if (result && result.materialised === true) S.dropPendingMirror(); else S.flushPendingMirror(); }
+            } catch (e) { /* the next save of each key catches it up */ }
+            return copyStatus(P, store);
           });
-        }).catch(function () { decideReadSide(P, false, null); });
+        }).catch(function () { copyStatus(P, null); });
       } else {
-        decideReadSide(P, false, null);
+        copyStatus(P, null);
       }
     } catch (e) { /* no store is a normal answer, not a reason to fail the open */ }
     var opening;
