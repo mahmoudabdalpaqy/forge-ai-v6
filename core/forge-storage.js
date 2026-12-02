@@ -228,7 +228,10 @@
     const fromStore = !parsed;
     const have = parsed ? Promise.resolve(parsed) : (storeUp ? within(store.get(MARKER), MIRROR_TIMEOUT_MS, null).then(parseMarkerText) : Promise.resolve(null));
     return have.then(function (p) {
-      if (!p || p.keys.indexOf(key) < 0) return;
+      if (!p) return;
+      // A key the carried set names exactly but the marker never listed (the project gained it after the import) joins the marker on its
+      // next successful save, so the copy can catch up with it. Only by exact name: never a family member, never a key that is merely in raw.
+      if (p.keys.indexOf(key) < 0) { if (MIRRORED.indexOf(key) < 0) return; p.keys.push(key); }
       const now = Date.now();
       const legacy = typeof p.at === 'number' ? p.at : 0;
       const times = p.times && typeof p.times === 'object' ? p.times : {};

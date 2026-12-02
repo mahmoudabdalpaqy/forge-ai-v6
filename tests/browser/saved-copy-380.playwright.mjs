@@ -129,7 +129,7 @@ try {
         if (!process.env.FORGE_NO_SHOTS) { await page.evaluate(() => { const n = document.getElementById('copy-status'); if (n) { n.scrollIntoView({ block: 'center' }); } }); await page.waitForTimeout(150); await page.screenshot({ path: path.join(OUT, `copy-status-verified-${lang}-380.png`) }); }
         if (s.controls !== 0) fail(`${tag}: the Settings block carries ${s.controls} controls; it must carry none`);
         if (s.scrollX > 0) fail(`${tag}: the page scrolls sideways by ${s.scrollX}px`);
-        // An ordinary edit keeps the copy current instead of ageing it.
+        // An ordinary edit keeps the copy current instead of ageing it: the key's own time moves, and the marker's time stays the files' time.
         const edit = await page.evaluate(async () => {
           const m0 = JSON.parse(localStorage.getItem('forge.import.done'));
           await new Promise((r) => setTimeout(r, 30));
@@ -138,7 +138,7 @@ try {
           const m1 = JSON.parse(localStorage.getItem('forge.import.done'));
           const inStore = await window.ForgeKeyStore.get('forge.cfg');
           const markerInStore = JSON.parse(await window.ForgeKeyStore.get('forge.import.done'));
-          return { moved: m1.checksums['forge.cfg'] !== m0.checksums['forge.cfg'], at: m1.at > m0.at, store: inStore, storeMarkerMatches: markerInStore.checksums['forge.cfg'] === m1.checksums['forge.cfg'] };
+          return { moved: m1.checksums['forge.cfg'] !== m0.checksums['forge.cfg'], at: (m1.times && m1.times['forge.cfg'] > ((m0.times && m0.times['forge.cfg']) || 0)) && m1.at === m0.at, store: inStore, storeMarkerMatches: markerInStore.checksums['forge.cfg'] === m1.checksums['forge.cfg'] };
         });
         if (edit.store !== '{"theme":"light"}') fail(`${tag}: the edit did not reach the store (${edit.store})`);
         if (!edit.moved || !edit.at) fail(`${tag}: the edit left the marker ageing`);

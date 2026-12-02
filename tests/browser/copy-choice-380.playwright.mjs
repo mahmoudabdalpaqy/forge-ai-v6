@@ -135,7 +135,9 @@ try {
       const line = await sourceLine(page);
       if (c.kind === 'app') {
         const st = await page.evaluate(() => { const n = document.getElementById('copy-status-line'); return n ? n.textContent.trim() : null; });
-        if (!/older than your latest work|أقدم من عملك الأخير/.test(String(st))) fail(`${tag}: the saved copy is intact and merely older, and Settings says: ${JSON.stringify(st)}`);
+        // The restore brings the app's work keys to the copy and the marker names the carried keys the project holds, so the copy has caught up and
+        // verifies; the line is the verified one. A leftover 'older' line here would mean a carried key was never added to the marker.
+        if (!/A verified copy exists|توجد نسخة متحقَّق منها/.test(String(st))) fail(`${tag}: the copy should have caught up and verify, and Settings says: ${JSON.stringify(st)}`);
       }
       const shownTime = (r.hint || '').match(/\d{1,2}[ \/٠-٩\u200f]*[A-Za-z\u0600-\u06FF\d\/‏،, :٠-٩]*[ap]m|[٠-٩\d]+\u200f?\/[٠-٩\d]+\u200f?\/[٠-٩\d]+،? [٠-٩\d]+:[٠-٩\d]+ [صم]/);
       if (c.kind !== 'appNoTime' && (!shownTime || !(line || '').includes(shownTime[0]))) fail(`${tag}: the banner time ${JSON.stringify(shownTime && shownTime[0])} is not the time in the Settings line ${JSON.stringify(line)}`);

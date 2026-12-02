@@ -7,6 +7,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import { verifyStore, readMarker } from '../../packages/persistence/read-source.js';
+import { CARRIED_KEYS, checksumOf } from '../../packages/persistence/import-v5.js';
 
 function load(store) {
   const ctx = { console, setTimeout, clearTimeout };
@@ -191,4 +193,48 @@ test('with no marker anywhere a save still creates none', async () => {
   await settle();
   assert.equal(data.get('forge.import.done'), undefined);
   assert.equal(store.map.has('forge.import.done'), false);
+});
+
+test('a key the carried set names but the marker never listed joins the marker on its next save, and the copy then verifies', async () => {
+  const store = memoryStore();
+  const { ctx, data } = load(store);
+  const files = '{"a.js":"1"}';
+  data.set('forge.files', files);
+  store.map.set('forge.files', files);
+  const marker = JSON.stringify({ at: 100, times: { 'forge.files': 100 }, keys: ['forge.files'], checksums: { 'forge.files': checksumOf(files) } });
+  data.set('forge.import.done', marker);
+  store.map.set('forge.import.done', marker);
+  data.set('forge.snaps', '[1]'); // raw gained a carried key after the import
+  const rawView = { getItem: (k) => (data.has(k) ? data.get(k) : null), keys: () => [...data.keys()] };
+  const before = await verifyStore({ storage: rawView, store, marker: readMarker(rawView) });
+  assert.equal(before.reason, 'raw-has-new-key', 'the copy is behind for that key until it is saved');
+  ctx.Forge.storage.writeText('forge.snaps', '[1,2]');
+  await settle();
+  const m = JSON.parse(data.get('forge.import.done'));
+  assert.ok(m.keys.includes('forge.snaps'), 'named in the marker');
+  assert.equal(m.checksums['forge.snaps'], checksumOf('[1,2]'));
+  assert.ok(m.times['forge.snaps'] > 0);
+  assert.equal(store.map.get('forge.snaps'), '[1,2]', 'written to the store');
+  assert.equal(JSON.parse(store.map.get('forge.import.done')).keys.includes('forge.snaps'), true, 'and in the store marker');
+  const after = await verifyStore({ storage: rawView, store, marker: readMarker(rawView) });
+  assert.equal(after.ok, true, 'the sentence "catches up with each save" is now true for that key');
+  assert.equal(m.times['forge.files'], 100, 'the files time did not move');
+});
+
+test('a key outside the carried set, and a new family member, are never added to the marker', async () => {
+  const store = memoryStore();
+  const { ctx, data } = load(store);
+  const marker = JSON.stringify({ at: 100, keys: ['forge.files'], checksums: { 'forge.files': 'x' } });
+  data.set('forge.import.done', marker);
+  ctx.Forge.storage.writeText('forge.other', 'x');
+  ctx.Forge.storage.writeText('forge.brain.mem.new', 'x');
+  await settle();
+  assert.deepEqual(JSON.parse(data.get('forge.import.done')).keys, ['forge.files']);
+});
+
+test('every key the page mirrors by name is a key the carried set enumerates', () => {
+  const text = fs.readFileSync('core/forge-storage.js', 'utf8');
+  const names = [...text.match(/const MIRRORED = \[([^\]]*)\]/)[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
+  assert.ok(names.length > 0);
+  for (const n of names) assert.ok(CARRIED_KEYS.includes(n), `${n} is mirrored but not carried`);
 });
