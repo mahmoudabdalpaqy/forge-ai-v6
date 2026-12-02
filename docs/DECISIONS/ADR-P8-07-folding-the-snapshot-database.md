@@ -1,6 +1,6 @@
 # ADR-P8-07: the snapshot database is folded in by its own slice, with dual-write at the cutover, a store-by-store mapping, and marks that mean what they say
 
-Status: PROPOSED (design draft, nothing built).
+Status: **ACCEPTED** as part of P8 slice 1 at commit 692c013, tag `p8-design-r3` (design acceptance, conditional on the user's engine answer in ADR-P8-01). Nothing is built.
 
 ## Context
 `forge-snapshots` is a live database with two live consumers: `core/forge-tools-ui.js:336-341` (ensureSnapshots opens it and
@@ -42,6 +42,16 @@ restore records rather than the event journal's hash chain, and that `meta` had 
 | `journal` (restore records `{id, stepId, at, scope, restored, removed, refused, dropped, returned, before}`, `:449-450`) | a new **`restoreLog`** store of its own | ids unchanged | each record copied and checksum-compared. This store holds restore records, not a hash chain, so it is **not** the event journal and is never merged into it; the event journal stays `packages/planning/journal.js` |
 | `meta` (row `{id:'usage', bytes, order}`, `:52-53`) | the `meta` store under the `snapshot:` key prefix | `usage` becomes `snapshot:usage` | `bytes` and `order` equal the source; the fold's own records live under `fold:` and the backups under `backup:`, so no key collides |
 
+- **Dual-write is not atomic, and the fold does not pretend it is (acceptance condition 3).** A write can succeed on the old
+  side and fail on the new one, which would leave a record only in the database about to be deleted - the same loss the previous
+  version had, moved later. So: the new side is authoritative and **a failed new-side write aborts the fold** (the record is
+  reported, the mark is not advanced, and the delete does not happen); the delete is additionally gated on **no dual-write
+  failure since the last verification pass**, and that pass is what clears the gate. The dual-write branch must also tolerate the
+  old database being **absent**, because a crash after the delete and before the code change removes the branch would otherwise
+  make every snapshot write throw until the next deploy: a missing old database is treated as "already folded", not an error.
+  And the behaviour change is named for the panel: dual-write doubles quota pressure, so `not-captured: quota` can now fire
+  because of the **old** database while the new one has room, and the panel must say which store refused rather than implying the
+  new one is full.
 - **Crash rules, stated rather than called impossible:** a crash before the cutover resumes by re-running the copy (idempotent,
   nothing that matters was written to the new schema); a crash after the cutover and before the mark resumes by re-running the
   verify, and loses nothing because dual-write was already in effect; a crash under `delete-pending` re-verifies, then
@@ -50,8 +60,9 @@ restore records rather than the event journal's hash chain, and that `meta` had 
 
 ## Consequences
 - One database, one recovery path, and a fold that can be interrupted at any of its steps without corrupting either side.
-- The write-loss window is empty by construction: after the cutover commit a snapshot write reaches both stores, so the worst
-  case for a crash is a duplicate record, which the keyed copy collapses, never a lost one.
+- The write-loss window is closed by rule, not by assertion: after the cutover a write reaches both stores, a failed new-side
+  write aborts the fold, and the delete waits for a verification pass with no dual-write failure behind it. The worst case for a
+  crash is a duplicate record, which the keyed copy collapses.
 - The cutover is a reviewable commit: two consumer files, one commit, both pointing at the fold-aware adapter.
 - The cost is one extra verification pass and a temporary dual-write branch, removed in the same slice. The gate names three
   tests: a write landing after the cutover reaches the new store, a kill between copy and delete re-verifies and finishes, and

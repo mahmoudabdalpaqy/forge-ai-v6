@@ -1,4 +1,10 @@
-# P8 - Persistence and Recovery: design (DRAFT r3, for review - nothing built)
+# P8 - Persistence and Recovery: design (DRAFT r4, nothing built)
+
+Status: **slice 1 (this design, ADR-P8-01..07 and `docs/P8_V5_KEYS.md`) ACCEPTED at commit 692c013, tag `p8-design-r3`,
+conditional on the user's engine answer.** ADR-P8-01 stays BLOCKED on that answer and no P8 code starts until it comes back.
+Four conditions travel from that acceptance into later slices and each is stated where it lands: the key page's access-shape
+column and its decisions (§4.4, slice 3), the importer's identity and a bounded `not-state` (§4.3, slice 3), the fold's
+dual-write closed against asymmetric failure (§4.5, ADR-P8-07, slice 6), and the declined-migration state (§4.2, slice 4).
 
 Claim wording to use, nothing broader: **P8 design: a transactional browser store with versioned migrations, repositories as
 the only writers, an enumerated V5 import, one journal, a content-addressed artifact store with checkpoint manifests, a backup
@@ -12,7 +18,7 @@ Seven findings from the second review, plus one decision from main that changes 
 
 | finding | what changed, and where |
 |---|---|
-| the key inventory's numbers were wrong | `docs/P8_V5_KEYS.md` is rewritten from a re-run scan that includes `packages/`: 58 literals, 9 of them not keys, 44 single keys + 5 families, 19 accessor-literal keys (reproducing the reviewer's 19). The three non-keys are dropped, the prefixes move to a family section only, `forge.approval.preset` is classified as a P7 setting that stays put. §4.4 |
+| the key inventory's numbers were wrong | `docs/P8_V5_KEYS.md` is rewritten from a re-run scan that includes `packages/`: 58 literals, 9 of them not keys, 44 single keys + 5 families, 19 accessor-literal keys (reproducing the reviewer's 19). The three non-keys the review named are dropped and the rest are listed with a proving line each (nine in all), the prefixes move to a family section only, `forge.approval.preset` is classified as a P7 setting that stays put. §4.4 |
 | two gate tests were missing | slice 2's gate now names "scratch preview agreeing with the run" (`migrations.test.js`); slice 4's gate names the read-path `source` field test (`read-path.test.js`). §5 |
 | per key or per store | decided: **per key**. The store-owner table stays as a coarse outer gate. Slice 3 gets a test that a repository write by a non-owner is refused. The `persistence.ts`-style phrasing is gone. §4.3, ADR-P8-03 |
 | ADR-P8-07 lost a write in the clean path | the fold is now **copy, cut over both consumers to dual-write, verify again, mark, delete**, so the window where a write can reach only the old database is empty by construction. The mark means "copy verified, delete pending" and the folded-and-cleaned record comes after the delete. §5, ADR-P8-07 |
@@ -20,6 +26,33 @@ Seven findings from the second review, plus one decision from main that changes 
 | the kill test was a tautology | the method is stated: a page writing in a loop, a kill at a random offset, N repeats, each reopen asserting old-or-new and never a mixture. ADR-P8-06 |
 | three backup invariants were missing | the backups store is write-once and untouchable by migrations and the fold; `meta.lastBackup` gets a retention rule; declining the download leaves only the in-store copy, and a backup that fails on quota says so and stops the migration. §4.6, ADR-P8-05 |
 | main's change: the first open asks once | the shipped path is **preview summary, one confirmation, then run**, with the verified backup already taken before the question is asked. The preview summary lives in the first-run path, not in slice 7's panel. §4.2, ADR-P8-02 |
+
+### r4: the acceptance round
+
+Slice 1 was accepted at 692c013 with four conditions carried forward and four corrections to make in the design itself. All of
+them are in this revision:
+
+- **Condition 1, access shape (before slice 3).** `docs/P8_V5_KEYS.md` now carries an **access-shape column** and a **P8
+  decision column** per entry, and a section naming the eight keys the facade seam cannot reach: four through
+  `root.localStorage` directly (`forge.brains.registry.checksums` `core/forge-brains.js:25,30`,
+  `forge.broker.grant.lifecycle` `core/forge-broker.js:178,197`, `forge.helper.estop` `core/forge-helper-trust.js:42,184`,
+  `forge.helper.url` `core/forge-helper-client.js:9`), three through an injected store (`forge.v6.planning`
+  `packages/planning-ui/controller.js:44,56`, `forge.model.mode` `packages/model/fallback.js:47`, `forge.ui.lang`
+  `packages/tool-runtime/strings.js:274`) and one as a literal on a store object (`forge.roles` `core/forge-roles.js:14`). Each
+  has the treatment `forge.fx` and `forge.mem` already had: carried with dual-write and a test, or left in place with a named
+  reason. Three are dual-written (`forge.mem`, `forge.brains.registry.checksums`, `forge.v6.planning`), which also fixes the
+  half-pair problem the review found: the pair moves together.
+- **Condition 2, the importer's identity (before slice 3).** §4.3 states the importer as a declared owner of the carried keys
+  with no synthetic super-owner, and bounds `not-state`.
+- **Condition 3, the fold's dual-write (before slice 6).** ADR-P8-07 no longer claims the window is empty "by construction":
+  dual-write across two databases cannot be atomic, so the delete is gated on no dual-write failure since the last
+  verification pass, the branch tolerates the old database being absent, and the panel's quota reason names which store failed.
+- **Condition 4, the declined state (before slice 4).** §4.2 says where the decline record lives (session-scoped), what the
+  app shows while it is declined, and that the phase report says the migrated path is consent-gated and evidenced by the test
+  suite rather than by the user's own machine.
+- **Corrections made here:** the kill method now says how a kill lands inside a migration's steps (§4.7); the key page's
+  non-key section has nine rows and the placeholder is named as the family it belongs to; §4.4 says the import carries one of
+  the five families, not all five; ADR-P8-01 no longer says a SQLite answer is a storage-adapter swap.
 
 ## 1. Scope, from the spec (section 14, P8 - Persistence & Recovery)
 
@@ -113,6 +146,22 @@ agree to change. Neither ships.
 The preview summary is **part of the first-run path (slice 4)**, not a later panel: slice 7's panel renders the same summary
 component for a manual re-run, and it is the same function in both places, so the two cannot drift.
 
+**The declined state, named (condition 4).**
+
+- **Where the decline is recorded: `sessionStorage`, not the store.** "Does not re-ask in the same session" and "the question
+  returns on the next open" are only consistent if the record is session-scoped; in `meta` it would survive the reload and the
+  question would never return, which would leave a user who declined once permanently on the old path with no way to say yes.
+  The record is `sessionStorage['forge.p8.migration.declined'] = {at, fromVersion, toVersion}`, and it is the only thing this
+  path writes outside the store.
+- **What the app shows while it is declined.** The store exists at its base schema version with the verified backup record and
+  no migrated user data (the backup has to exist before the question, so the database is created either way). The app runs on
+  its V5 path: every key is read and written in `localStorage` exactly as before, the read path reports `v5` for every key, and
+  **no P8 feature is reachable** - the P8 panel entry is hidden while `meta.migration.state` is `declined`, and the panel's
+  manual re-run is the only door, shown on the next open's screen. Nothing in V5 changes because of the decline.
+- **What the phase report says.** The shipped migrated path is **consent-gated**: on the user's own machine it may never run if
+  he declines, so the phase's evidence for the migrated path is the test suite (first-open tests plus the clean-extract gate),
+  and the report says exactly that instead of implying his device exercised it.
+
 ### 4.3 Repositories are the only writers, the gate is per key, and the write path is new work (ADR-P8-03)
 
 One repository per store, `get`/`list`/`put`/`delete`, one transaction each, and nothing outside `packages/persistence` holds
@@ -125,6 +174,21 @@ compatibility rule - a migrated key is served from the repository, an unmigrated
 see which. Slice 4's gate names the test that pins the field (`tests/persistence/read-path.test.js`): every key read through
 the namespace reports its source, a migrated key reports `store`, an unmigrated one reports `v5`, and a key present in both
 reports `store` with the `v5` value still readable through the raw path.
+
+**The importer's identity, and why it is not a super-owner (condition 2).** The import writes every carried key, and the
+per-key check asks whether the caller owns it, so an importer that could claim any key would be a synthetic master key that
+reopens the hole the gate closes. Two things follow, and the design takes the first:
+
+- the importer is **a declared owner of exactly the carried keys**, named in the ownership table as `v5-import` alongside their
+  real owners, so a write by the importer is allowed only for a key the table lists for it. A key added to the import without a
+  row is refused like any other unowned write;
+- alternatively a migration-only write path the repositories do not expose to ordinary modules. Not chosen: it is a second
+  write path with its own rules, and the first option needs only data.
+
+**`not-state` is bounded, not a self-declared bypass.** Every carried key has either a real owner or a `not-state` row with a
+reason, the import reports the count of each in its own report, and slice 3's gate includes the test that **the gate refuses an
+unowned key** - a key with neither an owner nor a `not-state` row - rather than defaulting it open. Without that test,
+`not-state` would be a label anyone can write.
 
 **The ownership gate is per key.** P1's registry (`packages/core/state-ownership.js:19`) enforces ownership per key - one
 owner per `Forge.state` key, and a write from anyone else is refused. The design keeps that granularity rather than taking the
@@ -153,11 +217,16 @@ installed, and assert both the store and `localStorage` hold it.
 
 ### 4.4 The V5 import: measured, not inventoried (ADR-P8-03)
 
-The input is `docs/P8_V5_KEYS.md`, re-measured in this revision with `packages/` in scope: **58 `forge.*` literals**, of which
-**9 are not storage keys** (each proven by its own line: a schema id, the facade namespace and its properties, a `Symbol.for`
-registry key, an object property, a decider identity string, a schema name and a sentence tail, and a comment placeholder),
-leaving **44 single keys and 5 prefix families**. **19 keys** are passed directly as a literal to an accessor - the same 19
-the reviewer measured - and that is the set a seam can cover without moving a call site.
+The input is `docs/P8_V5_KEYS.md`, measured with `packages/` in scope: **58 `forge.*` literals**, of which **9 are not storage
+keys** (each proven by its own line: a schema id, the facade namespace and its properties, a `Symbol.for` registry key, an
+object property, a decider identity string, a schema name and a sentence tail), leaving **49 key entries = 44 single keys + 5
+prefix families**. **19 keys** are passed directly as a literal to an accessor - the same 19 the reviewer measured - and that is
+the set a seam can cover without moving a call site.
+
+Of the 28 non-flag, non-secret entries the import chooses from (27 singles plus the `forge.brain.mem.` family), **18 are
+carried** (17 singles plus that family), **3 of the 18 are dual-written with a test each**, and 10 are left in place with a
+named reason. **Eight of the 28 are not reached through the facade at all** and get that treatment explicitly: four raw
+`localStorage` calls, three injected stores, one literal on a store object (§4.3 and the key page's access-shape section).
 
 The classes and what each one means for the import:
 
@@ -168,11 +237,15 @@ The classes and what each one means for the import:
   `localStorage` directly, and **`forge.approval.preset`**, the approvals preset P7 shipped (`packages/approvals/preset.js:16`,
   read at `:127`, shipped in `core/forge-v6-tools.bundle.js:136`). Both are listed `not-migrated` with that reason: a migrated
   setting whose reader still reads it raw is two sources of truth for one switch, and this phase does not rewrite readers.
-- **Mixed, dual-written with a test:** `forge.mem` is reached through both `J()/S()` and `writeText`. The import writes the
-  repository and keeps the raw write during the transition, and a test asserts a write through the raw path is visible to the
-  store.
+- **Mixed, dual-written with a test:** three keys, each because a reader reaches it outside the facade - `forge.mem` (through
+  both `J()/S()` and `writeText`), `forge.brains.registry.checksums` (`root.localStorage` directly, and the pair of the
+  facade-path registry, so "both or neither" would otherwise leave half the pair unreachable) and `forge.v6.planning` (an
+  injected store). The import writes the repository and keeps the raw write during the transition, and a test per key asserts a
+  write through the raw path is visible to the store.
 - **Prefix families** are enumerated from the registries the app already reads (`Forge.brains.registry`, `Forge.roles`, the
-  tool registry, the hardening switch list), never from literals, and each is reported `enumerated-from:<registry>`.
+  tool registry, the hardening switch list), never from literals, and each is reported `enumerated-from:<registry>`. **One of
+  the five is carried** (`forge.brain.mem.`); the other four are flag families and stay put, so "the five families" is never a
+  claim that all five migrate.
 - **Flags are settings, not data** (`forge.broker.enforce`, `forge.policy.enforce`, `forge.model.enforce`,
   `forge.helper.trust`, `forge.toolruntime.enforce`, `forge.ui.lang`, `forge.seen`, ...): the default is to leave them where
   they are, because a migrated flag the V5 reader still reads raw would be two sources of truth for one switch.
@@ -199,6 +272,11 @@ rollback to an earlier prefix, a replay of an older valid chain, a fully re-hash
 content-addressed by sha256, sharing the blob store with a namespace prefix written into the schema from slice 2. A checkpoint
 manifest names **the journal sequence and the journal head hash**, the artifact hashes the run needs, and the schema version:
 a sequence alone can be satisfied by a truncated chain, which is exactly the case the journal cannot see.
+
+Dual-write is temporary and it is not atomic across two databases, which is why ADR-P8-07 gates the fold's delete on no
+dual-write failure since the last verification pass, makes the new side authoritative on a failed new-side write, and requires
+the panel's `not-captured: quota` reason to name which store refused - the old database can be full while the new one has room,
+and a quota failure caused by the store being folded away must not read as the new store being full.
 
 The word "journal" is used for two different things in this product and the design keeps them apart: the **event journal**
 (`packages/planning/journal.js`, hash-chained) and the **restore log** that the snapshot store keeps in its own `journal`
@@ -261,6 +339,13 @@ that a write was not half-applied, which is the claim that matters. So the metho
   present verifies its own checksum and its stated length (no torn record); and the set of records is **a prefix of the written
   sequence** - numbers 1..k present with no gap, k at least the last acknowledged number and at most the number attempted. That
   is what "old or new, never a mixture" means concretely: no gap, no torn record, no record after a gap.
+- **How a kill lands inside a migration's steps.** A migration is a handful of fast transactions, so a random offset in a
+  loop-sized window would almost never fall inside one. The test hits that point deliberately: a **larger fixture** (a
+  synthetic store with thousands of records and several migration steps, built by the test) widens each step's window until a
+  random offset has a real chance of landing inside it, and the test asserts the reopen lands on either the old or the new
+  version with no partial step applied. The widening lives in the test's fixture, never in production code. If a step is still
+  too fast to hit in a run, the phase report lists that point as **cut-only** (covered by the fake-store cut) rather than
+  claiming a kill it did not make.
 - **The fault matrix stays** for what a process kill cannot reach deterministically: inside a transaction before the commit,
   during the version record, during a manifest write, during a blob write, each cut in the fake IndexedDB, never in production
   code.
@@ -274,10 +359,10 @@ covered.
 |---|---|---|
 | 1 | this design, ADR-P8-01..07, and `docs/P8_V5_KEYS.md` | reviewer acceptance before any code |
 | 2 | `packages/persistence`: schema with the blob namespace prefix, migration runner, scratch-seeded preview, repositories with a store-owner table and the per-key gate; no app wiring | named tests for version ordering, double-run idempotence, conflict refusal, transaction abort, **and the scratch preview agreeing with the run field by field on the same seed** (`migrations.test.js`); a mutation table |
-| 3 | the V5 import per `docs/P8_V5_KEYS.md`: shapes, checksums, `refused`/`never-migrate`/`not-migrated` reporting, per-file rows for `forge.files`, dual-write for `forge.mem`, the `STATE_KEY -> storage keys` mapping table, and the per-key ownership check | tests on the **fake IndexedDB adapter** (not a plain object) using the real key names; the preview's report compared field by field; **a repository write by a non-owner is refused** (per-key check names the key, then the owner's write lands) |
-| 4 | the compatibility read path behind the facade with a `source` field, the `_lastW` seam with its repeat-write test, and the first open: verified backup, preview summary, one confirmation, run, verify, roll back on failure; the flag for tests only | the seam test; **the read-path source-field test** (`read-path.test.js`: migrated key reports `store`, unmigrated reports `v5`, a key in both reports `store` with the raw value still readable); a first-open test that a failure mid-migration lands back on the pre-migration state; a test that declining leaves the store untouched and the app working |
+| 3 | the V5 import per `docs/P8_V5_KEYS.md`: shapes, checksums, `refused`/`never-migrate`/`not-migrated` reporting, per-file rows for `forge.files`, dual-write for the three keys the facade cannot reach (`forge.mem`, `forge.brains.registry.checksums`, `forge.v6.planning`), the `STATE_KEY -> storage keys` mapping table, the importer as a declared owner of the carried keys, and the per-key ownership check with a bounded `not-state` (condition 1 and condition 2) | tests on the **fake IndexedDB adapter** (not a plain object) using the real key names; the preview's report compared field by field; **a repository write by a non-owner is refused** (per-key check names the key, then the owner's write lands); **an unowned key is refused, not defaulted open**; a dual-write visibility test per dual-written key; the `not-state` count in the import's report |
+| 4 | the compatibility read path behind the facade with a `source` field, the `_lastW` seam with its repeat-write test, and the first open: verified backup, preview summary, one confirmation, run, verify, roll back on failure, and the declined state (condition 4); the flag for tests only | the seam test; **the read-path source-field test** (`read-path.test.js`: migrated key reports `store`, unmigrated reports `v5`, a key in both reports `store` with the raw value still readable); a first-open test that a failure mid-migration lands back on the pre-migration state; a test that declining leaves the store untouched, writes the session-scoped decline record, hides the P8 panel, serves every read as `v5`, and asks again in a new session |
 | 5 | journal + artifact store + checkpoint manifests (head hash and sequence) | content-addressing, manifest/restore agreement, eviction journalled |
-| 6 | the `forge-snapshots` fold: copy, cut over both consumers to dual-write, verify again, mark, delete, with the crash rule and the store-by-store mapping | the cutover test with a write landing in the copy-to-delete window (it must reach the new store, not only the old one), a kill between copy and delete, and a kill between delete and the cleaned mark |
+| 6 | the `forge-snapshots` fold: copy, cut over both consumers to dual-write, verify again, mark, delete, with the crash rule, the store-by-store mapping, and the dual-write failure rules (condition 3) | the cutover test with a write landing in the copy-to-delete window (it must reach the new store, not only the old one); **a new-side write failure after the last verification pass blocks the delete**; the dual-write branch still works with the old database absent; a kill between copy and delete, and a kill between delete and the cleaned mark |
 | 7 | backup/restore/preview in the panel, and rollback | round trip, a tampered blob refused, rollback landing exactly on the pre-migration state, retention evicting the right entry |
 | 8 | the recovery suite (real kill + fault matrix) and the P8 phase report | every row a named test; the phase report names what was not covered |
 
@@ -295,12 +380,15 @@ written to the store; no change to V5 behaviour before the first-open gate passe
 `tests/persistence/migrations.test.js` (ordering, idempotence, unknown version, conflict, torn version record, **scratch
 preview agreeing with the run**), `tests/persistence/repositories.test.js` (transactional writes, the per-key ownership gate
 including a non-owner refusal, the store-owner outer gate, shape validation), `tests/persistence/v5-import.test.js` (every
-`data` key in `docs/P8_V5_KEYS.md`, refused/never-migrate reporting, a second run changing nothing, the dual-write visibility
-test, the enumeration test that a V5 key absent from this page's table fails), `tests/persistence/read-path.test.js` (source
+`carried` key in `docs/P8_V5_KEYS.md`, refused/never-migrate reporting, a second run changing nothing, a dual-write visibility
+test for each of the three dual-written keys, the unowned-key refusal, the `not-state` count, the enumeration test that a V5 key
+absent from this page's table fails), `tests/persistence/read-path.test.js` (source
 field, migrated vs unmigrated keys), `tests/persistence/storage-seam.test.js` (the `_lastW` repeat write),
-`tests/persistence/first-open.test.js` (backup before the question, decline leaves the store untouched, confirmation runs,
-failure rolls back), `tests/persistence/artifacts.test.js` (content addressing, manifest agreement),
-`tests/persistence/snapshot-fold.test.js` (copy/cutover/verify/mark/delete, the crash windows, the rewritten blob keys),
+`tests/persistence/first-open.test.js` (backup before the question, decline leaves the store untouched and writes the
+session-scoped record, every read reports `v5` while declined, the panel is hidden, a new session asks again, confirmation
+runs, failure rolls back), `tests/persistence/artifacts.test.js` (content addressing, manifest agreement),
+`tests/persistence/snapshot-fold.test.js` (copy/cutover/verify/mark/delete, the crash windows, the rewritten blob keys, the
+delete gated on a clean dual-write pass, the branch working with the old database absent),
 `tests/persistence/backup-restore.test.js` (round trip, tampered blob refused, rollback, retention), `tests/persistence/recovery.test.js`
 (fault matrix), `tests/browser/kill-restart.playwright.mjs` (the real kill: loop-writing page, random offset, 20 repeats,
 prefix assertion), plus a panel probe once slice 7 lands. A mutation table per slice.
@@ -329,3 +417,5 @@ prefix assertion), plus a panel probe once slice 7 lands. A mutation table per s
   failure.
 - Two stores drifting apart would double every recovery path; the fold (slice 6) is what prevents it, and it is a slice with
   its own gate rather than a footnote.
+- The shipped migrated path is consent-gated: a user who declines never runs it, so the phase's evidence for the migrated path
+  is the test suite and a clean-extract gate, not his machine. The phase report says so rather than implying otherwise.

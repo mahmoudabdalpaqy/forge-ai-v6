@@ -1,6 +1,6 @@
 # ADR-P8-06: recovery is proven by faults cut at named points AND by killing the real browser process, with a stated method
 
-Status: PROPOSED (design draft, nothing built).
+Status: **ACCEPTED** as part of P8 slice 1 at commit 692c013, tag `p8-design-r3` (design acceptance, conditional on the user's engine answer in ADR-P8-01). Nothing is built.
 
 ## Context
 The spec asks for kill/restart tests at every critical point. The first draft said a real process kill is not available in a
@@ -24,6 +24,12 @@ happens to leave the count right. Without a stated method the kill test is a tau
     verifies its own checksum and its stated length (no torn record); and the records present are **a prefix of the written
     sequence** - `1..k` with no gap, `k` at least the last acknowledged number and at most the number attempted. That is the
     concrete meaning of "old state or new state, never a mixture": no gap, no torn record, no record after a gap.
+- **A kill inside a migration's steps, deliberately hit.** A migration is a handful of fast transactions, so a random offset
+  in a loop-sized window would almost never land inside one. The test widens the window with a **larger fixture** built by the
+  test itself (thousands of records, several steps) until a random offset has a real chance of landing inside a step, and the
+  reopen asserts the version is either the old one or the new one with no partial step applied. The widening lives in the
+  test's fixture, never in production code. A step still too fast to hit in a run is listed in the phase report as **cut-only**
+  (covered by the fake-store cut), not claimed as killed.
 - **The fault matrix stays** for what a process kill cannot reach deterministically: inside a transaction before its commit,
   during the version record, during a manifest write, during a blob write. Cut points live in the fake IndexedDB, never in
   production code, and each cut asserts the same three things plus the journal chain verifying or reporting a repaired torn

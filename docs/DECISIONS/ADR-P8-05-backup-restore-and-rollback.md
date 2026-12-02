@@ -1,6 +1,6 @@
 # ADR-P8-05: the pre-migration backup lives in the store and as a file the user keeps; it is write-once, retained by rule, and its failure stops the migration
 
-Status: PROPOSED (design draft, nothing built).
+Status: **ACCEPTED** as part of P8 slice 1 at commit 692c013, tag `p8-design-r3` (design acceptance, conditional on the user's engine answer in ADR-P8-01). Nothing is built.
 
 ## Context
 The phase exit is "reliable recovery with V5 data intact". The first draft gated the migration on "a backup it wrote in the

@@ -1,6 +1,7 @@
 # ADR-P8-01: the engine is an open question with the user; the design proposes IndexedDB and records SQLite as a P9 shell decision
 
-Status: PROPOSED, and BLOCKED on the user's answer (main asked him on 2026-12-02). No P8 code before it is answered.
+Status: **BLOCKED** on the user's answer (asked through main, 2026-12-02). This is the only ADR not accepted at 692c013: the
+acceptance of slice 1 is conditional on this answer, and no P8 code starts before it comes back.
 
 ## Context
 The V6 spec's P8 asks for "SQLite migrations, repositories and transactions". The first draft of this ADR said a page cannot
@@ -26,4 +27,8 @@ trade, stated as one.
   preference.
 - If the answer is "a real SQLite file or the phase is not done", P8 cannot be finished in the page-only product as specified,
   and that is a product decision to be taken with the user, not a scope the builder narrows on its own.
-- Either engine reuses the same migration runner, repositories and recovery matrix; only the storage adapter changes.
+- **The answer is not a storage-adapter swap.** An earlier version of this ADR said either engine reuses the same migration
+  runner, repositories and recovery matrix, and only the adapter changes. That is too strong, and it would make a SQLite answer
+  look cheap: the fault matrix is a fake IndexedDB, the fold in ADR-P8-07 is a two-IndexedDB cutover, the backup lives in
+  IndexedDB stores, and the migration runner's steps are written against the store interface IndexedDB provides. If the answer
+  is a real SQLite file, **slices 2 to 8 are re-planned**, not re-pointed, and the phase's schedule changes with them.

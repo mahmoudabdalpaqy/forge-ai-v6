@@ -1,6 +1,6 @@
 # ADR-P8-04: one hash-chained journal, content-addressed artifacts, and manifests that name the journal head
 
-Status: PROPOSED (design draft, nothing built).
+Status: **ACCEPTED** as part of P8 slice 1 at commit 692c013, tag `p8-design-r3` (design acceptance, conditional on the user's engine answer in ADR-P8-01). Nothing is built.
 
 ## Context
 The spec asks for an event journal, an artifact store and checkpoint manifests. The tree already has a journal that meets the

@@ -1,6 +1,6 @@
 # ADR-P8-02: forward-only migrations, previewed against a scratch copy, confirmed once on first open after a verified backup
 
-Status: PROPOSED (design draft, nothing built).
+Status: **ACCEPTED** as part of P8 slice 1 at commit 692c013, tag `p8-design-r3` (design acceptance, conditional on the user's engine answer in ADR-P8-01). Nothing is built.
 
 ## Context
 A store with a schema has to change it. Up/down pairs put the least-tested code in the product at the moment it matters most,
@@ -32,6 +32,14 @@ nobody has to find a hidden setting. It does not mean touching the user's data w
      the next open.
   4. the run verifies its own result against the preview's report (counts and checksums) and, on any failure, restores from
      the backup taken in step 1.
+- **The declined state is named (acceptance condition 4).** The decline record lives in `sessionStorage`
+  (`forge.p8.migration.declined = {at, fromVersion, toVersion}`), not in `meta`: a record in `meta` would survive the reload, so
+  "does not re-ask in this session" and "the question returns on the next open" could not both be true, and a user who declined
+  once would be stuck on the old path with no way to say yes. While it is declined the store exists at its base schema version
+  with the verified backup record and no migrated user data (the backup is taken before the question, so the database exists
+  either way); the app runs entirely on its V5 path, every read reports `v5`, and **no P8 feature is reachable** - the P8 panel
+  entry is hidden while `meta.migration.state` is `declined`. The phase report states that the shipped migrated path is
+  consent-gated, so its evidence is the test suite and a clean-extract gate, not the user's own machine.
 - `forge.persistence.migrate` remains for tests only. A flag that ships off would mean the shipped product never migrates; a
   migration with no screen would mean rewriting a project the user did not agree to change. Neither ships.
 - The preview summary is a component of the first-run path (slice 4), and slice 7's panel renders the same component for a

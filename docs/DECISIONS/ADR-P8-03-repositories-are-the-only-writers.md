@@ -1,6 +1,6 @@
 # ADR-P8-03: repositories are the only writers; ownership is enforced per key; the read path and the write-cache seam are slice work
 
-Status: PROPOSED (design draft, nothing built).
+Status: **ACCEPTED** as part of P8 slice 1 at commit 692c013, tag `p8-design-r3` (design acceptance, conditional on the user's engine answer in ADR-P8-01). Nothing is built.
 
 ## Context
 V5 writes `localStorage` through several shapes: `J()/S()` with literal keys, `Forge.storage.writeJson/writeText`, raw
@@ -29,6 +29,15 @@ silently swallow a repository write installed after that check.
   unmigrated from `localStorage`, the caller can see which). Slice 4's gate is `tests/persistence/read-path.test.js`: a
   migrated key reports `store`, an unmigrated one reports `v5`, and a key present in both reports `store` with the raw value
   still readable.
+- **The importer is a declared owner, not a master key (acceptance condition 2).** The import writes every carried key and the
+  per-key check asks who owns it, so an importer able to claim any key would reopen the hole the gate closes. The importer is
+  therefore named `v5-import` in the ownership table as an owner of exactly the carried keys: a write is allowed only for a key
+  that row lists, and a key added to the import without a row is refused like any other unowned write. A migration-only write
+  path the repositories do not expose was the alternative and is not taken, because it is a second write path with its own rules
+  where the table needs only data.
+- **`not-state` is bounded.** Every carried key has either a real owner or a `not-state` row with a reason, the import reports
+  both counts, and slice 3's gate includes the test that the gate refuses a key with neither - it must not default open. A label
+  anyone can write is not a gate.
 - **The ownership mapping is data, delivered by a slice:** a `STATE_KEY -> [storage keys]` table with a test that every one of
   the twelve declared state keys maps to at least one storage key **or is recorded as having none**, and that every migrated
   storage key maps to exactly one state key or is declared `not-state`. Slice 3's gate also names the test the review asked
