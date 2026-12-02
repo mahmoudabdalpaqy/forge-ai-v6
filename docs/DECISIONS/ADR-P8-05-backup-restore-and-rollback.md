@@ -19,7 +19,8 @@ costs, nor what they see when the backup write itself fails.
   hash) plus the artifact bytes.
 - **Two copies, two jobs.** (1) In the store, under a `backups` store, written and verified before a migration starts and
   before the first-open question is asked, with its id, time, schema version and checksum recorded in `meta.lastBackup` and in
-  the migration's own record. IndexedDB survives a reload and a crash, so this is what makes rollback reachable after either.
+  the migration's own record. The image on the device survives a reload and a crash, so this is what makes rollback reachable
+  after either; the backup is one database file plus a checksum (ADR-P8-08 §4.6), not a manifest with loose blobs.
   (2) As a file offered for download on the confirmation screen, because an origin's data can be evicted and an in-store
   backup dies with it. No upload, no cloud copy, no network call in this path.
 - **Invariant 1 - the `backups` store is write-once and out of reach.** No migration step and not the fold may write, rewrite

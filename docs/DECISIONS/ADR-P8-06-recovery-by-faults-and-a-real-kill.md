@@ -36,7 +36,7 @@ happens to leave the count right. Without a stated method the kill test is a tau
   test's fixture, never in production code. A step still too fast to hit in a run is listed in the phase report as **cut-only**
   (covered by the fake-store cut), not claimed as killed.
 - **The fault matrix stays** for what a process kill cannot reach deterministically: inside a transaction before its commit,
-  during the version record, during a manifest write, during a blob write. Cut points live in the fake IndexedDB, never in
+  during the version record, during a manifest write, during a blob write. Cut points live in the fake storage seam, never in
   production code, and each cut asserts the same three things plus the journal chain verifying or reporting a repaired torn
   tail.
 - The phase report lists the kill points, the offsets used, the repeats, the cut points, and what was not covered. No document

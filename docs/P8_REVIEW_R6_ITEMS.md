@@ -2,9 +2,9 @@
 
 The independent reviewer's verdict on design r6 (2026-12-02) stands the engine decision and asks for eight changes before slice 2
 goes past its first commit, plus fold conditions that go into the design as slice-6 requirements. This page is the working list:
-it records what each item is, what is already decided, and what is still waiting on the reviewer's exact wording. It is not the
-design; each item lands in `docs/P8_DESIGN.md` or `ADR-P8-08` (or `ADR-P8-07`, rewritten) when it is written properly, and the
-line here says where.
+it records what each item is and where it landed. It is not the design; each item is written into `docs/P8_DESIGN.md`,
+`ADR-P8-08` or `ADR-P8-07` (rewritten), and the line here says where. **All eight are in as of r7 (commit below):** items 4 to 8
+were written with the reviewer's own definitions once that text reached me, so nothing here is waiting on a person.
 
 ## Decided by main, to be written as decisions
 
@@ -30,40 +30,53 @@ itself when the first tab closes. That state is a user-facing surface, so it get
 Evidence order: the two-context test is written first, against today's design, so it fails before the lock exists.
 Lands in: `ADR-P8-08` §3 (a fourth decision beside OPFS/IndexedDB), the slice-2 row, and the register inventory as a surface.
 
-## As written, waiting on the reviewer's exact wording
+## Written with the reviewer's definitions (items 4 to 8)
 
-These are the items whose wording carries a definition I should not invent. Each is listed with the shape I intend; the
-definitions get replaced by the reviewer's before the item is written into the design.
+Each of these needed a definition I would have been inventing on my own. The reviewer's text arrived and the definition is now in
+the design; the row says where, so a reader can check the design against the review without a copy of the message.
 
-**4. Flush sequencing.** The flush runs outside any write transaction. `pagehide` exports the last committed image, and the
-in-flight transaction is lost by rule, not by luck. Needs: the rule stated as a rule, and the test that pins it.
+**4. Flush sequencing.** `export()` refuses inside an open write transaction and the flush is sequenced after the commit, so
+`pagehide` exports the last committed image and an in-flight transaction is lost by rule. `ADR-P8-08` §4, first paragraph; the
+test is named in the slice-2 row and the fault set.
 
-**5. The write-count trigger and the measured numbers.** A non-timer write-count trigger, so the bound does not rest on a
-throttled timer; the hidden-tab interval and the flush duration named; `file://` quota measured rather than assumed. Needs: the
-reviewer's cost numbers, which are not in my hands (main quoted 424,144 gzipped and 917,708 bytes of parse plus 688,280 of
-compile; those replace the numbers in `ADR-P8-08` §2 when confirmed).
+**5. The write-count trigger and the measured numbers.** A non-timer trigger after N writes or M dirty bytes; the hidden-tab
+throttle stated as what it is (about one timer a minute, so the timer is not the bound there); `pagehide` best effort; the flush
+duration named from the reviewer's measurement (5.3 ms at 225 KB, 5.4 ms at 2.2 MB, 10.8 ms at 10.8 MB); the `file://` quota
+still **unmeasured** and recorded as a slice-2 measurement rather than a quoted number. `ADR-P8-08` §4, triggers, loss window
+and cost. The corrected asset numbers are in §2: 424,144 B gzipped, and `file://` pays 917,708 parse plus 688,280 compile
+because the primary mode does not gzip.
 
-**6. The state after a failed flush.** Writes refuse with that reason, the panel stops claiming durability, and the backup is
-offered. Needs: the named failure states and which surface shows them.
+**6. The state after a failed flush.** Writes refuse with the named reason instead of queueing into a database that cannot land;
+the panel stops claiming durability and says the work is not saved in both languages; a backup export is offered; 2x headroom
+against the image size. `ADR-P8-08` §4, failed flush.
 
-**7. The torn-image fault.** Matched to whichever persistence implementation is chosen: a single `put`, or chunked with a
-generation pointer. Needs: the choice, which belongs with item 5's measurements.
+**7. The torn-image fault.** Matched to the shape that ships: a single `put` leaves the previous image intact, so the checksum is
+detection rather than the correctness argument; if the image has to be chunked, chunks go under a new generation and a one-put
+pointer flip makes it current. Which shape ships is a slice-2 fact and the fault test asserts against it. `ADR-P8-08` §4, last
+paragraph.
 
-**8. The pin contract.** `PIN.json` made read-only with a non-zero refusal on mismatch, and a gate that re-hashes the shipped
-asset. Needs: the refusal contract (what it prints, what it refuses to write) and where the gate lives.
+**8. The pin contract.** `vendor/sqlite/PIN.json` is committed data the script only reads; on a mismatch the script exits
+non-zero and writes nothing; updating the pin is a separate explicit flag that prints the old and the new hash; a gate re-hashes
+the committed asset against the pin, so the refusal is tested on the bytes that ship. `ADR-P8-08` §2, the pin contract.
 
 ## Fold conditions for slice 6 (into the design, not a message)
 
-- The seal and its two tests.
-- The canonical per-record and per-store checksum definition.
-- One read-only transaction per store.
-- `onblocked` handled explicitly (the old IndexedDB can be blocked by another tab holding it open).
-- `ADR-P8-07`'s body rewritten rather than annotated: a builder reading an annotated decision list will implement dual-write,
-  and the design says dual-write is gone.
+All five are conditions in slice 6 now, not notes: `ADR-P8-07` carries them in its body and its gate list names seven tests, and
+the slice-6 row of `docs/P8_DESIGN.md` §5 names the same ones.
+
+- **The seal and its two tests** (a write to the old store after the seal is refused; a fold with an open old-database writer
+  refuses to start). ADR-P8-07, the seal.
+- **The canonical checksum**: per record over key + sorted-key JSON + blob bytes; per store over the sorted record checksums.
+  ADR-P8-07, the checksum.
+- **One read-only source transaction per store**, used by the copy, the verification and the resume re-verification.
+- **`onblocked` handled explicitly**, with a named state, and a fake in `tests/snapshots/idb.test.js` that models the block.
+- **`ADR-P8-07`'s body rewritten rather than annotated.** Done: the dual-write version is gone from the file, and the surviving
+  mentions are negations ("no dual-write branch", "cannot resurrect dual-write") or the separate V5-import dual-write.
 
 ## Order of work
 
-1. Items 1 to 3 written as decisions, items 4 to 8 written once the reviewer's wording is in hand.
-2. The fold conditions and the `ADR-P8-07` rewrite.
-3. The single-instance two-context test, written to fail against today's design.
-4. Slice 2's first commit: the reload probe and the flush mutation row, on a tree the reviewer can extract and measure.
+1. ~~Items 1 to 3 as decisions.~~ Done (ADR-P8-08 §1, §2, §3).
+2. ~~Items 4 to 8 with the reviewer's wording.~~ Done (ADR-P8-08 §4, §5 and §2's pin contract).
+3. ~~The fold conditions and the `ADR-P8-07` rewrite.~~ Done (ADR-P8-07, slice-6 row).
+4. Next: the single-instance two-context test, written to fail against today's design, then the lock.
+5. Then slice 2's first commit: the reload probe and the flush mutation row, on a tree the reviewer can extract and measure.
