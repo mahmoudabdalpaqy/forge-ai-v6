@@ -237,7 +237,7 @@
 
   // End of boot, with a store that is there. Two things, in this order.
   // First, a work key the store holds and raw does not is a loss, never a deletion: it is written back into raw from the store when the
-  // store's copy verifies (see repairWorkKeys in core/forge-storage.js, which also states the trade-off). Nothing is ever removed from the
+  // store's copy verifies (see repairWorkKeys in core/forge-storage.js, which also states the trade-off); every key the marker names, except forge.files. Nothing is ever removed from the
   // store or dropped from the marker. A person who gets something back is told once, in one line that says what came back.
   // Second, when the store holds a marker, the browser holds none, and raw holds a project, work was saved while the store was absent and
   // was never copied (and with no browser marker nothing would refresh the store's). The store's marker is adopted and the work keys are
@@ -257,13 +257,19 @@
       var lang = R && typeof R.shellLang === 'function' ? R.shellLang(g.localStorage) : 'ar';
       var t = R && typeof R.shellT === 'function' ? function (k, p) { return R.shellT(lang, k, p); } : function (k) { return k; };
       var when = r.at && P && typeof P.copyTime === 'function' ? P.copyTime(r.at, lang) : '';
-      var NAMES = { 'forge.hist': 'shell.repaired.forge.hist', 'forge.mem': 'shell.repaired.forge.mem' };
-      var what = r.keys.filter(function (k) { return NAMES[k]; }).map(function (k) { return t(NAMES[k]); }).join(lang === 'ar' ? '\u060c ' : ', ');
+      var NAMES = { 'forge.hist': 'shell.repaired.forge.hist', 'forge.mem': 'shell.repaired.forge.mem', 'forge.cfg': 'shell.repaired.forge.cfg' };
+      var seen = {};
+      var parts = [];
+      r.keys.forEach(function (k) { var id = NAMES[k] || 'shell.repaired.other'; if (!seen[id]) { seen[id] = 1; parts.push(t(id)); } });
+      var what = parts.join(lang === 'ar' ? '\u060c ' : ', ');
       var box = g.document.getElementById('restored');
       if (!box) return;
       var title = box.querySelector('span:not(.hint)');
       var hint = box.querySelector('span.hint');
       // Plain text on purpose: the restore wording on these two spans is translated by key, and this is not a restore.
+      // The text runs the way its language does inside this box (the page layout itself is untouched): a full stop at the end of an Arabic
+      // sentence otherwise lands at the wrong end of the line.
+      title && title.setAttribute('dir', lang === 'ar' ? 'rtl' : 'ltr'); hint && hint.setAttribute('dir', lang === 'ar' ? 'rtl' : 'ltr');
       if (title) { title.removeAttribute('data-i18n'); title.textContent = t('shell.repaired'); }
       if (hint) { hint.removeAttribute('data-i18n'); hint.textContent = when ? t('shell.repaired.hint', { what: what, time: when }) : t('shell.repaired.hint.notime', { what: what }); }
       box.hidden = false;

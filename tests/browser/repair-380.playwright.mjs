@@ -65,6 +65,8 @@ const TYPED = JSON.stringify({ 'typed.js': 'typed while the store was away' });
 const NEWFILES = JSON.stringify({ 'new.js': 'saved after the history went' });
 const fails = [];
 const fail = (m) => fails.push(`FAIL: ${m}`);
+const LANG = process.env.LANG_ONLY || 'en';
+const WANT = { en: { title: /came back/, what: /history/ }, ar: { title: /عاد جزء/, what: /السجل/ } }[LANG];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 if (process.env.DBG) { /* console passthrough below */ }
 const state = (page) => page.evaluate(async () => {
@@ -77,10 +79,10 @@ const state = (page) => page.evaluate(async () => {
   return { missing, rawHist: localStorage.getItem('forge.hist'), storeHist: st ? await st.get('forge.hist') : 'nostore', files: localStorage.getItem('forge.files'), bKeys: bm ? JSON.parse(bm).keys : null, sKeys: sm ? JSON.parse(sm).keys : null, v: v && v.reason, shown: !!(b && !b.hidden), title: b ? (b.querySelector('span') || {}).textContent : null, hint: b ? (b.querySelector('span.hint') || {}).textContent : null };
 });
 async function fresh(browser, srv, slow) {
-  const context = await browser.newContext({ viewport: { width: WIDTH, height: HEIGHT } });
+  const context = await browser.newContext({ viewport: { width: WIDTH, height: HEIGHT }, deviceScaleFactor: 2 });
   const page = await context.newPage();
   if (process.env.DBG) page.on('console', (m) => console.log('console:', m.text().slice(0, 200)));
-  await page.addInitScript('window.__probeLang = "en";');
+  await page.addInitScript(`window.__probeLang = ${JSON.stringify(LANG)};`);
   await page.addInitScript(SEED);
   await page.goto(srv.origin + '/index.html', { waitUntil: 'load' });
   await page.waitForFunction(() => window.ForgeKeyStore && window.ForgeKeyStore.available === true && window.ForgeV6Persistence && window.ForgeV6Persistence.runImport, null, { timeout: 15000 });
@@ -107,14 +109,15 @@ try {
     if (!s.bKeys || (s.bKeys.includes('forge.hist') && s.rawHist === null)) fail(`s9: the marker names a key raw does not hold: ${JSON.stringify(s.bKeys)}`);
     if (s.v !== 'verified') fail(`s9: the pair does not verify: ${s.v}`);
     if (s.files !== NEWFILES) fail('s9: the saved files were overwritten');
-    if (!s.shown || !/came back/.test(s.title || '') || !/history/.test(s.hint || '') || /restored/i.test(s.title || '')) fail(`s9: the one line is wrong: ${JSON.stringify([s.title, s.hint])}`);
+    if (!s.shown || !WANT.title.test(s.title || '') || !WANT.what.test(s.hint || '') || /restored|استُعيد/i.test(s.title || '')) fail(`s9: the one line is wrong: ${JSON.stringify([s.title, s.hint])}`);
+    if (!process.env.FORGE_NO_SHOTS) await page.screenshot({ path: `/downloads/repair-notice-${LANG}-380.png`, clip: { x: 0, y: 180, width: WIDTH, height: 160 } });
     await page.context().close();
   }
 
   // s10: a wiped browser copy, a store that opens six seconds late, new files typed at 3.5 s, then the late open lands.
   {
     const page = await fresh(browser, srv);
-    await page.evaluate((l) => { localStorage.clear(); localStorage.setItem('forge.ui.lang', l); localStorage.setItem('forge.seen', '1'); sessionStorage.setItem('probe.slow', '1'); }, 'en');
+    await page.evaluate((l) => { localStorage.clear(); localStorage.setItem('forge.ui.lang', l); localStorage.setItem('forge.seen', '1'); sessionStorage.setItem('probe.slow', '1'); }, LANG);
     await page.addInitScript(SLOW);
     await page.reload({ waitUntil: 'load' });
     await sleep(3500);
@@ -125,10 +128,11 @@ try {
     if (s.files !== TYPED) fail(`s10: the typed files are not the project: ${JSON.stringify(s.files)}`);
     if (s.rawHist !== HIST) fail(`s10: the history that only the store held did not come back into raw: ${JSON.stringify(s.rawHist)}`);
     if (s.storeHist !== HIST) fail(`s10: the store lost the history: ${JSON.stringify(s.storeHist)}`);
-    // The wipe also took the settings and registry keys, which are not work keys and are not repaired here: raw-partial is expected for
-    // those, and only those. What must hold is that no work key is named by the marker while raw lacks it.
-    if (!s.missing || s.missing.some((k) => ['forge.files', 'forge.hist', 'forge.mem'].includes(k))) fail(`s10: the marker names a work key raw does not hold: ${JSON.stringify(s.missing)}`);
-    if (!s.shown || !/came back/.test(s.title || '')) fail(`s10: nothing said the history came back: ${JSON.stringify([s.shown, s.title])}`);
+    // Nothing the marker names is missing from raw, so the copy is never called incomplete. It may read 'marker-stale' (the typed files and the
+    // app's own defaults written at boot are newer than the copy, which Settings words as 'older'); raw-partial would be the defect.
+    if (!s.missing || s.missing.length) fail(`s10: the marker names keys raw does not hold: ${JSON.stringify(s.missing)}`);
+    if (s.v === 'raw-partial') fail('s10: the copy reads as missing part of the project after the repair');
+    if (!s.shown || !WANT.title.test(s.title || '')) fail(`s10: nothing said the history came back: ${JSON.stringify([s.shown, s.title])}`);
     await page.context().close();
   }
 
@@ -143,7 +147,7 @@ try {
     const s = await state(page);
     if (s.rawHist !== null) fail(`noverify: raw gained a history from a copy that did not verify: ${JSON.stringify(s.rawHist)}`);
     if (s.storeHist !== 'changed behind the marker') fail(`noverify: the store's copy was removed or changed: ${JSON.stringify(s.storeHist)}`);
-    if (s.shown && /came back/.test(s.title || '')) fail('noverify: a line said something came back');
+    if (s.shown && WANT.title.test(s.title || '')) fail('noverify: a line said something came back');
     await page.context().close();
   }
 } catch (e) {

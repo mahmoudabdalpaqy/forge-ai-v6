@@ -350,3 +350,17 @@ test('a save repairs a missing work key before it writes the marker, so the mark
   assert.equal(data.get('forge.hist'), '[1]', 'back in raw before the marker was written');
   assert.equal(m.checksums['forge.hist'], checksumOf('[1]'));
 });
+
+test('every key the marker names is repaired the same way, and a key it does not name is never touched', async () => {
+  const { store, ctx, data, marker } = repairSetup();
+  marker.keys.push('forge.cfg', 'forge.brain.mem.x');
+  marker.checksums['forge.cfg'] = checksumOf('{"t":1}');
+  marker.checksums['forge.brain.mem.x'] = checksumOf('m');
+  store.map.set('forge.cfg', '{"t":1}');
+  store.map.set('forge.brain.mem.x', 'm');
+  store.map.set('forge.snaps', 'not in the marker');
+  const done = await ctx.Forge.storage.repairWorkKeys(marker);
+  assert.deepEqual([...done].sort(), ['forge.brain.mem.x', 'forge.cfg', 'forge.hist']);
+  assert.equal(data.has('forge.snaps'), false);
+  assert.equal(data.get('forge.cfg'), '{"t":1}');
+});

@@ -219,19 +219,20 @@
     if (!parsed || !Array.isArray(parsed.keys) || !parsed.checksums) return null;
     return parsed;
   }
-  // A work key the store holds and raw does not is a LOSS, never a deletion: put it back into raw, from the store, whenever the store's
+  // A key the marker names that the store holds and raw does not is a LOSS, never a deletion: put it back into raw, from the store, whenever the store's
   // copy verifies against the marker's own checksum (so an unverified copy repairs nothing and nothing is ever removed anywhere).
   // Only while raw holds the project itself (forge.files); a project that is gone is the restore path, not this one.
   // The trade-off, stated here on purpose: a key a person genuinely wanted gone would come back. The app has no action that deletes
-  // forge.hist or forge.mem today, so that is theoretical. The day it gains one, that delete has to go through this same path (remove
+  // any key the marker names today, so that is theoretical. The day it gains one, that delete has to go through this same path (remove
   // the key from the store and the marker in the same step) and say so, or this repair will undo it.
-  const REPAIRABLE = ['forge.hist', 'forge.mem'];
   function rawHas(key) { try { return root.localStorage.getItem(key) !== null; } catch (e) { return true; } }
   function repairWorkKeys(marker) {
     const store = root.ForgeKeyStore;
     if (!store || store.available !== true || !marker || !Array.isArray(marker.keys) || !marker.checksums) return Promise.resolve([]);
     if (!rawHas('forge.files')) return Promise.resolve([]);
-    let need = REPAIRABLE.filter(function (k) { return marker.keys.indexOf(k) >= 0 && typeof marker.checksums[k] === 'string' && !rawHas(k); });
+    // Every key the marker names, so the marker never names a key raw lacks and the copy is not called incomplete over a repairable loss.
+    // forge.files is the project itself and is the one key that is not repaired here.
+    const need = marker.keys.filter(function (k) { return k !== 'forge.files' && typeof marker.checksums[k] === 'string' && !rawHas(k); });
     if (!need.length) return Promise.resolve([]);
     return Promise.all(need.map(function (k) {
       return within(store.get(k), MIRROR_TIMEOUT_MS, null).then(function (v) { return typeof v === 'string' && checksumOf(v) === marker.checksums[k] ? [k, v] : null; }, function () { return null; });
