@@ -37,7 +37,7 @@
       if (typeof P.openImportGate !== 'function') return null;
       var gate = P.openImportGate(g.localStorage);
       var R = /** @type {any} */ (g).ForgeToolRuntime;
-      if (R && typeof R.showImportBlocked === 'function') R.showImportBlocked(g.document, !!gate.blocked);
+      if (R && typeof R.showImportBlocked === 'function') R.showImportBlocked(g.document, gate.blocked ? gate.kind : null);
       return gate;
     } catch (e) { return null; }
   }

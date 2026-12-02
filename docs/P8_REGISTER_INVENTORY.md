@@ -43,6 +43,7 @@ technical token (a path, a version, an env var, `Ctrl+S`, `#rrggbb`, `UTF-8`).
 | 7 | Brains tab | 84 | ~76 | `brain/brains-ui.js` |
 | 8 | Factory tab | 10 | 10 | `brain/factory-ui.js` |
 | 9 | Skills tab | 9 | 9 | `brain/skills-ui.js` |
+| 11 | Import blocked banner (`#import-blocked`, shown on open by the import gate for a state recovery could not repair) | 1 | 1 | `packages/tool-runtime/shell.js` `showImportBlocked`, `core/forge-persistence-boot.js` |
 | 10 | Plan tab | 33 | 31 | `core/forge-v6-planning-ui.js` |
 | 11 | Settings tab (keys, providers, memory, queue) | 86 | 82 | `app.js` `settings()` |
 | 12 | Panel: how it works (`?`) | 4 | 0 | `app4.js` (`shell.how.*`, done in r7) |

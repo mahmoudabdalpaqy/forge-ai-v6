@@ -73,8 +73,10 @@ test('shell: every key the page names is in the table, and every key in the tabl
     assert.equal(typeof SHELL_STRINGS.en[key], 'string', `index.html names ${key}, which English does not have`);
   }
   const src = sources();
-  // `shell.title` is drawn by applyShell itself (the document's own title), so it appears in no page file.
-  const DRAWN_BY_MODULE = ['shell.title'];
+  // `shell.title` is drawn by applyShell itself (the document's own title), so it appears in no page file. The staged-import pair
+  // is drawn by showImportBlocked, which swaps the one node's sentence for the condition the gate found, so it is chosen in the
+  // module rather than written in the page; tests/browser/import-blocked-380.playwright.mjs asserts both sentences on screen.
+  const DRAWN_BY_MODULE = ['shell.title', 'shell.importStaged', 'shell.importStaged.hint'];
   // The run chips are built from a key family (`'shell.chip.' + k`), because one loop makes all of them; what matters is the
   // rendered result, and tests/browser/shell-380.playwright.mjs asserts each chip's visible words in the browser.
   const DYNAMIC = /'shell\.chip\.'\s*\+/;

@@ -25,16 +25,24 @@ export function webStore(storage) {
 /**
  * Run the store's import recovery and say whether the app may proceed.
  * @param {{ getItem: Function, setItem: Function, removeItem: Function, length: number, key: Function }} storage
- * @returns {{ ok: boolean, blocked: boolean, state: any }}
+ * @returns {{ ok: boolean, blocked: boolean, kind: string, state: any, divergences: any }}
  */
 export function openImportGate(storage, dual) {
-  if (!storage || typeof storage.getItem !== 'function') return { ok: false, blocked: false, state: { error: 'no-storage' } };
+  const divergences = dual && typeof dual.stats === 'function' ? dual.stats() : null;
+  if (!storage || typeof storage.getItem !== 'function') return { ok: false, blocked: true, kind: 'gate-failed', state: { error: 'no-storage' }, divergences };
   let state;
   try { state = recoverImport(webStore(storage), dual || null); } catch (err) {
-    // Recovery that throws is not a reason to lose the page: the app opens, nothing claims the store is whole, and the state is
-    // named for whoever asks.
-    return { ok: false, blocked: false, state: { error: String((err && err.message) || err) } };
+    // Recovery that throws is not a reason to lose the page, and it is not a pass either: the store is in a state nobody has
+    // explained, so it is named and surfaced like the other blocked states rather than left as a comment.
+    return { ok: false, blocked: true, kind: 'gate-failed', state: { error: String((err && err.message) || err) }, divergences };
   }
-  const blocked = state.blocked === 'rollback-unavailable';
-  return { ok: !blocked, blocked, state };
+  // Which of the recovery states this is, so the caller can say it rather than only whether it is blocked.
+  const NAMED = { 'rollback-unavailable': 'blocked-rollback', 'staged-damaged': 'blocked-staged' };
+  /** @type {string} */
+  let kind = 'clean';
+  if (state.blocked) kind = NAMED[state.blocked] || 'blocked-rollback';
+  else if (state.resumed && state.applied) kind = 'finished';
+  else if (state.discarded > 0) kind = 'discarded';
+  const blocked = kind === 'blocked-rollback' || kind === 'blocked-staged' || kind === 'gate-failed';
+  return { ok: !blocked, blocked, kind, state, divergences };
 }

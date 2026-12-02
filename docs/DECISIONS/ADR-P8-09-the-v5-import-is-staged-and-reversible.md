@@ -44,3 +44,35 @@ import.
   record of which, and the backup is only as good as the code that remembers to read it.
 - **Write into a second project directory and swap a pointer.** The swap is still one key, so it is the same design with more
   moving parts, and it breaks V5's single-store layout for the keys the facade still reads.
+
+## The four recovery states, and what a user sees
+
+The gate runs on every open, before anything reads the store, and names the state it found. Two of the four are shown to the user,
+in both languages, in the same red card as the failed-save banner:
+
+| State found | The app says |
+| --- | --- |
+| Nothing to recover, or an import that was never decided | Nothing. The store is read normally. |
+| A readable commit record: the import was decided and is finished from the staged copies | Nothing, unless it cannot be finished (next row). |
+| A staged copy is damaged, so the copy stopped part way | "the project import stopped part way": part of the project is the old version and part is the new one, nothing else was written, export the file and use the backup. |
+| The commit record is unreadable and the envelopes cannot be trusted | "the project import did not finish": the project could not be put back as it was, nothing of theirs was written over, export the file and use the backup. |
+| The gate itself threw | The same banner as the row above: nobody has explained the store, so it is named rather than passed. |
+
+Every value written to storage carries a checksum, including the previous value in a staging envelope, because that is the field
+trusted at the worst moment: a rollback writes it over the user's key. If it fails its checksum the rollback refuses to run and the
+key joins the blocked set. **That is a choice, not a proof**: refusing every key when one envelope is damaged is conservative, and
+it trades a partly-rolled-back store for a store that is left exactly where it was with a banner on it.
+
+## What this is not yet, stated plainly
+
+`createDualWriter` has no caller in the app, and nothing in this build writes `forge.import.commit`. So dual-write is a tested
+module rather than behaviour, the import cannot be triggered by a user, and the banner above is defensive: it is exercised by
+probes that plant the states, not by a run. Until the importer is wired into the UI, the three dual-written keys are **not** kept
+in step by anything, and no summary may say they are.
+
+## Divergence, and what a user would see if it kept happening
+
+The dual writer counts the times the two sides disagreed and a read repaired it (`stats().divergences`, with the last error). A
+repair is silent to the user by design, which is exactly why it is counted: if the count keeps rising, the repository side is
+failing to accept writes while the raw side keeps taking them, and the honest surface for that is the same banner, saying the
+work is on the page and exportable. That surface is not built yet; the counter exists so the state can be seen before it is built.

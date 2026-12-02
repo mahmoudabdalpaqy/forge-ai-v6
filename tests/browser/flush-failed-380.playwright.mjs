@@ -82,6 +82,12 @@ async function readState(page) {
       box: rect ? { top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right } : null,
       children,
       scrollX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      occluded: (() => {
+        if (!n || n.hasAttribute('hidden')) return false;
+        const r = n.getBoundingClientRect();
+        const el = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+        return !(el && n.contains(el));
+      })(),
     };
   });
 }

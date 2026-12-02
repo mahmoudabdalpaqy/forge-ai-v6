@@ -203,3 +203,22 @@ test('an import writes the raw copies of the three dual-written keys as well as 
   assert.equal(target.getItem('forge.mem'), JSON.stringify('a note'));
   assert.equal(raw.getItem('forge.cfg'), null, 'a key that is not dual-written is not copied back to the raw path');
 });
+
+test('a previous value whose checksum does not match is not written back: the key joins the blocked set', () => {
+  const oldCfg = JSON.stringify({ theme: 'light' });
+  const target = storageOf({ 'forge.cfg': oldCfg });
+  const plan = planImport({ storage: source(), now: 1000 });
+  // Reach the mid-copy state, then damage only the previous value inside the envelope.
+  let realWrites = 0;
+  const failing = { ...target, setItem: (key, value) => { if (!key.startsWith(STAGING_PREFIX) && key !== COMMIT_KEY) { realWrites += 1; if (realWrites === 2) throw new Error('power cut mid-copy'); } target.setItem(key, value); } };
+  assert.throws(() => applyImport({ plan, target: failing, now: 2000 }), /power cut mid-copy/);
+  const stageKey = target.keys().find((k) => k.startsWith(STAGING_PREFIX) && k.endsWith('forge.cfg'));
+  const envelope = JSON.parse(target.getItem(stageKey));
+  envelope.p = JSON.stringify({ theme: 'corrupted' });
+  target.setItem(stageKey, JSON.stringify(envelope));
+  target.setItem(COMMIT_KEY, 'not json');
+  const mixed = target.getItem('forge.cfg');
+  const recovery = recoverImport(target);
+  assert.equal(recovery.blocked, 'rollback-unavailable', 'a previous value that cannot be trusted blocks the rollback');
+  assert.equal(target.getItem('forge.cfg'), mixed, 'the corrupted previous value was not written over the key');
+});

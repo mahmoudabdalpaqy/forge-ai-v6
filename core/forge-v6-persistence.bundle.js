@@ -370,7 +370,7 @@ var ForgeV6Persistence = (() => {
     let wrote = 0;
     for (const entry of record.entries) {
       const envelope = readEnvelope(target, entry.stageKey);
-      if (!envelope || envelope.c !== entry.checksum) return { applied: false, reason: "staged-damaged", key: entry.key, wrote };
+      if (!envelope || envelope.c !== entry.checksum) return { applied: false, reason: "staged-damaged", blocked: "staged-damaged", key: entry.key, wrote };
       target.setItem(entry.key, envelope.v);
       wrote += 1;
     }
@@ -385,6 +385,10 @@ var ForgeV6Persistence = (() => {
       const envelope = JSON.parse(String(raw));
       if (!envelope || typeof envelope.key !== "string" || typeof envelope.v !== "string") return null;
       if (checksumOf(envelope.v) !== envelope.c) return null;
+      if (envelope.had) {
+        if (typeof envelope.p !== "string" || envelope.pc === null || envelope.pc === void 0) return null;
+        if (checksumOf(envelope.p) !== envelope.pc) return null;
+      }
       return envelope;
     } catch {
       return null;
@@ -446,15 +450,21 @@ var ForgeV6Persistence = (() => {
     };
   }
   function openImportGate(storage, dual) {
-    if (!storage || typeof storage.getItem !== "function") return { ok: false, blocked: false, state: { error: "no-storage" } };
+    const divergences = dual && typeof dual.stats === "function" ? dual.stats() : null;
+    if (!storage || typeof storage.getItem !== "function") return { ok: false, blocked: true, kind: "gate-failed", state: { error: "no-storage" }, divergences };
     let state;
     try {
       state = recoverImport(webStore(storage), dual || null);
     } catch (err2) {
-      return { ok: false, blocked: false, state: { error: String(err2 && err2.message || err2) } };
+      return { ok: false, blocked: true, kind: "gate-failed", state: { error: String(err2 && err2.message || err2) }, divergences };
     }
-    const blocked = state.blocked === "rollback-unavailable";
-    return { ok: !blocked, blocked, state };
+    const NAMED = { "rollback-unavailable": "blocked-rollback", "staged-damaged": "blocked-staged" };
+    let kind = "clean";
+    if (state.blocked) kind = NAMED[state.blocked] || "blocked-rollback";
+    else if (state.resumed && state.applied) kind = "finished";
+    else if (state.discarded > 0) kind = "discarded";
+    const blocked = kind === "blocked-rollback" || kind === "blocked-staged" || kind === "gate-failed";
+    return { ok: !blocked, blocked, kind, state, divergences };
   }
 
   // packages/persistence/index.js

@@ -30,6 +30,8 @@ export const SHELL_STRINGS = Object.freeze({
     'shell.flushFailed.hint': 'آخر تغيير لم يُحفظ. عملك ما زال في هذه الصفحة؛ نعيد المحاولة كل بضع ثوانٍ، ويمكنك تصدير الملف.',
     'shell.importBlocked': 'لم يكتمل استيراد المشروع',
     'shell.importBlocked.hint': 'لم نتمكن من إرجاع المشروع كما كان، ولم نكتب فوق عملك. صدّر الملف واحتفظ بنسختك الاحتياطية قبل أن تحاول مرة أخرى.',
+    'shell.importStaged': 'توقّف استيراد المشروع في منتصفه',
+    'shell.importStaged.hint': 'توقّف النقل في منتصفه: بعض المشروع نسخته القديمة وبعضه الجديدة، ولم نكتب أي شيء آخر. صدّر الملف واحتفظ بنسختك الاحتياطية قبل أن تحاول مرة أخرى.',
     'shell.mode.discuss': 'مناقشة وتخطيط',
     'shell.mode.architect': 'تصميم خطوة بخطوة',
     'shell.mode.build': 'بناء',
@@ -220,6 +222,8 @@ export const SHELL_STRINGS = Object.freeze({
     'shell.flushFailed.hint': 'your work is still on this page; we try again every few seconds, and you can export the file.',
     'shell.importBlocked': 'the project import did not finish',
     'shell.importBlocked.hint': 'we could not put the project back as it was, and we have not written over your work. export the file and use your backup before you try again.',
+    'shell.importStaged': 'the project import stopped part way',
+    'shell.importStaged.hint': 'the transfer stopped part way: part of the project is the old version and part is the new one, and we have not written anything else. export the file and use your backup before you try again.',
     'shell.mode.build': 'Build',
     'shell.new': 'New',
     'shell.new.title': 'New project',
@@ -488,17 +492,34 @@ export function showFlushFailed(doc, on) {
   return Object.freeze({ visible });
 }
 
-/** The import gate's state: an import that could not be finished or undone. Shown on open, cleared when a later open is clean. */
-export function showImportBlocked(doc, on) {
+/**
+ * The import gate's state, shown on open and cleared when a later open is clean. Two conditions share the node because they are
+ * one situation to a user - the import did not finish - and differ in what they must say: a rollback that could not run (the
+ * project may be part new) and a copy that stopped part way (the project is part new). A throw inside the gate is the same
+ * banner: nobody has explained the store, so it is named rather than passed.
+ */
+export function showImportBlocked(doc, kind) {
   const d = doc || (typeof globalThis.document !== 'undefined' ? globalThis.document : null);
   if (!d || typeof d.getElementById !== 'function') throw new Error('shell: a document is required');
   const node = d.getElementById('import-blocked');
   if (!node) throw new Error('shell: the import-blocked node is not in the page');
-  const visible = !!on;
-  if (visible) node.removeAttribute('hidden');
-  else node.setAttribute('hidden', '');
-  node.setAttribute('data-state', visible ? 'blocked' : 'clear');
-  return Object.freeze({ visible });
+  const visible = !!kind;
+  if (!visible) {
+    node.setAttribute('hidden', '');
+    node.setAttribute('data-state', 'clear');
+    return Object.freeze({ visible: false, kind: null });
+  }
+  const staged = kind === 'blocked-staged';
+  const textKey = staged ? 'shell.importStaged' : 'shell.importBlocked';
+  const hintKey = staged ? 'shell.importStaged.hint' : 'shell.importBlocked.hint';
+  const lang = readLang(typeof globalThis.localStorage !== 'undefined' ? globalThis.localStorage : null);
+  const line = node.querySelector('[data-i18n]');
+  const hint = node.querySelector('.hint');
+  if (line) { line.setAttribute('data-i18n', textKey); line.textContent = shellT(lang, textKey); }
+  if (hint) { hint.setAttribute('data-i18n', hintKey); hint.textContent = shellT(lang, hintKey); }
+  node.removeAttribute('hidden');
+  node.setAttribute('data-state', kind);
+  return Object.freeze({ visible: true, kind });
 }
 
 /** The language the page is set to, read from the one stored key. */

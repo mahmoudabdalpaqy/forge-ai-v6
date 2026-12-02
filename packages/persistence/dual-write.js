@@ -30,6 +30,14 @@ export function createDualWriter(options) {
    * Write both. The raw write happens first, because the readers that exist are raw: if the repository then fails, the V5 path
    * still sees the new value and the result says so rather than claiming both landed.
    */
+  let divergences = 0;
+  let lastDivergence = null;
+
+  /** How often the two sides disagreed and the read repaired it. A repair that keeps happening is the state worth seeing. */
+  function stats() {
+    return { divergences, last: lastDivergence };
+  }
+
   function write(key, value) {
     assertDual(key);
     const text = String(value);
@@ -52,17 +60,27 @@ export function createDualWriter(options) {
     const stored = store.getItem(key);
     if (rawValue === null || rawValue === undefined) return stored === null || stored === undefined ? null : String(stored);
     const text = String(rawValue);
-    if (stored === null || stored === undefined || String(stored) !== text) store.setItem(key, text);
+    if (stored === null || stored === undefined || String(stored) !== text) {
+      // A repair that cannot be made is recorded and the value we hold is returned: the caller asked for the value, and the
+      // divergence is a fact about the two sides rather than a reason to hand back nothing.
+      divergences += 1;
+      try { store.setItem(key, text); } catch (err) { lastDivergence = { key, error: String((err && err.message) || err), at: Date.now() }; }
+    }
     return text;
   }
 
-  /** Remove both. Used when a key is deliberately cleared, so one side cannot keep a value the other has dropped. */
+  /** Remove both, with the same partial-result shape as write: a repository failure is reported, not thrown after the raw side
+   *  has already gone. */
   function remove(key) {
     assertDual(key);
     raw.removeItem(key);
-    store.removeItem(key);
-    return { key, ok: true };
+    try {
+      store.removeItem(key);
+      return { key, ok: true, raw: true, store: true };
+    } catch (err) {
+      return { key, ok: false, raw: true, store: false, error: String((err && err.message) || err) };
+    }
   }
 
-  return { write, read, remove, keys: [...DUAL_WRITTEN] };
+  return { write, read, remove, keys: [...DUAL_WRITTEN], stats };
 }

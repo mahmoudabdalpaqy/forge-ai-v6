@@ -58,3 +58,24 @@ test('removing a key removes it from both sides, so neither keeps what the other
   assert.equal(raw.getItem('forge.mem'), null);
   assert.equal(store.getItem('forge.mem'), null);
 });
+
+test('a remove whose repository side throws reports a partial result instead of throwing after the raw side is gone', () => {
+  const raw = storageOf({ 'forge.mem': 'note' });
+  const store = { ...storageOf({ 'forge.mem': 'note' }), removeItem: () => { throw new Error('repository refused'); } };
+  const writer = createDualWriter({ raw, store });
+  const result = writer.remove('forge.mem');
+  assert.equal(result.ok, false);
+  assert.equal(result.raw, true);
+  assert.equal(result.store, false);
+  assert.match(result.error, /repository refused/);
+  assert.equal(raw.getItem('forge.mem'), null, 'the raw side did go, and the result says so rather than claiming both');
+});
+
+test('a read returns the value it holds even when its repair cannot be made, and the divergence is counted', () => {
+  const raw = storageOf({ 'forge.mem': 'note' });
+  const store = { ...storageOf(), setItem: () => { throw new Error('repository is full'); } };
+  const writer = createDualWriter({ raw, store });
+  assert.equal(writer.read('forge.mem'), 'note', 'the value is returned, not withheld because the repair failed');
+  assert.equal(writer.stats().divergences, 1);
+  assert.match(writer.stats().last.error, /repository is full/);
+});

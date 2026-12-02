@@ -34,6 +34,7 @@ export function bannerFailures(state, opts) {
       if (i > 0 && kids[i - 1].bottom > c.top + 0.5) push(`lines ${i} and ${i + 1} run together instead of reading as two (${kids[i - 1].bottom} > ${c.top})`);
     }
   }
+  if (state.occluded) push('something is drawn over the banner, so the user cannot read it');
   if (state.scrollX > 0) push(`the page scrolls sideways by ${state.scrollX}px`);
   return out;
 }

@@ -55,14 +55,23 @@ const SEED = `(() => {
 
 const AR = 'لم يكتمل استيراد المشروع';
 const EN = 'the project import did not finish';
+// The second condition: the commit record is readable and a staged copy is damaged, so the copy stopped part way. Same banner,
+// different sentence, because to a user it is the same situation with a different fact in it.
+const STAGED_SEED = `(() => {
+  try {
+    localStorage.setItem('forge.cfg', ${JSON.stringify(MIXED)});
+    localStorage.setItem('forge.import.staging.imp-s.forge.cfg', 'torn');
+    localStorage.setItem('forge.import.commit', JSON.stringify({ id: 'imp-s', at: 1, entries: [{ key: 'forge.cfg', stageKey: 'forge.import.staging.imp-s.forge.cfg', checksum: 'deadbeefdeadbeef' }] }));
+  } catch (e) { /* reported */ }
+})();`;
 const report = [];
 const fail = (m) => report.push(`FAIL: ${m}`);
 
 async function readState(page) {
   return page.evaluate(() => {
     const n = document.getElementById('import-blocked');
-    const line = n ? n.querySelector('[data-i18n="shell.importBlocked"]') : null;
-    const hint = n ? n.querySelector('[data-i18n="shell.importBlocked.hint"]') : null;
+    const line = n ? n.firstElementChild : null;   // the sentence changes with the condition, so it is read by position
+    const hint = n ? n.querySelector('.hint') : null;
     const rect = n ? n.getBoundingClientRect() : null;
     const children = n ? Array.from(n.children).map((c) => { const r = c.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right }; }) : [];
     return {
@@ -73,6 +82,12 @@ async function readState(page) {
       box: rect ? { top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right } : null,
       children,
       scrollX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      occluded: (() => {
+        if (!n || n.hasAttribute('hidden')) return false;
+        const r = n.getBoundingClientRect();
+        const el = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+        return !(el && n.contains(el));
+      })(),
       mixed: localStorage.getItem('forge.cfg'),
       commit: localStorage.getItem('forge.import.commit'),
       body: document.body.innerText,
@@ -124,6 +139,29 @@ try {
     await page.screenshot({ path: path.join(OUT, 'import-blocked-en-380.png') });
     report.push(`shot: ${OUT}/import-blocked-en-380.png`);
   }
+  // The same app, a store in the other blocked condition: the copy stopped part way rather than a rollback that could not run.
+  const stagedContext = await browser.newContext({ viewport: { width: WIDTH, height: HEIGHT }, deviceScaleFactor: 2 });
+  const stagedPage = await stagedContext.newPage();
+  await stagedPage.addInitScript(STAGED_SEED);
+  await stagedPage.goto(srv.origin + '/index.html', { waitUntil: 'load' });
+  await stagedPage.waitForFunction(() => !!window.ForgePersistence || !!window.ForgePersistenceError, null, { timeout: 30000 });
+  await stagedPage.evaluate(() => {
+    const btns = Array.from(document.querySelectorAll('button'));
+    const ok = btns.find((x) => (x.textContent || '').trim() === 'حسنًا') || btns.find((x) => (x.textContent || '').trim() === 'OK');
+    if (ok) ok.click();
+  });
+  await stagedPage.waitForTimeout(200);
+  const stagedState = await readState(stagedPage);
+  const stagedText = stagedState.text;
+  if (!stagedState.visible) fail('staged (ar): the copy stopped part way and nothing is on screen');
+  else if (stagedText === AR) fail('staged (ar): the banner uses the rollback sentence, which is a different fact');
+  else if (!stagedState.hint || !['صدّر', 'احتياطية'].every((w) => stagedState.hint.includes(w))) fail(`staged (ar): the hint does not name the way back: ${JSON.stringify(stagedState.hint)}`);
+  else report.push(`staged (ar): its own sentence and the same way back (${JSON.stringify(stagedText)})`);
+  if (!process.env.FORGE_NO_SHOTS) {
+    await stagedPage.screenshot({ path: path.join(OUT, 'import-staged-ar-380.png') });
+    report.push(`shot: ${OUT}/import-staged-ar-380.png`);
+  }
+  await stagedContext.close();
   if (errors.length) fail(`page errors: ${errors.join(' | ')}`);
 } finally {
   if (browser) await browser.close();

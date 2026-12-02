@@ -53,7 +53,10 @@ export function applyImport(options) {
       return { applied: false, reason: 'checksum-mismatch', key: entry.key, wrote: 0 };
     }
     const prior = target.getItem(entry.key);
-    const envelope = textOf({ key: entry.key, v: text, c: checksumOf(text), p: prior === null || prior === undefined ? null : String(prior), had: !(prior === null || prior === undefined) });
+    const previous = prior === null || prior === undefined ? null : String(prior);
+    // The previous value carries its own checksum: it is the field trusted at the worst moment, and a corrupted one would be
+    // written over the user's key by a rollback that believed it.
+    const envelope = textOf({ key: entry.key, v: text, c: checksumOf(text), p: previous, pc: previous === null ? null : checksumOf(previous), had: previous !== null });
     const stageKey = STAGING_PREFIX + id + '.' + entry.key;
     target.setItem(stageKey, envelope);
     if (String(target.getItem(stageKey)) !== envelope) {
@@ -86,7 +89,7 @@ function finishImport(target, id) {
   let wrote = 0;
   for (const entry of record.entries) {
     const envelope = readEnvelope(target, entry.stageKey);
-    if (!envelope || envelope.c !== entry.checksum) return { applied: false, reason: 'staged-damaged', key: entry.key, wrote };
+    if (!envelope || envelope.c !== entry.checksum) return { applied: false, reason: 'staged-damaged', blocked: 'staged-damaged', key: entry.key, wrote };
     target.setItem(entry.key, envelope.v);
     wrote += 1;
   }
@@ -102,6 +105,10 @@ function readEnvelope(target, stageKey) {
     const envelope = JSON.parse(String(raw));
     if (!envelope || typeof envelope.key !== 'string' || typeof envelope.v !== 'string') return null;
     if (checksumOf(envelope.v) !== envelope.c) return null;
+    if (envelope.had) {
+      if (typeof envelope.p !== 'string' || envelope.pc === null || envelope.pc === undefined) return null;
+      if (checksumOf(envelope.p) !== envelope.pc) return null;
+    }
     return envelope;
   } catch { return null; }
 }
