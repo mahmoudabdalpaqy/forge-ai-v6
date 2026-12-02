@@ -72,7 +72,9 @@ const banner = (page) => page.evaluate(() => {
 });
 const settingsLine = async (page) => {
   await page.evaluate(() => { const b = document.querySelector('#nav button[data-t="set"]'); if (b) b.click(); });
-  await page.waitForTimeout(400);
+  // The line is drawn when the copy has been checked, which can include one retry for a save that had not caught up yet.
+  await page.waitForSelector('#copy-status', { timeout: 6000 }).catch(() => {});
+  await page.waitForTimeout(200);
   return page.evaluate(() => {
     const n = document.getElementById('copy-status');
     const l = document.getElementById('copy-status-line');

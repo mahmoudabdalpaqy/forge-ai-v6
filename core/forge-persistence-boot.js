@@ -70,8 +70,16 @@
     try {
       var marker = P && typeof P.readMarker === 'function' ? P.readMarker(g.localStorage) : null;
       if (!marker || typeof P.verifyStore !== 'function') { /** @type {any} */ (g).ForgeCopyStatus = null; return Promise.resolve(null); }
-      return P.verifyStore({ storage: g.localStorage, store: store || null, marker: marker }).then(function (v) {
-        /** @type {any} */ (g).ForgeCopyStatus = { verified: !!(v && v.ok), at: marker.at || null };
+      var check = function () { return P.verifyStore({ storage: g.localStorage, store: store || null, marker: P.readMarker(g.localStorage) || marker }); };
+      return check().then(function (v) {
+        // A save a moment ago may not have reached the copy yet: the copy being behind is asked again once before it is called unverified.
+        if (v && v.ok === false && v.reason === 'marker-stale') {
+          return new Promise(function (r) { g.setTimeout(r, 1500); }).then(check);
+        }
+        return v;
+      }).then(function (v) {
+        var m = P.readMarker(g.localStorage) || marker;
+        /** @type {any} */ (g).ForgeCopyStatus = { verified: !!(v && v.ok), at: m.at || null };
       }).catch(function () { /** @type {any} */ (g).ForgeCopyStatus = { verified: false, at: null }; });
     } catch (e) { return Promise.resolve(null); }
   }
