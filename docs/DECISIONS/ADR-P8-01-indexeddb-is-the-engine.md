@@ -1,27 +1,29 @@
-# ADR-P8-01: IndexedDB is P8's storage engine; a SQLite file belongs to the P9 desktop shell
+# ADR-P8-01: the engine is an open question with the user; the design proposes IndexedDB and records SQLite as a P9 shell decision
 
-Status: PROPOSED (design draft, nothing built). Needs the design review before any code.
+Status: PROPOSED, and BLOCKED on the user's answer (main asked him on 2026-12-02). No P8 code before it is answered.
 
 ## Context
-The V6 spec's P8 asks for "SQLite migrations, repositories and transactions". The product is a page: it runs from `file://`
-or a static host, with no Node process and no native module. A page cannot open a SQLite file. The options are: ship a wasm
-SQLite, add a second engine beside IndexedDB, or meet the spec's intent - a versioned schema, transactions, repositories -
-on the engine the browser already has.
+The V6 spec's P8 asks for "SQLite migrations, repositories and transactions". The first draft of this ADR said a page cannot
+open a SQLite file. That is imprecise and the review is right to reject it: a page cannot open a NATIVE SQLite file, and a wasm
+build over OPFS is exactly a page opening one. The substitution therefore cannot rest on impossibility; it has to rest on a
+trade, stated as one.
 
-## Decision
-- The engine is IndexedDB. `packages/snapshots/idb.js` already proves the shape: one database, named object stores, a
-  transaction whose abort is reported as a rejection and never as a silent success.
-- P8 grows that into ONE database with a versioned schema, and folds the existing `forge-snapshots` stores into it by
-  migration, so the product never has two databases with two recovery paths.
-- A real SQLite file is recorded as a P9 desktop-shell decision: it becomes possible when there is a shell, and P8 does not
-  claim it. Every document that describes P8 says "IndexedDB, not SQLite" in the same sentence, so the spec item is not read
-  as done when it is not.
-- The wasm-SQLite option is rejected: a multi-megabyte binary, a second storage engine, and a wasm heap to keep consistent
-  with the browser's own durability guarantees, for a capability the phase does not need.
+## Decision (proposed)
+- **IndexedDB** is the proposed engine: the browser's own, already used by `packages/snapshots/idb.js`, no new binary, one
+  engine and one durability story, and it satisfies the spec's intent (versioned schema, transactions, repositories).
+- **A real SQLite file** (wasm over OPFS) is recorded as a P9 desktop-shell decision: the shell is where a native file, a file
+  handle that survives a reload, and an OS sandbox all become possible together.
+- The trade, as the design states it in a table: IndexedDB adds no bytes and one engine but meets the spec in intent; wasm
+  SQLite meets the letter but adds a multi-megabyte binary, a second engine, a VFS layer, and depends on OPFS being available
+  in the context the page runs in - and OPFS is not available from `file://` in every browser, which is where this product
+  currently lives.
+- **The choice is the user's.** Main has asked him. Until he answers, this ADR stays PROPOSED and slice 2 does not start.
+- Whatever the answer, these hold: one schema, one migration runner, one recovery path, and the existing `forge-snapshots`
+  database folded in by ADR-P8-07 rather than left beside it.
 
 ## Consequences
-- The spec's P8 wording is met in intent, not in letter, and that is stated wherever P8 is cited. P9 inherits the decision
-  about a native file and can revisit it with a shell in hand.
-- Durability is IndexedDB's: a transaction that commits survives a reload, and the browser may still evict a whole origin's
-  data under storage pressure. The backup in ADR-P8-05 is the answer to eviction, and the phase report says so plainly.
-- One schema means one migration runner and one recovery path, which is the property the phase's exit gate actually needs.
+- The phase cannot be closed on an assumption about the engine; the answer is a recorded product decision, not a builder
+  preference.
+- If the answer is "a real SQLite file or the phase is not done", P8 cannot be finished in the page-only product as specified,
+  and that is a product decision to be taken with the user, not a scope the builder narrows on its own.
+- Either engine reuses the same migration runner, repositories and recovery matrix; only the storage adapter changes.

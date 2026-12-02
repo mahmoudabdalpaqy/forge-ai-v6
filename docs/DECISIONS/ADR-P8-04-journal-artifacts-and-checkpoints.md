@@ -1,28 +1,25 @@
-# ADR-P8-04: one hash-chained journal, a content-addressed artifact store, and checkpoint manifests that name what a restore needs
+# ADR-P8-04: one hash-chained journal, content-addressed artifacts, and manifests that name the journal head
 
 Status: PROPOSED (design draft, nothing built).
 
 ## Context
 The spec asks for an event journal, an artifact store and checkpoint manifests. The tree already has a journal that meets the
-description - append-only, hash-chained, torn-tail repair, replay, pure, with storage and hash injected
-(`packages/planning/journal.js`) - and a per-step snapshot store with a blob table (`packages/snapshots/store.js`). Writing a
-second journal would give the product two histories to reconcile.
+description (`packages/planning/journal.js`) and a blob table behind the snapshot store. A second journal would give the
+product two histories to reconcile. And a manifest that names only a sequence number can be satisfied by a chain truncated
+back to that sequence, which is exactly the tampering the journal cannot detect.
 
 ## Decision
-- The event journal IS `packages/planning/journal.js`, given a store-backed storage adapter. Its limits stay its limits and are
-  quoted wherever it is cited: it detects a changed byte, a removed, reordered or duplicated line, a sequence gap, a tampered
-  `prevHash`; it does NOT detect a rollback to an earlier prefix, a replay of an older valid chain, or a fully re-hashed
-  forgery.
-- The artifact store is content-addressed: a blob is keyed by the sha256 of its bytes, so writing the same artifact twice costs
-  one row, and a restore can prove it restored the bytes it says it did. Blobs share the store's blob table with a namespace
-  prefix, so two lifetimes (a snapshot's and an artifact's) do not need two engines.
-- A checkpoint manifest names the journal sequence it corresponds to and the artifact hashes a run needs, with the schema
-  version it was written at. A restore reads the manifest, not a guess.
-- Eviction is by bytes with a cap, the way the snapshot store already caps itself, and eviction is journalled so a later
-  restore can say "this artifact was evicted" instead of failing silently.
+- The journal IS `packages/planning/journal.js` with a store-backed adapter. Its limits are quoted wherever it is cited: it
+  detects a changed byte, a removed, reordered or duplicated line, a sequence gap, a tampered `prevHash`; it does NOT detect a
+  rollback to an earlier prefix, a replay of an older valid chain, or a fully re-hashed forgery.
+- A checkpoint manifest names **the journal sequence AND the journal head hash**, the artifact hashes the run needs, and the
+  schema version it was written at. A restore compares both, so a truncated chain fails the manifest check instead of passing it.
+- Artifacts are content-addressed by sha256 and share the blob store under a namespace prefix written into the schema from
+  slice 2. Eviction is by bytes with a cap, and eviction is journalled, so a later restore can say an artifact was evicted
+  rather than failing silently.
 
 ## Consequences
 - One history, one artifact space, one restore path.
-- The journal's known blind spots are inherited, not fixed; a rollback to an earlier prefix is exactly what the backup exists
-  for, and the phase report says so.
-- Content addressing means an artifact's identity is its bytes, so a manifest can be verified without trusting a filename.
+- The journal's blind spots are inherited and are answered by the manifest's head hash and by the backup, not by pretending
+  the chain is stronger than it is.
+- An artifact's identity is its bytes, so a manifest can be verified without trusting a filename.
