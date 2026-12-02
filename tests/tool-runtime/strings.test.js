@@ -74,6 +74,24 @@ test('strings: the language is read from one key, and anything unrecognised is A
   assert.equal(DEFAULT_LANG, 'ar', 'Arabic is the default, per the user\'s answer');
 });
 
+test('strings: with no usable preference the browser decides, so an English user is not handed Arabic', () => {
+  const store = (v) => ({ getItem: (k) => (k === LANG_KEY ? v : null) });
+  const withBrowser = (tag, fn) => {
+    const saved = globalThis.window;
+    globalThis.window = { navigator: { language: tag } };
+    Object.defineProperty(globalThis, 'navigator', { value: globalThis.window.navigator, configurable: true, writable: true });
+    try { return fn(); } finally {
+      globalThis.window = saved;
+      Object.defineProperty(globalThis, 'navigator', { value: undefined, configurable: true, writable: true });
+    }
+  };
+  assert.equal(withBrowser('en-US', () => readLang(store(''))), 'en', 'an English browser with no preference gets English');
+  assert.equal(withBrowser('ar-EG', () => readLang(store(null))), 'ar');
+  assert.equal(withBrowser('fr-FR', () => readLang(store(''))), 'en', 'a language the page does not have falls to English, not Arabic');
+  assert.equal(withBrowser('en-US', () => readLang(store('ar'))), 'ar', 'a stored preference still wins over the browser');
+  assert.equal(withBrowser('en-US', () => readLang({ getItem: () => { throw new Error('blocked'); } })), 'en', 'a blocked store still reads as English in an English browser');
+});
+
 test('strings: direction follows the language', () => {
   assert.equal(direction('ar'), 'rtl');
   assert.equal(direction('en'), 'ltr');

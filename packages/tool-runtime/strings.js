@@ -273,14 +273,32 @@ export const MESSAGES = Object.freeze({
  * silently produce a half-translated page.
  * @param {any} store @returns {string}
  */
+/**
+ * The page's language: the stored preference if it is one of ours, otherwise the browser's, otherwise the default. The browser
+ * step exists for the case where storage is unreadable - a blocked store, or the import banner's own situation - because an
+ * English user in that state would otherwise get Arabic for the one sentence that is still honest.
+ */
 export function readLang(store) {
+  let value = '';
   try {
     const raw = store && typeof store.getItem === 'function' ? store.getItem(LANG_KEY) : null;
-    const value = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
-    return LANGS.includes(value) ? value : DEFAULT_LANG;
-  } catch {
-    return DEFAULT_LANG;
-  }
+    value = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+  } catch { value = ''; }
+  if (LANGS.includes(value)) return value;
+  return browserLang();
+}
+
+/** The browser's own preference, reduced to the languages this page has. */
+function browserLang() {
+  try {
+    // Only a real page has a reader whose language means anything; a test process that happens to expose `navigator` does not,
+    // and making the default depend on it would make the same code answer differently in two places.
+    const g = /** @type {any} */ (globalThis);
+    const inPage = typeof g.window !== 'undefined' && g.window && g.window.navigator === g.navigator;
+    const tag = inPage && g.navigator && typeof g.navigator.language === 'string' ? g.navigator.language.toLowerCase() : '';
+    if (tag) return tag.startsWith('ar') ? 'ar' : 'en';
+  } catch { /* no navigator is the default */ }
+  return DEFAULT_LANG;
 }
 
 /**

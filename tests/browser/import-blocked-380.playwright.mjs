@@ -64,6 +64,7 @@ const STAGED_SEED = `(() => {
     localStorage.setItem('forge.import.commit', JSON.stringify({ id: 'imp-s', at: 1, entries: [{ key: 'forge.cfg', stageKey: 'forge.import.staging.imp-s.forge.cfg', checksum: 'deadbeefdeadbeef' }] }));
   } catch (e) { /* reported */ }
 })();`;
+const FORCE_AR = `(() => { try { if (!localStorage.getItem('forge.ui.lang')) localStorage.setItem('forge.ui.lang', 'ar'); } catch (e) { /* the page reports it */ } })();`;
 const report = [];
 const fail = (m) => report.push(`FAIL: ${m}`);
 
@@ -115,6 +116,7 @@ try {
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e && e.message)));
+  await page.addInitScript(FORCE_AR);
   await page.addInitScript(SEED);
   await page.goto(srv.origin + '/index.html', { waitUntil: 'load' });
   await page.waitForFunction(() => !!window.ForgePersistence || !!window.ForgePersistenceError, null, { timeout: 30000 });
@@ -142,6 +144,7 @@ try {
   // The same app, a store in the other blocked condition: the copy stopped part way rather than a rollback that could not run.
   const stagedContext = await browser.newContext({ viewport: { width: WIDTH, height: HEIGHT }, deviceScaleFactor: 2 });
   const stagedPage = await stagedContext.newPage();
+  await stagedPage.addInitScript(FORCE_AR);
   await stagedPage.addInitScript(STAGED_SEED);
   await stagedPage.goto(srv.origin + '/index.html', { waitUntil: 'load' });
   await stagedPage.waitForFunction(() => !!window.ForgePersistence || !!window.ForgePersistenceError, null, { timeout: 30000 });

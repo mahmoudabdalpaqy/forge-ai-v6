@@ -926,13 +926,28 @@ var ForgeV6Tools = (() => {
     })
   });
   function readLang(store) {
+    let value = "";
     try {
       const raw = store && typeof store.getItem === "function" ? store.getItem(LANG_KEY) : null;
-      const value = typeof raw === "string" ? raw.trim().toLowerCase() : "";
-      return LANGS.includes(value) ? value : DEFAULT_LANG;
+      value = typeof raw === "string" ? raw.trim().toLowerCase() : "";
     } catch {
-      return DEFAULT_LANG;
+      value = "";
     }
+    if (LANGS.includes(value)) return value;
+    return browserLang();
+  }
+  function browserLang() {
+    try {
+      const g = (
+        /** @type {any} */
+        globalThis
+      );
+      const inPage = typeof g.window !== "undefined" && g.window && g.window.navigator === g.navigator;
+      const tag = inPage && g.navigator && typeof g.navigator.language === "string" ? g.navigator.language.toLowerCase() : "";
+      if (tag) return tag.startsWith("ar") ? "ar" : "en";
+    } catch {
+    }
+    return DEFAULT_LANG;
   }
   function fromTable(table, lang, key, params) {
     const lang2 = LANGS.includes(lang) ? lang : DEFAULT_LANG;

@@ -64,6 +64,7 @@ const REFUSE = `(() => {
 
 const AR = 'تعذّر حفظ العمل على الجهاز';
 const EN = 'the last change could not be saved';
+const FORCE_AR = `(() => { try { if (!localStorage.getItem('forge.ui.lang')) localStorage.setItem('forge.ui.lang', 'ar'); } catch (e) { /* the page reports it */ } })();`;
 const report = [];
 const fail = (m) => report.push(`FAIL: ${m}`);
 
@@ -110,6 +111,7 @@ try {
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e && e.message)));
+  await page.addInitScript(FORCE_AR);
   await page.addInitScript(REFUSE);
   await page.goto(srv.origin + '/index.html', { waitUntil: 'load' });
   await page.waitForFunction(() => !!window.ForgePersistence || !!window.ForgePersistenceError, null, { timeout: 30000 });
