@@ -7,12 +7,22 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { createForgeRuntime } from '../helpers/fixtures.js';
 
 const ROOT = path.resolve(import.meta.dirname, '../..');
 const BASELINE = path.join(ROOT, 'tests/architecture/execution-surface-baseline.txt');
 const INDEX_HTML = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-const LOADED = [...INDEX_HTML.matchAll(/<script[^>]+src="([^"]+)"/g)].map((m) => m[1]).filter((f) => f.endsWith('.js') && !f.includes('bundle'));
+// Excluded from the census by EXACT PATH, never by pattern. The one entry is the generated base64 wasm asset: its bytes are
+// controlled by vendor/sqlite/PIN.json, the pin gate re-hashes them, and re-scanning 918 KB of base64 every run buys nothing
+// that hash does not already give. An exclusion list is a place egress could hide, so the list is exact, it is one entry, and
+// the test below proves the only excluded path is the pinned one - the same path the pin gate hashes.
+const EXCLUDED_PATHS = ['vendor/sqlite/sql-wasm-b64.js'];
+const normalise = (f) => f.replace(/^\.?\//, '');
+const LOADED = [...INDEX_HTML.matchAll(/<script[^>]+src="([^"]+)"/g)]
+  .map((m) => m[1])
+  .filter((f) => f.endsWith('.js') && !f.includes('bundle'))
+  .filter((f) => !EXCLUDED_PATHS.includes(normalise(f)));
 
 /**
  * The effect roots: the objects through which an effect can leave the page. Forge.tools is deliberately absent - P4's
@@ -233,4 +243,19 @@ test('P5 slice 1: every effect path in the live app is classified and recorded, 
     assert.ok(effects.length > 0);
     void current;
   } finally { rt.destroy(); }
+});
+
+test('the census exclusion is exact and holds only the pinned asset', () => {
+  // Exact: no globs, no directories, no extensions.
+  assert.deepEqual(EXCLUDED_PATHS, ['vendor/sqlite/sql-wasm-b64.js']);
+  const pin = JSON.parse(fs.readFileSync(path.join(ROOT, 'vendor/sqlite/PIN.json'), 'utf8'));
+  const assetPath = path.join(ROOT, EXCLUDED_PATHS[0]);
+  const bytes = fs.readFileSync(assetPath);
+  // The path the census excludes is the path the pin hashes: if they ever diverge, an excluded file stops being a pinned file.
+  assert.equal(bytes.length, pin.assetBytes, 'the excluded file is the one the pin measures');
+  assert.equal(createHash('sha256').update(bytes).digest('hex'), pin.assetSha256, 'the excluded file is the one the pin hashes');
+  // And nothing else is excluded: every other script the page loads is in the census.
+  const scripts = [...INDEX_HTML.matchAll(/<script[^>]+src="([^"]+)"/g)].map((m) => normalise(m[1]));
+  const excludedInPage = scripts.filter((f) => EXCLUDED_PATHS.includes(f));
+  assert.deepEqual(excludedInPage, scripts.includes(EXCLUDED_PATHS[0]) ? [EXCLUDED_PATHS[0]] : [], 'only the pinned asset is excluded, and only if the page loads it');
 });
