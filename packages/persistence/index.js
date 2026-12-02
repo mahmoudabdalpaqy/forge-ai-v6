@@ -23,6 +23,7 @@ const setT = /** @type {any} */ (G['setTimeout']).bind(G);
 const clearT = /** @type {any} */ (G['clearTimeout']).bind(G);
 
 export { openImportGate, webStore } from './import-gate.js';
+export { mountImportEntry } from './import-ui.js';
 
 const IDB_NAME = 'forge-p8';
 const IDB_STORE = 'images';

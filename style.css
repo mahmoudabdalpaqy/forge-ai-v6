@@ -247,3 +247,14 @@ input.u,select.u,textarea.u{margin-left:0;background:var(--p2)}
 #import-blocked[hidden] { display: none; }
 #flush-failed .hint,
 #import-blocked .hint { opacity: 0.85; font-size: 12px; }
+
+/* The import preview: a control in the Files tab and the panel it opens. Deliberately not shaped like the export button, because it
+   does not give a copy - it reports what a transfer would do. */
+#import-entry { margin: 8px 0; padding: 8px 10px; font-size: 13px; border: 1px solid #2f4a78; border-radius: 6px; background: #13213d; color: inherit; }
+#import-panel { position: fixed; inset: 0; z-index: 9; background: #000c; overflow: auto; padding: 16px; }
+#import-card { max-width: 640px; margin: auto; background: var(--p, #101a2c); padding: 16px; border-radius: 12px; max-height: calc(100vh - 32px); overflow: auto; }
+#import-card h3 { margin: 0 0 10px; font-size: 16px; }
+#import-body { display: flex; flex-direction: column; gap: 4px; font-size: 13px; line-height: 1.5; }
+#import-body .import-row.strong { font-weight: 600; }
+#import-body .import-row { overflow-wrap: anywhere; }
+#import-close { margin-top: 12px; }

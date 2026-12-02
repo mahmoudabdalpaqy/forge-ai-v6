@@ -50,10 +50,26 @@
     }
   }
 
+  // The import's entry point: the preview is drawn from the same plan the run will apply. Mounted once, after the gate, so a page
+  // whose store is blocked still gets its banner and does not get a control that would read a store nobody can explain.
+  function mountImport(P, gate) {
+    try {
+      if (!P || typeof P.mountImportEntry !== 'function') return null;
+      if (gate && gate.blocked) return null;
+      var R = /** @type {any} */ (g).ForgeToolRuntime;
+      var t = R && typeof R.shellT === 'function'
+        ? function (key, params) { return R.shellT(R.shellLang(g.localStorage), key, params); }
+        : function (key) { return key; };
+      var lang = R && typeof R.shellLang === 'function' ? R.shellLang(g.localStorage) : 'ar';
+      return P.mountImportEntry({ doc: g.document, storage: g.localStorage, t: t, lang: lang });
+    } catch (e) { return null; }
+  }
+
   function boot() {
     var P = /** @type {any} */ (g).ForgeV6Persistence;
     if (!P || typeof P.openDatabase !== 'function') return;
-    importGate(P);
+    var gate = importGate(P);
+    mountImport(P, gate);
     var opening;
     try { opening = P.openDatabase({ name: 'forge' }); } catch (err) { /** @type {any} */ (g).ForgePersistenceError = String((err && err.message) || err); return; }
     opening.then(function (db) {

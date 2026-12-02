@@ -1,0 +1,125 @@
+#!/usr/bin/env node
+// tests/browser/import-entry-380.playwright.mjs
+// The import's entry point as a person meets it: a control in the Files tab, in the page's language, that opens a preview of what an
+// older project would bring across - drawn from the same plan the run will use - and says in the same breath that the transfer
+// itself is not enabled yet. Nothing in the browser's storage changes when it is used.
+// Exits 2 when no browser is available.
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { bannerFailures } from './banner-checks.mjs';
+
+const ROOT = process.cwd();
+const DIST = path.join(ROOT, 'dist');
+const SERVE = fs.existsSync(path.join(DIST, 'index.html')) ? DIST : ROOT;
+const OUT = '/downloads';
+const WIDTH = 380;
+const HEIGHT = 800;
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.wasm': 'application/wasm' };
+
+let chromium = null;
+let executablePath = null;
+try {
+  const pw = await import('playwright-core');
+  chromium = pw.chromium;
+  for (const p of ['/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser']) if (fs.existsSync(p)) { executablePath = p; break; }
+} catch { /* no browser library */ }
+if (!chromium || !executablePath) {
+  console.log('IMPORT_ENTRY_BROWSER: PENDING (no browser library or no chrome binary in this environment)');
+  process.exit(2);
+}
+
+function serve(baseDir) {
+  const server = http.createServer((req, res) => {
+    const clean = decodeURIComponent((req.url || '/').split('?')[0]);
+    const rel = clean === '/' ? 'index.html' : clean.replace(/^\/+/, '');
+    const full = path.resolve(baseDir, rel);
+    if (!full.startsWith(baseDir) || !fs.existsSync(full) || fs.statSync(full).isDirectory()) { res.writeHead(404); res.end('not found'); return; }
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(full)] || 'application/octet-stream' });
+    fs.createReadStream(full).pipe(res);
+  });
+  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({ server, origin: `http://127.0.0.1:${server.address().port}` })));
+}
+
+const SEED = `(() => {
+  try {
+    localStorage.setItem('forge.ui.lang', window.__probeLang || 'ar');
+    localStorage.setItem('forge.seen', '1');
+    localStorage.setItem('forge.cfg', JSON.stringify({ theme: 'dark' }));
+    localStorage.setItem('forge.files', JSON.stringify({ 'src/a.js': 'console.log(1)' }));
+    localStorage.setItem('forge.broken.one', '{not json');
+  } catch (e) {}
+})();`;
+
+const report = [];
+const fail = (m) => report.push(`FAIL: ${m}`);
+
+async function readPanel(page) {
+  return page.evaluate(() => {
+    const entry = document.getElementById('import-entry');
+    const panel = document.getElementById('import-panel');
+    const body = document.getElementById('import-body');
+    const close = document.getElementById('import-close');
+    const rect = entry ? entry.getBoundingClientRect() : null;
+    return {
+      entryPresent: !!entry,
+      entryText: entry ? entry.textContent.trim() : null,
+      entryInFilesTab: !!(entry && entry.closest('#t-code')),
+      panelOpen: !!(panel && panel.style.display !== 'none'),
+      panelDir: panel ? panel.getAttribute('dir') : null,
+      lines: body ? Array.from(body.children).map((c) => c.textContent.trim()) : [],
+      closeText: close ? close.textContent.trim() : null,
+      bodyText: panel ? panel.innerText : '',
+      scrollX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      cfg: localStorage.getItem('forge.cfg'),
+    };
+  });
+}
+
+let browser;
+let srv;
+try {
+  srv = await serve(SERVE);
+  browser = await chromium.launch({ headless: true, executablePath, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+  for (const [lang, expect] of [['ar', { entry: 'معاينة مشروع من نسخة أقدم', moves: 'سينتقل', only: 'معاينة فقط' }], ['en', { entry: 'preview a project from an older version', moves: 'will move', only: 'preview only' }]]) {
+    const context = await browser.newContext({ viewport: { width: WIDTH, height: HEIGHT }, deviceScaleFactor: 2 });
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(String(e && e.message)));
+    await page.addInitScript(`window.__probeLang = ${JSON.stringify(lang)};`);
+    await page.addInitScript(SEED);
+    await page.goto(srv.origin + '/index.html', { waitUntil: 'load' });
+    await page.waitForFunction(() => !!document.getElementById('import-entry'), null, { timeout: 30000 }).catch(() => {});
+    await page.waitForTimeout(200);
+    const before = await readPanel(page);
+    if (!before.entryPresent) { fail(`${lang}: there is no import control in the page`); await context.close(); continue; }
+    if (!before.entryInFilesTab) fail(`${lang}: the control is not in the Files tab`);
+    if (before.entryText !== expect.entry) fail(`${lang}: the control reads ${JSON.stringify(before.entryText)}, expected ${JSON.stringify(expect.entry)}`);
+    if (before.panelOpen) fail(`${lang}: the panel is open before anyone asked for it`);
+    await page.evaluate(() => { const b = document.getElementById('import-entry'); if (b) b.click(); });
+    await page.waitForTimeout(250);
+    const after = await readPanel(page);
+    if (!after.panelOpen) fail(`${lang}: the control was pressed and no preview appeared`);
+    if (after.panelDir !== (lang === 'ar' ? 'rtl' : 'ltr')) fail(`${lang}: the panel direction is ${JSON.stringify(after.panelDir)}`);
+    const all = after.lines.join(' | ');
+    if (!all.includes(expect.moves)) fail(`${lang}: the preview does not say what moves: ${JSON.stringify(all)}`);
+    if (!all.includes(expect.only)) fail(`${lang}: the preview does not say the transfer is not enabled: ${JSON.stringify(all)}`);
+    if (after.scrollX > 0) fail(`${lang}: the page scrolls sideways by ${after.scrollX}px`);
+    if (after.cfg !== before.cfg) fail(`${lang}: opening the preview changed the project in storage`);
+    for (const f of bannerFailures({ present: true, visible: after.panelOpen, text: after.lines[0] || '', hint: after.lines[after.lines.length - 1] || '', box: await page.evaluate(() => { const c = document.getElementById('import-card'); if (!c) return null; const r = c.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right }; }), children: await page.evaluate(() => Array.from(document.querySelectorAll('#import-body .import-row')).map((c) => { const r = c.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right }; })), scrollX: after.scrollX }, { id: 'import-preview', lang, width: WIDTH, expectedText: after.lines[0] || '', forbid: ['planImport', 'forge.import.commit', 'undefined'] })) fail(f);
+    report.push(`${lang}: control "${after.entryText}" in the Files tab, preview opened, ${after.lines.length} lines, nothing written to storage`);
+    if (!process.env.FORGE_NO_SHOTS) {
+      await page.screenshot({ path: path.join(OUT, `import-entry-${lang}-380.png`) });
+      report.push(`shot: ${OUT}/import-entry-${lang}-380.png`);
+    }
+    if (errors.length) fail(`${lang}: page errors: ${errors.join(' | ')}`);
+    await context.close();
+  }
+} finally {
+  if (browser) await browser.close();
+  if (srv) srv.server.close();
+}
+
+for (const line of report) console.log(line);
+if (report.some((l) => l.startsWith('FAIL'))) { console.log('IMPORT_ENTRY: RED'); process.exit(1); }
+console.log('IMPORT_ENTRY: PASS');

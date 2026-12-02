@@ -23,6 +23,7 @@ var ForgeV6Persistence = (() => {
   __export(index_exports, {
     PersistenceError: () => PersistenceError,
     chunkKey: () => chunkKey,
+    mountImportEntry: () => mountImportEntry,
     openDatabase: () => openDatabase,
     openImportGate: () => openImportGate,
     probeStorage: () => probeStorage,
@@ -187,6 +188,21 @@ var ForgeV6Persistence = (() => {
     CONFLICT: "E_CONFLICT",
     INTERNAL: "E_INTERNAL"
   });
+  var ForgeError = class extends Error {
+    /**
+     * @param {ErrorCode} code
+     * @param {string} message
+     * @param {{ correlationId?: string, details?: unknown, cause?: Error }} [opts]
+     */
+    constructor(code, message, opts = {}) {
+      super(message);
+      this.name = "ForgeError";
+      this.code = code;
+      if (opts.correlationId) this.correlationId = opts.correlationId;
+      if (opts.details !== void 0) this.details = opts.details;
+      if (opts.cause) this.cause = opts.cause;
+    }
+  };
 
   // packages/contracts/validation.js
   var err = (path, message) => `${path}: ${message}`;
@@ -295,6 +311,61 @@ var ForgeV6Persistence = (() => {
     files: Object.freeze(["editor", "patches", "brain"]),
     ui: Object.freeze(["ui", "runtime"])
   });
+  function createOwnershipRegistry(options = {}) {
+    const declared = /* @__PURE__ */ new Map();
+    const owners = options.owners || {};
+    for (const [owner, keys] of Object.entries(owners)) {
+      for (const key of keys) {
+        const existing = declared.get(key);
+        if (existing && existing !== owner) {
+          throw new ForgeError(ERROR_CODES.CONFLICT, `state key "${key}" is declared by both "${existing}" and "${owner}"`, { details: { key, owners: [existing, owner] } });
+        }
+        declared.set(key, owner);
+      }
+    }
+    const writers = /* @__PURE__ */ new Map();
+    for (const [key, list] of Object.entries(options.writers || {})) {
+      const primary = declared.get(key);
+      if (!primary) {
+        throw new ForgeError(ERROR_CODES.CONTRACT_INVALID, `writers declared for unknown state key "${key}"`, { details: { key } });
+      }
+      const set = /* @__PURE__ */ new Set([primary, ...list.map(String)]);
+      writers.set(key, set);
+    }
+    const writersOf = (key) => {
+      const set = writers.get(key);
+      if (set) return [...set].sort();
+      const primary = declared.get(key);
+      return primary ? [primary] : [];
+    };
+    const registry = {
+      /** @param {string} key */
+      ownerOf: (key) => declared.get(key) || null,
+      /** @param {string} owner @param {string} key */
+      owns: (owner, key) => declared.get(key) === owner,
+      /**
+       * @param {string} owner
+       * @param {string} key
+       */
+      assertWrite(owner, key) {
+        const actual = declared.get(key);
+        const allowed = writersOf(key);
+        if (actual === owner || allowed.includes(owner)) return true;
+        const suffix = actual ? ` (owned by "${actual}"; allowed writers: ${allowed.join(", ")})` : " (unowned key: declare it before writing)";
+        throw new ForgeError(ERROR_CODES.POLICY_DENIED, `"${owner}" may not write state key "${key}"${suffix}`, { details: { owner, key, actualOwner: actual || null, writers: allowed } });
+      },
+      /** @param {string} key */
+      writersOf,
+      /** @param {string} owner */
+      keysOf: (owner) => [...declared.entries()].filter(([, o]) => o === owner).map(([k]) => k).sort(),
+      /** @param {string} owner */
+      canWrite: (owner) => [...declared.keys()].filter((k) => writersOf(k).includes(owner)).sort(),
+      /** @param {string[]} keys */
+      unowned: (keys) => keys.filter((k) => !declared.has(k)),
+      snapshot: () => Object.freeze(Object.fromEntries([...declared.entries()].sort(([a], [b]) => a.localeCompare(b))))
+    };
+    return Object.freeze(registry);
+  }
 
   // packages/persistence/ownership.js
   var STATE_KEY_STORAGE = Object.freeze({
@@ -332,6 +403,18 @@ var ForgeV6Persistence = (() => {
     /** @type {Record<string, string>} */
     {}
   ));
+  function describeStorageKey(storageKey) {
+    const exact = STORAGE_TO_STATE[storageKey];
+    const stateKey = exact || Object.entries(PREFIX_STATE).find(([prefix]) => storageKey.startsWith(prefix))?.[1];
+    if (stateKey) {
+      const registry = createOwnershipRegistry({ owners: V5_STATE_OWNERS, writers: V5_STATE_WRITERS });
+      const owner = registry.ownerOf(stateKey);
+      if (!owner) return { kind: "unowned" };
+      return { kind: "state", stateKey, owner, writers: registry.writersOf(stateKey) };
+    }
+    if (Object.prototype.hasOwnProperty.call(NOT_STATE, storageKey)) return { kind: "not-state", reason: NOT_STATE[storageKey] };
+    return { kind: "unowned" };
+  }
 
   // packages/persistence/import-v5.js
   var NEVER_MIGRATE = Object.freeze(["forge.helper.token", "forge.model.onlineKey"]);
@@ -352,6 +435,70 @@ var ForgeV6Persistence = (() => {
       h2 = Math.imul(h2, 2246822507) >>> 0;
     }
     return h1.toString(16).padStart(8, "0") + h2.toString(16).padStart(8, "0");
+  }
+  function planImport(options) {
+    const { storage } = options;
+    if (!storage || typeof storage.getItem !== "function") throw new Error("import: a storage with getItem is required");
+    const now = typeof options.now === "number" ? options.now : Date.now();
+    const carried = [];
+    const refused = [];
+    const notMigrated = [];
+    const perFile = [];
+    const checksums = {};
+    for (const key of CARRIED_KEYS) {
+      let raw;
+      try {
+        raw = storage.getItem(key);
+      } catch (err2) {
+        refused.push({ key, reason: "read-failed", detail: String(err2 && err2.message || err2) });
+        continue;
+      }
+      if (raw === null || raw === void 0) {
+        notMigrated.push(key);
+        continue;
+      }
+      const text = String(raw);
+      if (text.length > MAX_VALUE_BYTES) {
+        refused.push({ key, reason: "too-large", bytes: text.length, limit: MAX_VALUE_BYTES });
+        continue;
+      }
+      let value;
+      try {
+        value = JSON.parse(text);
+      } catch {
+        refused.push({ key, reason: "not-json", bytes: text.length });
+        continue;
+      }
+      checksums[key] = checksumOf(text);
+      const described = describeStorageKey(key);
+      carried.push({ key, stateKey: described.kind === "state" ? described.stateKey : null, bytes: text.length, at: now, value });
+      if (key === "forge.files") {
+        const files = value && typeof value === "object" ? value : {};
+        for (const [path, content] of Object.entries(files)) {
+          const body = typeof content === "string" ? content : JSON.stringify(content);
+          perFile.push({ path, bytes: body.length, checksum: checksumOf(body) });
+        }
+      }
+    }
+    for (const prefix of Object.keys(PREFIX_STATE)) {
+      if (!notMigrated.includes(prefix)) notMigrated.push(prefix);
+    }
+    return {
+      carried,
+      refused,
+      notMigrated: notMigrated.sort(),
+      neverMigrate: [...NEVER_MIGRATE],
+      perFile: perFile.sort((a, b) => a.path.localeCompare(b.path)),
+      dualWritten: [...DUAL_WRITTEN],
+      checksums,
+      totals: {
+        carried: carried.length,
+        refused: refused.length,
+        notMigrated: notMigrated.length,
+        neverMigrate: NEVER_MIGRATE.length,
+        perFile: perFile.length
+      }
+    };
   }
 
   // packages/persistence/import-apply.js
@@ -473,6 +620,64 @@ var ForgeV6Persistence = (() => {
     else if (state.discarded > 0) kind = "discarded";
     const blocked = kind === "blocked-rollback" || kind === "blocked-staged" || kind === "gate-failed";
     return { ok: !blocked, blocked, kind, state, divergences };
+  }
+
+  // packages/persistence/import-ui.js
+  var el = (doc, tag, props = {}, kids = []) => {
+    const e = doc.createElement(tag);
+    for (const [k, v] of Object.entries(props)) {
+      if (k === "text") e.textContent = String(v);
+      else if (k === "style") e.style.cssText = String(v);
+      else if (k === "onclick") e.onclick = v;
+      else e.setAttribute(k, String(v));
+    }
+    for (const c of kids) e.appendChild(c);
+    return e;
+  };
+  function mountImportEntry(options) {
+    const { doc, storage, t, lang } = options;
+    if (!doc || typeof doc.createElement !== "function") throw new Error("import-ui: a document is required");
+    const host = doc.getElementById("t-code") || doc.getElementById("files");
+    if (!host) throw new Error("import-ui: the Files tab is not in the page");
+    let panel = null;
+    let plan = null;
+    function drawPreview() {
+      plan = planImport({ storage, now: options.now });
+      const body = doc.getElementById("import-body");
+      if (!body) return plan;
+      body.textContent = "";
+      const row = (text, strong) => el(doc, "div", { class: strong ? "import-row strong" : "import-row", text });
+      body.appendChild(row(t("shell.import.moves", { n: plan.totals.carried }), true));
+      body.appendChild(row(t("shell.import.refused", { n: plan.totals.refused }), plan.totals.refused > 0));
+      body.appendChild(row(t("shell.import.absent", { n: plan.totals.notMigrated }), false));
+      for (const refused of plan.refused.slice(0, 5)) body.appendChild(row(`- ${refused.key}: ${refused.reason}`, false));
+      body.appendChild(row(t("shell.import.previewOnly"), false));
+      return plan;
+    }
+    function open() {
+      if (panel) {
+        panel.style.display = "block";
+        drawPreview();
+        return plan;
+      }
+      panel = el(doc, "div", { id: "import-panel", dir: lang === "ar" ? "rtl" : "ltr", role: "dialog", "aria-label": t("shell.import.title") });
+      const card = el(doc, "div", { id: "import-card" }, [
+        el(doc, "h3", { id: "import-title", text: t("shell.import.title") }),
+        el(doc, "div", { id: "import-body" }),
+        el(doc, "button", { id: "import-close", class: "pri", type: "button", text: t("shell.import.close"), onclick: () => {
+          if (panel) panel.style.display = "none";
+        } })
+      ]);
+      panel.appendChild(card);
+      doc.body.appendChild(panel);
+      drawPreview();
+      return plan;
+    }
+    const button = el(doc, "button", { id: "import-entry", type: "button", class: "import-entry", text: t("shell.import.entry"), onclick: open });
+    host.insertBefore(button, host.firstChild);
+    return { button, open, close: () => {
+      if (panel) panel.style.display = "none";
+    }, currentPlan: () => plan };
   }
 
   // packages/persistence/index.js
