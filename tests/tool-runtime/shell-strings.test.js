@@ -144,3 +144,10 @@ test('shell: applying it fills the page from the table, sets the language, and t
   assert.equal(doc.title, SHELL_STRINGS.en['shell.title']);
   assert.throws(() => applyShell(null, 'ar'), /document/);
 });
+
+test('shell: every English banner line starts with a capital, and no string carries a day/month/year number date', () => {
+  const banners = Object.keys(SHELL_STRINGS.en).filter((k) => /^shell\.(secondInstance|storageTooSmall|flushFailed|importBlocked|importStaged|importEntry|restored|copy)/.test(k));
+  assert.ok(banners.length >= 14, 'the banner and status lines are found');
+  for (const k of banners) assert.match(SHELL_STRINGS.en[k], /^[A-Z{"]/, `${k} starts with a capital: ${SHELL_STRINGS.en[k]}`);
+  for (const [k, v] of Object.entries(SHELL_STRINGS.en)) assert.ok(!/\b\d{1,2}\/\d{1,2}\/\d{2,4}\b/.test(v), `${k} has no ambiguous numeric date`);
+});

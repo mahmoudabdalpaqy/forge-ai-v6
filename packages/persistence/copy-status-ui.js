@@ -4,18 +4,27 @@
 // project is read from one place, and the saved copy sits behind it. A control that only displayed would be a lie about a choice.
 
 /**
+ * The time of a copy, written for a person. English is a written date, "2 December 2026, 8:28 pm", because 02/12/2026 is February
+ * 12 to half its readers; Arabic keeps its own short form.
  * @param {any} at
  * @param {string} lang
+ * @param {string} [timeZone]
  */
-export function copyTime(at, lang) {
+export function copyTime(at, lang, timeZone) {
   if (!at) return '';
   const d = new Date(at);
   if (Number.isNaN(d.getTime())) return '';
-  try { return d.toLocaleString(lang === 'ar' ? 'ar-EG' : 'en-GB', { dateStyle: 'short', timeStyle: 'short' }); } catch { return d.toISOString().slice(0, 16).replace('T', ' '); }
+  const tz = timeZone ? { timeZone } : {};
+  try {
+    if (lang === 'ar') return d.toLocaleString('ar-EG', { dateStyle: 'short', timeStyle: 'short', ...tz });
+    const day = d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', ...tz });
+    const time = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true, ...tz }).replace(/\s+/g, ' ').toLowerCase();
+    return `${day}, ${time}`;
+  } catch { return d.toISOString().slice(0, 16).replace('T', ' '); }
 }
 
 /**
- * @param {{ doc: any, box: any, t: (key: string, params?: any) => string, lang: string, status: { verified: boolean, at?: any } | null }} options
+ * @param {{ doc: any, box: any, t: (key: string, params?: any) => string, lang: string, status: { verified: boolean, at?: any, reason?: string } | null }} options
  * @returns {any} the node added, or null when there is nothing true to say
  */
 export function renderCopyStatus(options) {
@@ -30,7 +39,10 @@ export function renderCopyStatus(options) {
   const line = doc.createElement('div');
   line.id = 'copy-status-line';
   line.className = 'copy-status-line';
-  line.textContent = status.verified ? t('shell.copy.ok', { time: copyTime(status.at, lang) }) : t('shell.copy.bad');
+  // A copy that is there and left alone is a different sentence from one that could not be verified: the first is a decision the
+  // page made to protect work, the second is a failure, and a person should not have to guess which one they are looking at.
+  if (status.verified) line.textContent = t('shell.copy.ok', { time: copyTime(status.at, lang) });
+  else line.textContent = status.reason === 'raw-partial' ? t('shell.copy.partial') : t('shell.copy.bad');
   node.appendChild(title);
   node.appendChild(line);
   box.appendChild(node);

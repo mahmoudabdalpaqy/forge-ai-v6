@@ -17,20 +17,8 @@
 import { checksumOf, CARRIED_KEYS } from './import-v5.js';
 import { PREFIX_STATE } from './ownership.js';
 
-export const READ_SIDE = Object.freeze({ RAW: 'localStorage', STORE: 'store' });
-
-/**
- * Whether the app's reads actually go through this decision yet. They do not: the app reads its keys straight from localStorage in a
- * dozen places, and until those go through one accessor, a line saying "read from the new copy" would be a statement about a
- * mechanism that is not there. So the decision can verify the store and still answer the old side, and it says why.
- */
-export const READS_ROUTED = false;
-
 /** The door. Written after the last carried key and its checksum verify; deleted by nothing in this slice. */
 export const IMPORT_MARKER_KEY = 'forge.import.done';
-
-/** The stored preference. Absent means the old side, which is where the project is today. */
-export const READ_SIDE_KEY = 'forge.v6.readSide';
 
 export const TIMEOUTS = Object.freeze({ openMs: 2000, getMs: 1000 });
 
@@ -39,16 +27,6 @@ export function withTimeout(promise, ms, fallback) {
   let timer;
   const timeout = new Promise((resolve) => { timer = globalThis.setTimeout(() => resolve(fallback), ms); });
   return Promise.race([Promise.resolve(promise).catch(() => fallback), timeout]).finally(() => globalThis.clearTimeout(timer));
-}
-
-/** Is the switch on? Only the exact word 'new' turns it on. */
-export function readSwitch(storage) {
-  try { return storage && typeof storage.getItem === 'function' ? storage.getItem(READ_SIDE_KEY) === 'new' : false; } catch { return false; }
-}
-
-/** Store the preference. False when it could not be stored, so the caller can say the switch did not take. */
-export function setSwitch(storage, on) {
-  try { storage.setItem(READ_SIDE_KEY, on ? 'new' : 'old'); return true; } catch { return false; }
 }
 
 /** The marker, or null when there is none or it does not describe a set of keys with checksums. */
@@ -140,21 +118,6 @@ export async function verifyStore(options) {
     if (checksumOf(stored) !== marker.checksums[key]) return { ok: false, reason: 'store-mismatch', key };
   }
   return { ok: true, reason: restoring ? 'restore' : 'verified' };
-}
-
-/**
- * The one decision. Everything uncertain lands on raw, and the reason is carried out so Settings can say which side is in use and why.
- * `demoted` is a side that failed while this page was open: reads stay on raw for the rest of the session, which is stable, rather
- * than being re-decided per write, which oscillates.
- * @param {{ switchOn?: boolean, verification?: { ok: boolean, reason: string }, demoted?: string | null }} input
- */
-export function chooseReadSide(input = {}) {
-  if (input.demoted) return { side: READ_SIDE.RAW, reason: `demoted-${input.demoted}`, demoted: true };
-  if (input.switchOn !== true) return { side: READ_SIDE.RAW, reason: 'switch-off' };
-  const v = input.verification || { ok: false, reason: 'not-verified' };
-  if (!v.ok) return { side: READ_SIDE.RAW, reason: v.reason || 'not-verified' };
-  if (!READS_ROUTED) return { side: READ_SIDE.RAW, reason: 'reads-not-routed' };
-  return { side: READ_SIDE.STORE, reason: 'verified' };
 }
 
 /**

@@ -83,8 +83,8 @@ const settingsLine = async (page) => {
 };
 
 const TEXT = {
-  ar: { restored: 'استُعيد مشروعك من النسخة الجديدة', ok: /^توجد نسخة متحقَّق منها بتاريخ .+\. تُعيد هذه النسخة مشروعك إذا فُقدت نسخة المتصفح\.$/, bad: 'تعذّر التحقق من النسخة المحفوظة الآن، ولن تُستخدم لإعادة مشروعك.' },
-  en: { restored: 'your project was restored from the new copy', ok: /^A verified copy exists, from .+\. It brings your project back if this browser's copy goes missing\.$/, bad: 'The saved copy could not be verified now, so it will not be used to bring your project back.' },
+  ar: { restored: 'استُعيد مشروعك من النسخة المحفوظة', ok: /^توجد نسخة متحقَّق منها بتاريخ .+\. تُعيد هذه النسخة مشروعك إذا فُقدت نسخة المتصفح\.$/, bad: 'تعذّر التحقق من النسخة المحفوظة الآن، ولن تُستخدم لإعادة مشروعك.', partial: 'توجد نسخة محفوظة، لكنها لا تُستخدم لأن في مشروعك الحالي جزءًا ناقصًا. تُركت النسخة المحفوظة كما هي، فلا يعود إليك شيء حذفتَه.' },
+  en: { restored: 'Your project was restored from the saved copy', ok: /^A verified copy exists, from .+\. It brings your project back if this browser's copy goes missing\.$/, bad: 'The saved copy could not be verified now, so it will not be used to bring your project back.', partial: 'A saved copy exists, but it is not being used because your current project is missing part of itself. The saved copy is left alone, so nothing you deleted comes back.' },
 };
 
 let browser;
@@ -122,9 +122,11 @@ try {
         if (!after.marker) fail(`${tag}: the marker did not come back beside the project`);
         if (!b.shown) fail(`${tag}: the project came back and nothing said so`);
         if (b.title !== TEXT[lang].restored) fail(`${tag}: the restored line reads ${JSON.stringify(b.title)}`);
+        if (lang === 'en' && !/\b\d{1,2} [A-Z][a-z]+ \d{4}, \d{1,2}:\d{2} [ap]m\b/.test(b.hint || '')) fail(`${tag}: the English time is not a written date: ${JSON.stringify(b.hint)}`);
         if (!b.hint || /\{time\}/.test(b.hint) || !/[\d٠-٩]/.test(b.hint)) fail(`${tag}: the restored line does not name the copy's time: ${JSON.stringify(b.hint)}`);
         const s = await settingsLine(page);
         if (!s.present || !TEXT[lang].ok.test(s.line || '')) fail(`${tag}: Settings line reads ${JSON.stringify(s.line)}`);
+        if (!process.env.FORGE_NO_SHOTS) { await page.evaluate(() => { const n = document.getElementById('copy-status'); if (n) { n.scrollIntoView({ block: 'center' }); } }); await page.waitForTimeout(150); await page.screenshot({ path: path.join(OUT, `copy-status-verified-${lang}-380.png`) }); }
         if (s.controls !== 0) fail(`${tag}: the Settings block carries ${s.controls} controls; it must carry none`);
         if (s.scrollX > 0) fail(`${tag}: the page scrolls sideways by ${s.scrollX}px`);
         // An ordinary edit keeps the copy current instead of ageing it.
@@ -148,7 +150,8 @@ try {
         if (b.shown) fail(`${tag}: a partly missing project was announced as restored`);
         if (after.files !== null) fail(`${tag}: a partly missing project was written to`);
         const s = await settingsLine(page);
-        if (!s.present || s.line !== TEXT[lang].bad) fail(`${tag}: Settings line reads ${JSON.stringify(s.line)}, expected the copy is not used`);
+        if (!s.present || s.line !== TEXT[lang].partial) fail(`${tag}: Settings line reads ${JSON.stringify(s.line)}, expected the copy is not used`);
+        if (!process.env.FORGE_NO_SHOTS) { await page.evaluate(() => { const n = document.getElementById('copy-status'); if (n) { n.scrollIntoView({ block: 'center' }); } }); await page.waitForTimeout(150); await page.screenshot({ path: path.join(OUT, `copy-status-partial-${lang}-380.png`) }); }
         report.push(`${tag}: nothing restored, no restored line, Settings says ${JSON.stringify(s.line)}`);
       }
       if (errors.length) fail(`${tag}: page errors: ${errors.join(' | ')}`);

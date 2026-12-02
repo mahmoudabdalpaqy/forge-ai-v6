@@ -24,9 +24,6 @@ var ForgeV6Persistence = (() => {
     IMPORT_MARKER_KEY: () => IMPORT_MARKER_KEY,
     KeyStoreError: () => KeyStoreError,
     PersistenceError: () => PersistenceError,
-    READ_SIDE: () => READ_SIDE,
-    READ_SIDE_KEY: () => READ_SIDE_KEY,
-    chooseReadSide: () => chooseReadSide,
     chunkKey: () => chunkKey,
     copyTime: () => copyTime,
     materialise: () => materialise,
@@ -40,10 +37,8 @@ var ForgeV6Persistence = (() => {
     probeStorage: () => probeStorage,
     readImage: () => readImage,
     readMarker: () => readMarker,
-    readSwitch: () => readSwitch,
     renderCopyStatus: () => renderCopyStatus,
     runImport: () => runImport,
-    setSwitch: () => setSwitch,
     splitChunks: () => splitChunks,
     verifyStore: () => verifyStore,
     webStore: () => webStore,
@@ -861,12 +856,16 @@ var ForgeV6Persistence = (() => {
   }
 
   // packages/persistence/copy-status-ui.js
-  function copyTime(at, lang) {
+  function copyTime(at, lang, timeZone) {
     if (!at) return "";
     const d = new Date(at);
     if (Number.isNaN(d.getTime())) return "";
+    const tz = timeZone ? { timeZone } : {};
     try {
-      return d.toLocaleString(lang === "ar" ? "ar-EG" : "en-GB", { dateStyle: "short", timeStyle: "short" });
+      if (lang === "ar") return d.toLocaleString("ar-EG", { dateStyle: "short", timeStyle: "short", ...tz });
+      const day = d.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", ...tz });
+      const time = d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true, ...tz }).replace(/\s+/g, " ").toLowerCase();
+      return `${day}, ${time}`;
     } catch {
       return d.toISOString().slice(0, 16).replace("T", " ");
     }
@@ -883,7 +882,8 @@ var ForgeV6Persistence = (() => {
     const line = doc.createElement("div");
     line.id = "copy-status-line";
     line.className = "copy-status-line";
-    line.textContent = status.verified ? t("shell.copy.ok", { time: copyTime(status.at, lang) }) : t("shell.copy.bad");
+    if (status.verified) line.textContent = t("shell.copy.ok", { time: copyTime(status.at, lang) });
+    else line.textContent = status.reason === "raw-partial" ? t("shell.copy.partial") : t("shell.copy.bad");
     node.appendChild(title);
     node.appendChild(line);
     box.appendChild(node);
@@ -891,10 +891,7 @@ var ForgeV6Persistence = (() => {
   }
 
   // packages/persistence/read-source.js
-  var READ_SIDE = Object.freeze({ RAW: "localStorage", STORE: "store" });
-  var READS_ROUTED = false;
   var IMPORT_MARKER_KEY = "forge.import.done";
-  var READ_SIDE_KEY = "forge.v6.readSide";
   var TIMEOUTS = Object.freeze({ openMs: 2e3, getMs: 1e3 });
   function withTimeout(promise, ms, fallback) {
     let timer;
@@ -902,21 +899,6 @@ var ForgeV6Persistence = (() => {
       timer = globalThis.setTimeout(() => resolve(fallback), ms);
     });
     return Promise.race([Promise.resolve(promise).catch(() => fallback), timeout]).finally(() => globalThis.clearTimeout(timer));
-  }
-  function readSwitch(storage) {
-    try {
-      return storage && typeof storage.getItem === "function" ? storage.getItem(READ_SIDE_KEY) === "new" : false;
-    } catch {
-      return false;
-    }
-  }
-  function setSwitch(storage, on) {
-    try {
-      storage.setItem(READ_SIDE_KEY, on ? "new" : "old");
-      return true;
-    } catch {
-      return false;
-    }
   }
   function readMarker(storage) {
     let raw;
@@ -1015,14 +997,6 @@ var ForgeV6Persistence = (() => {
       if (checksumOf(stored) !== marker.checksums[key]) return { ok: false, reason: "store-mismatch", key };
     }
     return { ok: true, reason: restoring ? "restore" : "verified" };
-  }
-  function chooseReadSide(input = {}) {
-    if (input.demoted) return { side: READ_SIDE.RAW, reason: `demoted-${input.demoted}`, demoted: true };
-    if (input.switchOn !== true) return { side: READ_SIDE.RAW, reason: "switch-off" };
-    const v = input.verification || { ok: false, reason: "not-verified" };
-    if (!v.ok) return { side: READ_SIDE.RAW, reason: v.reason || "not-verified" };
-    if (!READS_ROUTED) return { side: READ_SIDE.RAW, reason: "reads-not-routed" };
-    return { side: READ_SIDE.STORE, reason: "verified" };
   }
   function writeMarker(storage, marker) {
     const at = typeof marker.at === "number" ? marker.at : Date.now();

@@ -79,7 +79,7 @@
         return v;
       }).then(function (v) {
         var m = P.readMarker(g.localStorage) || marker;
-        /** @type {any} */ (g).ForgeCopyStatus = { verified: !!(v && v.ok), at: m.at || null };
+        /** @type {any} */ (g).ForgeCopyStatus = { verified: !!(v && v.ok), at: m.at || null, reason: (v && v.reason) || null };
       }).catch(function () { /** @type {any} */ (g).ForgeCopyStatus = { verified: false, at: null }; });
     } catch (e) { return Promise.resolve(null); }
   }
@@ -134,11 +134,11 @@
 
   function showRestored(at) {
     try {
+      var P = /** @type {any} */ (g).ForgeV6Persistence;
       var R = /** @type {any} */ (g).ForgeToolRuntime;
       var lang = R && typeof R.shellLang === 'function' ? R.shellLang(g.localStorage) : 'ar';
       var t = R && typeof R.shellT === 'function' ? function (k, p) { return R.shellT(lang, k, p); } : function (k) { return k; };
-      var when = '';
-      try { when = at ? new Date(at).toLocaleString(lang === 'ar' ? 'ar-EG' : 'en-GB', { dateStyle: 'short', timeStyle: 'short' }) : ''; } catch (e) { when = at ? new Date(at).toISOString().slice(0, 16).replace('T', ' ') : ''; }
+      var when = P && typeof P.copyTime === 'function' ? P.copyTime(at, lang) : '';
       var box = g.document.getElementById('restored');
       if (!box) return;
       var title = box.querySelector('span[data-i18n="shell.restored"]');

@@ -28,7 +28,7 @@ export { renderCopyStatus, copyTime } from './copy-status-ui.js';
 export { materialise } from './materialise.js';
 export { planImport } from './import-v5.js';
 export { runImport } from './import-run.js';
-export { chooseReadSide, verifyStore, readMarker, parseMarker, writeMarker, readSwitch, setSwitch, READ_SIDE, READ_SIDE_KEY, IMPORT_MARKER_KEY } from './read-source.js';
+export { verifyStore, readMarker, parseMarker, writeMarker, IMPORT_MARKER_KEY } from './read-source.js';
 export { openKeyStore, memoryKeyStore, KeyStoreError } from './key-store.js';
 
 const IDB_NAME = 'forge-p8';

@@ -36,3 +36,21 @@ test('a time that is not a time is left out rather than printed as garbage', () 
   assert.equal(copyTime('nope', 'en'), '');
   assert.equal(copyTime(null, 'ar'), '');
 });
+
+test('a project missing part of itself: the copy is said to exist, not to be used, and to be left alone, in both languages', () => {
+  for (const lang of ['ar', 'en']) {
+    const doc = fakeDoc();
+    const node = renderCopyStatus({ doc, box: doc.createElement('div'), t: t(lang), lang, status: { verified: false, at: 5, reason: 'raw-partial' } });
+    assert.equal(node.children[1].textContent, shellT(lang, 'shell.copy.partial'));
+    assert.notEqual(node.children[1].textContent, shellT(lang, 'shell.copy.bad'), 'a decision to protect work is not worded as a failure');
+  }
+  assert.match(shellT('en', 'shell.copy.partial'), /missing part of itself/);
+  assert.match(shellT('en', 'shell.copy.partial'), /left alone, so nothing you deleted comes back/);
+});
+
+test('English writes the date out: 2 December 2026, 8:28 pm, never 02/12/2026', () => {
+  const at = Date.UTC(2026, 11, 2, 18, 28);
+  assert.equal(copyTime(at, 'en', 'Africa/Cairo'), '2 December 2026, 8:28 pm');
+  assert.ok(!/\d{1,2}\/\d{1,2}\/\d{2,4}/.test(copyTime(at, 'en', 'Africa/Cairo')));
+  assert.match(copyTime(at, 'ar', 'Africa/Cairo'), /٢٠٢٦/);
+});
