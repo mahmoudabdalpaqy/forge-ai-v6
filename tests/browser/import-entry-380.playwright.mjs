@@ -148,6 +148,9 @@ try {
     const checked = await readPanel(page);
     if (checked.status !== expect.match) fail(`${lang}: pressing the check says ${JSON.stringify(checked.status)}, expected ${JSON.stringify(expect.match)}`);
     if (checked.storage !== beforePress) fail(`${lang}: the check wrote to storage`);
+    // The branch a person sees when everything is in order, kept as its own shot: the refusal shot below shows the same card with a
+    // red line, and one picture of the two states is what a reader needs to tell a working check from a failing one.
+    if (!process.env.FORGE_NO_SHOTS) await page.screenshot({ path: path.join(OUT, `import-entry-ready-${lang}-380.png`) });
     // The source changes under the preview: the check must refuse rather than report a plan that is no longer true.
     await page.evaluate(() => { localStorage.setItem('forge.files', JSON.stringify({ 'src/b.js': 'console.log(2)' })); });
     await page.evaluate(() => { const b = document.getElementById('import-start'); if (b) b.click(); });
@@ -161,6 +164,7 @@ try {
     if (!process.env.FORGE_NO_SHOTS) {
       await page.screenshot({ path: path.join(OUT, `import-entry-${lang}-380.png`) });
       report.push(`shot: ${OUT}/import-entry-${lang}-380.png`);
+      report.push(`shot: ${OUT}/import-entry-ready-${lang}-380.png`);
     }
     if (errors.length) fail(`${lang}: page errors: ${errors.join(' | ')}`);
     await context.close();
