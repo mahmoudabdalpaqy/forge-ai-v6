@@ -52,11 +52,15 @@ const WORDS = {
     chat: 'محادثة', prev: 'معاينة', code: 'ملفات', skills: 'مهارات', plan: 'خطة', set: 'إعدادات',
     brains: 'Brains', factory: 'Factory', send: 'إرسال', placeholder: 'أريد موقعًا أو لعبة أو تطبيقًا...',
     newBtn: 'جديد', mode: 'مناقشة وتخطيط', none: 'لا يوجد مزوّد مُعدّ',
+    auto: 'تلقائي',
+    chips: ['نجح ✓، القطعة التالية', 'ظهر خطأ', 'سكربت التثبيت', 'اشرح ببساطة', '⚖ رأي ثانٍ'],
   },
   en: {
     chat: 'Chat', prev: 'Preview', code: 'Files', skills: 'Skills', plan: 'Plan', set: 'Settings',
     brains: 'Brains', factory: 'Factory', send: 'Send', placeholder: 'I want a website / game / app...',
     newBtn: 'New', mode: 'Discuss / plan', none: 'no provider set up',
+    auto: 'Auto: ON',
+    chips: ['It works ✓, next piece', 'I got an error', 'Setup script', 'Explain simply', '⚖ Second opinion'],
   },
 };
 
@@ -116,6 +120,21 @@ try {
         autoTitle: auto ? auto.getAttribute('title') : null,
         badge: badge ? badge.textContent : null,
         modeOption: mode.options[0].textContent,
+        chips: [...document.querySelectorAll('[data-chip]')].map((b) => b.textContent),
+        chipCount: document.querySelectorAll('[data-chip]').length,
+        tofu: (() => {
+          // Every character in the shell's own table that is not a letter, a digit or ordinary punctuation, drawn with the page's
+          // font: a glyph the font does not have draws the same box a private-use character does, and a box in the product is worse
+          // than no icon.
+          const table = window.ForgeToolRuntime.SHELL_STRINGS;
+          const chars = new Set();
+          for (const lg of ['ar', 'en']) for (const v of Object.values(table[lg])) for (const ch of v) if (!/[\p{L}\p{N}\s.,:;!?()«»\-\/"'\u060C\u061B\u061F]/.test(ch)) chars.add(ch);
+          const c = document.createElement('canvas'); c.width = 64; c.height = 64;
+          const x = c.getContext('2d');
+          const sig = (ch) => { x.clearRect(0, 0, 64, 64); x.font = '48px system-ui, sans-serif'; x.textBaseline = 'top'; x.fillStyle = '#000'; x.fillText(ch, 4, 4); const d = x.getImageData(0, 0, 64, 64).data; let h = 0; for (let i = 0; i < d.length; i += 4) h = (h * 31 + d[i + 3] + i) % 1000000007; return h; };
+          const tofuHash = sig('\uE000');
+          return [...chars].filter((ch) => sig(ch) === tofuHash);
+        })(),
         newBtn: newp.textContent,
         newTitle: newp.getAttribute('title'),
         docScrollWidth: document.documentElement.scrollWidth,
@@ -137,6 +156,11 @@ try {
     assert.equal(shape.send, W.send, `${lang}: the send button`);
     assert.equal(shape.newBtn, W.newBtn, `${lang}: the new-project button`);
     assert.equal(shape.modeOption, W.mode, `${lang}: the mode picker's first option`);
+    assert.equal(shape.auto, W.auto, `${lang}: the auto toggle's label`);
+    // The chips are built once at load, before the table is on the page: this is the assertion that they end up drawn from it.
+    assert.deepEqual(shape.chips, W.chips, `${lang}: the run chips are drawn in the page's language (${shape.chips.join(' | ')})`);
+    assert.equal(shape.chipCount, 5, `${lang}: all five chat controls carry their key`);
+    assert.deepEqual(shape.tofu, [], `${lang}: no shell string draws a missing glyph (${shape.tofu.join(' ')})`);
     assert.ok(shape.stat.includes(W.none), `${lang}: the status line says no provider is set up (${shape.stat})`);
     // The tab row scrolls sideways at 380 - it already did before this pass, in English too (9 tabs, 555px of them in 380).
     // What must hold is that no button's own text is clipped and that the PAGE does not scroll sideways.

@@ -2,7 +2,7 @@
 const RUNK='forge.run';let run=null,pendingCarry='',tick=null;
 function runLoad(){return Forge.storage.readJson(RUNK,null)}
 function runSave(p){const clean=p?Object.assign({},p):{};if(typeof clean.err==='string')clean.err=redactSecrets(clean.err);if(typeof clean.partial==='string')clean.partial=redactSecrets(clean.partial);if(typeof clean.text==='string')clean.text=redactSecrets(clean.text);run=Object.assign(run||{},clean,{at:Date.now()});Forge.state.run=run;Forge.storage.writeJson(RUNK,run);Forge.events.emit('run:changed',run);runLight()}
-function runLight(){const s=run?run.state:'idle';const ic={working:sh('shell.run.working',null,'🟡 working'),blocked:sh('shell.run.blocked',null,'🟠 blocked (waiting for a provider)'),idle:sh('shell.run.idle',null,'🟢 idle'),interrupted:sh('shell.run.interrupted',null,'🔴 interrupted')}[s]||s;
+function runLight(){const s=run?run.state:'idle';const ic={working:sh('shell.run.working',null,'working'),blocked:sh('shell.run.blocked',null,'blocked (waiting for a provider)'),idle:sh('shell.run.idle',null,'idle'),interrupted:sh('shell.run.interrupted',null,'interrupted')}[s]||s;
  let b=$('#runst');if(!b){b=document.createElement('span');b.id='runst';b.className='small';b.style.cssText='margin-left:8px;opacity:.8';$('#stat').after(b);b.style.cssText='display:block;padding:2px 10px;background:#12151b'}b.textContent=sh('shell.run',{state:ic},'Run: '+ic)+(run&&run.state==='working'&&run.step?' · '+run.step:'')}
 const _ask5=ask;
 ask=async function(msgs,d,opt){let m=msgs,carry='';

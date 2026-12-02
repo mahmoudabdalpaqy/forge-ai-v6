@@ -135,12 +135,15 @@ async function checkDeps(){const o=$('#depout');o.style.display='block';o.textCo
  const upd=()=>{warn.style.display=$('#mode').value==='discuss'?'none':'block'};$('#mode').addEventListener('change',upd);upd();
  const q=document.createElement('div');q.className='row';q.style.cssText='padding:4px 8px;background:var(--p);border-top:1px solid #2a3040';
  // The chip's own words come from the shell table; the prompt it fills in is what the model receives, so it is left as it was.
- const chips=[[sh('shell.chip.works',null,'It works ✓, next piece'),'I tested this piece and it works. Give me the next piece.'],[sh('shell.chip.error',null,'I got an error'),null],[sh('shell.chip.setup',null,'Setup script'),'Now generate the SETUP stage for this whole project: pinned dependency manifest(s) and one-command setup scripts (setup.ps1 for Windows first, setup.sh), plus a README with the run and verify steps.'],[sh('shell.chip.explain',null,'Explain simply'),'Explain the last piece to me simply, like a teacher, with a tiny example.']];
- for(const[t,m]of chips){const b=document.createElement('button');b.textContent=t;b.style.padding='4px 8px';b.style.fontSize='13px';b.onclick=()=>{if(m===null){$('#inp').value='I got this error when I ran it:\n';$('#inp').focus()}else{$('#inp').value=m;send()}};q.appendChild(b)}
+ const chips=[['works','I tested this piece and it works. Give me the next piece.','It works ✓, next piece'],['error',null,'I got an error'],['setup','Now generate the SETUP stage for this whole project: pinned dependency manifest(s) and one-command setup scripts (setup.ps1 for Windows first, setup.sh), plus a README with the run and verify steps.','Setup script'],['explain','Explain the last piece to me simply, like a teacher, with a tiny example.','Explain simply']];
+ for(const[k,m,d]of chips){const b=document.createElement('button');b.setAttribute('data-chip',k);b.setAttribute('data-chip-label',d);b.textContent=sh('shell.chip.'+k,null,d);b.style.padding='4px 8px';b.style.fontSize='13px';b.onclick=()=>{if(m===null){$('#inp').value='I got this error when I ran it:\n';$('#inp').focus()}else{$('#inp').value=m;send()}};q.appendChild(b)}
  $('#bar').before(q)})();
 
 Forge.preview.sandboxRun=sandboxRun;Forge.preview.runJs=runJs;Forge.preview.checkWeb=checkWeb;Forge.preview.runPy=runPy;
 Forge.modules.register('app2',{layer:'ai-preview',responsibility:'AI ask loop, Pyodide runner, sandboxed iframe messaging, postChecks, dependency check',exports:['ask','send','sandboxRun','runPy','checkWeb','postChecks']});
-// sh() is declared in app.js (the shell's string reader). The directive sits here, at the end, so no legacy line moves and the
-// lint baseline's file:line entries stay where they were.
+
+// The run chips are built once, at load, before the shell's table is on the page: they drew the English fallback and nothing repainted
+// them. Now they carry their key and their English label, and this repaints every one of them when the shell is painted - the same
+// moment the tabs and the placeholder are redrawn. Appended at the end so no legacy line number moves.
+const _paint2=Forge.shellPainted;Forge.shellPainted=function(l){try{_paint2&&_paint2(l)}catch(e){}try{const all=document.querySelectorAll('[data-chip]');for(let i=0;i<all.length;i++){const b=all[i];b.textContent=sh('shell.chip.'+b.getAttribute('data-chip'),null,b.getAttribute('data-chip-label'))}}catch(e){}};
 /* global sh */

@@ -75,7 +75,11 @@ test('shell: every key the page names is in the table, and every key in the tabl
   const src = sources();
   // `shell.title` is drawn by applyShell itself (the document's own title), so it appears in no page file.
   const DRAWN_BY_MODULE = ['shell.title'];
-  const unused = shellKeys().filter((key) => !DRAWN_BY_MODULE.includes(key) && !named.includes(key) && !src.some((f) => f.text.includes(`'${key}'`)));
+  // The run chips are built from a key family (`'shell.chip.' + k`), because one loop makes all of them; what matters is the
+  // rendered result, and tests/browser/shell-380.playwright.mjs asserts each chip's visible words in the browser.
+  const DYNAMIC = /'shell\.chip\.'\s*\+/;
+  const uses = (key) => named.includes(key) || src.some((f) => f.text.includes(`'${key}'`)) || (key.startsWith('shell.chip.') && src.some((f) => DYNAMIC.test(f.text)));
+  const unused = shellKeys().filter((key) => !DRAWN_BY_MODULE.includes(key) && !uses(key));
   assert.deepEqual(unused, [], 'a key nobody draws is a translation nobody sees');
 });
 

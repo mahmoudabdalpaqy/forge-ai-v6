@@ -3191,14 +3191,14 @@ var ForgeV6Tools = (() => {
       "shell.providers.available": "{n} \u0645\u0646 {m} \u0645\u0632\u0648\u0651\u062F \u0645\u062A\u0627\u062D",
       "shell.providers.capped": " \xB7 \u0645\u062D\u062F\u0648\u062F: {list}",
       "shell.providers.until": "{name} \u062D\u062A\u0649 {time}",
-      "shell.providers.none": "\u0644\u0627 \u064A\u0648\u062C\u062F \u0645\u0632\u0648\u0651\u062F \u0645\u064F\u0639\u062F\u0651 (\u0623\u062F\u062E\u0644 \u0627\u0644\u0645\u0641\u062A\u0627\u062D \u0641\u064A \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A)",
+      "shell.providers.none": "\u0644\u0627 \u064A\u0648\u062C\u062F \u0645\u0632\u0648\u0651\u062F \u0645\u064F\u0639\u062F\u0651 (\u0623\u062F\u062E\u0644 \u0627\u0644\u0645\u0641\u0627\u062A\u064A\u062D \u0641\u064A \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A)",
       "shell.run": "\u0627\u0644\u062A\u0634\u063A\u064A\u0644: {state}",
-      "shell.run.working": "\u{1F7E1} \u064A\u0639\u0645\u0644",
-      "shell.run.blocked": "\u{1F7E0} \u0645\u062A\u0648\u0642\u0641 \u0628\u0627\u0646\u062A\u0638\u0627\u0631 \u0645\u0632\u0648\u0651\u062F",
-      "shell.run.idle": "\u{1F7E2} \u062E\u0627\u0645\u0644",
-      "shell.run.interrupted": "\u{1F534} \u0645\u062A\u0648\u0642\u0641",
-      "shell.auto.on": "\u062A\u0644\u0642\u0627\u0626\u064A: \u0645\u0641\u0639\u0651\u0644",
-      "shell.auto.off": "\u062A\u0644\u0642\u0627\u0626\u064A: \u0645\u062A\u0648\u0642\u0641",
+      "shell.run.working": "\u064A\u0639\u0645\u0644",
+      "shell.run.blocked": "\u0645\u062A\u0648\u0642\u0641 \u0628\u0627\u0646\u062A\u0638\u0627\u0631 \u0645\u0632\u0648\u0651\u062F",
+      "shell.run.idle": "\u062E\u0627\u0645\u0644",
+      "shell.run.interrupted": "\u062A\u0648\u0642\u0641",
+      "shell.auto.on": "\u062A\u0644\u0642\u0627\u0626\u064A",
+      "shell.auto.off": "\u064A\u062F\u0648\u064A",
       "shell.auto.title.on": "Forge \u064A\u062E\u062A\u0627\u0631 \u0627\u0644\u0648\u0636\u0639 \u0645\u0646 \u0643\u0644\u0627\u0645\u0643. \u0627\u0636\u063A\u0637 \u0644\u0644\u062A\u062D\u0648\u064A\u0644 \u0625\u0644\u0649 \u0627\u0644\u0627\u062E\u062A\u064A\u0627\u0631 \u0627\u0644\u064A\u062F\u0648\u064A.",
       "shell.auto.title.off": "\u0627\u0644\u0627\u062E\u062A\u064A\u0627\u0631 \u064A\u062F\u0648\u064A. \u0627\u0636\u063A\u0637 \u0644\u064A\u062F\u0639 Forge \u064A\u062E\u062A\u0627\u0631 \u0627\u0644\u0648\u0636\u0639.",
       "shell.auto.prefix": "\u062A\u0644\u0642\u0627\u0626\u064A \xB7 ",
@@ -3214,7 +3214,7 @@ var ForgeV6Tools = (() => {
       "shell.chip.error": "\u0638\u0647\u0631 \u062E\u0637\u0623",
       "shell.chip.setup": "\u0633\u0643\u0631\u0628\u062A \u0627\u0644\u062A\u062B\u0628\u064A\u062A",
       "shell.chip.explain": "\u0627\u0634\u0631\u062D \u0628\u0628\u0633\u0627\u0637\u0629",
-      "shell.chip.second": "\u{1F91D} \u0631\u0623\u064A \u062B\u0627\u0646\u064D"
+      "shell.chip.second": "\u2696 \u0631\u0623\u064A \u062B\u0627\u0646\u064D"
     }),
     en: Object.freeze({
       "shell.title": "Forge - free AI engineer",
@@ -3239,10 +3239,10 @@ var ForgeV6Tools = (() => {
       "shell.providers.until": "{name} until {time}",
       "shell.providers.none": "no provider set up (enter keys in Settings)",
       "shell.run": "Run: {state}",
-      "shell.run.working": "\u{1F7E1} working",
-      "shell.run.blocked": "\u{1F7E0} blocked (waiting for a provider)",
-      "shell.run.idle": "\u{1F7E2} idle",
-      "shell.run.interrupted": "\u{1F534} interrupted",
+      "shell.run.working": "working",
+      "shell.run.blocked": "blocked (waiting for a provider)",
+      "shell.run.idle": "idle",
+      "shell.run.interrupted": "interrupted",
       "shell.auto.on": "Auto: ON",
       "shell.auto.off": "Auto: OFF",
       "shell.auto.title.on": "Forge picks the mode from what you write. Tap to switch to manual.",
@@ -3260,7 +3260,7 @@ var ForgeV6Tools = (() => {
       "shell.chip.error": "I got an error",
       "shell.chip.setup": "Setup script",
       "shell.chip.explain": "Explain simply",
-      "shell.chip.second": "\u{1F91D} Second opinion"
+      "shell.chip.second": "\u2696 Second opinion"
     })
   });
   function shellKeys() {
