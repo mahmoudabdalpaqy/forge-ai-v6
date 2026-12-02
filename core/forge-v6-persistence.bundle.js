@@ -887,6 +887,27 @@ var ForgeV6Persistence = (() => {
       }
       if (present !== null && present !== void 0 && !marker.keys.includes(key)) return { ok: false, reason: "raw-has-new-key", key };
     }
+    for (const prefix of Object.keys(PREFIX_STATE)) {
+      let present = null;
+      try {
+        if (typeof storage.keys === "function") {
+          const all = storage.keys();
+          if (Array.isArray(all)) present = all.filter((k) => typeof k === "string" && k.startsWith(prefix));
+        } else if (typeof storage.key === "function" && typeof storage.length === "number") {
+          present = [];
+          for (let i = 0; i < storage.length; i += 1) {
+            const k = storage.key(i);
+            if (typeof k === "string" && k.startsWith(prefix)) present.push(k);
+          }
+        }
+      } catch {
+        present = null;
+      }
+      if (present === null) return { ok: false, reason: "family-not-enumerated", key: prefix };
+      for (const key of present) {
+        if (!marker.keys.includes(key)) return { ok: false, reason: "raw-has-family-key", key };
+      }
+    }
     for (const key of marker.keys) {
       let rawValue;
       try {

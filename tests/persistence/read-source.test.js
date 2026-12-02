@@ -12,6 +12,7 @@ const rawOf = (entries = {}) => ({
   map: new Map(Object.entries(entries)),
   getItem(k) { return this.map.has(k) ? this.map.get(k) : null; },
   setItem(k, v) { this.map.set(k, String(v)); },
+  keys() { return [...this.map.keys()]; },
 });
 
 async function importedPair(entries = { 'forge.cfg': '{"theme":"dark"}', 'forge.files': '{"a.js":"1"}' }) {
@@ -150,4 +151,13 @@ test('a store that throws synchronously is reported as a throw, not as a timeout
   const verification = await verifyStore({ storage: raw, store: angry, marker: readMarker(raw) });
   assert.equal(verification.ok, false);
   assert.equal(verification.reason, 'store-threw');
+});
+
+test('a family key raw gained after the import sends the page to raw, because a name walk cannot see it', async () => {
+  const { raw, store } = await importedPair();
+  raw.setItem('forge.brain.mem.extra', '{"note":"added later"}');
+  const verification = await verifyStore({ storage: raw, store, marker: readMarker(raw) });
+  assert.equal(verification.ok, false);
+  assert.equal(verification.reason, 'raw-has-family-key');
+  assert.equal(chooseReadSide({ switchOn: true, verification }).side, READ_SIDE.RAW);
 });

@@ -15,6 +15,7 @@
 // edit after the import closes the door again instead of serving yesterday's value.
 
 import { checksumOf, CARRIED_KEYS } from './import-v5.js';
+import { PREFIX_STATE } from './ownership.js';
 
 export const READ_SIDE = Object.freeze({ RAW: 'localStorage', STORE: 'store' });
 
@@ -80,6 +81,24 @@ export async function verifyStore(options) {
     let present;
     try { present = storage.getItem(key); } catch { return { ok: false, reason: 'raw-unreadable', key }; }
     if (present !== null && present !== undefined && !marker.keys.includes(key)) return { ok: false, reason: 'raw-has-new-key', key };
+  }
+  // A family is not a name, so walking the carried keys by name cannot see it: a key raw gained under a prefix the import covers
+  // would read blank from the store. The families are enumerated here for the same reason planImport enumerates them.
+  for (const prefix of Object.keys(PREFIX_STATE)) {
+    let present = null;
+    try {
+      if (typeof storage.keys === 'function') {
+        const all = storage.keys();
+        if (Array.isArray(all)) present = all.filter((k) => typeof k === 'string' && k.startsWith(prefix));
+      } else if (typeof storage.key === 'function' && typeof storage.length === 'number') {
+        present = [];
+        for (let i = 0; i < storage.length; i += 1) { const k = storage.key(i); if (typeof k === 'string' && k.startsWith(prefix)) present.push(k); }
+      }
+    } catch { present = null; }
+    if (present === null) return { ok: false, reason: 'family-not-enumerated', key: prefix };
+    for (const key of present) {
+      if (!marker.keys.includes(key)) return { ok: false, reason: 'raw-has-family-key', key };
+    }
   }
   for (const key of marker.keys) {
     let rawValue;
