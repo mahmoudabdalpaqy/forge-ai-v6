@@ -16,7 +16,7 @@ const HOW=`<h3>كيف يعمل Forge؟ / How Forge works</h3>
 (function(){const o=document.createElement('div');o.id='how';o.style.cssText='display:none;position:fixed;inset:0;background:#000c;z-index:9;overflow:auto;padding:16px';
  o.innerHTML='<div style="max-width:640px;margin:auto;background:var(--p);padding:16px;border-radius:12px">'+HOW+'<button class="pri" id="howx">OK</button></div>';document.body.appendChild(o);
  $('#howx').onclick=()=>{o.style.display='none';LS.setItem('forge.seen','1')};
- const b=document.createElement('button');b.textContent='؟';b.title='How it works';b.onclick=()=>o.style.display='block';$('#newp').before(b);
+ const b=document.createElement('button');b.textContent='؟';b.title='How it works';b.setAttribute('data-i18n-title','shell.how.title');b.onclick=()=>o.style.display='block';$('#newp').before(b);
  if(!LS.getItem('forge.seen'))o.style.display='block'})();
 function buildProjectExport(){
  const cleanFiles={};for(const[p,c]of Object.entries(sanitizeFilesMap(files)))cleanFiles[p]=redactSecrets(c);
