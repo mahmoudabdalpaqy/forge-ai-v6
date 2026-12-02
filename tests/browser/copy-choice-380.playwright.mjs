@@ -139,8 +139,16 @@ try {
         // verifies; the line is the verified one. A leftover 'older' line here would mean a carried key was never added to the marker.
         if (!/A verified copy exists|توجد نسخة متحقَّق منها/.test(String(st))) fail(`${tag}: the copy should have caught up and verify, and Settings says: ${JSON.stringify(st)}`);
       }
-      const shownTime = (r.hint || '').match(/\d{1,2}[ \/٠-٩\u200f]*[A-Za-z\u0600-\u06FF\d\/‏،, :٠-٩]*[ap]m|[٠-٩\d]+\u200f?\/[٠-٩\d]+\u200f?\/[٠-٩\d]+،? [٠-٩\d]+:[٠-٩\d]+ [صم]/);
-      if (c.kind !== 'appNoTime' && (!shownTime || !(line || '').includes(shownTime[0]))) fail(`${tag}: the banner time ${JSON.stringify(shownTime && shownTime[0])} is not the time in the Settings line ${JSON.stringify(line)}`);
+      // The time is judged against the copy's own time (the one the restore carried across the reload, formatted by the product's own
+      // function), never against a clock read here: the banner and the Settings line both have to show exactly that.
+      if (c.kind !== 'appNoTime') {
+        const exp = await page.evaluate((lg) => { let n = null; try { n = JSON.parse(sessionStorage.getItem('forge.restore.note') || 'null'); } catch (e) {} const P = window.ForgeV6Persistence; return n && n.at && P && P.copyTime ? P.copyTime(n.at, lg) : null; }, lang);
+        if (!exp) fail(`${tag}: the restore carried no time for the copy`);
+        else {
+          if (!(r.hint || '').includes(exp)) fail(`${tag}: the banner does not show the copy's time ${JSON.stringify(exp)}: ${JSON.stringify(r.hint)}`);
+          if (!(line || '').includes(exp)) fail(`${tag}: the Settings line does not show the copy's time ${JSON.stringify(exp)}: ${JSON.stringify(line)}`);
+        }
+      }
       if (!line || !WANT[lang][c.kind].test(line)) fail(`${tag}: the Settings source line reads ${JSON.stringify(line)}`);
       const notes = await page.evaluate(() => { const t = (document.getElementById('setbox') || document.body).innerText || ''; return { selling: /Selling what you build|Security boundary|Notes\b/.test(t), ar: /[\u0600-\u06FF]/.test(t), clear: (document.getElementById('clr') || {}).textContent }; });
       if (lang === 'ar' && notes.selling) fail(`${tag}: English notes are still in the Arabic Settings`);
