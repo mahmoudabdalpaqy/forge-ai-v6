@@ -1,5 +1,10 @@
 # ADR-P8-01: the engine is an open question with the user; the design proposes IndexedDB and records SQLite as a P9 shell decision
 
+> **SUPERSEDED on 2026-12-02 by [ADR-P8-08](ADR-P8-08-sqlite-is-the-engine.md).** The user delegated the choice, the decision
+> was SQLite in both layers, and the design was re-planned around it. This file stays as the record of what was argued and why
+> the answer was left open; it is no longer the plan. Its Consequences section is the part that turned out to matter most: it
+> already said a SQLite answer means "slices 2 to 8 are re-planned, not re-pointed", and that is what happened.
+
 Status: **BLOCKED** on the user's answer (asked through main, 2026-12-02). This is the only ADR not accepted at 692c013: the
 acceptance of slice 1 is conditional on this answer, and no P8 code starts before it comes back.
 

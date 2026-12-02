@@ -2,6 +2,11 @@
 
 Status: **ACCEPTED** as part of P8 slice 1 at commit 692c013, tag `p8-design-r3` (design acceptance, conditional on the user's engine answer in ADR-P8-01). Nothing is built.
 
+> **Engine note (2026-12-02):** the engine is SQLite (ADR-P8-08). The fault set is the wasm's (load failure, OPFS absent or
+> throwing, quota on the flush, a torn image write, a transaction abort inside the wasm) and the durability unit is the flush,
+> so the prefix assertion is stated against the persisted image. The kill method, the repeat count and the honest reporting of
+> what was not covered are unchanged.
+
 ## Context
 The spec asks for kill/restart tests at every critical point. The first draft said a real process kill is not available in a
 browser test. That premise was false, and the review measured it: Chrome with a persistent profile, 20 records in 20

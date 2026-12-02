@@ -2,6 +2,10 @@
 
 Status: **ACCEPTED** as part of P8 slice 1 at commit 692c013, tag `p8-design-r3` (design acceptance, conditional on the user's engine answer in ADR-P8-01). Nothing is built.
 
+> **Engine note (2026-12-02):** the engine is SQLite (ADR-P8-08). The backup artefact is now one database image plus a
+> manifest row, and "the store" below means the SQLite database persisted to OPFS or IndexedDB. The behaviour in this ADR
+> (write-once, retention, verified before the question, failure stops the migration) is unchanged.
+
 ## Context
 The phase exit is "reliable recovery with V5 data intact". The first draft gated the migration on "a backup it wrote in the
 same session" and described a backup that read like a user download - which leaves rollback unreachable after a crash or a

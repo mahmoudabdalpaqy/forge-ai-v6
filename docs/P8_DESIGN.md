@@ -1,20 +1,34 @@
-# P8 - Persistence and Recovery: design (DRAFT r4, nothing built)
+# P8 - Persistence and Recovery: design (DRAFT r6, nothing built)
 
 Status: **slice 1 (this design, ADR-P8-01..07 and `docs/P8_V5_KEYS.md`) ACCEPTED at commit 692c013, tag `p8-design-r3`,
-conditional on the user's engine answer.** ADR-P8-01 stays BLOCKED on that answer and no P8 code starts until it comes back.
+conditional on the user's engine answer. The answer came back on 2026-12-02 and the engine is SQLite in both layers
+(ADR-P8-08): this revision re-plans slices 2, 6 and 8 around it, and ADR-P8-01 is superseded.**
 Four conditions travel from that acceptance into later slices and each is stated where it lands: the key page's access-shape
 column and its decisions (§4.4, slice 3), the importer's identity and a bounded `not-state` (§4.3, slice 3), the fold's
-dual-write closed against asymmetric failure (§4.5, ADR-P8-07, slice 6), and the declined-migration state (§4.2, slice 4).
+restart and proof of completion (§4.5, ADR-P8-07 and ADR-P8-08 §5, slice 6), and the declined-migration state (§4.2, slice 4).
 **Plus one condition on slice 6: the fold's precondition is that the migration is complete, and the fold takes its own backup
-before it deletes the old database.**
+before it deletes the old database.** The two dual-write conditions (3 and 5 of the r4 acceptance) collapse with the dual-write
+window itself; what replaces them is ADR-P8-08 §5.
 
-Claim wording to use, nothing broader: **P8 design: a transactional browser store with versioned migrations, repositories as
-the only writers, an enumerated V5 import, one journal, a content-addressed artifact store with checkpoint manifests, a backup
-and restore with a migration preview and a rollback, and recovery proven both by faults cut at named points and by killing
-the real browser process.** It is NOT encryption at rest, NOT cross-device sync, NOT a claim that V5's data has already been
-migrated in a shipped build, and NOT a SQLite implementation while the engine question is open (ADR-P8-01).
+Claim wording to use, nothing broader: **P8 design: a real SQLite database in the page (wasm, vendored and embedded, no
+runtime fetch) with versioned migrations, repositories as the only writers, an enumerated V5 import, one journal, a
+content-addressed artifact store with checkpoint manifests, a backup and restore with a migration preview and a rollback, a
+durability unit that is the flush and a stated loss window of at most 250 ms, and recovery proven both by faults cut at named
+points and by killing the real browser process.** It is NOT encryption at rest, NOT cross-device sync, NOT a claim that V5's
+data has already been migrated in a shipped build, and NOT a claim that the storage layer is finished because the engine is
+chosen.
 
 ## 0. What this revision changed
+
+### r6: the engine answer, and what it re-plans
+
+| item | what changed, and where |
+|---|---|
+| the engine | SQLite in both layers, ADR-P8-08 supersedes ADR-P8-01. §4.1, and the ADR records why embedded over fetched (a fetched wasm fails from `file://`, measured) and why a coalesced flush over per-transaction durability |
+| the durability unit | it is the flush, not the transaction: 250 ms coalesced, immediate on `pagehide`, `visibilitychange` hidden, at every checkpoint and before any migration, with a failed flush surfaced and never silent. §4.7 |
+| slices 2, 6, 8 | re-planned around SQL and around the flush: §5 rows 2, 6 and 8 |
+| the fold | one-way and resumable, with progress recorded in the target, resume by re-verification, and a proof of completion before the delete (ADR-P8-08 §5) |
+| the fault matrix | the fake IndexedDB cuts are replaced by wasm load failure, OPFS absent or throwing, quota on the flush, a torn image write and a transaction abort inside the wasm. §4.7 |
 
 Seven findings from the second review, plus one decision from main that changes the migration's shape.
 
@@ -73,7 +87,7 @@ recovery with V5 data intact.
 | `packages/planning/run.js` | state rebuilt only by replaying the journal | what a checkpoint manifest must name |
 | `core/forge-storage.js` | V5 storage helpers with a per-key `_lastW` write cache (lines 8, 160, 181), the memory-only key vault | the V5 keys; the vault stays the only place a key lives |
 | `packages/core/state-ownership.js:19` | the twelve in-memory `Forge.state` keys with one owner each | the write gate's vocabulary, not its mapping (see §4.3) |
-| `tests/snapshots/idb.test.js` | a fake IndexedDB that fails the way a browser fails: open errors and blocks, quota aborts, a request that succeeds and its transaction that still aborts | the fault injector the recovery matrix needs |
+| `tests/snapshots/idb.test.js` | a fake IndexedDB that fails the way a browser fails: open errors and blocks, quota aborts, a request that succeeds and its transaction that still aborts | the fault injector for the fold's SOURCE (the old database is still an IndexedDB); the store's own fault set is the wasm's, ADR-P8-08 §4 |
 
 ## 3. What is genuinely missing
 
@@ -89,36 +103,30 @@ recovery with V5 data intact.
 
 ## 4. Design
 
-### 4.1 The engine (ADR-P8-01) - the question is open, and the trade is named
+### 4.1 The engine (ADR-P8-08) - SQLite in both layers, embedded, flushed
 
-Correction of the first draft's premise: a page **cannot open a native SQLite file**, but it **can** open one through a wasm
-build over OPFS, so "impossible" was wrong and the substitution cannot rest on it. The real trade:
+The engine question is answered and this section no longer argues a trade. **Real SQLite in the page (wasm) and native SQLite
+in the Windows build, one schema, one set of statements** (ADR-P8-08 §1). The wasm is vendored as one generated base64 asset
+loaded as a script, so there is no runtime fetch and `file://` keeps its database (ADR-P8-08 §2, measured: a fetched wasm
+fails from `file://`). Persistence goes to OPFS where it works and to IndexedDB otherwise, behind `readImage()`/`writeImage()`
+(ADR-P8-08 §3). Durability is a coalesced flush of at most 250 ms (ADR-P8-08 §4).
 
-| | IndexedDB (proposed default) | wasm SQLite over OPFS |
-|---|---|---|
-| new bytes in the build | none - the engine is the browser's | a wasm binary in the multi-MB range, plus a loader and a VFS shim |
-| engines in the product | one | two: the wasm engine and the browser's, with two durability stories |
-| schema story | the spec's intent (versioned schema, transactions, repositories) on the browser's engine | the spec's letter: SQL migrations, `BEGIN`/`COMMIT`, a real file |
-| failure modes | quota aborts, origin eviction | the same, plus a wasm heap, a VFS layer, and a file handle whose availability depends on OPFS support |
-| fits the product | yes, today, from `file://` and a static host | OPFS is not available from `file://` in every browser, and the shell-less page is where this product lives |
-
-The design proposes IndexedDB for P8 and records a real SQLite file as a P9 desktop-shell decision, because the shell is where
-a native file and an OS sandbox both become possible. **The engine question is with the user, asked through main, and slice 2
-does not start until the answer comes back.** If the answer is "a real SQLite file or the phase is not done", the phase cannot
-be finished in the page-only product as specified, and that is a product decision, not a builder one.
-
-Whatever the answer, these hold: one schema, one migration runner, one recovery path, and the existing `forge-snapshots`
-database folded in by ADR-P8-07 rather than left beside it.
+What that means for the rest of this document: the scratch preview becomes an exported image of the live database, the backup
+artefact becomes one database file, and the fault set is the wasm's rather than IndexedDB's. Nothing else in the design
+changes shape.
 
 ### 4.2 Migrations: forward-only, previewed against a copy, and confirmed once on first open (ADR-P8-02)
 
-A migration is a named step: a version, a precondition, an `up(store)` safe to run twice, and a checksum of what it wrote. The
+A migration is a named step: a version, a precondition, an `up(db)` running SQL and safe to run twice, and a checksum of what
+it wrote. The version is `PRAGMA user_version`, set inside the step's own transaction, so the version cannot move without the
+step that moved it. The
 runner reads the stored version, runs every step above it in order, and records the new version last; a failed precondition
 stops the run with a named reason and leaves the version untouched. There is no `down()`: rollback is the backup (§4.6).
 
 The preview shares the implementation but not the state, which is the earlier finding: with writes suppressed, a step that
 reads what an earlier step wrote sees a store that the run would never see, and can invent or miss a conflict. So the preview
-runs against a **scratch database seeded from a read of the live one**: same starting data, real writes, discarded afterwards.
+runs against a **scratch copy of the live database's exported image**: same starting data, real writes, discarded afterwards.
+With one database the copy is exact rather than emulated, which is the one place the engine decision makes this section simpler.
 It reports every step, every key read, every record written and every conflict, and the live store is untouched because the
 writes went to the scratch database. The rule that comes with it: a step may read only what exists at its start or what it
 wrote itself, and a step that reads another step's output is a review reject, because a preview that cannot reproduce the
@@ -291,12 +299,14 @@ into the first (ADR-P8-07).
 
 ### 4.6 Backup, restore, preview, rollback - where the backup lives, and three invariants (ADR-P8-05)
 
-A backup is one archive: a JSON manifest (schema version, store versions, counts, per-record checksums, journal head) plus the
-artifact bytes. Two copies, two jobs:
+A backup is one database image plus its manifest row: schema version, per-table counts, a checksum of the image and the
+journal head. The image is the whole store, so a restore is one write and there is no second thing to keep in step. Two
+copies, two jobs:
 
-- **In the store**, under a `backups` store, written and verified before a migration starts and before the first-open question
-  is asked. This is what makes rollback reachable after a crash or a reload: IndexedDB survives both, so the migration's
-  backup is still there when the page comes back. Its identity is a backup id plus a checksum recorded in `meta`
+- **In the store**, as a row in the `backups` table, written and verified before a migration starts and before the
+  first-open question is asked. This is what makes rollback reachable after a crash or a reload: the image the backup row
+  holds survives both, because the database itself is persisted, so the migration's backup is still there when the page comes
+  back. Its identity is a backup id plus a checksum recorded in `meta`
   (`lastBackup = {id, at, schemaVersion, checksum}`), and the migration records which id it took.
 - **As a file the user keeps**, offered as a download on the same screen that asks for the confirmation, because an origin's
   data can be evicted and an in-store backup dies with it. No upload, no cloud copy, no network call.
@@ -359,9 +369,16 @@ that a write was not half-applied, which is the claim that matters. So the metho
   version with no partial step applied. The widening lives in the test's fixture, never in production code. If a step is still
   too fast to hit in a run, the phase report lists that point as **cut-only** (covered by the fake-store cut) rather than
   claiming a kill it did not make.
-- **The fault matrix stays** for what a process kill cannot reach deterministically: inside a transaction before the commit,
-  during the version record, during a manifest write, during a blob write, each cut in the fake IndexedDB, never in production
-  code.
+- **The fault matrix stays** for what a process kill cannot reach deterministically, with the wasm's own fault set: a wasm
+  load failure, OPFS absent or throwing (`SecurityError`, which is what `file://` does, measured), quota on the flush, a torn
+  image write (half the bytes on the device), and a transaction abort inside the wasm. Each is cut in the adapter, never in
+  production code.
+- **The prefix assertion is about the persisted image.** With a whole-image flush, what a kill can lose is the writes since the
+  last flush, so the assertion is: every record present in the reopened image verifies its own checksum, the records form a
+  prefix of the written sequence with no gap, and that prefix contains every write acknowledged before the last completed
+  flush. The 250 ms window is named in the phase report next to the number of writes it can hold at the fixture's write rate,
+  rather than hidden behind a stronger claim. The slice-2 reload probe is the cheap version of the same property: a write, an
+  immediate reload, the write is there.
 
 The phase report says which points were killed, at which offsets, how many repeats, which were cut, and which were not
 covered.
@@ -371,13 +388,13 @@ covered.
 | Slice | What it delivers | Gate |
 |---|---|---|
 | 1 | this design, ADR-P8-01..07, and `docs/P8_V5_KEYS.md` | reviewer acceptance before any code |
-| 2 | `packages/persistence`: schema with the blob namespace prefix, migration runner, scratch-seeded preview, repositories with a store-owner table and the per-key gate; no app wiring | named tests for version ordering, double-run idempotence, conflict refusal, transaction abort, **and the scratch preview agreeing with the run field by field on the same seed** (`migrations.test.js`); a mutation table |
-| 3 | the V5 import per `docs/P8_V5_KEYS.md`: shapes, checksums, `refused`/`never-migrate`/`not-migrated` reporting, per-file rows for `forge.files`, dual-write for the three keys the facade cannot reach (`forge.mem`, `forge.brains.registry.checksums`, `forge.v6.planning`), the `STATE_KEY -> storage keys` mapping table, the importer as a declared owner of the carried keys, and the per-key ownership check with a bounded `not-state` (condition 1 and condition 2) | tests on the **fake IndexedDB adapter** (not a plain object) using the real key names; the preview's report compared field by field; **a repository write by a non-owner is refused** (per-key check names the key, then the owner's write lands); **an unowned key is refused, not defaulted open**; a dual-write visibility test per dual-written key; the `not-state` count in the import's report |
+| 2 | `packages/persistence` on the real engine: the SQL schema with the blob namespace prefix and `PRAGMA user_version`, the migration runner, the scratch-image preview, repositories with a table-owner table and the per-key gate, the embedded wasm asset and its pin, `readImage()`/`writeImage()` over OPFS and IndexedDB, and the coalesced flush; no app wiring beyond the reload probe | named tests for version ordering, double-run idempotence, conflict refusal, transaction abort, **the scratch preview agreeing with the run field by field on the same seed** (`migrations.test.js`), **a write present after an immediate reload** (`tests/browser/db-reload.playwright.mjs`), and **a flush mutated out kills that probe** (a mutation row, not a unit test); a mutation table |
+| 3 | the V5 import per `docs/P8_V5_KEYS.md`: shapes, checksums, `refused`/`never-migrate`/`not-migrated` reporting, per-file rows for `forge.files`, dual-write for the three keys the facade cannot reach (`forge.mem`, `forge.brains.registry.checksums`, `forge.v6.planning`), the `STATE_KEY -> storage keys` mapping table, the importer as a declared owner of the carried keys, and the per-key ownership check with a bounded `not-state` (condition 1 and condition 2) | tests on the **real engine** (the same SQL through `node:sqlite` in the unit suite and through the wasm in the browser probe), not on a fake, using the real key names; the preview's report compared field by field; **a repository write by a non-owner is refused** (per-key check names the key, then the owner's write lands); **an unowned key is refused, not defaulted open**; a dual-write visibility test per dual-written key; the `not-state` count in the import's report |
 | 4 | the compatibility read path behind the facade with a `source` field, the `_lastW` seam with its repeat-write test, and the first open: verified backup, preview summary, one confirmation, run, verify, roll back on failure, and the declined state (condition 4); the flag for tests only | the seam test; **the read-path source-field test** (`read-path.test.js`: migrated key reports `store`, unmigrated reports `v5`, a key in both reports `store` with the raw value still readable); a first-open test that a failure mid-migration lands back on the pre-migration state; a test that declining leaves the store untouched, writes the session-scoped decline record, hides the P8 panel, serves every read as `v5`, and asks again in a new session |
 | 5 | journal + artifact store + checkpoint manifests (head hash and sequence) | content-addressing, manifest/restore agreement, eviction journalled |
-| 6 | the `forge-snapshots` fold: copy, cut over both consumers to dual-write, verify again, mark, delete, with the crash rule, the store-by-store mapping, the dual-write failure rules (condition 3), the fold's precondition that the migration is complete, and the fold's own pre-delete backup (condition 5) | the cutover test with a write landing in the copy-to-delete window (it must reach the new store, not only the old one); **a new-side write failure after the last verification pass blocks the delete**; the dual-write branch still works with the old database absent; a kill between copy and delete, and a kill between delete and the cleaned mark; **the fold refuses to start on a declined migration** (`fold-precondition`); a rollback to a backup taken before the fold refuses with `rollback-predates-fold` and offers the fold's own backup |
+| 6 | the `forge-snapshots` fold, one-way and resumable: read the old IndexedDB, insert into SQL, verify, mark, delete, with per-store progress records written in the target, resume by re-verification, the store-by-store mapping, the fold's precondition that the migration is complete, and the fold's own pre-delete backup (ADR-P8-08 §5) | the copy/verify/mark/delete path; **a crash between any two stores resumes and finishes** (each window its own case); **a store whose source changed after it was copied is redone, not skipped**; `fold.complete` is written only after the verification pass; the delete tolerates an absent old database; **the fold refuses to start on a declined migration** (`fold-precondition`); a rollback to a backup taken before the fold refuses with `rollback-predates-fold` and offers the fold's own backup |
 | 7 | backup/restore/preview in the panel, and rollback | round trip, a tampered blob refused, rollback landing exactly on the pre-migration state, retention evicting the right entry |
-| 8 | the recovery suite (real kill + fault matrix) and the P8 phase report | every row a named test; the phase report names what was not covered |
+| 8 | the recovery suite (real kill + fault matrix over the wasm fault set, and the flush) and the P8 phase report | every row a named test; a kill inside the 250 ms window asserting a prefix of flushed writes and no torn image; the phase report names what was not covered, states the loss window, and does not claim per-transaction durability |
 
 The snapshot fold is its own slice, not a line inside slice 2, because it changes two live consumers and has its own failure
 mode (ADR-P8-07).
@@ -404,7 +421,10 @@ runs, failure rolls back), `tests/persistence/artifacts.test.js` (content addres
 delete gated on a clean dual-write pass, the branch working with the old database absent),
 `tests/persistence/backup-restore.test.js` (round trip, tampered blob refused, rollback, retention), `tests/persistence/recovery.test.js`
 (fault matrix), `tests/browser/kill-restart.playwright.mjs` (the real kill: loop-writing page, random offset, 20 repeats,
-prefix assertion), plus a panel probe once slice 7 lands. A mutation table per slice.
+prefix assertion against the persisted image), `tests/browser/db-reload.playwright.mjs` (slice 2: a write, an immediate
+reload, the write is there, with the flush mutated out as its mutation row), `tests/persistence/fold-resume.test.js` (each
+crash window, the changed-source store redone, the proof before delete), plus a panel probe once slice 7 lands. A mutation
+table per slice.
 
 ## 8. Open questions, answered
 
@@ -423,8 +443,10 @@ prefix assertion), plus a panel probe once slice 7 lands. A mutation table per s
 
 ## 9. Risks
 
-- Claiming the spec's SQLite item as done because the store is transactional. It is not done, and the engine question is open
-  with the user; every document says so in the same sentence.
+- Claiming the spec's SQLite item as done because a database exists. The engine is SQLite (ADR-P8-08); the storage layer is
+  not finished until slices 2 to 8 land, and every document says so in the same sentence.
+- Claiming per-transaction durability from a coalesced flush. The loss window is at most 250 ms and the phase report states
+  it; a document that claims more is wrong, not optimistic.
 - A migration that runs on load is the fastest way to lose a user's data. That is why the shipped path takes a verified
   backup before it asks anything, shows the preview summary it will run, asks once, verifies the result, and rolls back on any
   failure.

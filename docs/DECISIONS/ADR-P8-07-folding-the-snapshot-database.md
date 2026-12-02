@@ -2,6 +2,10 @@
 
 Status: **ACCEPTED** as part of P8 slice 1 at commit 692c013, tag `p8-design-r3` (design acceptance, conditional on the user's engine answer in ADR-P8-01). Nothing is built.
 
+> **Engine note (2026-12-02):** the engine is SQLite (ADR-P8-08 §5). The fold is one-way: the old IndexedDB is the source, the
+> SQLite database is the target, there is no dual-write window, and what replaces conditions 3 and 5 is progress recorded in
+> the target, resume by re-verification, a proof of completion before the delete, and the fold's own backup as the floor.
+
 ## Context
 `forge-snapshots` is a live database with two live consumers: `core/forge-tools-ui.js:336-341` (ensureSnapshots opens it and
 builds the page's store) and `packages/tool-runtime/browser-entry.js:18` (imports the adapter, the store and the limits). Two
