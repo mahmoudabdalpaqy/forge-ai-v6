@@ -398,6 +398,7 @@ export async function openDatabase(options = {}) {
       }),
       flush: async () => {},
       close: async () => {},
+      onFlushFailure: () => () => {},
       exec: () => { throw new PersistenceError('read-only', 'this window is read-only while another window holds the database'); },
     };
     return handle;
@@ -417,6 +418,8 @@ async function openWritable(name, { flushMs, writeTrigger, lock }) {
   let inTransaction = false;
   let timer = null;
   let writesSinceFlush = 0;
+  const failureListeners = new Set();
+  const notifyFailure = (state) => { for (const cb of failureListeners) { try { cb(state); } catch { /* a listener that throws is not a reason to fail the flush */ } } };
   let failure = storage === 'too-small'
     ? { code: 'storage-too-small', ar: STRINGS.tooSmallAr, en: STRINGS.tooSmallEn, message: 'storage refused a write at open' }
     : null;                      // the named failed-flush state; writes refuse while it is set
@@ -431,8 +434,16 @@ async function openWritable(name, { flushMs, writeTrigger, lock }) {
       await writeImage(name, bytes);
       writesSinceFlush = 0;
       failure = null;
+      notifyFailure(null);
     } catch (err) {
-      failure = { code: err.code || 'flush-failed', ar: STRINGS.notSavedAr, en: STRINGS.notSavedEn, message: String(err && err.message) };
+      const tooSmall = err && err.code === 'storage-too-small';
+      failure = {
+        code: err.code || 'flush-failed',
+        ar: tooSmall ? STRINGS.tooSmallAr : STRINGS.notSavedAr,
+        en: tooSmall ? STRINGS.tooSmallEn : STRINGS.notSavedEn,
+        message: String(err && err.message),
+      };
+      notifyFailure(failure);
       throw err;
     }
   }
@@ -450,6 +461,14 @@ async function openWritable(name, { flushMs, writeTrigger, lock }) {
     db,
     lockMechanism: lock.mechanism,
     get flushFailure() { return failure; },
+    /** Listen for the flush state changing: a failure, or the recovery after one. Auto-flush failures arrive here too, which is
+     *  the path a user actually hits - a write that triggers the flush, not a flush anyone asked for. */
+    onFlushFailure(cb) {
+      if (typeof cb !== 'function') throw new PersistenceError('listener-required', 'onFlushFailure needs a function');
+      failureListeners.add(cb);
+      if (failure) cb(failure);
+      return () => failureListeners.delete(cb);
+    },
     /** What open-time storage said. 'too-small' is the state the shell shows before the user types. */
     get storage() { return storage; },
     get backend() { return backend; },

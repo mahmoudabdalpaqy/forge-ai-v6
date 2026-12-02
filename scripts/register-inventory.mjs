@@ -170,6 +170,22 @@ for (const tab of ['connect', 'approvals', 'tools', 'team', 'changes', 'log', 's
     await page.waitForTimeout(300);
   });
 }
+// The three state banners. Revealed through the shell so this scan can read their register; what puts each of them up in the app
+// is proven by its own probe (second-instance-boot, storage-too-small, flush-failed), not here.
+await capture('banner: second instance, storage too small, flush failed', ['#second-instance', '#storage-too-small', '#flush-failed'], async () => {
+  await page.evaluate(() => {
+    const R = window.ForgeToolRuntime;
+    R.showSecondInstance(document, true);
+    R.showStorageTooSmall(document, true);
+    R.showFlushFailed(document, true);
+  });
+});
+await page.evaluate(() => {
+  const R = window.ForgeToolRuntime;
+  R.showSecondInstance(document, false);
+  R.showStorageTooSmall(document, false);
+  R.showFlushFailed(document, false);
+});
 await capture('overlay: settings with its details open', '#toolspanel', async () => {
   await page.evaluate(() => { document.querySelectorAll('#toolspanel details').forEach((d) => { d.open = true; }); });
 });
@@ -240,6 +256,13 @@ for (const t of ['prev', 'code', 'brains', 'factory', 'skills', 'plan', 'set']) 
 }
 await enPage.evaluate(() => document.querySelector('nav button[data-t=chat]').click());
 await captureEn('en: how it works', '#howcard').catch(() => {});
+await enPage.evaluate(() => {
+  const R = window.ForgeToolRuntime;
+  R.showSecondInstance(document, true);
+  R.showStorageTooSmall(document, true);
+  R.showFlushFailed(document, true);
+});
+await captureEn('en: the three state banners', ['#second-instance', '#storage-too-small', '#flush-failed']);
 await enContext.close();
 
 const reverseTotal = reverse.reduce((n, r) => n + (r.arabicLines || 0), 0);

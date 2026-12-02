@@ -242,6 +242,13 @@ tested without a second browser.
 
 **The fold takes the same instance lock as migration** (section 3), so a fold and a second tab cannot interleave.
 
+
+**Which backend a user gets, in one line.** If the browser has an Origin Private File System the app stores the database there,
+and if it does not the app falls back to IndexedDB; nothing a user does changes between the two, and the app reports which one it
+is on (`ForgePersistence.backend`) rather than leaving it to be guessed. Measured on `file://` in this environment's Chrome, OPFS
+is available, so the constrained IndexedDB path is the fallback rather than the main one - and the chunked write, the quota
+behaviour and compaction are the same shape on both.
+
 ## The r6 review's items, and where each one landed
 
 The independent review of r6 (2026-12-02) raised eight items. None of them is open: each is either decided above or converted

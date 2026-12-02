@@ -24,6 +24,13 @@
     } catch (e) { /* a shell without the node is not a reason to fail the open */ }
   }
 
+  function flushState(state) {
+    try {
+      var R = /** @type {any} */ (g).ForgeToolRuntime;
+      if (R && typeof R.showFlushFailed === 'function') R.showFlushFailed(g.document, !!state);
+    } catch (e) { /* a shell without the node is not a reason to fail the open */ }
+  }
+
   function boot() {
     var P = /** @type {any} */ (g).ForgeV6Persistence;
     if (!P || typeof P.openDatabase !== 'function') return;
@@ -34,6 +41,8 @@
       // The second-instance state is the tab that is open while another window holds the database: read-only, named, waiting.
       state(db.mode === 'read-only');
       storageState(db);
+      // Auto-flush failures arrive here too: the listener is on the handle, not on the button that nobody presses.
+      if (typeof db.onFlushFailure === 'function') db.onFlushFailure(flushState);
       if (db.whenWritable && typeof db.whenWritable.then === 'function') {
         db.whenWritable.then(function () { state(false); }, function () { /* it stays read-only, and the state stays up */ });
       }

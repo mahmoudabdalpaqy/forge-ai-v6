@@ -26,6 +26,8 @@ export const SHELL_STRINGS = Object.freeze({
     'shell.secondInstance.hint': 'ستصبح هذه النافذة جاهزة للكتابة عندما تُغلق النافذة الأخرى.',
     'shell.storageTooSmall': 'التخزين ممتلئ أو غير كافٍ لهذا المشروع',
     'shell.storageTooSmall.hint': 'عملك محفوظ في الملف الذي تفتحه بنفسك؛ لا يمكن حفظ التغييرات حتى تفرغ مساحة التخزين.',
+    'shell.flushFailed': 'تعذّر حفظ العمل على الجهاز',
+    'shell.flushFailed.hint': 'آخر تغيير لم يُحفظ. عملك ما زال في هذه الصفحة؛ أعد المحاولة بعد تفريغ مساحة التخزين أو صدّر الملف.',
     'shell.mode.discuss': 'مناقشة وتخطيط',
     'shell.mode.architect': 'تصميم خطوة بخطوة',
     'shell.mode.build': 'بناء',
@@ -212,6 +214,8 @@ export const SHELL_STRINGS = Object.freeze({
     'shell.storageTooSmall.hint': 'your work is safe in the file you open yourself; changes cannot be saved until space is freed.',
     'shell.mode.discuss': 'Discuss / plan',
     'shell.mode.architect': 'Architect / step-by-step',
+    'shell.flushFailed': 'the last change could not be saved',
+    'shell.flushFailed.hint': 'your work is still on this page; retry after freeing storage, or export the file.',
     'shell.mode.build': 'Build',
     'shell.new': 'New',
     'shell.new.title': 'New project',
@@ -464,6 +468,19 @@ export function showStorageTooSmall(doc, on) {
   if (visible) node.removeAttribute('hidden');
   else node.setAttribute('hidden', '');
   node.setAttribute('data-state', visible ? 'too-small' : 'clear');
+  return Object.freeze({ visible });
+}
+
+/** The failed-flush state: the last write did not reach storage. Shown while it is true, cleared when a flush succeeds. */
+export function showFlushFailed(doc, on) {
+  const d = doc || (typeof globalThis.document !== 'undefined' ? globalThis.document : null);
+  if (!d || typeof d.getElementById !== 'function') throw new Error('shell: a document is required');
+  const node = d.getElementById('flush-failed');
+  if (!node) throw new Error('shell: the flush-failed node is not in the page');
+  const visible = !!on;
+  if (visible) node.removeAttribute('hidden');
+  else node.setAttribute('hidden', '');
+  node.setAttribute('data-state', visible ? 'failed' : 'clear');
   return Object.freeze({ visible });
 }
 

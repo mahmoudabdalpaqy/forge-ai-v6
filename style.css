@@ -234,3 +234,12 @@ input.u,select.u,textarea.u{margin-left:0;background:var(--p2)}
 }
 #storage-too-small[hidden] { display: none; }
 #storage-too-small .hint { opacity: 0.85; font-size: 12px; }
+
+/* flush-failed: the same shape as storage-too-small, red rather than amber, because the write already failed. */
+#flush-failed {
+  display: flex; flex-direction: column; gap: 2px; margin: 8px 0; padding: 8px 10px;
+  border: 1px solid #b91c1c; border-inline-start: 4px solid #b91c1c; border-radius: 6px;
+  background: rgba(185, 28, 28, 0.12); color: inherit; font-size: 13px; line-height: 1.5;
+}
+#flush-failed[hidden] { display: none; }
+#flush-failed .hint { opacity: 0.85; font-size: 12px; }
