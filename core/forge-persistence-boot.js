@@ -31,9 +31,21 @@
     } catch (e) { /* a shell without the node is not a reason to fail the open */ }
   }
 
+  // The import gate runs before anything reads the store: a store an import left in a state it could not undo is named, not read.
+  function importGate(P) {
+    try {
+      if (typeof P.openImportGate !== 'function') return null;
+      var gate = P.openImportGate(g.localStorage);
+      var R = /** @type {any} */ (g).ForgeToolRuntime;
+      if (R && typeof R.showImportBlocked === 'function') R.showImportBlocked(g.document, !!gate.blocked);
+      return gate;
+    } catch (e) { return null; }
+  }
+
   function boot() {
     var P = /** @type {any} */ (g).ForgeV6Persistence;
     if (!P || typeof P.openDatabase !== 'function') return;
+    importGate(P);
     var opening;
     try { opening = P.openDatabase({ name: 'forge' }); } catch (err) { /** @type {any} */ (g).ForgePersistenceError = String((err && err.message) || err); return; }
     opening.then(function (db) {

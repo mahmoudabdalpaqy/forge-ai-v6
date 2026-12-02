@@ -24,9 +24,11 @@ var ForgeV6Persistence = (() => {
     PersistenceError: () => PersistenceError,
     chunkKey: () => chunkKey,
     openDatabase: () => openDatabase,
+    openImportGate: () => openImportGate,
     probeStorage: () => probeStorage,
     readImage: () => readImage,
     splitChunks: () => splitChunks,
+    webStore: () => webStore,
     writeFailure: () => writeFailure,
     writeImage: () => writeImage
   });
@@ -170,6 +172,282 @@ var ForgeV6Persistence = (() => {
     };
   }
 
+  // packages/contracts/errors.js
+  var ERROR_CODES = Object.freeze({
+    CONTRACT_INVALID: "E_CONTRACT_INVALID",
+    POLICY_DENIED: "E_POLICY_DENIED",
+    APPROVAL_REQUIRED: "E_APPROVAL_REQUIRED",
+    MODEL_UNAVAILABLE: "E_MODEL_UNAVAILABLE",
+    MODEL_FAILED: "E_MODEL_FAILED",
+    TOOL_FAILED: "E_TOOL_FAILED",
+    STORAGE_FAILED: "E_STORAGE_FAILED",
+    CANCELLED: "E_CANCELLED",
+    TIMEOUT: "E_TIMEOUT",
+    NOT_FOUND: "E_NOT_FOUND",
+    CONFLICT: "E_CONFLICT",
+    INTERNAL: "E_INTERNAL"
+  });
+
+  // packages/contracts/validation.js
+  var err = (path, message) => `${path}: ${message}`;
+  function validateShape(value, spec, root = "$") {
+    const errors = [];
+    if (value === null || typeof value !== "object" || Array.isArray(value)) {
+      return (
+        /** @type {ValidationResult} */
+        { ok: false, errors: [err(root, "must be an object")] }
+      );
+    }
+    const obj = (
+      /** @type {Record<string, unknown>} */
+      value
+    );
+    for (const [key, rule] of Object.entries(spec)) {
+      const v = obj[key];
+      const path = `${root}.${key}`;
+      if (v === void 0 || v === null) {
+        if (rule.required) errors.push(err(path, "is required"));
+        continue;
+      }
+      const actual = Array.isArray(v) ? "array" : typeof v;
+      if (actual !== rule.type) {
+        errors.push(err(path, `must be ${rule.type}, got ${actual}`));
+        continue;
+      }
+      if (rule.type === "string") {
+        const s = (
+          /** @type {string} */
+          v
+        );
+        if (rule.minLength !== void 0 && s.length < rule.minLength) errors.push(err(path, `must be at least ${rule.minLength} chars`));
+        if (rule.enum && !rule.enum.includes(s)) errors.push(err(path, `must be one of ${rule.enum.join("|")}`));
+      }
+    }
+    if (errors.length) return (
+      /** @type {ValidationResult} */
+      { ok: false, errors }
+    );
+    return (
+      /** @type {ValidationResult} */
+      { ok: true, value }
+    );
+  }
+
+  // packages/contracts/dto.js
+  var TASK_STATES = Object.freeze(["pending", "running", "blocked", "done", "failed", "cancelled"]);
+
+  // packages/contracts/events.js
+  var EVENTS = Object.freeze({
+    PROJECT_CREATED: "project.created",
+    SPEC_APPROVED: "spec.approved",
+    PLAN_READY: "plan.ready",
+    TASK_STATE_CHANGED: "task.state.changed",
+    RUN_STARTED: "run.started",
+    RUN_FINISHED: "run.finished",
+    TOOL_INVOKED: "tool.invoked",
+    POLICY_DENIED: "policy.denied",
+    MODEL_UNAVAILABLE: "model.unavailable"
+  });
+  var EVENT_PAYLOAD_VALIDATORS = Object.freeze({
+    [EVENTS.TASK_STATE_CHANGED]: (payload) => {
+      const r = validateShape(payload, {
+        taskId: { type: "string", required: true },
+        from: { type: "string", required: true },
+        to: { type: "string", required: true },
+        correlationId: { type: "string" }
+      });
+      if (!r.ok) return { ok: false, errors: r.errors || [] };
+      return { ok: true };
+    },
+    [EVENTS.POLICY_DENIED]: (payload) => {
+      const r = validateShape(payload, {
+        toolId: { type: "string", required: true },
+        reason: { type: "string", required: true, minLength: 1 },
+        correlationId: { type: "string" }
+      });
+      if (!r.ok) return { ok: false, errors: r.errors || [] };
+      return { ok: true };
+    },
+    [EVENTS.MODEL_UNAVAILABLE]: (payload) => {
+      const r = validateShape(payload, { endpoint: { type: "string", required: true }, correlationId: { type: "string" } });
+      if (!r.ok) return { ok: false, errors: r.errors || [] };
+      return { ok: true };
+    }
+  });
+
+  // packages/core/state-ownership.js
+  var STATE_KEYS = Object.freeze(["cfg", "files", "hist", "snaps", "mem", "run", "queue", "checkpoints", "modelStats", "heldPatch", "ui", "ide"]);
+  var V5_STATE_OWNERS = Object.freeze({
+    settings: Object.freeze(["cfg"]),
+    editor: Object.freeze(["files"]),
+    history: Object.freeze(["hist"]),
+    snapshots: Object.freeze(["snaps"]),
+    memory: Object.freeze(["mem"]),
+    runs: Object.freeze(["run"]),
+    queue: Object.freeze(["queue"]),
+    checkpoints: Object.freeze(["checkpoints"]),
+    models: Object.freeze(["modelStats"]),
+    patches: Object.freeze(["heldPatch"]),
+    ui: Object.freeze(["ui"]),
+    ide: Object.freeze(["ide"])
+  });
+  var V5_STATE_WRITERS = Object.freeze({
+    files: Object.freeze(["editor", "patches", "brain"]),
+    ui: Object.freeze(["ui", "runtime"])
+  });
+
+  // packages/persistence/ownership.js
+  var STATE_KEY_STORAGE = Object.freeze({
+    cfg: Object.freeze(["forge.cfg"]),
+    files: Object.freeze(["forge.files"]),
+    hist: Object.freeze(["forge.hist"]),
+    snaps: Object.freeze(["forge.snaps"]),
+    mem: Object.freeze(["forge.mem"]),
+    run: Object.freeze(["forge.run"]),
+    queue: Object.freeze(["forge.queue"]),
+    checkpoints: Object.freeze(["forge.cps"]),
+    modelStats: Object.freeze(["forge.mstats"]),
+    heldPatch: Object.freeze([]),
+    ui: Object.freeze([]),
+    ide: Object.freeze(["forge.ide.prefs"])
+  });
+  var NOT_STATE = Object.freeze({
+    "forge.brains.registry": "the brain registry is its own repository, read and written by the brain registry module",
+    "forge.brains.registry.checksums": "the checksum sidecar of that registry; carried and dual-written, owned with it",
+    "forge.brain.metadata": "brain metadata is registry data, not V5 state",
+    "forge.brain.factory.templates": "factory templates are data the factory owns, not V5 state",
+    "forge.brain.factory.versions": "factory versions are data the factory owns, not V5 state",
+    "forge.skills.registry": "the skill registry is its own repository",
+    "forge.v6.planning": "the planning store is a V6 module store, dual-written; it is not a V5 state key"
+  });
+  var PREFIX_STATE = Object.freeze({ "forge.brain.mem.": "mem" });
+  var STORAGE_TO_STATE = Object.freeze(Object.entries(STATE_KEY_STORAGE).reduce(
+    (acc, [stateKey, keys]) => {
+      for (const key of keys) {
+        if (acc[key]) throw new Error(`ownership: storage key "${key}" is mapped to both "${acc[key]}" and "${stateKey}"`);
+        acc[key] = stateKey;
+      }
+      return acc;
+    },
+    /** @type {Record<string, string>} */
+    {}
+  ));
+
+  // packages/persistence/import-v5.js
+  var NEVER_MIGRATE = Object.freeze(["forge.helper.token", "forge.model.onlineKey"]);
+  var CARRIED_KEYS = Object.freeze([
+    ...Object.values(STATE_KEY_STORAGE).flat(),
+    ...Object.keys(NOT_STATE)
+  ]);
+  var DUAL_WRITTEN = Object.freeze(["forge.mem", "forge.brains.registry.checksums", "forge.v6.planning"]);
+  var MAX_VALUE_BYTES = 8 * 1024 * 1024;
+  function checksumOf(text) {
+    let h1 = 2166136261;
+    let h2 = 16777619;
+    for (let i = 0; i < text.length; i += 1) {
+      const c = text.charCodeAt(i) & 255;
+      h1 ^= c;
+      h1 = Math.imul(h1, 16777619) >>> 0;
+      h2 = h2 + c >>> 0;
+      h2 = Math.imul(h2, 2246822507) >>> 0;
+    }
+    return h1.toString(16).padStart(8, "0") + h2.toString(16).padStart(8, "0");
+  }
+
+  // packages/persistence/import-apply.js
+  var STAGING_PREFIX = "forge.import.staging.";
+  var COMMIT_KEY = "forge.import.commit";
+  function finishImport(target, id) {
+    const record = JSON.parse(String(target.getItem(COMMIT_KEY)));
+    if (!record || record.id !== id) return { applied: false, reason: "commit-missing", wrote: 0 };
+    let wrote = 0;
+    for (const entry of record.entries) {
+      const envelope = readEnvelope(target, entry.stageKey);
+      if (!envelope || envelope.c !== entry.checksum) return { applied: false, reason: "staged-damaged", key: entry.key, wrote };
+      target.setItem(entry.key, envelope.v);
+      wrote += 1;
+    }
+    for (const entry of record.entries) target.removeItem(entry.stageKey);
+    target.removeItem(COMMIT_KEY);
+    return { applied: true, id, wrote, keys: record.entries.map((e) => e.key) };
+  }
+  function readEnvelope(target, stageKey) {
+    const raw = target.getItem(stageKey);
+    if (raw === null || raw === void 0) return null;
+    try {
+      const envelope = JSON.parse(String(raw));
+      if (!envelope || typeof envelope.key !== "string" || typeof envelope.v !== "string") return null;
+      if (checksumOf(envelope.v) !== envelope.c) return null;
+      return envelope;
+    } catch {
+      return null;
+    }
+  }
+  function rollBack(target) {
+    const stageKeys = (target.keys() || []).filter((k) => String(k).startsWith(STAGING_PREFIX));
+    if (stageKeys.length === 0) {
+      target.removeItem(COMMIT_KEY);
+      return { resumed: false, rolledBack: 0, discarded: 0 };
+    }
+    const envelopes = [];
+    for (const stageKey of stageKeys) {
+      const envelope = readEnvelope(target, stageKey);
+      if (!envelope) return { resumed: false, rolledBack: 0, blocked: "rollback-unavailable", stageKey };
+      envelopes.push({ stageKey, envelope });
+    }
+    for (const { envelope } of envelopes) {
+      if (envelope.had) target.setItem(envelope.key, envelope.p);
+      else target.removeItem(envelope.key);
+    }
+    for (const { stageKey } of envelopes) target.removeItem(stageKey);
+    target.removeItem(COMMIT_KEY);
+    return { resumed: false, rolledBack: envelopes.length };
+  }
+  function recoverImport(target) {
+    const raw = target.getItem(COMMIT_KEY);
+    if (raw === null || raw === void 0) {
+      const orphans = (target.keys() || []).filter((k) => String(k).startsWith(STAGING_PREFIX));
+      for (const k of orphans) target.removeItem(k);
+      return { resumed: false, discarded: orphans.length };
+    }
+    let record;
+    try {
+      record = JSON.parse(String(raw));
+    } catch {
+      return rollBack(target);
+    }
+    if (!record || !Array.isArray(record.entries)) return rollBack(target);
+    return { resumed: true, ...finishImport(target, record.id) };
+  }
+
+  // packages/persistence/import-gate.js
+  function webStore(storage) {
+    return {
+      getItem: (key) => storage.getItem(key),
+      setItem: (key, value) => storage.setItem(key, value),
+      removeItem: (key) => storage.removeItem(key),
+      keys: () => {
+        const out = [];
+        for (let i = 0; i < storage.length; i += 1) {
+          const k = storage.key(i);
+          if (k !== null && k !== void 0) out.push(k);
+        }
+        return out;
+      }
+    };
+  }
+  function openImportGate(storage) {
+    if (!storage || typeof storage.getItem !== "function") return { ok: false, blocked: false, state: { error: "no-storage" } };
+    let state;
+    try {
+      state = recoverImport(webStore(storage));
+    } catch (err2) {
+      return { ok: false, blocked: false, state: { error: String(err2 && err2.message || err2) } };
+    }
+    const blocked = state.blocked === "rollback-unavailable";
+    return { ok: !blocked, blocked, state };
+  }
+
   // packages/persistence/index.js
   var G = (
     /** @type {any} */
@@ -227,9 +505,9 @@ var ForgeV6Persistence = (() => {
     try {
       const handle = await dir.getFileHandle(fileName);
       file = await handle.getFile();
-    } catch (err) {
-      if (err && err.name === "NotFoundError") return null;
-      throw new PersistenceError("image-read-failed", `reading ${fileName} from the origin private file system failed: ${err && err.message}`);
+    } catch (err2) {
+      if (err2 && err2.name === "NotFoundError") return null;
+      throw new PersistenceError("image-read-failed", `reading ${fileName} from the origin private file system failed: ${err2 && err2.message}`);
     }
     return new Uint8Array(await file.arrayBuffer());
   }
@@ -240,12 +518,12 @@ var ForgeV6Persistence = (() => {
       writable = await handle.createWritable();
       await writable.write(bytes);
       await writable.close();
-    } catch (err) {
+    } catch (err2) {
       try {
         if (writable) await writable.abort();
       } catch {
       }
-      throw writeFailure(fileName, { error: err });
+      throw writeFailure(fileName, { error: err2 });
     }
   }
   async function opfsCompact(dir) {
@@ -289,8 +567,8 @@ var ForgeV6Persistence = (() => {
     let manifest;
     try {
       manifest = JSON.parse(new G["TextDecoder"]().decode(manifestBytes));
-    } catch (err) {
-      throw new PersistenceError("image-read-failed", `the manifest is not readable: ${err && err.message}`);
+    } catch (err2) {
+      throw new PersistenceError("image-read-failed", `the manifest is not readable: ${err2 && err2.message}`);
     }
     if (!manifest || !Array.isArray(manifest.chunks) || !manifest.chunks.length) return null;
     const parts = [];
@@ -344,9 +622,9 @@ var ForgeV6Persistence = (() => {
       try {
         await opfsWriteFile(dir, "storage-probe", new G["TextEncoder"]().encode("probe"));
         return "ok";
-      } catch (err) {
-        if (err && err.code === "storage-too-small") return "too-small";
-        throw new PersistenceError("storage-probe-failed", `the storage probe failed: ${err && err.message}`);
+      } catch (err2) {
+        if (err2 && err2.code === "storage-too-small") return "too-small";
+        throw new PersistenceError("storage-probe-failed", `the storage probe failed: ${err2 && err2.message}`);
       }
     }
     const db = await openIdb();
@@ -359,9 +637,9 @@ var ForgeV6Persistence = (() => {
         tx.onerror = () => reject(tx.error || new Error("failed"));
       });
       return "ok";
-    } catch (err) {
-      if (err && err.name === "QuotaExceededError") return "too-small";
-      throw new PersistenceError("storage-probe-failed", `the storage probe failed: ${err && err.message}`);
+    } catch (err2) {
+      if (err2 && err2.name === "QuotaExceededError") return "too-small";
+      throw new PersistenceError("storage-probe-failed", `the storage probe failed: ${err2 && err2.message}`);
     } finally {
       db.close();
     }
@@ -379,9 +657,9 @@ var ForgeV6Persistence = (() => {
   }
   var CHUNK_BYTES = 1024 * 1024;
   function writeFailure(what, tx) {
-    const err = tx && tx.error;
-    if (err && err.name === "QuotaExceededError") return new PersistenceError("storage-too-small", `storage is full or too small for this image (writing ${what})`);
-    return new PersistenceError("image-write-failed", `writing ${what} failed: ${err && err.message}`);
+    const err2 = tx && tx.error;
+    if (err2 && err2.name === "QuotaExceededError") return new PersistenceError("storage-too-small", `storage is full or too small for this image (writing ${what})`);
+    return new PersistenceError("image-write-failed", `writing ${what} failed: ${err2 && err2.message}`);
   }
   function splitChunks(bytes) {
     const out = [];
@@ -615,17 +893,17 @@ var ForgeV6Persistence = (() => {
             retryTimer = null;
           }
           notifyFailure(null);
-        } catch (err) {
-          const tooSmall = err && err.code === "storage-too-small";
+        } catch (err2) {
+          const tooSmall = err2 && err2.code === "storage-too-small";
           failure = {
-            code: err.code || "flush-failed",
+            code: err2.code || "flush-failed",
             ar: tooSmall ? STRINGS.tooSmallAr : STRINGS.notSavedAr,
             en: tooSmall ? STRINGS.tooSmallEn : STRINGS.notSavedEn,
-            message: String(err && err.message)
+            message: String(err2 && err2.message)
           };
           notifyFailure(failure);
           armRetry();
-          throw err;
+          throw err2;
         }
       });
       flushing = mine;
@@ -697,13 +975,13 @@ var ForgeV6Persistence = (() => {
           inTransaction = false;
           schedule();
           return result;
-        } catch (err) {
+        } catch (err2) {
           inTransaction = false;
           try {
             db.exec("ROLLBACK");
           } catch {
           }
-          throw err;
+          throw err2;
         }
       },
       flush: flushNow,

@@ -3180,6 +3180,8 @@ var ForgeV6Tools = (() => {
       "shell.storageTooSmall.hint": "\u0639\u0645\u0644\u0643 \u0645\u062D\u0641\u0648\u0638 \u0641\u064A \u0627\u0644\u0645\u0644\u0641 \u0627\u0644\u0630\u064A \u062A\u0641\u062A\u062D\u0647 \u0628\u0646\u0641\u0633\u0643\u061B \u0644\u0627 \u064A\u0645\u0643\u0646 \u062D\u0641\u0638 \u0627\u0644\u062A\u063A\u064A\u064A\u0631\u0627\u062A \u062D\u062A\u0649 \u062A\u0641\u0631\u063A \u0645\u0633\u0627\u062D\u0629 \u0627\u0644\u062A\u062E\u0632\u064A\u0646.",
       "shell.flushFailed": "\u062A\u0639\u0630\u0651\u0631 \u062D\u0641\u0638 \u0627\u0644\u0639\u0645\u0644 \u0639\u0644\u0649 \u0627\u0644\u062C\u0647\u0627\u0632",
       "shell.flushFailed.hint": "\u0622\u062E\u0631 \u062A\u063A\u064A\u064A\u0631 \u0644\u0645 \u064A\u064F\u062D\u0641\u0638. \u0639\u0645\u0644\u0643 \u0645\u0627 \u0632\u0627\u0644 \u0641\u064A \u0647\u0630\u0647 \u0627\u0644\u0635\u0641\u062D\u0629\u061B \u0646\u0639\u064A\u062F \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629 \u0643\u0644 \u0628\u0636\u0639 \u062B\u0648\u0627\u0646\u064D\u060C \u0648\u064A\u0645\u0643\u0646\u0643 \u062A\u0635\u062F\u064A\u0631 \u0627\u0644\u0645\u0644\u0641.",
+      "shell.importBlocked": "\u0644\u0645 \u064A\u0643\u062A\u0645\u0644 \u0627\u0633\u062A\u064A\u0631\u0627\u062F \u0627\u0644\u0645\u0634\u0631\u0648\u0639",
+      "shell.importBlocked.hint": "\u0644\u0645 \u0646\u062A\u0645\u0643\u0646 \u0645\u0646 \u0625\u0631\u062C\u0627\u0639 \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0643\u0645\u0627 \u0643\u0627\u0646\u060C \u0648\u0644\u0645 \u0646\u0643\u062A\u0628 \u0641\u0648\u0642 \u0639\u0645\u0644\u0643. \u0635\u062F\u0651\u0631 \u0627\u0644\u0645\u0644\u0641 \u0648\u0627\u062D\u062A\u0641\u0638 \u0628\u0646\u0633\u062E\u062A\u0643 \u0627\u0644\u0627\u062D\u062A\u064A\u0627\u0637\u064A\u0629 \u0642\u0628\u0644 \u0623\u0646 \u062A\u062D\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062E\u0631\u0649.",
       "shell.mode.discuss": "\u0645\u0646\u0627\u0642\u0634\u0629 \u0648\u062A\u062E\u0637\u064A\u0637",
       "shell.mode.architect": "\u062A\u0635\u0645\u064A\u0645 \u062E\u0637\u0648\u0629 \u0628\u062E\u0637\u0648\u0629",
       "shell.mode.build": "\u0628\u0646\u0627\u0621",
@@ -3368,6 +3370,8 @@ var ForgeV6Tools = (() => {
       "shell.mode.architect": "Architect / step-by-step",
       "shell.flushFailed": "the last change could not be saved",
       "shell.flushFailed.hint": "your work is still on this page; we try again every few seconds, and you can export the file.",
+      "shell.importBlocked": "the project import did not finish",
+      "shell.importBlocked.hint": "we could not put the project back as it was, and we have not written over your work. export the file and use your backup before you try again.",
       "shell.mode.build": "Build",
       "shell.new": "New",
       "shell.new.title": "New project",
@@ -3608,6 +3612,17 @@ var ForgeV6Tools = (() => {
     if (visible) node.removeAttribute("hidden");
     else node.setAttribute("hidden", "");
     node.setAttribute("data-state", visible ? "failed" : "clear");
+    return Object.freeze({ visible });
+  }
+  function showImportBlocked(doc, on) {
+    const d = doc || (typeof globalThis.document !== "undefined" ? globalThis.document : null);
+    if (!d || typeof d.getElementById !== "function") throw new Error("shell: a document is required");
+    const node = d.getElementById("import-blocked");
+    if (!node) throw new Error("shell: the import-blocked node is not in the page");
+    const visible = !!on;
+    if (visible) node.removeAttribute("hidden");
+    else node.setAttribute("hidden", "");
+    node.setAttribute("data-state", visible ? "blocked" : "clear");
     return Object.freeze({ visible });
   }
   function shellLang(store) {
@@ -5040,7 +5055,7 @@ ${body}
     typeof globalThis !== "undefined" ? globalThis : {}
   );
   root.ForgeToolStrings = Object.freeze({ t, readLang, keys, direction, MESSAGES, LANGS, DEFAULT_LANG, LANG_KEY });
-  root.ForgeToolRuntime = Object.freeze({ installToolRuntime, renderPanel, panelText, FLAG, LANG_KEY, TOOL_RECORDS, TOOL_LABELS, LATIN_LABEL_IDS, toolLabel, labelIds, SHELL_STRINGS, shellT, shellKeys, applyShell, showSecondInstance, showStorageTooSmall, showFlushFailed, shellLang });
+  root.ForgeToolRuntime = Object.freeze({ installToolRuntime, renderPanel, panelText, FLAG, LANG_KEY, TOOL_RECORDS, TOOL_LABELS, LATIN_LABEL_IDS, toolLabel, labelIds, SHELL_STRINGS, shellT, shellKeys, applyShell, showSecondInstance, showStorageTooSmall, showFlushFailed, showImportBlocked, shellLang });
   root.ForgeSnapshots = Object.freeze({
     openSnapshotDb,
     createSnapshotStore,
