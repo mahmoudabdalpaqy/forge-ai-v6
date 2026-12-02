@@ -39,3 +39,12 @@ Bounds of what this gate proves (the reviewer's own sentences):
 - scripts/script-globals.txt is refreshed only by a manual run of gen-eslint-config.mjs, which has no --check mode, so global completeness is bounded by a list whose freshness nothing verifies.
 
 P6 closes with Q3, Q7, Q8, Q10, Q13 and Q11 defended-when-invoked, Q9 cannot-defend, PLANNED.P6 empty, and Windows deferred under EXCEPTION-001. The carries recorded in ADR-P6-06, ADR-P6-07 and docs/IMPLEMENTATION_STATUS.md are not dropped by the close: app9's gate button and the `forge.gate` read are untouched, a future wiring slice must pass `now` and `agentActors` to `qualityGate` and call `extendPlan` before `buildPack`, the helper-side real-browser requirement from ADR-P6-04 is unbuilt, and there is no IndexedDB adapter, no Quality and Delivery UI and no helper-endpoint proof. P6 ships libraries and gates, not user-visible behaviour: the app has no in-app caller of the gate or the pack. The slice 7 hardening list is in docs/TEST_EVIDENCE/P6/PHASE-REPORT.md.
+
+## Trap: regenerating the eslint config also rewrites the globals file this gate reads
+
+`scripts/gen-eslint-config.mjs` writes two files, not one: `eslint.config.mjs` **and** `scripts/script-globals.txt`, which is the
+declaration-owner list this gate validates the manifest against. Running it on its own therefore changes the gate's input, and the
+manifest test starts reporting `GLOBAL_MISSING_ENTRY` for globals nobody touched (`sh`, `_paint2`, `_paint5` were the ones it named
+when a register pass made one script use another's helper). If a new script-to-script global is genuinely needed, the manifest and
+the baseline counts are what move, in the same commit, deliberately. Never leave `script-globals.txt` regenerated as a side effect:
+revert it (`git checkout -- scripts/script-globals.txt`) unless the change is the point.

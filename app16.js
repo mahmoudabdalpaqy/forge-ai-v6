@@ -110,7 +110,7 @@
     if (h2) h2.textContent = S16('shell.tools.title', null, 'Forge tools');
     if (closeBtn) closeBtn.textContent = S16('shell.tools.close', null, 'Close');
     if (panel) panel.setAttribute('aria-label', S16('shell.tools.aria', null, 'Tools and team'));
-    NAV.forEach(function (n) { if (navBtns[n[0]]) navBtns[n[0]].textContent = sh(n[1], null, n[2]); });
+    NAV.forEach(function (n) { if (navBtns[n[0]]) navBtns[n[0]].textContent = S16(n[1], null, n[2]); });
     paintBtn();
   }
   function repaint() { relabel(); if (panel) show(cur); }
@@ -185,7 +185,9 @@
   // tools
   var health = {};
   tabs.tools = function (w) {
-    var bar = el('div', { className: 'row' }, [el('h3', { text: S16('shell.tools.tools.title', null, 'Tools'), style: 'margin:0' }), el('span', { className: 's grow', text: S16('shell.tools.tools.count', { n: T.list({}).length, m: T.count() }, T.list({}).length + ' on of ' + T.count() + ' installed') })]);
+    // Two counts, two elements, each with its own noun and its own digit: one sentence with two numbers on either side of a
+    // word reorders into nonsense in a right-to-left run inside a left-to-right page (the reviewer read it as "مقفلة من 83 ... 82").
+    var bar = el('div', { className: 'row' }, [el('h3', { text: S16('shell.tools.tools.title', null, 'Tools'), style: 'margin:0' }), el('span', { className: 's grow', dir: 'rtl', text: S16('shell.tools.tools.on', { n: T.list({}).length }, T.list({}).length + ' on') }), el('span', { className: 's', dir: 'rtl', text: S16('shell.tools.tools.installed', { n: T.count() }, T.count() + ' installed') })]);
     var hb = btn2(S16('shell.tools.tools.check', null, 'Check tools'), '', async function () { hb.disabled = true; hb.textContent = S16('shell.tools.tools.checking', null, 'Checking...'); health = await T.health({}); show('tools'); });
     bar.appendChild(hb); w.appendChild(bar);
     w.appendChild(el('p', { className: 's', text: S16('shell.tools.tools.lead', null, 'Green = a real check passed. Gray = not checked yet. Red = failed. "Computer" tools need the helper. Each tool and each group has its own switch.') }));
@@ -262,7 +264,7 @@
   var NAV = [['connect', 'shell.tools.nav.connect', 'Computer'], ['approvals', 'shell.tools.nav.approvals', 'Approvals'], ['tools', 'shell.tools.nav.tools', 'Tools'], ['team', 'shell.tools.nav.team', 'Team'], ['changes', 'shell.tools.nav.changes', 'Files changed'], ['log', 'shell.tools.nav.log', 'Log'], ['settings', 'shell.tools.nav.settings', 'Settings']];
   function build() {
     main = el('main', {}); var nav = el('nav', {});
-    NAV.forEach(function (n) { var b = el('button', { type: 'button', text: sh(n[1], null, n[2]), onclick: function () { show(n[0]); } }); navBtns[n[0]] = b; nav.appendChild(b); });
+    NAV.forEach(function (n) { var b = el('button', { type: 'button', text: S16(n[1], null, n[2]), onclick: function () { show(n[0]); } }); navBtns[n[0]] = b; nav.appendChild(b); });
     h2 = el('h2', { text: S16('shell.tools.title', null, 'Forge tools') });
     closeBtn = btn2(S16('shell.tools.close', null, 'Close'), 'ghost', function () { panel.className = ''; });
     panel = el('div', { id: 'toolspanel', role: 'dialog', 'aria-label': S16('shell.tools.aria', null, 'Tools and team') }, [el('div', { className: 'tp-top' }, [h2, closeBtn]), el('div', { className: 'tp-body' }, [nav, main])]);

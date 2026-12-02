@@ -14,7 +14,8 @@ const ROOT = path.dirname(path.dirname(path.dirname(fileURLToPath(import.meta.ur
 const SHELL = path.join(ROOT, 'packages/tool-runtime/shell.js');
 const APP2 = path.join(ROOT, 'app2.js');
 const UI = path.join(ROOT, 'core/forge-tools-ui.js');
-const FILES = [SHELL, APP2, UI];
+const APP16 = path.join(ROOT, 'app16.js');
+const FILES = [SHELL, APP2, UI, APP16];
 const orig = Object.fromEntries(FILES.map((f) => [f, fs.readFileSync(f, 'utf8')]));
 const restore = () => { for (const [p, t] of Object.entries(orig)) fs.writeFileSync(p, t); };
 process.on('exit', restore);
@@ -26,12 +27,14 @@ function build() {
   execFileSync(process.execPath, ['scripts/build-app.mjs'], { cwd: ROOT, stdio: 'pipe', timeout: 120000 });
 }
 /** The probe: exit 0 is a pass, anything else is a kill. Exit 2 means no browser in this environment, which is not a pass. */
-function probe() {
+function probe(script) {
   try {
-    execFileSync(process.execPath, ['tests/browser/shell-380.playwright.mjs'], { cwd: ROOT, stdio: 'pipe', timeout: 120000 });
+    execFileSync(process.execPath, [script || 'tests/browser/shell-380.playwright.mjs'], { cwd: ROOT, stdio: 'pipe', timeout: 120000 });
     return 0;
   } catch (e) { return e.status === 2 ? 2 : 1; }
 }
+/** The overlay's own probe: the shell probe cannot see app16's panel, so a row about it names this one. */
+const OVERLAY = 'tests/browser/tools-overlay-380.playwright.mjs';
 
 const M = [
   ['the run chips keep their English fallback: nothing finds them to repaint', APP2,
@@ -48,6 +51,16 @@ const M = [
   // carries it must fail the glyph check.
   ['a glyph the font does not have comes back into a run state', SHELL,
     "    'shell.run.interrupted': 'توقف',", "    'shell.run.interrupted': 'توقف 🔴',"],
+  // app16: the overlay's own words. Every one of these is drawn at build time or repainted on a language change, and only the
+  // rendered probe can tell whether it landed - the static table sees the key and is satisfied.
+  ['a tab label is left in English: the panel never names it from the table', APP16,
+    "S16(n[1], null, n[2])", "n[2]", OVERLAY],
+  ['the overlay is never repainted, so it keeps the language it was built in', APP16,
+    "  Forge.shellPainted = function (l) { try { _paint16 && _paint16(l); } catch (e) { /* the status line is not this file's */ } try { repaint(); } catch (e) { /* the panel keeps its old words */ } };",
+    "  void 0;", OVERLAY],
+  ['the phone tab row scrolls sideways again and the last label is half off the edge', APP16,
+    "#toolspanel nav{width:auto;flex-direction:row;flex-wrap:wrap;border-inline-end:0;border-bottom:1px solid #22324f;overflow:visible}",
+    "#toolspanel nav{width:auto;flex-direction:row;border-inline-end:0;border-bottom:1px solid #22324f;overflow-x:auto}", OVERLAY],
 ];
 
 build();
@@ -58,14 +71,14 @@ if (base !== 0) {
   process.exit(2);
 }
 const out = [];
-for (const [name, file, find, replace] of M) {
+for (const [name, file, find, replace, script] of M) {
   const src = orig[file];
   if (!src.includes(find)) { out.push([name, 'STALE']); continue; }
   fs.writeFileSync(file, src.split(find).join(replace));
   let st = 'SURVIVED';
   try {
     build();
-    const r = probe();
+    const r = probe(script);
     if (r === 1) st = 'killed';
     else if (r === 2) st = 'NO BROWSER';
   } catch { st = 'BUILD FAILED'; }
