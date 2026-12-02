@@ -271,3 +271,22 @@ test('every key the page mirrors by name is a key the carried set enumerates', (
   assert.ok(names.length > 0);
   for (const n of names) assert.ok(CARRIED_KEYS.includes(n), `${n} is mirrored but not carried`);
 });
+
+test('a refresh that read the store marker because the browser had none builds on a marker put there while the read was out', async () => {
+  let data;
+  const store = memoryStore();
+  const inner = store.get;
+  store.get = async (k) => {
+    const v = await inner(k);
+    if (k === 'forge.import.done') data.set('forge.import.done', JSON.stringify({ at: 5, times: { 'forge.files': 5 }, keys: ['forge.files'], checksums: { 'forge.files': 'c' } })); // the boot adopts, without the deleted key
+    return v;
+  };
+  const loaded = load(store);
+  data = loaded.data;
+  const old = JSON.stringify({ at: 1, times: { 'forge.files': 1, 'forge.hist': 1 }, keys: ['forge.files', 'forge.hist'], checksums: { 'forge.files': 'a', 'forge.hist': 'b' } });
+  store.map.set('forge.import.done', old); // the store knows the old marker, the browser has none
+  loaded.ctx.Forge.storage.writeText('forge.files', '{"x":"1"}');
+  await settle();
+  const m = JSON.parse(data.get('forge.import.done'));
+  assert.deepEqual(m.keys, ['forge.files'], 'the deleted key is not put back by a refresh that started before the adopt');
+});

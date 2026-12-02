@@ -246,10 +246,27 @@
       return Promise.resolve(store.get(P.IMPORT_MARKER_KEY)).then(function (text) {
         if (typeof text !== 'string' || !P.parseMarker(text)) return false;
         if (P.readMarker(g.localStorage) || rawFilesGone()) return false;
-        g.localStorage.setItem(P.IMPORT_MARKER_KEY, text);
-        var S = /** @type {any} */ (g).Forge && /** @type {any} */ (g).Forge.storage;
-        if (S && typeof S.remirror === 'function') S.remirror(WORK_KEYS);
-        return true;
+        // The copy becomes the project as it is, not the project plus what it used to be. A work key raw does not hold, while the project
+        // itself is there, is something the person deleted: it comes out of the store and out of the marker, so a later restore cannot bring
+        // it back. A key whose removal fails stays named, so the copy is not called verified over it.
+        var parsed = P.parseMarker(text);
+        var gone = WORK_KEYS.filter(function (k) { var v = null; try { v = g.localStorage.getItem(k); } catch (e) { v = null; } return v === null && parsed.keys.indexOf(k) >= 0; });
+        return Promise.all(gone.map(function (k) {
+          return Promise.resolve().then(function () { return store.remove(k); }).then(function () { return k; }, function () { return null; });
+        })).then(function (removed) {
+          var drop = removed.filter(function (k) { return k !== null; });
+          var out = text;
+          if (drop.length) {
+            var next = { keys: parsed.keys.filter(function (k) { return drop.indexOf(k) < 0; }), checksums: {}, times: {}, at: parsed.at };
+            next.keys.forEach(function (k) { next.checksums[k] = parsed.checksums[k]; if (parsed.times && typeof parsed.times[k] === 'number') next.times[k] = parsed.times[k]; });
+            out = P.markerPayload(next);
+          }
+          g.localStorage.setItem(P.IMPORT_MARKER_KEY, out);
+          var written = out === text ? Promise.resolve() : Promise.resolve(store.set(P.IMPORT_MARKER_KEY, out)).catch(function () { /* the browser marker is the one verified against */ });
+          var S = /** @type {any} */ (g).Forge && /** @type {any} */ (g).Forge.storage;
+          if (S && typeof S.remirror === 'function') S.remirror(WORK_KEYS);
+          return written.then(function () { return true; });
+        });
       }).catch(function () { return false; });
     } catch (e) { return Promise.resolve(false); }
   }

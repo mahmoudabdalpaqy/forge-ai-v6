@@ -232,7 +232,17 @@
     const storeUp = !!(store && store.available === true);
     const fromStore = !parsed;
     const have = parsed ? Promise.resolve(parsed) : (storeUp ? within(store.get(MARKER), MIRROR_TIMEOUT_MS, null).then(parseMarkerText) : Promise.resolve(null));
-    return have.then(function (p) {
+    return have.then(function (p0) {
+      let p = p0;
+      let viaStore = fromStore;
+      // The store's marker was read because the browser had none. If one has been put there while that read was out (the boot adopting
+      // the store's marker and taking out keys the person deleted), it is the newer word and this refresh builds on it, not on the old copy.
+      if (viaStore) {
+        let now = null;
+        try { now = root.localStorage.getItem(MARKER); } catch (e) { now = null; }
+        const fresh = parseMarkerText(now);
+        if (fresh) { p = fresh; viaStore = false; }
+      }
       if (!p) return;
       // A key the carried set names exactly, or a member of a family the import already carries (a prefix plus a name), that the marker never
       // listed (the project gained it after the import) joins the marker on its next successful save, so the copy can catch up with it.
@@ -247,7 +257,7 @@
       p.times = times;
       if (p.keys.indexOf('forge.files') >= 0) p.at = times['forge.files'];
       const text = JSON.stringify(p);
-      try { root.localStorage.setItem(MARKER, text); } catch (e) { Forge.errors.record(e, 'MARKER_WRITE_ERROR', { key }); if (!fromStore) return; }
+      try { root.localStorage.setItem(MARKER, text); } catch (e) { Forge.errors.record(e, 'MARKER_WRITE_ERROR', { key }); if (!viaStore) return; }
       // The marker's second home, so a lost browser copy can still be verified. Off the critical path like the key itself.
       if (storeUp) return within(store.set(MARKER, text), MIRROR_TIMEOUT_MS, false);
     });
