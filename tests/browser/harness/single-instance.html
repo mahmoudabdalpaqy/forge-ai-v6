@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="ar" dir="ltr">
+<head>
+<meta charset="utf-8">
+<title>single instance harness</title>
+<style>
+  body { font: 14px system-ui, sans-serif; margin: 16px; }
+  #state { border: 1px solid #888; padding: 8px; min-height: 2.4em; }
+  #en, #ar { display: block; }
+</style>
+</head>
+<body>
+<!-- Test harness, not product code. It exists so the two-context test drives the real persistence entry point rather than a
+     copy of it: the page imports the module under test and reports whatever that module says about this tab's state. -->
+<div id="state"><span id="ar"></span><span id="en"></span></div>
+<script type="module">
+  const ar = document.getElementById('ar');
+  const en = document.getElementById('en');
+  const say = (a, e) => { ar.textContent = a; en.textContent = e; };
+
+  window.__openResult = null;
+  window.__openError = null;
+
+  try {
+    const mod = await import('/packages/persistence/index.js');
+    const opened = await mod.openDatabase({ name: 'forge-single-instance-probe' });
+    window.__openResult = { mode: opened.mode, reason: opened.reason || null };
+    if (opened.mode !== 'read-write') say(opened.stateAr || '', opened.stateEn || '');
+  } catch (err) {
+    window.__openError = String((err && err.message) || err);
+  }
+</script>
+</body>
+</html>
