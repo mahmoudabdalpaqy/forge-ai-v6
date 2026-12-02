@@ -142,6 +142,20 @@
   }
 
   // ---- LocalStorage Wrapper ----
+  // One place where a project key is written. Both writers go through it, so there is a single point a durable copy can hook, and a
+  // single place where an unchanged value is skipped instead of paying for a multi-MB synchronous write.
+  function writeRaw(key, str) {
+    try {
+      if (_lastW[key] === str) return true;
+      root.localStorage.setItem(key, str);
+      _lastW[key] = str;
+      return true;
+    } catch (err) {
+      Forge.errors.record(err, 'STORAGE_WRITE_ERROR', { key });
+      return false;
+    }
+  }
+
   const storage = {
     readJson(key, fallback) {
       try {
@@ -155,16 +169,9 @@
       }
     },
     writeJson(key, value) {
-      try {
-        const str = JSON.stringify(value);
-        if (_lastW[key] === str) return true; // unchanged: skip the multi-MB synchronous localStorage write
-        root.localStorage.setItem(key, str);
-        _lastW[key] = str;
-        return true;
-      } catch (err) {
-        Forge.errors.record(err, 'STORAGE_WRITE_ERROR', { key });
-        return false;
-      }
+      let str;
+      try { str = JSON.stringify(value); } catch (err) { Forge.errors.record(err, 'STORAGE_WRITE_ERROR', { key }); return false; }
+      return writeRaw(key, str);
     },
     readText(key, fallback = '') {
       try {
@@ -176,16 +183,7 @@
       }
     },
     writeText(key, value) {
-      try {
-        const str = String(value ?? '');
-        if (_lastW['t:' + key] === str) return true;
-        root.localStorage.setItem(key, str);
-        _lastW['t:' + key] = str;
-        return true;
-      } catch (err) {
-        Forge.errors.record(err, 'STORAGE_WRITE_ERROR', { key });
-        return false;
-      }
+      return writeRaw(key, String(value ?? ''));
     },
   };
 
