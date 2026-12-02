@@ -211,6 +211,9 @@ try {
     const closeBtn = [...document.querySelectorAll('#toolspanel button')].find((b) => b.textContent.trim() === 'إغلاق');
     const cb = closeBtn ? closeBtn.getBoundingClientRect() : null;
     const nb = document.querySelector('#toolspanel nav').getBoundingClientRect();
+    // Bidi order, not just presence: a label whose Latin run leads would be a reversed phrase, and reading the DOM order is the
+    // only way to tell the two apart. The first group heading is measured the same way (its name, then the Arabic count).
+    const groups = [...main.querySelectorAll('summary b')].slice(0, 1).map((g) => strip(g.textContent));
     return {
       count: rows.length,
       rows,
@@ -221,6 +224,7 @@ try {
       navOnScreen: nb.top >= -1 && nb.bottom <= window.innerHeight + 1,
       docScrollWidth: document.documentElement.scrollWidth,
       viewport: window.innerWidth,
+      groups,
     };
   });
   assert.equal(list.count, 83, `the tool list draws every tool (${list.count})`);
@@ -235,6 +239,13 @@ try {
     assert.ok(row.id && /[a-z]/.test(row.id), `the Latin id stays on the row beside the name (${row.id})`);
     assert.ok(row.title.length > 0, `the row still carries its description as a tooltip (${row.id})`);
   }
+  // Order, stated as its own failure: the Arabic phrase leads and the Latin token sits at its end, in DOM order, for every row
+  // that has both. (The seven exact expectations above already fail on a reversal; this one says why when it does.)
+  for (const row of list.rows) {
+    if (!/[\u0600-\u06FF]/.test(row.name)) continue;
+    assert.match(row.name, /^[\u0600-\u06FF]/, `the Arabic phrase leads and the Latin token follows ("${row.id}" reads "${row.name}")`);
+  }
+  assert.match(list.groups[0] || '', /^[A-Za-z]/, `a group heading starts with its own name, not with the Arabic beside it ("${list.groups[0]}")`);
   assert.equal(list.inside, true, 'every tool row is inside the list own box');
   assert.equal(list.last.insideScroller, true, `the last tool row is reachable by scrolling (${list.last.name}, ${list.last.top}..${list.last.bottom})`);
   assert.ok(list.close && list.close.onScreen, `the way out is on screen at the end of the list (${list.close ? list.close.top + '..' + list.close.bottom : 'no close button'})`);
