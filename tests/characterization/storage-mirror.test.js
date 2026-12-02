@@ -1,0 +1,103 @@
+// tests/characterization/storage-mirror.test.js
+// The durable copy catching up after a save. What matters is the order and the failure behaviour: raw is written and the save is
+// already done before the store is touched, a store that is absent or slow costs nothing, and the marker is refreshed only when the
+// store came back holding exactly what was written. A marker refreshed over a store that did not take the write would verify a
+// project the store does not have.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+
+function load(store) {
+  const ctx = { console, setTimeout, clearTimeout };
+  ctx.globalThis = ctx;
+  vm.runInNewContext(fs.readFileSync('core/forge-bus.js', 'utf8'), ctx);
+  const data = new Map();
+  ctx.localStorage = {
+    getItem: (k) => (data.has(k) ? data.get(k) : null),
+    setItem: (k, v) => data.set(k, String(v)),
+    removeItem: (k) => data.delete(k),
+    key: (i) => [...data.keys()][i] ?? null,
+    get length() { return data.size; },
+  };
+  vm.runInNewContext(fs.readFileSync('core/forge-storage.js', 'utf8'), ctx);
+  if (store) ctx.ForgeKeyStore = store;
+  return { ctx, data };
+}
+
+const settle = () => new Promise((r) => setTimeout(r, 20));
+const markerFor = (keys) => JSON.stringify({ at: 1, keys, checksums: Object.fromEntries(keys.map((k) => [k, 'stale'])) });
+
+function memoryStore(overrides = {}) {
+  const map = new Map();
+  return {
+    available: true,
+    map,
+    set: async (k, v) => { map.set(k, v); },
+    get: async (k) => (map.has(k) ? map.get(k) : null),
+    ...overrides,
+  };
+}
+
+test('a save writes raw first, then the store, and refreshes the marker with the new checksum', async () => {
+  const store = memoryStore();
+  const { ctx, data } = load(store);
+  data.set('forge.import.done', markerFor(['forge.cfg']));
+  ctx.Forge.storage.writeJson('forge.cfg', { theme: 'dark' });
+  assert.equal(data.get('forge.cfg'), '{"theme":"dark"}', 'raw is written before anything else happens');
+  await settle();
+  assert.equal(store.map.get('forge.cfg'), '{"theme":"dark"}', 'the store caught up');
+  const marker = JSON.parse(data.get('forge.import.done'));
+  assert.notEqual(marker.checksums['forge.cfg'], 'stale', 'the marker describes the project as it is now');
+});
+
+test('a save is not delayed and does not fail when the store is absent', async () => {
+  const { ctx, data } = load(null);
+  assert.equal(ctx.Forge.storage.writeJson('forge.files', { 'a.js': '1' }), true);
+  assert.equal(data.get('forge.files'), '{"a.js":"1"}');
+  await settle();
+});
+
+test('a store that never answers leaves the marker alone and the save intact', async () => {
+  const store = memoryStore({ set: () => new Promise(() => {}) });
+  const { ctx, data } = load(store);
+  data.set('forge.import.done', markerFor(['forge.cfg']));
+  ctx.Forge.storage.writeJson('forge.cfg', { theme: 'dark' });
+  await settle();
+  assert.equal(data.get('forge.cfg'), '{"theme":"dark"}');
+  assert.equal(JSON.parse(data.get('forge.import.done')).checksums['forge.cfg'], 'stale', 'no marker refresh over a write that never landed');
+});
+
+test('a store that takes a different value leaves the marker alone', async () => {
+  const store = memoryStore({ get: async () => 'something else' });
+  const { ctx, data } = load(store);
+  data.set('forge.import.done', markerFor(['forge.cfg']));
+  ctx.Forge.storage.writeJson('forge.cfg', { theme: 'dark' });
+  await settle();
+  assert.equal(JSON.parse(data.get('forge.import.done')).checksums['forge.cfg'], 'stale');
+});
+
+test('a save with no marker does not create one: only an import opens the door', async () => {
+  const store = memoryStore();
+  const { ctx, data } = load(store);
+  ctx.Forge.storage.writeJson('forge.cfg', { theme: 'dark' });
+  await settle();
+  assert.equal(data.get('forge.import.done') ?? null, null);
+  assert.equal(store.map.get('forge.cfg'), '{"theme":"dark"}', 'the copy still catches up');
+});
+
+test('a key outside the project is not mirrored', async () => {
+  const store = memoryStore();
+  const { ctx } = load(store);
+  ctx.Forge.storage.writeText('forge.ui.lang', 'ar');
+  await settle();
+  assert.equal(store.map.size, 0);
+});
+
+test('a family key is mirrored, because the family is part of the project', async () => {
+  const store = memoryStore();
+  const { ctx } = load(store);
+  ctx.Forge.storage.writeText('forge.brain.mem.one', 'a note');
+  await settle();
+  assert.equal(store.map.get('forge.brain.mem.one'), 'a note');
+});

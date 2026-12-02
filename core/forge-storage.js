@@ -149,10 +149,79 @@
       if (_lastW[key] === str) return true;
       root.localStorage.setItem(key, str);
       _lastW[key] = str;
-      return true;
     } catch (err) {
       Forge.errors.record(err, 'STORAGE_WRITE_ERROR', { key });
       return false;
+    }
+    // Raw is written and the save has already succeeded. The durable copy catches up after that, off this path: it never delays a
+    // save, never throws into it, and a slow or hung store costs nothing but the copy being behind.
+    mirrorToStore(key, str);
+    return true;
+  }
+
+  // The keys the import carries, plus the family that has no fixed name. A key outside these is not mirrored: the store is the
+  // durable copy of the project, not a second copy of everything.
+  const MIRRORED = ['forge.cfg', 'forge.files', 'forge.hist', 'forge.snaps', 'forge.mem', 'forge.brains.registry.checksums', 'forge.v6.planning'];
+  const MIRRORED_PREFIXES = ['forge.brain.mem.'];
+  const MARKER = 'forge.import.done';
+  const MIRROR_TIMEOUT_MS = 1000;
+
+  // The same checksum the import uses (packages/persistence/import-v5.js checksumOf), so a marker written by an import and a marker
+  // refreshed by a save are comparing the same thing.
+  function checksumOf(text) {
+    let h1 = 0x811c9dc5;
+    let h2 = 0x01000193;
+    for (let i = 0; i < text.length; i += 1) {
+      const c = text.charCodeAt(i) & 0xff;
+      h1 ^= c; h1 = Math.imul(h1, 0x01000193) >>> 0;
+      h2 = (h2 + c) >>> 0; h2 = Math.imul(h2, 0x85ebca6b) >>> 0;
+    }
+    return h1.toString(16).padStart(8, '0') + h2.toString(16).padStart(8, '0');
+  }
+
+  function isMirrored(key) {
+    if (MIRRORED.indexOf(key) >= 0) return true;
+    for (let i = 0; i < MIRRORED_PREFIXES.length; i += 1) if (String(key).indexOf(MIRRORED_PREFIXES[i]) === 0) return true;
+    return false;
+  }
+
+  function within(promise, ms, fallback) {
+    let timer;
+    const limit = new Promise((resolve) => { timer = root.setTimeout(() => resolve(fallback), ms); });
+    return Promise.race([Promise.resolve(promise).catch(() => fallback), limit]).then((v) => { root.clearTimeout(timer); return v; }, (v) => { root.clearTimeout(timer); return v; });
+  }
+
+  // Keep the marker describing the project as it is now. Only a write that reached the store AND came back matching refreshes it, so a
+  // marker that verifies always means the store holds what raw holds. A marker that is not there is not created here: only an import
+  // opens the door for the first time.
+  function refreshMarker(key, str) {
+    let raw;
+    try { raw = root.localStorage.getItem(MARKER); } catch (e) { return; }
+    if (!raw) return;
+    let parsed;
+    try { parsed = JSON.parse(raw); } catch (e) { return; }
+    if (!parsed || !Array.isArray(parsed.keys) || !parsed.checksums) return;
+    if (parsed.keys.indexOf(key) < 0) return;
+    parsed.checksums[key] = checksumOf(str);
+    parsed.at = Date.now();
+    try { root.localStorage.setItem(MARKER, JSON.stringify(parsed)); } catch (e) { Forge.errors.record(e, 'MARKER_WRITE_ERROR', { key }); }
+  }
+
+  function mirrorToStore(key, str) {
+    try {
+      if (!isMirrored(key)) return;
+      const store = root.ForgeKeyStore;
+      if (!store || store.available !== true) return;
+      const written = within(store.set(key, str), MIRROR_TIMEOUT_MS, false);
+      written.then(function (ok) {
+        if (ok === false) return;
+        return within(store.get(key), MIRROR_TIMEOUT_MS, null).then(function (back) {
+          if (typeof back !== 'string' || back !== str) return;
+          refreshMarker(key, str);
+        });
+      }).catch(function (err) { Forge.errors.record(err, 'STORE_MIRROR_ERROR', { key }); });
+    } catch (err) {
+      Forge.errors.record(err, 'STORE_MIRROR_ERROR', { key });
     }
   }
 
