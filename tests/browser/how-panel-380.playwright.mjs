@@ -48,6 +48,51 @@ function serve(baseDir) {
 const AR = { heading: 'كيف يعمل Forge؟', labels: ['الخطوات:', 'إن توقف نموذج أو بلغ حده المجاني:', 'الذاكرة:', 'الحدود الصادقة:'], ok: 'حسنًا', latin: ['Gemini', 'Groq', 'OpenRouter', 'Architect', 'Build', 'Ollama', 'LM Studio'] };
 const EN = { heading: 'How Forge works', ok: 'OK', labels: ['Steps:', 'Memory:', 'Honest limits:'] };
 
+
+/** Everything this file exists to catch, measured on the open panel: every child inside the card's own bounds, the last
+ *  paragraph reachable by scrolling the body, and the only way out still usable at the end of that scroll. */
+async function measure(page) {
+  return page.evaluate(() => {
+    const card = document.getElementById('howcard');
+    const body = document.getElementById('howbody');
+    const ok = document.getElementById('howx');
+    const cr = card.getBoundingClientRect();
+    const br = body.getBoundingClientRect();
+    const or = ok.getBoundingClientRect();
+    const inside = (r, box) => r.left >= box.left - 1 && r.right <= box.right + 1 && r.top >= box.top - 1 && r.bottom <= box.bottom + 1;
+    const kids = [...card.children].map((n) => {
+      const r = n.getBoundingClientRect();
+      return { tag: n.tagName, id: n.id, insideCard: inside(r, cr), h: Math.round(r.height) };
+    });
+    const ps = [...body.querySelectorAll('p')];
+    const last = ps[ps.length - 1];
+    body.scrollTop = body.scrollHeight;
+    const lr = last.getBoundingClientRect();
+    const orAfter = ok.getBoundingClientRect();
+    return {
+      card: { top: Math.round(cr.top), bottom: Math.round(cr.bottom), left: Math.round(cr.left), right: Math.round(cr.right) },
+      body: { top: Math.round(br.top), bottom: Math.round(br.bottom), left: Math.round(br.left), right: Math.round(br.right), scrollable: body.scrollHeight - body.clientHeight },
+      kids,
+      lastParagraph: { text: last.textContent.trim().slice(0, 40), insideBody: inside(lr, br) },
+      ok: { text: ok.textContent.trim(), insideCard: inside(orAfter, cr), insideViewport: orAfter.top >= -1 && orAfter.bottom <= window.innerHeight + 1, top: Math.round(orAfter.top), bottom: Math.round(orAfter.bottom) },
+      docScrollWidth: document.documentElement.scrollWidth,
+      viewport: window.innerWidth,
+      viewportHeight: window.innerHeight,
+    };
+  });
+}
+function assertShape(m, lang, mustScroll) {
+  assert.equal(m.kids.every((k) => k.insideCard), true, `${lang}: every child of the card sits inside the card (${JSON.stringify(m.kids)})`);
+  assert.equal(m.ok.insideCard, true, `${lang}: the only way out sits inside the card`);
+  assert.equal(m.ok.insideViewport, true, `${lang}: the only way out is on screen at the end of the scroll (${m.ok.top}..${m.ok.bottom})`);
+  assert.equal(m.lastParagraph.insideBody, true, `${lang}: the last paragraph is reachable by scrolling the body ("${m.lastParagraph.text}")`);
+  if (mustScroll) assert.ok(m.body.scrollable > 0, `${lang}: the body scrolls inside the card (${m.body.scrollable}px)`);
+  else assert.equal(m.body.scrollable, 0, `${lang}: this language fits, so nothing is hidden below the fold (${m.body.scrollable}px)`);
+  assert.equal(m.docScrollWidth <= m.viewport + 1, true, `${lang}: the page does not scroll sideways (${m.docScrollWidth} <= ${m.viewport})`);
+  assert.ok(m.card.left >= 0 && m.card.right <= m.viewport + 1, `${lang}: the card is inside the viewport (${m.card.left}..${m.card.right})`);
+  assert.ok(m.card.bottom <= m.viewportHeight + 1, `${lang}: the card fits the viewport height (${m.card.bottom} <= ${m.viewportHeight})`);
+}
+
 const report = [];
 let browser;
 let srv;
@@ -114,29 +159,10 @@ try {
   await page.screenshot({ path: path.join(OUT, 'how-ar-380-top.png') });
   report.push({ phase: 'top', shot: path.join(OUT, 'how-ar-380-top.png'), heading: top.heading, ok: top.ok, scrollable: top.scrollable, card: top.card });
 
-  await page.evaluate(() => { const o = document.getElementById('how'); o.scrollTop = o.scrollHeight; });
-  const bottom = await page.evaluate(() => {
-    const o = document.getElementById('how');
-    const card = document.getElementById('howcard');
-    const ok = document.getElementById('howx');
-    const okr = ok.getBoundingClientRect();
-    const r = card.getBoundingClientRect();
-    return {
-      ok: ok.textContent.trim(),
-      okVisible: okr.top >= -1 && okr.bottom <= window.innerHeight + 1,
-      okBox: { left: Math.round(okr.left), right: Math.round(okr.right), top: Math.round(okr.top), bottom: Math.round(okr.bottom) },
-      cardLeft: Math.round(r.left), cardRight: Math.round(r.right), viewport: window.innerWidth,
-      docScrollWidth: document.documentElement.scrollWidth,
-      atEnd: Math.abs(o.scrollTop + o.clientHeight - o.scrollHeight) <= 2,
-    };
-  });
-  assert.equal(bottom.ok, AR.ok, "the OK button is still the table's Arabic at the end of the block");
-  assert.equal(bottom.atEnd, true, 'the panel scrolled to its end');
-  assert.equal(bottom.okVisible, true, `the OK button is fully on screen at the end (${bottom.okBox.top}..${bottom.okBox.bottom})`);
-  assert.ok(bottom.cardLeft >= 0 && bottom.cardRight <= bottom.viewport + 1, 'the panel is still inside the viewport at the end');
-  assert.equal(bottom.docScrollWidth <= bottom.viewport + 1, true, 'the page still does not scroll sideways');
+  const arShape = await measure(page);
+  assertShape(arShape, 'ar', false);
   await page.screenshot({ path: path.join(OUT, 'how-ar-380-bottom.png') });
-  report.push({ phase: 'bottom', shot: path.join(OUT, 'how-ar-380-bottom.png'), ok: bottom.ok, okBox: bottom.okBox, atEnd: bottom.atEnd });
+  report.push({ phase: 'arabic-end', shot: path.join(OUT, 'how-ar-380-bottom.png'), ...arShape, kids: undefined });
 
   await page.evaluate(() => { try { localStorage.setItem('forge.ui.lang', 'en'); } catch (e) { /* default */ } });
   await page.evaluate(() => { Forge.toolPanel.mount(); });
@@ -150,8 +176,12 @@ try {
   assert.equal(en.dir, 'ltr', 'en: the block reads left to right');
   for (const label of EN.labels) assert.ok(en.text.includes(label), `en: the panel carries "${label}"`);
   assert.ok(!/[\u0600-\u06FF]/.test(en.text), 'en: no Arabic is left in the English panel');
+  await page.evaluate(() => { const b = document.getElementById('howbody'); if (b) b.scrollTop = 0; });
+  await page.screenshot({ path: path.join(OUT, 'how-en-380-top.png') });
+  const enShape = await measure(page);
+  assertShape(enShape, 'en', true);
   await page.screenshot({ path: path.join(OUT, 'how-en-380.png') });
-  report.push({ phase: 'english', shot: path.join(OUT, 'how-en-380.png'), heading: en.heading, ok: en.ok, dir: en.dir });
+  report.push({ phase: 'english', shot: path.join(OUT, 'how-en-380.png'), heading: en.heading, ok: en.ok, dir: en.dir, body: enShape.body, card: enShape.card });
 
   assert.deepEqual(pageErrors.filter((t) => !/localStorage|sandboxed/.test(t)), [], `page errors: ${pageErrors.join(' | ')}`);
   const KNOWN_404 = ['/vendor/monaco/vs/loader.js', '/favicon.ico'];

@@ -14,27 +14,32 @@ async function testProv(e,out){const t0=Date.now();const ac=new AbortController(
 function howSh(k,v,f){try{return(window.Forge&&typeof Forge.shellStr==='function')?Forge.shellStr(k,v,f):f}catch(e){return f}}
 function howEl(tag,text){const e=document.createElement(tag);e.textContent=text;return e}
 function howBuild(){
- const card=$('#howcard');if(!card)return;
+ const card=$('#howcard'),body=$('#howbody');if(!card||!body)return;
  const lang=(function(){try{return LS.getItem('forge.ui.lang')==='en'?'en':'ar'}catch(e){return 'ar'}})();
  const dir=lang==='ar'?'rtl':'ltr';
- card.textContent='';card.setAttribute('dir',dir);
- card.appendChild(howEl('h3',howSh('shell.how.heading',null,'How Forge works')));
- card.appendChild(howEl('p',howSh('shell.how.lead',null,'Forge is a page that runs in your browser alone, with no server and no cost. You write what you want and it sends the request to a free AI model (Gemini, Groq or OpenRouter) using your own key. Keys stay in this session only and are cleared when the page reloads.')));
+ card.setAttribute('dir',dir);body.textContent='';body.setAttribute('dir',dir);
+ body.appendChild(howEl('h3',howSh('shell.how.heading',null,'How Forge works')));
+ body.appendChild(howEl('p',howSh('shell.how.lead',null,'Forge is a page that runs in your browser alone, with no server and no cost. You write what you want and it sends the request to a free AI model (Gemini, Groq or OpenRouter) using your own key. Keys stay in this session only and are cleared when the page reloads.')));
  [['steps'],['quota'],['memory'],['limits']].forEach(function(pair){
   const k=pair[0],p=document.createElement('p');
   p.appendChild(howEl('b',howSh('shell.how.'+k+'.label',null,k+':')));
   p.appendChild(document.createTextNode(' '+howSh('shell.how.'+k+'.body',null,'')));
-  card.appendChild(p);
+  body.appendChild(p);
  });
  // The OK button is drawn here too, because this function clears the card it sits in: a button created outside would be wiped
  // on the first redraw and the panel would lose its only way out.
  let ok=$('#howx');
  if(!ok){ok=document.createElement('button');ok.className='pri';ok.id='howx';ok.onclick=function(){const o=$('#how');if(o)o.style.display='none';try{LS.setItem('forge.seen','1')}catch(e){}}}
  ok.textContent=howSh('shell.how.ok',null,'OK');
+ // In the flow, not sticky, and full width: the button is the only way out of this panel.
+ ok.style.cssText='position:static;width:100%;margin-top:12px;flex:0 0 auto';
  card.appendChild(ok);
 }
  const o=document.createElement('div');o.id='how';o.style.cssText='display:none;position:fixed;inset:0;background:#000c;z-index:9;overflow:auto;padding:16px';
- o.innerHTML='<div id="howcard" style="max-width:640px;margin:auto;background:var(--p);padding:16px;border-radius:12px"></div>';document.body.appendChild(o);
+ // The card is a column with its own scrolling body: the reading block scrolls inside the card and the button stays where a
+ // person can reach it. Without this the content is taller than the panel at 380, the last paragraph runs under the button
+ // (a global button rule makes it sticky) and part of the text is unreachable.
+ o.innerHTML='<div id="howcard" style="max-width:640px;margin:auto;background:var(--p);padding:16px;border-radius:12px;max-height:calc(100vh - 32px);display:flex;flex-direction:column"><div id="howbody" style="overflow:auto;min-height:0;flex:1 1 auto"></div></div>';document.body.appendChild(o);
  howBuild();
  const b=document.createElement('button');b.textContent='؟';b.title='How it works';b.setAttribute('data-i18n-title','shell.how.title');b.onclick=()=>o.style.display='block';$('#newp').before(b);
  if(!LS.getItem('forge.seen'))o.style.display='block';

@@ -192,7 +192,7 @@ export const SHELL_STRINGS = Object.freeze({
     'shell.how.memory.label': 'الذاكرة:',
     'shell.how.memory.body': 'اكتب قراراتك وقواعد مشروعك في الإعدادات (ذاكرة المشروع) وسيلتزم بها في كل رد.',
     'shell.how.limits.label': 'الحدود الصادقة:',
-    'shell.how.limits.body': 'يقلل الأخطاء ولا يضمنها، وللحدود المجانية سقف. للاستخدام بلا سقف شغّل Ollama أو LM Studio على جهازك.',
+    'shell.how.limits.body': 'يقلل الأخطاء ولا يضمن عدم وقوعها، وللحدود المجانية سقف. للاستخدام بلا سقف شغّل Ollama أو LM Studio على جهازك.',
     'shell.how.ok': 'حسنًا',
   }),
   en: Object.freeze({
