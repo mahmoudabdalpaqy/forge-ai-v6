@@ -43,8 +43,9 @@ test is named in the slice-2 row and the fault set.
 throttle stated as what it is (about one timer a minute, so the timer is not the bound there); `pagehide` best effort; the flush
 duration named from the reviewer's measurement (5.3 ms at 225 KB, 5.4 ms at 2.2 MB, 10.8 ms at 10.8 MB); the `file://` quota
 still **unmeasured** and recorded as a slice-2 measurement rather than a quoted number. `ADR-P8-08` §4, triggers, loss window
-and cost. The corrected asset numbers are in §2: 424,144 B gzipped, and `file://` pays 917,708 parse plus 688,280 compile
-because the primary mode does not gzip.
+and cost. The corrected asset numbers are in §2: about 424 KB gzipped (423,911 B payload, 424,215 B file with `gzip -9`, the
+review's 424,144 B being the same measurement under its own settings), a payload of exactly 917,708 B, and `file://` pays
+917,708 parse plus 688,280 compile because the primary mode does not gzip.
 
 **6. The state after a failed flush.** Writes refuse with the named reason instead of queueing into a database that cannot land;
 the panel stops claiming durability and says the work is not saved in both languages; a backup export is offered; 2x headroom

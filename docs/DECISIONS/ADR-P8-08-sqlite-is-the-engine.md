@@ -81,9 +81,12 @@ loader's init passes `wasmBinary`, which is the parameter that makes the loader 
 baseline is no longer describing our execution and the census fails closed. The generated base64 asset is excluded from the
 census **by name**, with the exclusion recorded next to the pin, and the pin is what controls the asset's bytes.
 - No new file type enters the repo, so no gate has to learn one.
-- Cost, corrected after the r6 review measured it: the base64 asset is 917,708 B of script (896 KB). Gzipped it is 424,144 B,
-  which is NOT what `file://` pays: the primary mode does not gzip, so it pays 917,708 B of script parse plus 688,280 B of wasm
-  compile. The binary itself is 688,280 B, sha256 `6918fd54c1192011b85af0365a819411285bb5579b9ae6a7308778a1750a2765`.
+- Cost, corrected after the r6 review measured it, and re-measured on the generated asset at r7: the base64 payload is
+  **917,708 B** exactly (which is what the page parses), and the generated file is 918,011 B with its header. Gzipped, the
+  payload is **423,911 B** with `gzip -9` and the whole file **424,215 B**; the review's 424,144 B is the same measurement under
+  its own gzip settings, so the figure is "about 424 KB" and the exact bytes are those. None of that is what `file://` pays: the
+  primary mode does not gzip, so it pays 917,708 B of script parse plus 688,280 B of wasm compile. The binary is 688,280 B,
+  sha256 `6918fd54c1192011b85af0365a819411285bb5579b9ae6a7308778a1750a2765`, verified against the npm tarball at r7.
 
 The asset is generated, never hand-edited, and the contract has one owner per fact (corrected after the r6 review, which
 caught the first version contradicting itself: a script that writes the pin cannot refuse on a mismatch with it):
@@ -227,7 +230,7 @@ into a named slice condition, so this list is a map and not a backlog.
 | 3 | a failed flush is a state: writes refuse, the panel stops claiming durability, a backup is offered, 2x headroom | section 4, failed flush |
 | 4 | a torn image must be matched to the write shape (single put, or chunked with a generation pointer) | section 4, last paragraph |
 | 5 | the census must know the loader's four egress call sites; never bundle the loader; exclude the base64 asset by name under the pin | section 2, the census route |
-| 6 | `PIN.json` is read-only data; the script refuses on mismatch and writes nothing; a separate flag updates it; a gate re-hashes the shipped asset; the costs corrected (424,144 B gzipped; `file://` pays 917,708 parse + 688,280 compile) | section 2, the pin contract and the corrected cost line |
+| 6 | `PIN.json` is read-only data; the script refuses on mismatch and writes nothing; a separate flag updates it; a gate re-hashes the shipped asset; the costs corrected (about 424 KB gzipped, 917,708 B of payload, and `file://` pays 917,708 parse + 688,280 compile) | section 2, the pin contract and the corrected cost line |
 | 7 | integer policy, `node:sqlite`, `sqlite_version()` asserted, DDL parity, all at slice 2 | section 1, integer policy and the Windows driver |
 | 8 | the fold's restart story: the seal and its two tests, the canonical checksum, one read-only transaction per store, `onblocked` | section 5, the seal, checksum, transaction and blocked-open paragraphs; slice-6 gate below |
 

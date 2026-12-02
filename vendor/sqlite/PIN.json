@@ -1,0 +1,10 @@
+{
+  "version": "1.17.0",
+  "wasmBytes": 688280,
+  "wasmSha256": "6918fd54c1192011b85af0365a819411285bb5579b9ae6a7308778a1750a2765",
+  "loaderBytes": 63692,
+  "loaderSha256": "d6a9cc234ef1104c49d5c3756bc5c85e312213e9d072fdcdb4523089a51d0fcd",
+  "assetBytes": 918011,
+  "assetSha256": "94ebdd039834f9321dba549224aeaf7e4c5810d9b4aacceb89801a532d7ff4d6",
+  "note": "Read-only data for scripts/vendor-sqlite-wasm.mjs. The script verifies against this file and refuses on a mismatch; --update is the only writer and prints old and new before writing."
+}

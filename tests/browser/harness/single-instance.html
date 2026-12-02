@@ -13,6 +13,8 @@
 <!-- Test harness, not product code. It exists so the two-context test drives the real persistence entry point rather than a
      copy of it: the page imports the module under test and reports whatever that module says about this tab's state. -->
 <div id="state"><span id="ar"></span><span id="en"></span></div>
+<script src="/vendor/sqlite/sql-wasm.js"></script>
+<script src="/vendor/sqlite/sql-wasm-b64.js"></script>
 <script type="module">
   const ar = document.getElementById('ar');
   const en = document.getElementById('en');
@@ -25,7 +27,11 @@
     const mod = await import('/packages/persistence/index.js');
     const opened = await mod.openDatabase({ name: 'forge-single-instance-probe' });
     window.__openResult = { mode: opened.mode, reason: opened.reason || null };
-    if (opened.mode !== 'read-write') say(opened.stateAr || '', opened.stateEn || '');
+    if (opened.mode !== 'read-write') {
+      say(opened.stateAr || '', opened.stateEn || '');
+      // The takeover: the second tab becomes writable by itself when the first closes, with no reload.
+      opened.whenWritable.then(() => { window.__openResult = { mode: 'read-write', reason: null, tookOver: true }; say('', ''); }).catch((e) => { window.__openError = String(e && e.message); });
+    }
   } catch (err) {
     window.__openError = String((err && err.message) || err);
   }

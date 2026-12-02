@@ -101,6 +101,11 @@ try {
       report.push(`second tab: mode=${bResult.result.mode} reason=${bResult.result.reason} ar="${bResult.ar}" en="${bResult.en}"`);
     }
 
+    // The state is photographed while it is still the state: after the takeover the text is cleared, so a shot taken later
+    // would show an empty box and prove nothing about what the user reads.
+    await b.screenshot({ path: path.join(OUT, 'single-instance-380.png') });
+    report.push(`shot (read-only state): ${OUT}/single-instance-380.png`);
+
     // The second tab waits on the lock and takes over by itself when the first closes. A tab that has to be reloaded is not a
     // takeover, it is a dead window the user has to notice.
     await a.close();
@@ -112,8 +117,8 @@ try {
     if (!tookOver) fail(`the second tab did not take over within ${TAKEOVER_MS} ms of the first tab closing`);
     else report.push('second tab took over after the first closed');
 
-    await b.screenshot({ path: path.join(OUT, 'single-instance-380.png') });
-    report.push(`shot: ${OUT}/single-instance-380.png`);
+    await b.screenshot({ path: path.join(OUT, 'single-instance-takeover-380.png') });
+    report.push(`shot (after takeover): ${OUT}/single-instance-takeover-380.png`);
     if (bErrors.length) fail(`second tab page errors: ${bErrors.join(' | ')}`);
   }
   if (aErrors.length) fail(`first tab page errors: ${aErrors.join(' | ')}`);
