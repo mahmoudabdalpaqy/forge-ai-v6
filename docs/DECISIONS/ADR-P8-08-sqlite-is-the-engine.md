@@ -156,8 +156,14 @@ lands in slice 8's fault set.
 - requires **2x headroom** against the image size before a write is attempted, so a database that has grown into its quota fails
   while there is still room to write the backup out.
 
-The `file://` quota itself is not measured yet. Slice 2 records the measurement on the target browser; until it is taken, the
-headroom rule is a rule and not a number the design can quote.
+**The `file://` quota, measured (r8).** `tests/browser/quota-probe.playwright.mjs` opens the harness from `file://`, asks
+`navigator.storage.estimate()`, and then writes images of doubling size into the same IndexedDB database the layer uses until a
+write is refused. In this environment's headless Chrome it reported a quota of **10 GiB (10,737,418,240 B)** and a practical
+single-write ceiling of **64 MB landing, 128 MB refused** (`UnknownError`, transaction aborted). Two readings, one number:
+the advertised quota is not the ceiling, so the headroom rule uses the practical ceiling. The rule becomes concrete: a flush
+refuses to start when the image is more than half the largest image that has landed on this device, and the panel says so with
+a named state (`storage-too-small`) at open, before a write fails, rather than at the write. The measurement is per environment
+and is re-run on the target browser; the probe prints one JSON line so the phase report quotes the number instead of the rule.
 
 **A torn image is matched to the write shape, not hoped away.** If the image goes to the device in **one put**, a torn write
 leaves the previous image intact, because the put either landed or it did not; the checksum stays as detection, not as the

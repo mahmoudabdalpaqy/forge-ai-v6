@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head><meta charset="utf-8"><title>db reload harness</title></head>
+<body>
+<!-- Test harness, not product code: it opens the real persistence entry point, writes through the handle, and reports what the
+     database holds so the probe can compare before and after a reload. -->
+<pre id="out">…</pre>
+<script src="/vendor/sqlite/sql-wasm.js"></script>
+<script src="/vendor/sqlite/sql-wasm-b64.js"></script>
+<script type="module">
+  const out = document.getElementById('out');
+  window.__ready = null;
+  window.__error = null;
+  window.__db = null;
+  try {
+    const mod = await import('/packages/persistence/index.js');
+    const db = await mod.openDatabase({ name: 'forge-reload-probe' });
+    window.__db = db;
+    window.__ready = {
+      mode: db.mode,
+      rows: (() => { try { const r = db.exec("SELECT name FROM sqlite_master WHERE type='table' AND name='probe'"); return r[0] ? r[0].values.length : 0; } catch (e) { return -1; } })(),
+    };
+    out.textContent = JSON.stringify(window.__ready);
+  } catch (err) {
+    window.__error = String((err && err.message) || err);
+    out.textContent = window.__error;
+  }
+</script>
+</body>
+</html>
