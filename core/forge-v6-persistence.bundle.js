@@ -737,7 +737,15 @@ var ForgeV6Persistence = (() => {
     for (const key of parsed.keys) {
       if (typeof key !== "string" || typeof parsed.checksums[key] !== "string" || parsed.checksums[key] === "") return null;
     }
-    return { at: parsed.at || null, keys: parsed.keys.slice(), checksums: { ...parsed.checksums } };
+    const legacy = typeof parsed.at === "number" && Number.isFinite(parsed.at) && parsed.at > 0 ? parsed.at : null;
+    const times = {};
+    for (const key of parsed.keys) {
+      const t = parsed.times && typeof parsed.times === "object" ? parsed.times[key] : null;
+      if (typeof t === "number" && Number.isFinite(t) && t > 0) times[key] = t;
+      else if (legacy !== null) times[key] = legacy;
+    }
+    const at = parsed.keys.includes("forge.files") ? times["forge.files"] ?? null : legacy;
+    return { at, times, keys: parsed.keys.slice(), checksums: { ...parsed.checksums } };
   }
   var ANCHOR_KEYS = ["forge.files", "forge.cfg"];
   function countPresent(storage, marker) {
@@ -826,7 +834,12 @@ var ForgeV6Persistence = (() => {
   }
   function markerPayload(marker) {
     const at = typeof marker.at === "number" ? marker.at : Date.now();
-    return JSON.stringify({ at, keys: marker.keys.slice().sort(), checksums: { ...marker.checksums } });
+    const times = {};
+    for (const key of marker.keys) {
+      const t = marker.times && marker.times[key];
+      times[key] = typeof t === "number" && Number.isFinite(t) && t > 0 ? t : at;
+    }
+    return JSON.stringify({ at: marker.keys.includes("forge.files") ? times["forge.files"] : at, times, keys: marker.keys.slice().sort(), checksums: { ...marker.checksums } });
   }
   function writeMarker(storage, marker) {
     const payload = markerPayload(marker);
@@ -1158,7 +1171,7 @@ var ForgeV6Persistence = (() => {
     line.className = "copy-status-line";
     if (status) {
       if (status.verified) line.textContent = t("shell.copy.ok", { time: copyTime(status.at, lang) });
-      else line.textContent = status.reason === "raw-partial" ? t("shell.copy.partial") : t("shell.copy.bad");
+      else line.textContent = status.reason === "raw-partial" ? t("shell.copy.partial") : status.reason === "marker-stale" ? t("shell.copy.behind") : t("shell.copy.bad");
     }
     node.appendChild(title);
     if (status) node.appendChild(line);
@@ -1203,7 +1216,7 @@ var ForgeV6Persistence = (() => {
         const readable = (v) => typeof v === "number" && Number.isFinite(v) && v > 0 ? v : NaN;
         const appAt = readable(app.at);
         const savedAt = readable(marker.at);
-        const savedIsNewer = Number.isFinite(appAt) && Number.isFinite(savedAt) && savedAt > appAt;
+        const savedIsNewer = Number.isFinite(savedAt) && (!Number.isFinite(appAt) || savedAt > appAt);
         if (!savedIsNewer) {
           const at = Number.isFinite(appAt) ? appAt : null;
           const verified = await verifyStore({ storage, store, marker });
@@ -1232,7 +1245,7 @@ var ForgeV6Persistence = (() => {
           const applied = applyImport({ plan: { carried: carried2, checksums: sums, refused: [] }, target: storage, now: options.now });
           if (!applied || applied.applied !== true) return { materialised: false, reason: "app-copy", keys: [], at };
           try {
-            writeMarker(storage, { keys: marker.keys, checksums: marker.checksums, at: typeof marker.at === "number" ? marker.at : void 0 });
+            writeMarker(storage, { keys: marker.keys, checksums: marker.checksums, times: marker.times, at: typeof marker.at === "number" ? marker.at : void 0 });
           } catch {
           }
           return { materialised: true, reason: "restored-rest", source: "app", keys: rest, at };
@@ -1269,7 +1282,7 @@ var ForgeV6Persistence = (() => {
     const held = readMarker(storage);
     if (!held || JSON.stringify(held.checksums) !== JSON.stringify(marker.checksums)) {
       try {
-        writeMarker(storage, { keys: marker.keys, checksums: marker.checksums, at: typeof marker.at === "number" ? marker.at : void 0 });
+        writeMarker(storage, { keys: marker.keys, checksums: marker.checksums, times: marker.times, at: typeof marker.at === "number" ? marker.at : void 0 });
       } catch {
       }
     }
@@ -1368,7 +1381,7 @@ var ForgeV6Persistence = (() => {
         failed = true;
         return null;
       });
-      db = await within(opening, OPEN_TIMEOUT_MS, null);
+      db = await within(opening, typeof options.openTimeoutMs === "number" && options.openTimeoutMs > 0 ? options.openTimeoutMs : OPEN_TIMEOUT_MS, null);
       if (!db) return unavailable(failed ? "open-failed" : "open-timeout");
     } catch {
       return unavailable("open-failed");

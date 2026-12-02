@@ -202,25 +202,46 @@
   }
 
   // Keep the marker describing the project as it is now. Only a write that reached the store AND came back matching refreshes it, so a
-  // marker that verifies always means the store holds what raw holds. A marker that is not there is not created here: only an import
-  // opens the door for the first time.
-  function refreshMarker(key, str) {
-    let raw;
-    try { raw = root.localStorage.getItem(MARKER); } catch (e) { return; }
-    if (!raw) return;
+  // marker that verifies always means the store holds what raw holds. The marker is read from the browser's copy, or, when that is
+  // gone (a crash between an import's commit and its browser write leaves exactly that), from the store's own copy: the store marker
+  // must follow the store, or every later save leaves it describing the import and the copy never verifies again. A marker that is
+  // nowhere is not created here: only an import opens the door for the first time.
+  // Each key has its own time. The project's time is forge.files' own, so a save of some other key moves that key's time and nothing else.
+  function parseMarkerText(raw) {
+    if (!raw) return null;
     let parsed;
-    try { parsed = JSON.parse(raw); } catch (e) { return; }
-    if (!parsed || !Array.isArray(parsed.keys) || !parsed.checksums) return;
-    if (parsed.keys.indexOf(key) < 0) return;
-    parsed.checksums[key] = checksumOf(str);
-    parsed.at = Date.now();
-    const text = JSON.stringify(parsed);
-    try { root.localStorage.setItem(MARKER, text); } catch (e) { Forge.errors.record(e, 'MARKER_WRITE_ERROR', { key }); return; }
-    // The marker's second home, so a lost browser copy can still be verified. Off the critical path like the key itself.
-    try {
-      const store = root.ForgeKeyStore;
-      if (store && store.available === true) within(store.set(MARKER, text), MIRROR_TIMEOUT_MS, false);
-    } catch (e) { Forge.errors.record(e, 'MARKER_MIRROR_ERROR', { key }); }
+    try { parsed = JSON.parse(raw); } catch (e) { return null; }
+    if (!parsed || !Array.isArray(parsed.keys) || !parsed.checksums) return null;
+    return parsed;
+  }
+  let markerChain = Promise.resolve();
+  function refreshMarker(key, str) {
+    markerChain = markerChain.then(function () { return refreshMarkerNow(key, str); }).catch(function (e) { Forge.errors.record(e, 'MARKER_MIRROR_ERROR', { key }); });
+    return markerChain;
+  }
+  function refreshMarkerNow(key, str) {
+    let raw = null;
+    try { raw = root.localStorage.getItem(MARKER); } catch (e) { return null; }
+    let parsed = parseMarkerText(raw);
+    const store = root.ForgeKeyStore;
+    const storeUp = !!(store && store.available === true);
+    const fromStore = !parsed;
+    const have = parsed ? Promise.resolve(parsed) : (storeUp ? within(store.get(MARKER), MIRROR_TIMEOUT_MS, null).then(parseMarkerText) : Promise.resolve(null));
+    return have.then(function (p) {
+      if (!p || p.keys.indexOf(key) < 0) return;
+      const now = Date.now();
+      const legacy = typeof p.at === 'number' ? p.at : 0;
+      const times = p.times && typeof p.times === 'object' ? p.times : {};
+      for (let i = 0; i < p.keys.length; i += 1) if (typeof times[p.keys[i]] !== 'number') times[p.keys[i]] = legacy;
+      p.checksums[key] = checksumOf(str);
+      times[key] = now;
+      p.times = times;
+      if (p.keys.indexOf('forge.files') >= 0) p.at = times['forge.files'];
+      const text = JSON.stringify(p);
+      try { root.localStorage.setItem(MARKER, text); } catch (e) { Forge.errors.record(e, 'MARKER_WRITE_ERROR', { key }); if (!fromStore) return; }
+      // The marker's second home, so a lost browser copy can still be verified. Off the critical path like the key itself.
+      if (storeUp) return within(store.set(MARKER, text), MIRROR_TIMEOUT_MS, false);
+    });
   }
 
   // Keys written before the store opened. The app writes some of its own state the moment it starts, before the store has answered;

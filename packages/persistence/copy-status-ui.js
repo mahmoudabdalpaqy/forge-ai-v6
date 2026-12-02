@@ -43,7 +43,7 @@ export function renderCopyStatus(options) {
   // page made to protect work, the second is a failure, and a person should not have to guess which one they are looking at.
   if (status) {
     if (status.verified) line.textContent = t('shell.copy.ok', { time: copyTime(status.at, lang) });
-    else line.textContent = status.reason === 'raw-partial' ? t('shell.copy.partial') : t('shell.copy.bad');
+    else line.textContent = status.reason === 'raw-partial' ? t('shell.copy.partial') : status.reason === 'marker-stale' ? t('shell.copy.behind') : t('shell.copy.bad');
   }
   node.appendChild(title);
   if (status) node.appendChild(line);

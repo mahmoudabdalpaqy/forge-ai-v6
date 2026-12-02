@@ -136,7 +136,7 @@ resource core/forge-helper-paths.js concurrency 1
 resource core/forge-helper-paths.js timeout 1
 resource core/forge-helper-trust.js timeout 1
 resource core/forge-model-port.js max-output 2
-resource core/forge-persistence-boot.js timeout 1
+resource core/forge-persistence-boot.js timeout 2
 resource core/forge-policy.js concurrency 17
 resource core/forge-policy.js max-output 4
 resource core/forge-policy.js timeout 7

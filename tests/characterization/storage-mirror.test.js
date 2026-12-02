@@ -144,3 +144,51 @@ test('a write is not skipped as unchanged when something else has changed the ke
   ctx.Forge.storage.writeJson('forge.cfg', { theme: 'dark' });
   assert.equal(data.get('forge.cfg'), '{"theme":"dark"}');
 });
+
+test('a failed files mirror followed by a good cfg mirror leaves the files time where it was', async () => {
+  const store = memoryStore({ set: async (k, v) => { if (k === 'forge.files') throw new Error('slow'); store.map.set(k, v); } });
+  const { ctx, data } = load(store);
+  data.set('forge.import.done', JSON.stringify({ at: 100, times: { 'forge.files': 100, 'forge.cfg': 100 }, keys: ['forge.files', 'forge.cfg'], checksums: { 'forge.files': 'old', 'forge.cfg': 'old' } }));
+  ctx.Forge.storage.writeJson('forge.files', { 'a.js': 'new work' });
+  ctx.Forge.storage.writeJson('forge.cfg', { theme: 'dark' });
+  await settle();
+  const marker = JSON.parse(data.get('forge.import.done'));
+  assert.equal(marker.times['forge.files'], 100, 'the files in the store are as old as they were');
+  assert.ok(marker.times['forge.cfg'] > 100, 'the cfg time moved');
+  assert.equal(marker.at, 100, 'the project time is the files time');
+  assert.equal(marker.checksums['forge.files'], 'old');
+});
+
+test('a files mirror that lands moves the files time and the project time with it', async () => {
+  const store = memoryStore();
+  const { ctx, data } = load(store);
+  data.set('forge.import.done', JSON.stringify({ at: 100, times: { 'forge.files': 100, 'forge.cfg': 100 }, keys: ['forge.files', 'forge.cfg'], checksums: { 'forge.files': 'old', 'forge.cfg': 'old' } }));
+  ctx.Forge.storage.writeJson('forge.files', { 'a.js': 'new work' });
+  await settle();
+  const marker = JSON.parse(data.get('forge.import.done'));
+  assert.ok(marker.times['forge.files'] > 100);
+  assert.equal(marker.at, marker.times['forge.files']);
+});
+
+test('with the browser marker gone, a save refreshes the store marker and puts the browser one back: the store marker follows the store', async () => {
+  const store = memoryStore();
+  store.map.set('forge.import.done', JSON.stringify({ at: 100, keys: ['forge.files', 'forge.cfg'], checksums: { 'forge.files': 'old', 'forge.cfg': 'old' } }));
+  const { ctx, data } = load(store);
+  assert.equal(data.get('forge.import.done'), undefined);
+  ctx.Forge.storage.writeJson('forge.cfg', { theme: 'dark' });
+  await settle();
+  const inStore = JSON.parse(store.map.get('forge.import.done'));
+  assert.notEqual(inStore.checksums['forge.cfg'], 'old', 'the store marker tracks the store');
+  assert.equal(inStore.checksums['forge.files'], 'old');
+  assert.equal(inStore.times['forge.files'], 100);
+  assert.ok(data.get('forge.import.done'), 'the browser marker is back');
+});
+
+test('with no marker anywhere a save still creates none', async () => {
+  const store = memoryStore();
+  const { ctx, data } = load(store);
+  ctx.Forge.storage.writeJson('forge.cfg', { theme: 'dark' });
+  await settle();
+  assert.equal(data.get('forge.import.done'), undefined);
+  assert.equal(store.map.has('forge.import.done'), false);
+});

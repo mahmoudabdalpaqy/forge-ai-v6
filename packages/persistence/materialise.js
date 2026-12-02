@@ -36,8 +36,8 @@ export async function materialise(options) {
   }
 
   // The app keeps a copy of its own too, written on every save, so in ordinary use it can be newer than the saved copy. The later of
-  // the two wins. On a tie, or when either time cannot be read, the app's copy wins when it holds a project: it is what the app would
-  // have opened from anyway, so nothing changes for the person. The saved copy is used only when it is provably newer.
+  // the two wins, by forge.files' own time in each. On a tie, or when the saved copy has no readable time, the app's copy wins when it
+  // holds a project. When only the app's time is unreadable the dated saved copy wins, if it verifies.
   if (typeof options.appCopy === 'function' && projectIsGone(storage, marker)) {
     let app = null;
     try { app = await options.appCopy(); } catch { app = null; }
@@ -45,7 +45,9 @@ export async function materialise(options) {
       const readable = (v) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : NaN);
       const appAt = readable(app.at);
       const savedAt = readable(marker.at);
-      const savedIsNewer = Number.isFinite(appAt) && Number.isFinite(savedAt) && savedAt > appAt;
+      // A dated copy beats an undated one: when the app's time cannot be read and the saved copy has one, the saved copy is the one that
+      // can be told to the person, and it is only used if it verifies (below). A tie, or a saved copy with no time, stays with the app.
+      const savedIsNewer = Number.isFinite(savedAt) && (!Number.isFinite(appAt) || savedAt > appAt);
       if (!savedIsNewer) {
         const at = Number.isFinite(appAt) ? appAt : null;
         // The app brings back the files, the history and the memory of its own copy. The rest of the project (settings, planning,
@@ -69,7 +71,7 @@ export async function materialise(options) {
         }
         const applied = applyImport({ plan: { carried, checksums: sums, refused: [] }, target: storage, now: options.now });
         if (!applied || applied.applied !== true) return { materialised: false, reason: 'app-copy', keys: [], at };
-        try { writeMarker(storage, { keys: marker.keys, checksums: marker.checksums, at: typeof marker.at === 'number' ? marker.at : undefined }); } catch { /* the next open reads the marker from the store */ }
+        try { writeMarker(storage, { keys: marker.keys, checksums: marker.checksums, times: marker.times, at: typeof marker.at === 'number' ? marker.at : undefined }); } catch { /* the next open reads the marker from the store */ }
         return { materialised: true, reason: 'restored-rest', source: 'app', keys: rest, at };
       }
     }
@@ -103,7 +105,7 @@ export async function materialise(options) {
   // A wipe took the marker with it: it came back from the store, so it goes back beside the project it describes.
   const held = readMarker(storage);
   if (!held || JSON.stringify(held.checksums) !== JSON.stringify(marker.checksums)) {
-    try { writeMarker(storage, { keys: marker.keys, checksums: marker.checksums, at: typeof marker.at === 'number' ? marker.at : undefined }); } catch { /* the project is back; the marker comes from the store next open */ }
+    try { writeMarker(storage, { keys: marker.keys, checksums: marker.checksums, times: marker.times, at: typeof marker.at === 'number' ? marker.at : undefined }); } catch { /* the project is back; the marker comes from the store next open */ }
   }
   return { materialised: true, reason: 'restored', keys: carried.map((c) => c.key), at: typeof marker.at === 'number' ? marker.at : null };
 }

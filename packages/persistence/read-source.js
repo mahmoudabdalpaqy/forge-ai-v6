@@ -50,7 +50,18 @@ export function parseMarker(raw) {
   for (const key of parsed.keys) {
     if (typeof key !== 'string' || typeof parsed.checksums[key] !== 'string' || parsed.checksums[key] === '') return null;
   }
-  return { at: parsed.at || null, keys: parsed.keys.slice(), checksums: { ...parsed.checksums } };
+  // Each key carries the time ITS copy in the store was last confirmed. The project's time is forge.files' own: a later save of some
+  // other key says nothing about how old the files in the store are. A marker written before per-key times has one time for all.
+  const legacy = typeof parsed.at === 'number' && Number.isFinite(parsed.at) && parsed.at > 0 ? parsed.at : null;
+  /** @type {Record<string, number>} */
+  const times = {};
+  for (const key of parsed.keys) {
+    const t = parsed.times && typeof parsed.times === 'object' ? parsed.times[key] : null;
+    if (typeof t === 'number' && Number.isFinite(t) && t > 0) times[key] = t;
+    else if (legacy !== null) times[key] = legacy;
+  }
+  const at = parsed.keys.includes('forge.files') ? (times['forge.files'] ?? null) : legacy;
+  return { at, times, keys: parsed.keys.slice(), checksums: { ...parsed.checksums } };
 }
 
 const ANCHOR_KEYS = ['forge.files', 'forge.cfg'];
@@ -137,17 +148,23 @@ export async function verifyStore(options) {
   return { ok: true, reason: restoring ? 'restore' : 'verified' };
 }
 
-/** The marker's text, so the store's copy of it can be written in the same step as the keys it describes. @param {{ keys: string[], checksums: Record<string, string>, at?: number }} marker */
+/** The marker's text, so the store's copy of it can be written in the same step as the keys it describes. @param {{ keys: string[], checksums: Record<string, string>, at?: number, times?: Record<string, number> }} marker */
 export function markerPayload(marker) {
   const at = typeof marker.at === 'number' ? marker.at : Date.now();
-  return JSON.stringify({ at, keys: marker.keys.slice().sort(), checksums: { ...marker.checksums } });
+  /** @type {Record<string, number>} */
+  const times = {};
+  for (const key of marker.keys) {
+    const t = marker.times && marker.times[key];
+    times[key] = typeof t === 'number' && Number.isFinite(t) && t > 0 ? t : at;
+  }
+  return JSON.stringify({ at: marker.keys.includes('forge.files') ? times['forge.files'] : at, times, keys: marker.keys.slice().sort(), checksums: { ...marker.checksums } });
 }
 
 /**
  * Write the marker a completed import leaves behind. Only an import calls this, and only after every key has been read back and
  * matched; a read never writes it.
  * @param {{ setItem: (key: string, value: string) => void }} storage
- * @param {{ keys: string[], checksums: Record<string, string>, at?: number }} marker
+ * @param {{ keys: string[], checksums: Record<string, string>, at?: number, times?: Record<string, number> }} marker
  */
 export function writeMarker(storage, marker) {
   const payload = markerPayload(marker);

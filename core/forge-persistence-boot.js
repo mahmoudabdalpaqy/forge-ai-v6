@@ -235,6 +235,19 @@
     } catch (e) { /* a page without the banner still has its project back */ }
   }
 
+  var LATE_OPEN_MS = 60000;
+  function lateStore(P, first) {
+    try {
+      if (!first || first.reason !== 'open-timeout' || typeof P.openKeyStore !== 'function') return;
+      P.openKeyStore({ indexedDB: /** @type {any} */ (g).indexedDB, openTimeoutMs: LATE_OPEN_MS }).then(function (store) {
+        if (!store || store.available !== true) return null;
+        /** @type {any} */ (g).ForgeKeyStore = store;
+        if (!rawFilesGone()) { copyStatus(P, store); return null; }
+        return materialiseProject(P, store).then(function () { return copyStatus(P, store); });
+      }).catch(function () { /* the page already opened without it */ });
+    } catch (e) { /* the page already opened without it */ }
+  }
+
   function boot() {
     var P = /** @type {any} */ (g).ForgeV6Persistence;
     if (!P || typeof P.openDatabase !== 'function') { openGate(); return; }
@@ -245,11 +258,19 @@
     // Settings gets a status line and no switch: the project is read from one place and the saved copy sits behind it.
     registerCopyPanel(P);
     var note = readNote();
-    if (note) { showRestored(note.at); /** @type {any} */ (g).ForgeRestoreSource = { kind: note.kind === 'app' ? 'app' : 'saved', at: note.at }; }
+    // The banner is for the open that restored the project. The note stays for Settings (the source line) and for the reload guard, but
+    // it marks itself shown, so a later reload in the same tab never says a restore happened when it did not.
+    if (note) {
+      if (note.shown !== true) { showRestored(note.at); writeNote(Object.assign({}, note, { shown: true })); }
+      /** @type {any} */ (g).ForgeRestoreSource = { kind: note.kind === 'app' ? 'app' : 'saved', at: note.at };
+    }
     try {
       if (typeof P.openKeyStore === 'function') {
         P.openKeyStore({ indexedDB: /** @type {any} */ (g).indexedDB }).then(function (store) {
           /** @type {any} */ (g).ForgeKeyStore = store;
+          // A store that was too slow to open is waited for, not given up on: when it arrives and the project is still gone, it comes back
+          // with the banner and the reload, like any other restore. Never once there is content: a slow store must not overwrite typing.
+          if (!store || store.available !== true) lateStore(P, store);
           var swept = typeof P.sweepStage === 'function' ? P.sweepStage(store).catch(function () { return 0; }) : Promise.resolve(0);
           return swept.then(function () { return materialiseProject(P, store); }).then(function (result) {
             // Writes the app made before the store opened: caught up when nothing was restored, dropped when the project was.

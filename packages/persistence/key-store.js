@@ -95,7 +95,7 @@ function finished(tx) {
 /**
  * Open the store. Resolves to a working store or to an unavailable one; it does not reject, so a boot path can call it without a
  * try around it and still be sure it gets something it can ask.
- * @param {{ indexedDB?: any, name?: string }} [options]
+ * @param {{ indexedDB?: any, name?: string, openTimeoutMs?: number }} [options]
  */
 export async function openKeyStore(options = {}) {
   const idb = options.indexedDB || (typeof globalThis !== 'undefined' ? /** @type {any} */ (globalThis).indexedDB : null);
@@ -111,7 +111,7 @@ export async function openKeyStore(options = {}) {
     };
     let failed = false;
     const opening = done(request).catch(() => { failed = true; return null; });
-    db = await within(opening, OPEN_TIMEOUT_MS, null);
+    db = await within(opening, typeof options.openTimeoutMs === 'number' && options.openTimeoutMs > 0 ? options.openTimeoutMs : OPEN_TIMEOUT_MS, null);
     if (!db) return unavailable(failed ? 'open-failed' : 'open-timeout');
   } catch {
     return unavailable('open-failed');

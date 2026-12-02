@@ -55,6 +55,8 @@ const fail = (m) => report.push(`FAIL: ${m}`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const DELAY = Number(process.env.DELAY || 2000);
 const LANG = process.env.LANG_ONLY || 'en';
+// APP: 'newer' (default) = the app's copy is the later one; 'none' = no app copy, the saved copy holds the project; 'undated' = an app copy with no time.
+const APP = process.env.APP || 'newer';
 
 // The saved copy's store answers late: its open is held back by DELAY ms.
 const SLOW = `(() => { const open = IDBFactory.prototype.open; IDBFactory.prototype.open = function (name, v) { const req = open.call(this, name, v); if (name !== 'forge.kv' || !sessionStorage.getItem('probe.slow')) return req; const fake = { onsuccess: null, onerror: null, onupgradeneeded: null, get result() { return req.result; }, get error() { return req.error; } };
@@ -85,7 +87,8 @@ try {
   await page.waitForFunction(() => window.ForgeKeyStore && window.ForgeKeyStore.available === true && window.ForgeV6Persistence, null, { timeout: 15000 });
   await page.evaluate(async () => { const P = window.ForgeV6Persistence; await P.runImport({ storage: localStorage, store: window.ForgeKeyStore, plan: P.planImport({ storage: localStorage }) }); });
   await sleep(700);
-  await putApp(page, Date.now() + 3600000);
+  if (APP === 'newer') await putApp(page, Date.now() + 3600000);
+  if (APP === 'undated') await putApp(page, undefined);
   await page.evaluate((l) => { localStorage.clear(); localStorage.setItem('forge.ui.lang', l); localStorage.setItem('forge.seen', '1'); sessionStorage.setItem('probe.slow', '1'); }, LANG);
   await page.addInitScript(SLOW);
   page.on('console', (m) => { if (process.env.DBG) console.log('console:', m.text()); });
@@ -102,13 +105,28 @@ try {
   }
   for (const m of marks) report.push(`delay ${DELAY}: at ${m.ms}ms raw=${JSON.stringify(m.raw)} loading=${JSON.stringify(m.loading)} banner=${m.banner}`);
   // After everything has settled: Settings must say where the project came from.
-  await sleep(1000);
+  await sleep(APP === 'none' ? DELAY + 1500 : 1000);
   await page.evaluate(() => { const b = document.querySelector('#nav button[data-t="set"]'); if (b) b.click(); });
   await page.waitForSelector('#copy-status', { timeout: 6000 }).catch(() => {});
   const src = await page.evaluate(() => { const n = document.getElementById('copy-status-source'); const b = document.getElementById('restored'); return { source: n ? n.textContent.trim() : null, banner: !!(b && !b.hidden), bannerHint: b ? (b.querySelector('[data-i18n="shell.restored.hint"]') || {}).textContent : null, loading: !!document.getElementById('gate-loading') }; });
   report.push(`settled: ${JSON.stringify(src)}`);
+  if (process.env.DBG) report.push(`note=${await page.evaluate(() => sessionStorage.getItem('forge.restore.note'))} source=${await page.evaluate(() => JSON.stringify(window.ForgeRestoreSource || null))} status=${await page.evaluate(() => JSON.stringify(window.ForgeCopyStatus || null))}`);
   if (src.loading) fail('the loading line is still up after everything settled');
-  if (DELAY > 2500) {
+  const keys = await page.evaluate(() => { let f = null; try { f = JSON.parse(localStorage.getItem('forge.files') || 'null'); } catch (e) {} return f ? Object.keys(f).sort() : null; });
+  report.push(`mode ${APP}: raw files after settle ${JSON.stringify(keys)}`);
+  if (APP !== 'newer') {
+    // The saved copy held the project and the store answered late: it must have come back, with the banner, and not as an empty project.
+    if (!keys || !keys.includes('src/a.js')) fail('the saved copy held the project and it did not come back after a slow open');
+    if (!src.banner) fail('the project came back with no banner');
+    if (APP === 'undated' && !/9:|[0-9]{4}/.test(String(src.bannerHint))) fail(`the dated saved copy won but the banner names no time: ${JSON.stringify(src.bannerHint)}`);
+    // A later reload in the same tab restores nothing, so it must not say so.
+    await page.reload({ waitUntil: 'load' });
+    await sleep(DELAY + 1500);
+    const again = await page.evaluate(() => { const b = document.getElementById('restored'); return !!(b && !b.hidden); });
+    report.push(`second reload banner=${again}`);
+    if (again) fail('a later reload shows the restored banner though nothing was restored on that open');
+  }
+  if (DELAY > 2500 && APP === 'newer') {
     if (!src.banner) fail('a project came back after a timeout with no banner');
     if (!/could not be checked in time/.test(src.source || '')) fail(`Settings does not say the saved copy could not be checked: ${JSON.stringify(src.source)}`);
     if (!marks.some((m) => m.loading === "Checking your project's saved copy")) fail('the loading line was never shown while waiting');

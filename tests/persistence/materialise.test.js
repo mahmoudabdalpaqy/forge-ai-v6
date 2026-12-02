@@ -178,12 +178,43 @@ test('equal times: the app copy wins', async () => {
   assert.equal(result.source, 'app');
 });
 
-test('an app copy whose time cannot be read wins when it holds a project', async () => {
+test('an app copy with no readable time loses to a dated saved copy that verifies, and the person is told that copy\'s time', async () => {
   for (const bad of [undefined, null, 'soon', NaN]) {
     const { raw, store } = await gone(9000);
     const result = await materialise({ storage: raw, store, marker: readMarker(raw), appCopy: appAt(bad) });
-    assert.equal(result.source, 'app', `at=${String(bad)}`);
+    assert.equal(result.materialised, true, `at=${String(bad)}`);
+    assert.equal(result.at, 9000, 'a dated copy is the one that can be told');
+    assert.notEqual(result.source, 'app');
   }
+});
+
+test('an app copy with no readable time still restores when the saved copy does not verify, and Settings has nothing to blame on a verified copy', async () => {
+  const { raw, store } = await gone(9000);
+  await store.set('forge.cfg', '{"theme":"CORRUPT');
+  const result = await materialise({ storage: raw, store, marker: readMarker(raw), appCopy: appAt(undefined) });
+  assert.equal(result.materialised, false);
+  assert.equal(result.reason, 'store-mismatch', 'the saved copy failed to verify, and that is what is said');
+});
+
+test('a tie goes to the app copy, and a saved copy with no time never beats a dated app copy', async () => {
+  { const { raw, store } = await gone(9000); const r = await materialise({ storage: raw, store, marker: readMarker(raw), appCopy: appAt(9000) }); assert.equal(r.source, 'app'); }
+  { const raw = rawOf(); const store = memoryKeyStore(project); raw.setItem('forge.import.done', JSON.stringify({ keys: Object.keys(project), checksums: Object.fromEntries(Object.entries(project).map(([k, v]) => [k, checksumOf(v)])) }));
+    for (const k of Object.keys(project)) raw.removeItem(k);
+    const r = await materialise({ storage: raw, store, marker: readMarker(raw), appCopy: appAt(5000) }); assert.equal(r.source, 'app'); }
+});
+
+test('the comparison uses forge.files\' own time, not the time of whichever key was saved last', async () => {
+  const sums = Object.fromEntries(Object.entries(project).map(([k, v]) => [k, checksumOf(v)]));
+  const make = () => { const raw = rawOf(); const store = memoryKeyStore(project); writeMarker(raw, { keys: Object.keys(project), checksums: sums, at: 1000, times: { 'forge.files': 1000, 'forge.cfg': 9000 } }); for (const k of Object.keys(project)) raw.removeItem(k); return { raw, store }; };
+  const a = make();
+  assert.equal(readMarker(a.raw).at, 1000, 'the project time is the files time');
+  const r = await materialise({ storage: a.raw, store: a.store, marker: readMarker(a.raw), appCopy: appAt(5000) });
+  assert.equal(r.source, 'app', 'the files in the store are older than the app copy, whatever the other key says');
+  assert.equal(r.at, 5000);
+  const b = make();
+  const r2 = await materialise({ storage: b.raw, store: b.store, marker: readMarker(b.raw), appCopy: appAt(500) });
+  assert.equal(r2.materialised, true);
+  assert.equal(r2.at, 1000);
 });
 
 test('no app copy, an empty one, or one that cannot be read: the saved copy comes back', async () => {
