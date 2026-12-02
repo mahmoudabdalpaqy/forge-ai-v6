@@ -156,14 +156,31 @@ lands in slice 8's fault set.
 - requires **2x headroom** against the image size before a write is attempted, so a database that has grown into its quota fails
   while there is still room to write the backup out.
 
-**The `file://` quota, measured (r8).** `tests/browser/quota-probe.playwright.mjs` opens the harness from `file://`, asks
-`navigator.storage.estimate()`, and then writes images of doubling size into the same IndexedDB database the layer uses until a
-write is refused. In this environment's headless Chrome it reported a quota of **10 GiB (10,737,418,240 B)** and a practical
-single-write ceiling of **64 MB landing, 128 MB refused** (`UnknownError`, transaction aborted). Two readings, one number:
-the advertised quota is not the ceiling, so the headroom rule uses the practical ceiling. The rule becomes concrete: a flush
-refuses to start when the image is more than half the largest image that has landed on this device, and the panel says so with
-a named state (`storage-too-small`) at open, before a write fails, rather than at the write. The measurement is per environment
-and is re-run on the target browser; the probe prints one JSON line so the phase report quotes the number instead of the rule.
+**The `file://` quota, measured, and what it decides (r8).** `tests/browser/quota-probe.playwright.mjs` opens the harness from
+`file://` and measures three things:
+
+| measurement | result in this environment's headless Chrome |
+|---|---|
+| `navigator.storage.estimate()` | quota **10 GiB** (10,737,418,240 B), usage 0 |
+| largest single `put` that landed | **64 MB** landed, **128 MB** refused (`UnknownError`, transaction aborted) |
+| 1 MB chunks written one after another | **512 MB** landed with no failure (the loop's own cap) |
+
+The third row is the one that decides the design: the 128 MB refusal is a **per-put** limit, not the storage limit. A whole
+image in one put therefore caps the database at 64 MB, and with the 2x headroom rule that meant an image of at most **32 MB** -
+below a project at the 24 MiB cap once journal, snapshots and artifacts are on top. Chunked, the same environment accepted at
+least 512 MB, so the ceiling is the quota and not the write size.
+
+**So the write shape is decided by the measurement, not deferred:** the image is written as **content-addressed chunks under a
+new generation, with a one-put pointer flip** (the torn-image shape the review described). A flush writes only the chunks whose
+hash changed, so the space a flush needs is the image plus the dirty chunks, not twice the image; the 2x rule is retired with
+the single put it belonged to and replaced by that bound. The consequence for the product: a project at the 24 MiB cap with
+snapshots on top **fits on `file://`** in this environment - 512 MB of chunked writes is far above it - and the constraint that
+remains is the advertised quota on the user's own machine, which the probe prints so the phase report can quote it.
+
+**The state when storage is short is still named**, because a quota can be exhausted by other origins and by the browser's own
+eviction policy: a flush that cannot land refuses further writes with `storage-too-small`, the panel says the work is not saved
+in both languages, and the backup export is offered. The check happens at open (a small write to prove the device accepts one)
+rather than at the first flush, so the user learns before doing the work.
 
 **A torn image is matched to the write shape, not hoped away.** If the image goes to the device in **one put**, a torn write
 leaves the previous image intact, because the put either landed or it did not; the checksum stays as detection, not as the

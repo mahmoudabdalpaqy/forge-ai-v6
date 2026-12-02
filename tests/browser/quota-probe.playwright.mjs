@@ -84,7 +84,39 @@ try {
     return { lastOkMb: lastOk, failedAtMb: failedAt, failure };
   }, MAX_MB);
 
-  const line = { origin: 'file://', estimate, practical: result };
+  // The second question, and the one that decides the write shape: is the 128 MB refusal a per-put limit or the storage limit?
+  // Write 1 MB chunks into their own store until one is refused, and count the total that landed.
+  const chunked = await page.evaluate(async () => {
+    const openDb = () => new Promise((resolve, reject) => {
+      const req = indexedDB.open('forge-p8', 1);
+      req.onupgradeneeded = () => { const db = req.result; if (!db.objectStoreNames.contains('images')) db.createObjectStore('images'); };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(new Error('open failed: ' + (req.error && req.error.message)));
+    });
+    let db;
+    try { db = await openDb(); } catch (e) { return { error: String(e.message) }; }
+    const chunk = new Uint8Array(1024 * 1024);
+    let total = 0;
+    let failure = null;
+    const started = Date.now();
+    for (let i = 0; i < 512; i += 1) {
+      const ok = await new Promise((resolve) => {
+        const tx = db.transaction('images', 'readwrite');
+        tx.objectStore('images').put(chunk, 'chunk-' + i);
+        tx.oncomplete = () => resolve(true);
+        tx.onabort = () => { failure = (tx.error && tx.error.name) || 'aborted'; resolve(false); };
+        tx.onerror = () => { failure = (tx.error && tx.error.name) || 'error'; resolve(false); };
+      });
+      if (!ok) break;
+      total += 1;
+      if (Date.now() - started > 25000) { failure = 'stopped at 25 s'; break; }
+    }
+    try { await new Promise((res) => { const tx = db.transaction('images', 'readwrite'); tx.objectStore('images').clear(); tx.oncomplete = () => res(); tx.onabort = () => res(); }); } catch { /* nothing to clean */ }
+    db.close();
+    return { chunkMbLanded: total, failure };
+  });
+
+  const line = { origin: 'file://', estimate, practical: result, chunked };
   console.log('QUOTA_PROBE: ' + JSON.stringify(line));
 } finally {
   await browser.close();
