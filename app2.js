@@ -104,7 +104,7 @@ async function send(auto){if(busy){ctl&&ctl.abort();return}
  const modeNote=mode==='build'?'[MODE: BUILD. Write the complete files now. Self-review before answering.]':mode==='architect'?'[MODE: ARCHITECT. Follow the ARCHITECT stages: if there is no approved ARCHITECTURE.md yet, stay in stage 1 or 2; otherwise give only the next single component (or the SETUP stage if asked), then wait for my test result.]':'[MODE: DISCUSS. Plan and ask; do not write full code yet.]';
  const msgs=[{role:'system',content:SYS+ctx()}];
  hist.slice(-16).forEach((m,i,a)=>msgs.push({role:m.role,content:i===a.length-1&&m.role==='user'?modeNote+'\n'+stripCode(m.content):stripCode(m.content)}));
- const d=add('a','…');busy=true;Forge.v6write('runtime','setBusy',true);$('#send').textContent='Stop';ctl=new AbortController();
+ const d=add('a','…');busy=true;Forge.v6write('runtime','setBusy',true);$('#send').textContent=sh('shell.stop',null,'Stop');ctl=new AbortController();
  try{const r=await ask(msgs,d);
   if(r.ok){hist.push({role:'assistant',content:redactSecrets(r.out)});const fs=parseFiles(r.out);
    if(fs.length){snaps.push(JSON.parse(JSON.stringify(files)));for(const f of fs)files[f.path]=f.content}
@@ -112,7 +112,7 @@ async function send(auto){if(busy){ctl&&ctl.abort();return}
    if(fs.length&&!r.stopped&&mode!=='discuss'&&cfg.review!==false)await postChecks(fs,mode,auto);
    if(mode==='build'&&fs.length&&!auto&&(files['index.html']||fs.some(f=>/\.html?$/.test(f.path))))setTimeout(()=>goto('prev'),400)}
   else hist.pop()}
- finally{busy=false;Forge.v6write('runtime','setBusy',false);$('#send').textContent='Send';$('#stat').textContent=statusLine();save()}}
+ finally{busy=false;Forge.v6write('runtime','setBusy',false);$('#send').textContent=sh('shell.send',null,'Send');$('#stat').textContent=statusLine();save()}}
 $('#send').onclick=()=>send();
 $('#inp').addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();send()}});
 // dependency checker
@@ -134,9 +134,13 @@ async function checkDeps(){const o=$('#depout');o.style.display='block';o.textCo
  $('#stat').after(warn);$('#rev').checked=cfg.review!==false;$('#rev').onchange=e=>{cfg.review=e.target.checked;save()};
  const upd=()=>{warn.style.display=$('#mode').value==='discuss'?'none':'block'};$('#mode').addEventListener('change',upd);upd();
  const q=document.createElement('div');q.className='row';q.style.cssText='padding:4px 8px;background:var(--p);border-top:1px solid #2a3040';
- const chips=[['It works ✓, next piece','I tested this piece and it works. Give me the next piece.'],['I got an error',null],['Setup script','Now generate the SETUP stage for this whole project: pinned dependency manifest(s) and one-command setup scripts (setup.ps1 for Windows first, setup.sh), plus a README with the run and verify steps.'],['Explain simply','Explain the last piece to me simply, like a teacher, with a tiny example.']];
+ // The chip's own words come from the shell table; the prompt it fills in is what the model receives, so it is left as it was.
+ const chips=[[sh('shell.chip.works',null,'It works ✓, next piece'),'I tested this piece and it works. Give me the next piece.'],[sh('shell.chip.error',null,'I got an error'),null],[sh('shell.chip.setup',null,'Setup script'),'Now generate the SETUP stage for this whole project: pinned dependency manifest(s) and one-command setup scripts (setup.ps1 for Windows first, setup.sh), plus a README with the run and verify steps.'],[sh('shell.chip.explain',null,'Explain simply'),'Explain the last piece to me simply, like a teacher, with a tiny example.']];
  for(const[t,m]of chips){const b=document.createElement('button');b.textContent=t;b.style.padding='4px 8px';b.style.fontSize='13px';b.onclick=()=>{if(m===null){$('#inp').value='I got this error when I ran it:\n';$('#inp').focus()}else{$('#inp').value=m;send()}};q.appendChild(b)}
  $('#bar').before(q)})();
 
 Forge.preview.sandboxRun=sandboxRun;Forge.preview.runJs=runJs;Forge.preview.checkWeb=checkWeb;Forge.preview.runPy=runPy;
 Forge.modules.register('app2',{layer:'ai-preview',responsibility:'AI ask loop, Pyodide runner, sandboxed iframe messaging, postChecks, dependency check',exports:['ask','send','sandboxRun','runPy','checkWeb','postChecks']});
+// sh() is declared in app.js (the shell's string reader). The directive sits here, at the end, so no legacy line moves and the
+// lint baseline's file:line entries stay where they were.
+/* global sh */

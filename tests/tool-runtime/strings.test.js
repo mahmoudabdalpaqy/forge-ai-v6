@@ -1,6 +1,7 @@
 // P7 slice 10(d): every string the panel, badge and notice show exists in Arabic and English. A key in one language only fails.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { COLLOQUIAL, hasWord } from '../helpers/colloquial.js';
 import { MESSAGES, LANGS, DEFAULT_LANG, LANG_KEY, readLang, t, keys, direction } from '../../packages/tool-runtime/strings.js';
 
 test('strings: both languages hold exactly the same keys, and none is empty', () => {
@@ -81,13 +82,11 @@ test('strings: direction follows the language', () => {
 
 test('register: the Arabic interface is Fusha, and the colloquial register stays in the chat', () => {
   // The product's voice is Fusha; the chat with the user is Egyptian. These tokens are the ones that slipped into the table
-  // before this pass, so the test fails on the old wording rather than describing a rule nobody checks.
-  const colloquial = ['مش', 'لسه', 'ده', 'اللي', 'مفيش', 'جاي', 'عشان', 'دلوقتي', 'كده', 'بقى', 'حاجة', 'بتاع', 'زي', 'خلاص', 'برضه', 'يعني', 'فوقفنا', 'اتعملت', 'هيشغّل', 'أونلاين'];
-  const edge = '[\\s،؛:.!؟«»()\\[\\]"\\\'-]';
+  // before this pass, so the test fails on the old wording rather than describing a rule nobody checks. The list is shared
+  // with the shell's table (tests/helpers/colloquial.js), so a marker cannot be pinned out of one table and slip into the other.
   for (const [key, value] of Object.entries(MESSAGES.ar)) {
-    for (const word of colloquial) {
-      const hit = new RegExp(`(^|${edge})${word}($|${edge})`).test(value);
-      assert.equal(hit, false, `${key}: "${value}" carries the colloquial word "${word}"`);
+    for (const word of COLLOQUIAL) {
+      assert.equal(hasWord(value, word), false, `${key}: "${value}" carries the colloquial word "${word}"`);
     }
   }
 });

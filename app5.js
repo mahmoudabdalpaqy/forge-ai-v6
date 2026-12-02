@@ -2,8 +2,8 @@
 const RUNK='forge.run';let run=null,pendingCarry='',tick=null;
 function runLoad(){return Forge.storage.readJson(RUNK,null)}
 function runSave(p){const clean=p?Object.assign({},p):{};if(typeof clean.err==='string')clean.err=redactSecrets(clean.err);if(typeof clean.partial==='string')clean.partial=redactSecrets(clean.partial);if(typeof clean.text==='string')clean.text=redactSecrets(clean.text);run=Object.assign(run||{},clean,{at:Date.now()});Forge.state.run=run;Forge.storage.writeJson(RUNK,run);Forge.events.emit('run:changed',run);runLight()}
-function runLight(){const s=run?run.state:'idle';const ic={working:'🟡 working',blocked:'🟠 blocked (waiting for a provider)',idle:'🟢 idle',interrupted:'🔴 interrupted'}[s]||s;
- let b=$('#runst');if(!b){b=document.createElement('span');b.id='runst';b.className='small';b.style.cssText='margin-left:8px;opacity:.8';$('#stat').after(b);b.style.cssText='display:block;padding:2px 10px;background:#12151b'}b.textContent='Run: '+ic+(run&&run.state==='working'&&run.step?' · '+run.step:'')}
+function runLight(){const s=run?run.state:'idle';const ic={working:sh('shell.run.working',null,'🟡 working'),blocked:sh('shell.run.blocked',null,'🟠 blocked (waiting for a provider)'),idle:sh('shell.run.idle',null,'🟢 idle'),interrupted:sh('shell.run.interrupted',null,'🔴 interrupted')}[s]||s;
+ let b=$('#runst');if(!b){b=document.createElement('span');b.id='runst';b.className='small';b.style.cssText='margin-left:8px;opacity:.8';$('#stat').after(b);b.style.cssText='display:block;padding:2px 10px;background:#12151b'}b.textContent=sh('shell.run',{state:ic},'Run: '+ic)+(run&&run.state==='working'&&run.step?' · '+run.step:'')}
 const _ask5=ask;
 ask=async function(msgs,d,opt){let m=msgs,carry='';
  if(pendingCarry&&!(opt&&opt.list)){carry=pendingCarry;pendingCarry='';m=msgs.concat([{role:'assistant',content:carry},{role:'user',content:CONT}])}
@@ -27,3 +27,8 @@ addEventListener('pagehide',()=>{if(run&&(run.state==='working'||run.state==='bl
 resumeBanner();
 
 Forge.modules.register('app5',{layer:'workflow',responsibility:'Explicit run state persistence and interrupted session resume',exports:['runLoad','runSave','resumeBanner']});
+
+// The run light is one of the shell's strings, so it is redrawn when the shell is painted in the page's language. Appended here,
+// and `sh` is declared in app.js: a line added above would move every line number below it and the lint baseline with it.
+const _paint5=Forge.shellPainted;Forge.shellPainted=function(l){try{_paint5&&_paint5(l)}catch(e){}try{runLight()}catch(e){}};
+/* global sh */

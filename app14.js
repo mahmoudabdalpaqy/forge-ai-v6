@@ -15,16 +15,16 @@
   badge.id = 'modebadge'; badge.className = 'small'; badge.setAttribute('translate', 'no');
   badge.style.cssText = 'padding:2px 7px;border-radius:9px;border:1px solid #2f4a78;background:rgba(20,36,66,.6);color:#cfe0ff;white-space:nowrap';
   if (sel.parentNode && typeof sel.parentNode.insertBefore === 'function') { sel.parentNode.insertBefore(tg, sel); sel.parentNode.insertBefore(badge, sel); }
-  var NAMES = { discuss: 'Planning', architect: 'Step by step', build: 'Building', spec: 'Spec' };
+  var NAMES = { get discuss() { return sh('shell.mode.planning', null, 'Planning'); }, get architect() { return sh('shell.mode.stepByStep', null, 'Step by step'); }, get build() { return sh('shell.mode.building', null, 'Building'); }, get spec() { return sh('shell.mode.spec', null, 'Spec'); } };
   var lastReason = '';
   function paint() {
-    tg.textContent = autoOn ? 'Auto: ON' : 'Auto: OFF';
-    tg.title = autoOn ? 'Forge picks the mode from what you write. Tap to switch to manual.' : 'Manual mode. Tap to let Forge pick the mode.';
-    badge.textContent = (autoOn ? 'Auto · ' : 'Manual · ') + (NAMES[sel.value] || sel.value);
-    badge.title = lastReason ? 'Why: ' + lastReason : '';
+    tg.textContent = autoOn ? sh('shell.auto.on', null, 'Auto: ON') : sh('shell.auto.off', null, 'Auto: OFF');
+    tg.title = autoOn ? sh('shell.auto.title.on', null, 'Forge picks the mode from what you write. Tap to switch to manual.') : sh('shell.auto.title.off', null, 'Manual mode. Tap to let Forge pick the mode.');
+    badge.textContent = (autoOn ? sh('shell.auto.prefix', null, 'Auto · ') : sh('shell.manual.prefix', null, 'Manual · ')) + (NAMES[sel.value] || sel.value);
+    badge.title = lastReason ? sh('shell.auto.why', { reason: lastReason }, 'Why: ' + lastReason) : '';
   }
   tg.onclick = function () { autoOn = !autoOn; LS.setItem('forge.auto', autoOn ? 'on' : 'off'); lastReason = ''; paint(); };
-  sel.addEventListener('change', function () { autoOn = false; LS.setItem('forge.auto', 'off'); lastReason = 'you chose it by hand'; paint(); });
+  sel.addEventListener('change', function () { autoOn = false; LS.setItem('forge.auto', 'off'); lastReason = sh('shell.auto.why.hand', null, 'you chose it by hand'); paint(); });
   paint();
 
   // 1) before sending: pick the mode with rules
@@ -95,4 +95,9 @@
   };
 
   Forge.modules.register('app14', { layer: 'workflow', responsibility: 'Auto mode switching UI, mode badge, reply normalizing hooks, save-as-files and Continue notices', exports: ['Forge.engine'] });
+
+// The header toggle is part of the shell, so it is repainted when the shell is painted in the page's language. Inside this file's
+// own scope, where `paint` lives, and below every line the lint baseline knows.
+var _paint14 = Forge.shellPainted; Forge.shellPainted = function (l) { try { _paint14 && _paint14(l); } catch (e) { /* the status line is not this file's */ } try { paint(); } catch (e) { /* the toggle keeps its old words */ } };
+/* global sh */
 })();

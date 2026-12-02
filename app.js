@@ -34,7 +34,7 @@ $('#nav').onclick=e=>{const t=e.target.dataset.t;if(!t)return;Forge.state.ui.act
 function goto(t){document.querySelector(`nav button[data-t=${t}]`).click()}
 // chat ui
 function add(cls,txt){const d=document.createElement('div');d.className='msg '+cls;d.dir='auto';if(/(^|\s)(a|u)(\s|$)/.test(cls))d.setAttribute('translate','no');d.textContent=redactSecrets(txt);$('#log').appendChild(d);$('#log').scrollTop=1e9;return d}
-function redraw(){$('#log').textContent='';if(!hist.length)add('sys','Tell me what you want to make. In "Discuss" mode I plan it with you step by step. Switch to "Build" and I write the files. "Architect" mode designs a bigger system with you and gives you one piece of code at a time to test in your own editor. Add a free provider in Settings first.');hist.forEach(m=>{const d=add(m.role==='user'?'u':'a',m.content);if(m.role!=='user')fill(d,m.content)})}
+function redraw(){$('#log').textContent='';if(!hist.length)add('sys',sh('shell.welcome',null,'Tell me what you want to make. In "Discuss" mode I plan it with you step by step. Switch to "Build" and I write the files. "Architect" mode designs a bigger system with you and gives you one piece of code at a time to test in your own editor. Add a free provider in Settings first.'));hist.forEach(m=>{const d=add(m.role==='user'?'u':'a',m.content);if(m.role!=='user')fill(d,m.content)})}
 function chips(d,txt){for(const f of parseFiles(txt)){const c=document.createElement('span');c.className='chip';c.textContent='✓ '+f.path;d.appendChild(c)}}
 function fill(d,text){d.textContent='';const safeText=redactSecrets(text);const re=/```file:([^\n`]+)\n([\s\S]*?)\n```/g;let i=0,m;
  const txt=s=>{if(s.trim()){const p=document.createElement('div');p.dir='auto';p.style.whiteSpace='pre-wrap';p.textContent=s.trim();d.appendChild(p)}};
@@ -132,7 +132,7 @@ async function _stream(e,messages,onTok,signal,arm){
  if(!got)throw Forge.errors.normalizeError(new Error(epName(e)+': empty reply'),'PROVIDER_EMPTY_REPLY',{kind:e.kind})}
 function cool(e,err){let s=60;if(err.status===429||err.status===402){const t=(err.text||'').toLowerCase();s=err.retryAfter||(/day|daily|quota|exhaust/.test(t)?3600:60);if(s>7200)s=7200}else if(err.status>=500||err.status===0)s=120;else if(err.status===401||err.status===403){s=86400}else s=300;e.until=Date.now()+s*1000;e.why=err.status===429?'cap hit':err.status===401||err.status===403?'bad key':'error '+err.status}
 const hhmm=t=>new Date(t).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
-function statusLine(){const on=cfg.eps.filter(ready);const cd=on.filter(e=>e.until>Date.now());return on.length?`${on.length-cd.length}/${on.length} providers available`+(cd.length?` · capped: ${cd.map(e=>epName(e).split(' ')[0]+' until '+hhmm(e.until)).join(', ')}`:''):'no provider set up (enter keys in Settings)'}
+function statusLine(){const on=cfg.eps.filter(ready);const cd=on.filter(e=>e.until>Date.now());const until=e=>{const n=epName(e).split(' ')[0];return sh('shell.providers.until',{name:n,time:hhmm(e.until)},n+' until '+hhmm(e.until))};return on.length?sh('shell.providers.available',{n:on.length-cd.length,m:on.length},`${on.length-cd.length}/${on.length} providers available`)+(cd.length?sh('shell.providers.capped',{list:cd.map(until).join(', ')},` · capped: ${cd.map(until).join(', ')}`):''):sh('shell.providers.none',null,'no provider set up (enter keys in Settings)')}
 // preview (accepts explicit fileMap so gateCheck never mutates global files)
 function assemble(fileMap=files){const fm=fileMap||files;let h=fm['index.html'];if(h==null){const k=Object.keys(fm).find(x=>/\.html?$/.test(x));if(!k)return null;h=fm[k]}
  h=h.replace(/<link[^>]+href=["']([^"']+\.css)["'][^>]*>/g,(m,p)=>fm[p]!=null?`<style>${String(fm[p]).replace(/<\/style/gi,'<\\/style')}</style>`:m);
@@ -227,3 +227,13 @@ if('serviceWorker' in navigator){/* no SW: plain static page, nothing to idle */
 Forge.ai.KINDS=KINDS;Forge.ai.listModels=listModels;Forge.ai.pick=pick;Forge.ai.stream=stream;
 Forge.preview.assemble=assemble;Forge.preview.render=render;
 Forge.modules.register('app',{layer:'core-ui',responsibility:'Bootstrap, Chat/Code/Settings UI, provider transport, preview assembly',exports:['save','assemble','render','settings','add','fill','parseFiles']});
+
+// ---- the shell's words, read from packages/tool-runtime/shell.js through Forge.shellStr --------------------------------
+// Declared here and appended at the end of the file on purpose: a line added above would move every line number below it and
+// every baselined lint finding with it. `sh` is a hoisted declaration, so statusLine() and redraw() above already see it.
+// The English passed at each call site is the sentence this file printed before the table existed: a page without the table,
+// or a key that somehow is not there, still reads.
+function sh(k,v,f){try{return(window.Forge&&typeof Forge.shellStr==='function')?Forge.shellStr(k,v,f):f}catch(e){return f}}
+// Redrawn when the shell is painted in the page's language: the status line, and the welcome line in an empty chat, which are
+// the two strings this file writes into the page itself.
+Forge.shellPainted=function(){try{const el=$('#stat');if(el)el.textContent=statusLine()}catch(e){}try{if(!hist.length)redraw()}catch(e){}};

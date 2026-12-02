@@ -438,10 +438,26 @@
     });
     ensureSnapshots();
     labelTab();
+    // The shell's own words are drawn from their table here, on every mount: the same place the panel is drawn, so a language
+    // change redraws both and the two can never be in different languages.
+    try { var R = root.ForgeToolRuntime; if (R && typeof R.applyShell === 'function') R.applyShell(root.document, lang()); } catch (e) { /* the page keeps its own text */ }
+    // The app's own scripts (the status line, the run light, the header toggle) redraw through this one hook, in the same
+    // language, at the same moment. Nothing else in the page writes those strings.
+    try { if (typeof Forge.shellPainted === 'function') Forge.shellPainted(lang()); } catch (e) { /* the page keeps its old words */ }
     return { mounted: true, installed: installed, panel: el, fixLoop: missing.length === 0, missing: missing };
   }
 
   Forge.toolPanel = Object.freeze({ mount: mount });
+  /**
+   * One shell string for the app's own scripts (app.js, app5.js, app14.js), which are plain scripts and cannot import. The
+   * caller always passes the English it used to print, so a page without the table - or a key that somehow is not there - still
+   * reads, and the fallback is the sentence that was in the file before this table existed.
+   */
+  Forge.shellStr = function (key, vars, fallback) {
+    var R = root.ForgeToolRuntime;
+    if (!R || typeof R.shellT !== 'function') return fallback;
+    try { return R.shellT(lang(), key, vars); } catch (e) { return fallback; }
+  };
   // Drawing is the last thing this script may do: a page that cannot be drawn into must still run, so the automatic mount
   // never throws into the app's startup. A broken draw is still visible - the panel is simply not there.
   function autoMount() {

@@ -1,0 +1,137 @@
+// The shell's own words: the header, the status line, the tab names, the chat box, the run light and the auto toggle.
+//
+// The table is only worth having if the page cannot drift from it, so this file checks both directions: every key the page
+// names exists in both languages, and every key in the table is used somewhere. A translation is then one table entry, and a
+// key nobody draws is dead weight the next person would translate for nothing.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { SHELL_STRINGS, shellT, shellKeys, applyShell } from '../../packages/tool-runtime/shell.js';
+import { COLLOQUIAL, hasWord } from '../helpers/colloquial.js';
+
+const FILES = ['index.html', 'app.js', 'app2.js', 'app3.js', 'app5.js', 'app14.js'];
+
+/** Every `data-i18n*` key the page names, in the order it appears. */
+function keysInPage() {
+  const html = readFileSync('index.html', 'utf8');
+  const out = [];
+  for (const m of html.matchAll(/data-i18n(?:-placeholder|-title)?="([^"]+)"/g)) out.push(m[1]);
+  return out;
+}
+
+/** The sources the shell's strings are drawn from: the page and the scripts that write into it. */
+function sources() {
+  return FILES.map((f) => ({ file: f, text: readFileSync(f, 'utf8') }));
+}
+
+test('shell: both languages hold exactly the same keys, and none is empty', () => {
+  const ar = Object.keys(SHELL_STRINGS.ar).sort();
+  const en = Object.keys(SHELL_STRINGS.en).sort();
+  assert.deepEqual(ar, en, 'a key in one language only is the bug this test exists for');
+  for (const lang of ['ar', 'en']) {
+    for (const [key, value] of Object.entries(SHELL_STRINGS[lang])) {
+      assert.equal(typeof value, 'string', `${lang} ${key}`);
+      assert.ok(value.trim().length > 0, `${lang} ${key} is empty`);
+    }
+  }
+  assert.deepEqual(shellKeys(), ar);
+});
+
+test('shell: the Arabic is Arabic, the English is English, and the Latin exceptions are named', () => {
+  // Kept in Latin on purpose: the product name, the two concept tabs, and the technical tokens a person reads as tokens.
+  const LATIN = ['shell.nav.brains', 'shell.nav.factory'];
+  for (const key of shellKeys()) {
+    const ar = SHELL_STRINGS.ar[key];
+    if (LATIN.includes(key)) assert.equal(/[\u0600-\u06FF]/.test(ar), false, `${key} is deliberately Latin`);
+    else assert.match(ar, /[\u0600-\u06FF]/, `ar ${key} has no Arabic letter`);
+    assert.equal(/[\u0600-\u06FF]/.test(SHELL_STRINGS.en[key]), false, `en ${key} carries Arabic`);
+  }
+  for (const key of LATIN) assert.equal(SHELL_STRINGS.ar[key], SHELL_STRINGS.en[key], `${key} is the same word in both`);
+});
+
+test('shell: Fusha, not the colloquial register the chat uses', () => {
+  for (const key of shellKeys()) {
+    for (const word of COLLOQUIAL) {
+      assert.equal(hasWord(SHELL_STRINGS.ar[key], word), false, `${key}: "${SHELL_STRINGS.ar[key]}" carries "${word}"`);
+    }
+  }
+});
+
+test('shell: no internal code or file name reaches a person', () => {
+  for (const lang of ['ar', 'en']) {
+    for (const [key, value] of Object.entries(SHELL_STRINGS[lang])) {
+      assert.equal(/E_TOOL|E_MODEL|forge\.|\.js\b|undefined|null/.test(value), false, `${lang} ${key}: ${value}`);
+    }
+  }
+});
+
+test('shell: every key the page names is in the table, and every key in the table is used', () => {
+  const named = keysInPage();
+  assert.ok(named.length >= 13, `the page names its shell strings (${named.length})`);
+  for (const key of named) {
+    assert.equal(typeof SHELL_STRINGS.ar[key], 'string', `index.html names ${key}, which the table does not have`);
+    assert.equal(typeof SHELL_STRINGS.en[key], 'string', `index.html names ${key}, which English does not have`);
+  }
+  const src = sources();
+  // `shell.title` is drawn by applyShell itself (the document's own title), so it appears in no page file.
+  const DRAWN_BY_MODULE = ['shell.title'];
+  const unused = shellKeys().filter((key) => !DRAWN_BY_MODULE.includes(key) && !named.includes(key) && !src.some((f) => f.text.includes(`'${key}'`)));
+  assert.deepEqual(unused, [], 'a key nobody draws is a translation nobody sees');
+});
+
+test('shell: the page keeps the English sentence as its no-script fallback', () => {
+  const html = readFileSync('index.html', 'utf8');
+  // A page with no JavaScript still reads English: the element carries the table's English sentence, not an empty tag.
+  for (const m of html.matchAll(/data-i18n="([^"]+)"[^>]*>([^<]*)</g)) {
+    const [, key, text] = m;
+    assert.equal(text.trim(), SHELL_STRINGS.en[key], `index.html's fallback for ${key} is the table's English`);
+  }
+});
+
+test('shell: a value is filled in, and an unknown key is an error rather than a key shown to a person', () => {
+  assert.equal(shellT('ar', 'shell.providers.available', { n: 2, m: 3 }), '2 من 3 مزوّد متاح');
+  assert.equal(shellT('en', 'shell.providers.available', { n: 2, m: 3 }), '2 of 3 providers available');
+  assert.throws(() => shellT('ar', 'shell.nope'), /not a key/);
+  assert.equal(shellT('en', 'shell.providers.until', {}), '{name} until {time}', 'a value nobody supplied stays visible');
+  assert.equal(shellT('xx', 'shell.send'), 'إرسال', 'an unrecognised language is the default, never a half-drawn page');
+});
+
+test('shell: applying it fills the page from the table, sets the language, and touches no layout direction', () => {
+  const nodes = [];
+  const mk = (tag, attrs) => {
+    const n = {
+      tagName: tag, attrs: { ...attrs }, textContent: attrs && attrs.text ? attrs.text : '',
+      getAttribute(k) { return this.attrs[k] === undefined ? null : this.attrs[k]; },
+      setAttribute(k, v) { this.attrs[k] = String(v); },
+    };
+    nodes.push(n);
+    return n;
+  };
+  const nav = mk('button', { 'data-i18n': 'shell.nav.chat', text: 'Chat' });
+  const input = mk('textarea', { 'data-i18n-placeholder': 'shell.placeholder' });
+  const newBtn = mk('button', { 'data-i18n': 'shell.new', 'data-i18n-title': 'shell.new.title', text: 'New' });
+  const html = mk('html', { lang: 'en' });
+  const doc = {
+    documentElement: html,
+    title: 'Forge - free AI engineer',
+    querySelectorAll(sel) {
+      const want = sel === '[data-i18n]' ? 'data-i18n' : sel === '[data-i18n-placeholder]' ? 'data-i18n-placeholder' : 'data-i18n-title';
+      return nodes.filter((n) => n.attrs[want] !== undefined);
+    },
+  };
+  const out = applyShell(doc, 'ar');
+  assert.equal(out.lang, 'ar');
+  assert.equal(nav.textContent, 'محادثة', 'the tab is named from the table');
+  assert.equal(input.attrs.placeholder, 'أريد موقعًا أو لعبة أو تطبيقًا...', 'the chat box is the first thing a person reads');
+  assert.equal(newBtn.textContent, 'جديد');
+  assert.equal(newBtn.attrs.title, 'مشروع جديد');
+  assert.equal(doc.title, SHELL_STRINGS.ar['shell.title']);
+  assert.equal(html.attrs.lang, 'ar', 'the document says which language it is in');
+  assert.equal(html.attrs.dir, undefined, 'the layout direction is a layout decision, not a strings one');
+  // English is the same call with the other language: no separate path, so the two cannot drift.
+  applyShell(doc, 'en');
+  assert.equal(nav.textContent, 'Chat');
+  assert.equal(input.attrs.placeholder, 'I want a website / game / app...');
+  assert.equal(doc.title, SHELL_STRINGS.en['shell.title']);
+  assert.throws(() => applyShell(null, 'ar'), /document/);
+});

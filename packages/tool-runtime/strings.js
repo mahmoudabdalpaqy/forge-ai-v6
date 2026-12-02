@@ -284,14 +284,18 @@ export function readLang(store) {
 }
 
 /**
- * One string, formatted. An unknown key is an ERROR rather than the key echoed to a person: a missing string is a bug, and a
- * page that shows "panel.enabled" to the user hides it.
- * @param {string} lang @param {string} key @param {Record<string, unknown>} [params] @returns {string}
+ * One string from a table shaped like MESSAGES, formatted. An unknown key is an ERROR rather than the key echoed to a person: a
+ * missing string is a bug, and a page that shows "panel.enabled" to the user hides it.
+ *
+ * Exported so the shell's own table (shell.js) is formatted by exactly this code: one formatter, one set of rules about a
+ * missing value, and no second copy of them to drift.
+ * @param {{ar: Record<string,string>, en: Record<string,string>}} table @param {string} lang @param {string} key
+ * @param {Record<string, unknown>} [params] @returns {string}
  */
-export function t(lang, key, params) {
-  const table = MESSAGES[LANGS.includes(lang) ? lang : DEFAULT_LANG];
-  const text = table[key];
-  if (typeof text !== 'string') throw new Error(`strings: ${JSON.stringify(key)} is not a key in ${LANGS.includes(lang) ? lang : DEFAULT_LANG}`);
+export function fromTable(table, lang, key, params) {
+  const lang2 = LANGS.includes(lang) ? lang : DEFAULT_LANG;
+  const text = table[lang2][key];
+  if (typeof text !== 'string') throw new Error(`strings: ${JSON.stringify(key)} is not a key in ${lang2}`);
   if (!params) return text;
   return text.replace(/\{(\w+)\}/g, (whole, name) => {
     if (!Object.prototype.hasOwnProperty.call(params, name)) return whole;
@@ -302,6 +306,14 @@ export function t(lang, key, params) {
     if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return String(value);
     throw new Error(`strings: ${JSON.stringify(name)} for ${JSON.stringify(key)} is ${typeof value}, which is not text`);
   });
+}
+
+/**
+ * One string from the panel's table.
+ * @param {string} lang @param {string} key @param {Record<string, unknown>} [params] @returns {string}
+ */
+export function t(lang, key, params) {
+  return fromTable(MESSAGES, lang, key, params);
 }
 
 /** Every key in both languages, sorted: what a panel builds its labels from. */

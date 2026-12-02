@@ -5,19 +5,12 @@
 // that no longer exists fails.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { COLLOQUIAL, hasWord } from '../helpers/colloquial.js';
 import { TOOL_RECORDS } from '../../packages/tool-runtime/records.generated.js';
 import { TOOL_LABELS, LATIN_LABEL_IDS, toolLabel, labelIds } from '../../packages/tool-runtime/labels.js';
 
 const IDS = TOOL_RECORDS.map((r) => r.id).sort();
 
-/** The same colloquial markers the string table is checked for: the interface is Fusha, the chat with the user is not. */
-const COLLOQUIAL = Object.freeze(['مش', 'لسه', 'ده', 'اللي', 'مفيش', 'جاي', 'عشان', 'دلوقتي', 'كده', 'بقى', 'حاجة', 'بتاع', 'زي', 'خلاص', 'برضه', 'يعني', 'فوقفنا', 'اتعملت', 'هيشغّل', 'أونلاين']);
-
-/** True when `text` contains `word` as a whole word, so "زيادة" does not read as "زي". */
-function hasWord(text, word) {
-  const edge = '[\\s،؛:.!؟«»()\\[\\]"\\\'-]';
-  return new RegExp(`(^|${edge})${word}($|${edge})`).test(String(text));
-}
 
 test('labels: exactly one label per registry id, and no label without a tool', () => {
   assert.deepEqual(labelIds(), IDS, 'a tool without a label, or a label without a tool, is the drift this test exists for');

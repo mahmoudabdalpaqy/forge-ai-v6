@@ -934,10 +934,10 @@ var ForgeV6Tools = (() => {
       return DEFAULT_LANG;
     }
   }
-  function t(lang, key, params) {
-    const table = MESSAGES[LANGS.includes(lang) ? lang : DEFAULT_LANG];
-    const text = table[key];
-    if (typeof text !== "string") throw new Error(`strings: ${JSON.stringify(key)} is not a key in ${LANGS.includes(lang) ? lang : DEFAULT_LANG}`);
+  function fromTable(table, lang, key, params) {
+    const lang2 = LANGS.includes(lang) ? lang : DEFAULT_LANG;
+    const text = table[lang2][key];
+    if (typeof text !== "string") throw new Error(`strings: ${JSON.stringify(key)} is not a key in ${lang2}`);
     if (!params) return text;
     return text.replace(/\{(\w+)\}/g, (whole, name) => {
       if (!Object.prototype.hasOwnProperty.call(params, name)) return whole;
@@ -949,6 +949,9 @@ var ForgeV6Tools = (() => {
       if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") return String(value);
       throw new Error(`strings: ${JSON.stringify(name)} for ${JSON.stringify(key)} is ${typeof value}, which is not text`);
     });
+  }
+  function t(lang, key, params) {
+    return fromTable(MESSAGES, lang, key, params);
   }
   function keys() {
     return Object.freeze(Object.keys(MESSAGES[DEFAULT_LANG]).sort());
@@ -3165,6 +3168,136 @@ var ForgeV6Tools = (() => {
     }
   ]);
 
+  // packages/tool-runtime/shell.js
+  var SHELL_STRINGS = Object.freeze({
+    ar: Object.freeze({
+      "shell.title": "Forge - \u0645\u0647\u0646\u062F\u0633 \u0628\u0631\u0645\u062C\u064A\u0627\u062A \u0645\u062C\u0627\u0646\u064A",
+      "shell.mode.discuss": "\u0645\u0646\u0627\u0642\u0634\u0629 \u0648\u062A\u062E\u0637\u064A\u0637",
+      "shell.mode.architect": "\u062A\u0635\u0645\u064A\u0645 \u062E\u0637\u0648\u0629 \u0628\u062E\u0637\u0648\u0629",
+      "shell.mode.build": "\u0628\u0646\u0627\u0621",
+      "shell.new": "\u062C\u062F\u064A\u062F",
+      "shell.new.title": "\u0645\u0634\u0631\u0648\u0639 \u062C\u062F\u064A\u062F",
+      "shell.nav.chat": "\u0645\u062D\u0627\u062F\u062B\u0629",
+      "shell.nav.prev": "\u0645\u0639\u0627\u064A\u0646\u0629",
+      "shell.nav.code": "\u0645\u0644\u0641\u0627\u062A",
+      "shell.nav.brains": "Brains",
+      "shell.nav.factory": "Factory",
+      "shell.nav.skills": "\u0645\u0647\u0627\u0631\u0627\u062A",
+      "shell.nav.plan": "\u062E\u0637\u0629",
+      "shell.nav.set": "\u0625\u0639\u062F\u0627\u062F\u0627\u062A",
+      "shell.placeholder": "\u0623\u0631\u064A\u062F \u0645\u0648\u0642\u0639\u064B\u0627 \u0623\u0648 \u0644\u0639\u0628\u0629 \u0623\u0648 \u062A\u0637\u0628\u064A\u0642\u064B\u0627...",
+      "shell.send": "\u0625\u0631\u0633\u0627\u0644",
+      "shell.stop": "\u0625\u064A\u0642\u0627\u0641",
+      "shell.providers.available": "{n} \u0645\u0646 {m} \u0645\u0632\u0648\u0651\u062F \u0645\u062A\u0627\u062D",
+      "shell.providers.capped": " \xB7 \u0645\u062D\u062F\u0648\u062F: {list}",
+      "shell.providers.until": "{name} \u062D\u062A\u0649 {time}",
+      "shell.providers.none": "\u0644\u0627 \u064A\u0648\u062C\u062F \u0645\u0632\u0648\u0651\u062F \u0645\u064F\u0639\u062F\u0651 (\u0623\u062F\u062E\u0644 \u0627\u0644\u0645\u0641\u062A\u0627\u062D \u0641\u064A \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A)",
+      "shell.run": "\u0627\u0644\u062A\u0634\u063A\u064A\u0644: {state}",
+      "shell.run.working": "\u{1F7E1} \u064A\u0639\u0645\u0644",
+      "shell.run.blocked": "\u{1F7E0} \u0645\u062A\u0648\u0642\u0641 \u0628\u0627\u0646\u062A\u0638\u0627\u0631 \u0645\u0632\u0648\u0651\u062F",
+      "shell.run.idle": "\u{1F7E2} \u062E\u0627\u0645\u0644",
+      "shell.run.interrupted": "\u{1F534} \u0645\u062A\u0648\u0642\u0641",
+      "shell.auto.on": "\u062A\u0644\u0642\u0627\u0626\u064A: \u0645\u0641\u0639\u0651\u0644",
+      "shell.auto.off": "\u062A\u0644\u0642\u0627\u0626\u064A: \u0645\u062A\u0648\u0642\u0641",
+      "shell.auto.title.on": "Forge \u064A\u062E\u062A\u0627\u0631 \u0627\u0644\u0648\u0636\u0639 \u0645\u0646 \u0643\u0644\u0627\u0645\u0643. \u0627\u0636\u063A\u0637 \u0644\u0644\u062A\u062D\u0648\u064A\u0644 \u0625\u0644\u0649 \u0627\u0644\u0627\u062E\u062A\u064A\u0627\u0631 \u0627\u0644\u064A\u062F\u0648\u064A.",
+      "shell.auto.title.off": "\u0627\u0644\u0627\u062E\u062A\u064A\u0627\u0631 \u064A\u062F\u0648\u064A. \u0627\u0636\u063A\u0637 \u0644\u064A\u062F\u0639 Forge \u064A\u062E\u062A\u0627\u0631 \u0627\u0644\u0648\u0636\u0639.",
+      "shell.auto.prefix": "\u062A\u0644\u0642\u0627\u0626\u064A \xB7 ",
+      "shell.manual.prefix": "\u064A\u062F\u0648\u064A \xB7 ",
+      "shell.auto.why": "\u0627\u0644\u0633\u0628\u0628: {reason}",
+      "shell.auto.why.hand": "\u0627\u062E\u062A\u0631\u062A\u0647 \u0628\u0646\u0641\u0633\u0643",
+      "shell.mode.planning": "\u062A\u062E\u0637\u064A\u0637",
+      "shell.mode.stepByStep": "\u062E\u0637\u0648\u0629 \u0628\u062E\u0637\u0648\u0629",
+      "shell.mode.building": "\u0628\u0646\u0627\u0621",
+      "shell.mode.spec": "\u0645\u0648\u0627\u0635\u0641\u0629",
+      "shell.welcome": "\u0642\u0644 \u0644\u064A \u0645\u0627 \u062A\u0631\u064A\u062F \u0628\u0646\u0627\u0621\u0647. \u0641\u064A \u0648\u0636\u0639 \xAB\u0627\u0644\u0645\u0646\u0627\u0642\u0634\u0629\xBB \u0623\u062E\u0637\u0637\u0647 \u0645\u0639\u0643 \u062E\u0637\u0648\u0629 \u0628\u062E\u0637\u0648\u0629\u060C \u0648\u0641\u064A \u0648\u0636\u0639 \xAB\u0627\u0644\u0628\u0646\u0627\u0621\xBB \u0623\u0643\u062A\u0628 \u0627\u0644\u0645\u0644\u0641\u0627\u062A. \u0648\u0648\u0636\u0639 \xAB\u0627\u0644\u062A\u0635\u0645\u064A\u0645\xBB \u064A\u0631\u0633\u0645 \u0645\u0639\u0643 \u0646\u0638\u0627\u0645\u064B\u0627 \u0623\u0643\u0628\u0631 \u0648\u064A\u0639\u0637\u064A\u0643 \u0642\u0637\u0639\u0629 \u0643\u0648\u062F \u0648\u0627\u062D\u062F\u0629 \u0641\u064A \u0643\u0644 \u0645\u0631\u0629 \u0644\u062A\u062C\u0631\u0628\u062A\u0647\u0627 \u0641\u064A \u0645\u062D\u0631\u0631\u0643. \u0623\u0636\u0641 \u0645\u0632\u0648\u0651\u062F\u064B\u0627 \u0645\u062C\u0627\u0646\u064A\u064B\u0627 \u0641\u064A \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A \u0623\u0648\u0644\u064B\u0627.",
+      "shell.chip.works": "\u0646\u062C\u062D \u2713\u060C \u0627\u0644\u0642\u0637\u0639\u0629 \u0627\u0644\u062A\u0627\u0644\u064A\u0629",
+      "shell.chip.error": "\u0638\u0647\u0631 \u062E\u0637\u0623",
+      "shell.chip.setup": "\u0633\u0643\u0631\u0628\u062A \u0627\u0644\u062A\u062B\u0628\u064A\u062A",
+      "shell.chip.explain": "\u0627\u0634\u0631\u062D \u0628\u0628\u0633\u0627\u0637\u0629",
+      "shell.chip.second": "\u{1F91D} \u0631\u0623\u064A \u062B\u0627\u0646\u064D"
+    }),
+    en: Object.freeze({
+      "shell.title": "Forge - free AI engineer",
+      "shell.mode.discuss": "Discuss / plan",
+      "shell.mode.architect": "Architect / step-by-step",
+      "shell.mode.build": "Build",
+      "shell.new": "New",
+      "shell.new.title": "New project",
+      "shell.nav.chat": "Chat",
+      "shell.nav.prev": "Preview",
+      "shell.nav.code": "Files",
+      "shell.nav.brains": "Brains",
+      "shell.nav.factory": "Factory",
+      "shell.nav.skills": "Skills",
+      "shell.nav.plan": "Plan",
+      "shell.nav.set": "Settings",
+      "shell.placeholder": "I want a website / game / app...",
+      "shell.send": "Send",
+      "shell.stop": "Stop",
+      "shell.providers.available": "{n} of {m} providers available",
+      "shell.providers.capped": " \xB7 capped: {list}",
+      "shell.providers.until": "{name} until {time}",
+      "shell.providers.none": "no provider set up (enter keys in Settings)",
+      "shell.run": "Run: {state}",
+      "shell.run.working": "\u{1F7E1} working",
+      "shell.run.blocked": "\u{1F7E0} blocked (waiting for a provider)",
+      "shell.run.idle": "\u{1F7E2} idle",
+      "shell.run.interrupted": "\u{1F534} interrupted",
+      "shell.auto.on": "Auto: ON",
+      "shell.auto.off": "Auto: OFF",
+      "shell.auto.title.on": "Forge picks the mode from what you write. Tap to switch to manual.",
+      "shell.auto.title.off": "Manual mode. Tap to let Forge pick the mode.",
+      "shell.auto.prefix": "Auto \xB7 ",
+      "shell.manual.prefix": "Manual \xB7 ",
+      "shell.auto.why": "Why: {reason}",
+      "shell.auto.why.hand": "you chose it by hand",
+      "shell.mode.planning": "Planning",
+      "shell.mode.stepByStep": "Step by step",
+      "shell.mode.building": "Building",
+      "shell.mode.spec": "Spec",
+      "shell.welcome": 'Tell me what you want to make. In "Discuss" mode I plan it with you step by step. Switch to "Build" and I write the files. "Architect" mode designs a bigger system with you and gives you one piece of code at a time to test in your own editor. Add a free provider in Settings first.',
+      "shell.chip.works": "It works \u2713, next piece",
+      "shell.chip.error": "I got an error",
+      "shell.chip.setup": "Setup script",
+      "shell.chip.explain": "Explain simply",
+      "shell.chip.second": "\u{1F91D} Second opinion"
+    })
+  });
+  function shellKeys() {
+    return Object.freeze(Object.keys(SHELL_STRINGS[DEFAULT_LANG]).sort());
+  }
+  function shellT(lang, key, params) {
+    return fromTable(SHELL_STRINGS, lang, key, params);
+  }
+  function applyShell(doc, lang) {
+    const d = doc || (typeof globalThis.document !== "undefined" ? globalThis.document : null);
+    if (!d || typeof d.querySelectorAll !== "function") throw new Error("shell: a document is required");
+    const lg = LANGS.includes(String(lang)) ? String(lang) : DEFAULT_LANG;
+    let filled = 0;
+    const setText = (node, key) => {
+      if (!node) return;
+      const text = shellT(lg, key);
+      if (node.textContent !== text) node.textContent = text;
+      filled += 1;
+    };
+    for (const node of d.querySelectorAll("[data-i18n]")) setText(node, node.getAttribute("data-i18n"));
+    for (const node of d.querySelectorAll("[data-i18n-placeholder]")) {
+      if (typeof node.setAttribute === "function") node.setAttribute("placeholder", shellT(lg, node.getAttribute("data-i18n-placeholder")));
+      filled += 1;
+    }
+    for (const node of d.querySelectorAll("[data-i18n-title]")) {
+      if (typeof node.setAttribute === "function") node.setAttribute("title", shellT(lg, node.getAttribute("data-i18n-title")));
+      filled += 1;
+    }
+    const root2 = d.documentElement;
+    if (root2 && typeof root2.setAttribute === "function" && root2.getAttribute("lang") !== lg) root2.setAttribute("lang", lg);
+    try {
+      d.title = shellT(lg, "shell.title");
+    } catch {
+    }
+    return Object.freeze({ lang: lg, filled });
+  }
+
   // packages/quality/index.js
   var STATES2 = Object.freeze(["pass", "fail", "error", "not-run", "inconclusive"]);
   var KINDS = Object.freeze(["test", "typecheck", "lint", "build", "e2e", "click-test", "secret-scan", "dependency", "static-gate"]);
@@ -4591,7 +4724,7 @@ ${body}
     typeof globalThis !== "undefined" ? globalThis : {}
   );
   root.ForgeToolStrings = Object.freeze({ t, readLang, keys, direction, MESSAGES, LANGS, DEFAULT_LANG, LANG_KEY });
-  root.ForgeToolRuntime = Object.freeze({ installToolRuntime, renderPanel, panelText, FLAG, LANG_KEY, TOOL_RECORDS, TOOL_LABELS, LATIN_LABEL_IDS, toolLabel, labelIds });
+  root.ForgeToolRuntime = Object.freeze({ installToolRuntime, renderPanel, panelText, FLAG, LANG_KEY, TOOL_RECORDS, TOOL_LABELS, LATIN_LABEL_IDS, toolLabel, labelIds, SHELL_STRINGS, shellT, shellKeys, applyShell });
   root.ForgeSnapshots = Object.freeze({
     openSnapshotDb,
     createSnapshotStore,
