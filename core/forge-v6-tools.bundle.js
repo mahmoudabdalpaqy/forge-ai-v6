@@ -3584,6 +3584,20 @@ var ForgeV6Tools = (() => {
     node.setAttribute("data-state", visible ? "read-only" : "clear");
     return Object.freeze({ visible });
   }
+  function showStorageTooSmall(doc, on) {
+    const d = doc || (typeof globalThis.document !== "undefined" ? globalThis.document : null);
+    if (!d || typeof d.getElementById !== "function") throw new Error("shell: a document is required");
+    const node = d.getElementById("storage-too-small");
+    if (!node) throw new Error("shell: the storage-too-small node is not in the page");
+    const visible = !!on;
+    if (visible) node.removeAttribute("hidden");
+    else node.setAttribute("hidden", "");
+    node.setAttribute("data-state", visible ? "too-small" : "clear");
+    return Object.freeze({ visible });
+  }
+  function shellLang(store) {
+    return readLang(store);
+  }
 
   // packages/quality/index.js
   var STATES2 = Object.freeze(["pass", "fail", "error", "not-run", "inconclusive"]);
@@ -5011,7 +5025,7 @@ ${body}
     typeof globalThis !== "undefined" ? globalThis : {}
   );
   root.ForgeToolStrings = Object.freeze({ t, readLang, keys, direction, MESSAGES, LANGS, DEFAULT_LANG, LANG_KEY });
-  root.ForgeToolRuntime = Object.freeze({ installToolRuntime, renderPanel, panelText, FLAG, LANG_KEY, TOOL_RECORDS, TOOL_LABELS, LATIN_LABEL_IDS, toolLabel, labelIds, SHELL_STRINGS, shellT, shellKeys, applyShell, showSecondInstance });
+  root.ForgeToolRuntime = Object.freeze({ installToolRuntime, renderPanel, panelText, FLAG, LANG_KEY, TOOL_RECORDS, TOOL_LABELS, LATIN_LABEL_IDS, toolLabel, labelIds, SHELL_STRINGS, shellT, shellKeys, applyShell, showSecondInstance, showStorageTooSmall, shellLang });
   root.ForgeSnapshots = Object.freeze({
     openSnapshotDb,
     createSnapshotStore,

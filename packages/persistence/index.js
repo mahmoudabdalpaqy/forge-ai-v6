@@ -54,7 +54,7 @@ function openIdb() {
  * Ask storage whether it can take a write at all (ADR-P8-08 §4: `storage-too-small` is decided at open, not at the first
  * flush). A tiny put is the only question the browser answers honestly, and the answer is on the handle before the user types.
  */
-async function probeStorage() {
+export async function probeStorage() {
   const db = await openIdb();
   try {
     await new Promise((resolve, reject) => {
@@ -73,7 +73,7 @@ async function probeStorage() {
 
 /** A content address for a chunk: FNV-1a over the bytes, twice with different offsets, as a 16-hex key. Fast, stable, and not a
  *  security hash - integrity is the checksum's job, this is only "have I already stored these bytes". */
-function chunkKey(bytes) {
+export function chunkKey(bytes) {
   let h1 = 0x811c9dc5;
   let h2 = 0x01000193;
   for (let i = 0; i < bytes.length; i += 1) {
@@ -86,14 +86,14 @@ function chunkKey(bytes) {
 const CHUNK_BYTES = 1024 * 1024;
 
 /** A write that failed, named. A quota refusal is its own state because the user can act on it: free space, or keep the file. */
-function writeFailure(what, tx) {
+export function writeFailure(what, tx) {
   const err = tx && tx.error;
   if (err && err.name === 'QuotaExceededError') return new PersistenceError('storage-too-small', `storage is full or too small for this image (writing ${what})`);
   return new PersistenceError('image-write-failed', `writing ${what} failed: ${err && err.message}`);
 }
 
 /** Split an image into fixed chunks. */
-function splitChunks(bytes) {
+export function splitChunks(bytes) {
   const out = [];
   for (let i = 0; i < bytes.length; i += CHUNK_BYTES) out.push(bytes.subarray(i, Math.min(i + CHUNK_BYTES, bytes.length)));
   return out;
@@ -103,7 +103,7 @@ function splitChunks(bytes) {
  * Read the image the pointer names. The manifest is one small record listing the ordered chunk keys; a chunk that is missing is
  * a torn read and refuses, because half an image is worse than none.
  */
-async function readImage(name) {
+export async function readImage(name) {
   const db = await openIdb();
   try {
     const manifest = await new Promise((resolve, reject) => {
@@ -137,7 +137,7 @@ async function readImage(name) {
  * written, so a flush costs the image plus its dirty chunks instead of twice the image - which is what makes a project at the
  * 24 MiB cap fit where a single whole-image put would not.
  */
-async function writeImage(name, bytes) {
+export async function writeImage(name, bytes) {
   const db = await openIdb();
   try {
     const keys = [];

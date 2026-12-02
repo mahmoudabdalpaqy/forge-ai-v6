@@ -22,7 +22,13 @@ var ForgeV6Persistence = (() => {
   var index_exports = {};
   __export(index_exports, {
     PersistenceError: () => PersistenceError,
-    openDatabase: () => openDatabase
+    chunkKey: () => chunkKey,
+    openDatabase: () => openDatabase,
+    probeStorage: () => probeStorage,
+    readImage: () => readImage,
+    splitChunks: () => splitChunks,
+    writeFailure: () => writeFailure,
+    writeImage: () => writeImage
   });
 
   // packages/persistence/lock.js
