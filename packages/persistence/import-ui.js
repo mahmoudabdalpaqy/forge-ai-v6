@@ -12,7 +12,7 @@ const el = (doc, tag, props = {}, kids = []) => {
   for (const [k, v] of Object.entries(props)) {
     if (k === 'text') e.textContent = String(v);
     else if (k === 'style') e.style.cssText = String(v);
-    else if (k === 'onclick') e.onclick = v;
+    else if (k.slice(0, 2) === 'on' && typeof v === 'function') e[k] = v;
     else e.setAttribute(k, String(v));
   }
   for (const c of kids) e.appendChild(c);
@@ -66,21 +66,76 @@ export function mountImportEntry(options) {
     return plan;
   }
 
+  // The backup path, and the check that runs before anything is applied. Both are here rather than behind the start control
+  // because the whole point of the staging and rollback work is that a person has a way back, and a way back they cannot find
+  // before they press the button is not one.
+  const backupTick = () => doc.getElementById('import-backup');
+  const startButton = () => doc.getElementById('import-start');
+  const statusLine = () => doc.getElementById('import-status');
+
+  function say(text, bad) {
+    const box = statusLine();
+    if (!box) return;
+    box.textContent = String(text);
+    box.className = bad ? 'import-status bad' : 'import-status';
+    box.setAttribute('role', bad ? 'alert' : 'status');
+  }
+
+  function syncStart() {
+    const ticked = !!(backupTick() && backupTick().checked);
+    const start = startButton();
+    if (start) start.disabled = !ticked;
+    say(ticked ? t('shell.import.start.ready') : t('shell.import.start.needBackup'), false);
+  }
+
+  // The run itself, minus the write. It re-reads the source and compares it with the plan the person actually saw: a source that
+  // changed between the preview and the press is refused, because applying a stale plan is exactly the case the checksums exist for.
+  function check() {
+    if (!backupTick() || !backupTick().checked) { syncStart(); return 'refused-no-backup'; }
+    const seen = plan;
+    const fresh = planImport({ storage, now: options.now });
+    const keys = Object.keys(seen.checksums);
+    const sameKeys = keys.length === Object.keys(fresh.checksums).length && keys.every((k) => Object.prototype.hasOwnProperty.call(fresh.checksums, k));
+    const sameValues = sameKeys && keys.every((k) => fresh.checksums[k] === seen.checksums[k]);
+    if (!sameValues) { say(t('shell.import.stale'), true); return 'stale'; }
+    say(t('shell.import.match'), false);
+    return 'match';
+  }
+
   function open() {
-    if (panel) { panel.style.display = 'block'; drawPreview(); return plan; }
+    if (panel) {
+      panel.style.display = 'block';
+      drawPreview();
+      // A backup is confirmed per attempt: a tick left over from last time is not a copy taken for this one.
+      if (backupTick()) backupTick().checked = false;
+      syncStart();
+      return plan;
+    }
     panel = el(doc, 'div', { id: 'import-panel', dir: lang === 'ar' ? 'rtl' : 'ltr', role: 'dialog', 'aria-label': t('shell.import.title') });
     const card = el(doc, 'div', { id: 'import-card' }, [
       el(doc, 'h3', { id: 'import-title', text: t('shell.import.title') }),
       el(doc, 'div', { id: 'import-body' }),
-      el(doc, 'button', { id: 'import-close', class: 'pri', type: 'button', text: t('shell.import.close'), onclick: () => { if (panel) panel.style.display = 'none'; } }),
+      el(doc, 'div', { class: 'import-backup' }, [
+        el(doc, 'label', { class: 'import-tick', for: 'import-backup' }, [
+          el(doc, 'input', { id: 'import-backup', type: 'checkbox', onchange: syncStart }),
+          el(doc, 'span', { text: t('shell.import.backupTick') }),
+        ]),
+        el(doc, 'button', { id: 'import-export', type: 'button', class: 'import-export', text: t('shell.import.export'), onclick: () => { const dl = doc.getElementById('dl'); if (dl) dl.click(); } }),
+      ]),
+      el(doc, 'div', { id: 'import-status', class: 'import-status', role: 'status' }),
+      el(doc, 'div', { class: 'import-actions' }, [
+        el(doc, 'button', { id: 'import-start', type: 'button', class: 'import-start', text: t('shell.import.start'), onclick: check }),
+        el(doc, 'button', { id: 'import-close', class: 'pri', type: 'button', text: t('shell.import.close'), onclick: () => { if (panel) panel.style.display = 'none'; } }),
+      ]),
     ]);
     panel.appendChild(card);
     doc.body.appendChild(panel);
     drawPreview();
+    syncStart();
     return plan;
   }
 
   const button = el(doc, 'button', { id: 'import-entry', type: 'button', class: 'import-entry', text: t('shell.import.entry'), onclick: open });
   host.insertBefore(button, host.firstChild);
-  return { button, open, close: () => { if (panel) panel.style.display = 'none'; }, currentPlan: () => plan };
+  return { button, open, check, close: () => { if (panel) panel.style.display = 'none'; }, currentPlan: () => plan };
 }

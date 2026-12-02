@@ -70,6 +70,12 @@ async function readPanel(page) {
       lines: body ? Array.from(body.children).map((c) => c.textContent.trim()) : [],
       titleText: (document.getElementById('import-title') || {}).textContent ? document.getElementById('import-title').textContent.trim() : null,
       closeText: close ? close.textContent.trim() : null,
+      tickChecked: !!(document.getElementById('import-backup') || {}).checked,
+      startDisabled: !!(document.getElementById('import-start') || {}).disabled,
+      startText: (document.getElementById('import-start') || {}).textContent ? document.getElementById('import-start').textContent.trim() : null,
+      exportText: (document.getElementById('import-export') || {}).textContent ? document.getElementById('import-export').textContent.trim() : null,
+      status: (document.getElementById('import-status') || {}).textContent ? document.getElementById('import-status').textContent.trim() : null,
+      storage: (() => { const o = {}; for (let i = 0; i < localStorage.length; i += 1) { const k = localStorage.key(i); if (k !== 'forge.files') o[k] = localStorage.getItem(k); } return JSON.stringify(o); })(),
       bodyText: panel ? panel.innerText : '',
       scrollX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
       cfg: localStorage.getItem('forge.cfg'),
@@ -85,8 +91,12 @@ try {
   // The seeded project carries 5 items and leaves 13 behind, so the counts below are the ones a person actually sees: 5 takes the
   // Arabic plural (عناصر), 13 the singular accusative (عنصرًا), and 0 takes no numeral at all.
   for (const [lang, expect] of [
-    ['ar', { entry: 'استيراد مشروع من نسخة أقدم', title: 'ما الذي سيستورده من المشروع الأقدم', only: 'معاينة فقط', counts: ['سيُستورد 5 عناصر', 'لن يبقى أي عنصر خارج الاستيراد', '13 عنصرًا غير موجود في هذا المتصفح'] }],
-    ['en', { entry: 'Preview a project from an older version', title: 'What will move from the older project', only: 'preview only', counts: ['5 items will move', 'No items will be left out', '13 items are not in this browser'] }],
+    ['ar', { entry: 'استيراد مشروع من نسخة أقدم', title: 'ما الذي سيُستورد من المشروع الأقدم', only: 'معاينة فقط',
+      needBackup: 'صدّر نسخة أولًا، ثم يمكنك التحقق من الاستيراد.', ready: 'جاهز للتحقق، ولا يتغيّر شيء في مشروعك.',
+      match: 'الخطة مطابقة لما رأيته. الاستيراد نفسه غير مُفعَّل بعد، ولم يتغيّر شيء في مشروعك.', stale: 'تغيّر المشروع منذ المعاينة. خُذ معاينة جديدة.', counts: ['سيُستورد 5 عناصر', 'لن يبقى أي عنصر خارج الاستيراد', '13 عنصرًا غير موجود في هذا المتصفح'] }],
+    ['en', { entry: 'Preview a project from an older version', title: 'What will move from the older project', only: 'preview only',
+      needBackup: 'Export a copy first, then you can check the import.', ready: 'Ready to check, and nothing in your project changes.',
+      match: 'The plan matches what you saw. The import itself is not enabled yet, and nothing in your project changed.', stale: 'The project changed since the preview. Take a new preview.', counts: ['5 items will move', 'No items will be left out', '13 items are not in this browser'] }],
   ]) {
     const context = await browser.newContext({ viewport: { width: WIDTH, height: HEIGHT }, deviceScaleFactor: 2 });
     const page = await context.newPage();
@@ -121,6 +131,28 @@ try {
       }
     }
     if (after.scrollX > 0) fail(`${lang}: the page scrolls sideways by ${after.scrollX}px`);
+    // The way back comes before the button that could need it: a tick that has to be set, and the export control beside it.
+    if (!after.exportText) fail(`${lang}: there is no export control beside the backup tick`);
+    if (!after.startText) fail(`${lang}: there is no start control in the panel`);
+    if (after.tickChecked) fail(`${lang}: the backup tick is already set before anyone set it`);
+    if (!after.startDisabled) fail(`${lang}: the start control can be pressed before a copy has been confirmed`);
+    if (after.status !== expect.needBackup) fail(`${lang}: with no backup confirmed the panel says ${JSON.stringify(after.status)}, expected ${JSON.stringify(expect.needBackup)}`);
+    await page.evaluate(() => { const b = document.getElementById('import-backup'); if (b) { b.checked = true; b.dispatchEvent(new Event('change')); } });
+    const ticked = await readPanel(page);
+    if (ticked.startDisabled) fail(`${lang}: the start control stays disabled after the copy is confirmed`);
+    if (ticked.status !== expect.ready) fail(`${lang}: after the tick the panel says ${JSON.stringify(ticked.status)}, expected ${JSON.stringify(expect.ready)}`);
+    const beforePress = ticked.storage;
+    await page.evaluate(() => { const b = document.getElementById('import-start'); if (b) b.click(); });
+    const checked = await readPanel(page);
+    if (checked.status !== expect.match) fail(`${lang}: pressing the check says ${JSON.stringify(checked.status)}, expected ${JSON.stringify(expect.match)}`);
+    if (checked.storage !== beforePress) fail(`${lang}: the check wrote to storage`);
+    // The source changes under the preview: the check must refuse rather than report a plan that is no longer true.
+    await page.evaluate(() => { localStorage.setItem('forge.files', JSON.stringify({ 'src/b.js': 'console.log(2)' })); });
+    await page.evaluate(() => { const b = document.getElementById('import-start'); if (b) b.click(); });
+    const stale = await readPanel(page);
+    if (stale.status !== expect.stale) fail(`${lang}: after the source changed the panel says ${JSON.stringify(stale.status)}, expected ${JSON.stringify(expect.stale)}`);
+    if (stale.storage !== beforePress) fail(`${lang}: refusing a stale plan still wrote to storage`);
+    if (after.cfg !== stale.cfg) fail(`${lang}: the stale check changed the project in storage`);
     if (after.cfg !== before.cfg) fail(`${lang}: opening the preview changed the project in storage`);
     for (const f of bannerFailures({ present: true, visible: after.panelOpen, text: after.lines[0] || '', hint: after.lines[after.lines.length - 1] || '', box: await page.evaluate(() => { const c = document.getElementById('import-card'); if (!c) return null; const r = c.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right }; }), children: await page.evaluate(() => Array.from(document.querySelectorAll('#import-body .import-row')).map((c) => { const r = c.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right }; })), scrollX: after.scrollX }, { id: 'import-preview', lang, width: WIDTH, expectedText: after.lines[0] || '', forbid: ['planImport', 'forge.import.commit', 'undefined'] })) fail(f);
     report.push(`${lang}: control "${after.entryText}" in the Files tab, preview opened, ${after.lines.length} lines, nothing written to storage`);

@@ -258,3 +258,12 @@ input.u,select.u,textarea.u{margin-left:0;background:var(--p2)}
 #import-body .import-row.strong { font-weight: 600; }
 #import-body .import-row { overflow-wrap: anywhere; }
 #import-close { margin-top: 12px; }
+
+.import-backup{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-top:10px;padding-top:10px;border-top:1px solid #2a3140;text-align:start}
+.import-tick{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--m)}
+.import-tick input{width:16px;height:16px;margin:0}
+.import-export{font-size:12px;padding:4px 8px}
+.import-status{margin-top:8px;font-size:12px;line-height:1.5;color:var(--m);min-height:18px;text-align:start}
+.import-status.bad{color:#ffb4a8}
+.import-actions{display:flex;gap:8px;justify-content:flex-start;margin-top:10px}
+#import-start[disabled]{opacity:.5}
