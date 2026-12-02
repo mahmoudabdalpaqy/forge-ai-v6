@@ -77,25 +77,25 @@ async function postChecks(fs,mode,auto){
  add('sys err','⚠ Runtime check found errors:\n'+errs.slice(0,4).join('\n').slice(0,500));
  await collab(errs.slice(0,4).join('\n'))}
 // status screen
-const CAT=[['gemini','Google Gemini','Free tier, no card (limits shown in AI Studio)','https://aistudio.google.com/apikey'],['groq','Groq','Free plan, no card (gpt-oss, Qwen; limits in console)','https://console.groq.com/keys'],['openrouter','OpenRouter','Free ":free" models, ~20/min and 50/day, no card','https://openrouter.ai/keys'],['ollama','Ollama (your PC)','Uncapped, free, runs on your computer','https://ollama.com'],['lmstudio','LM Studio (your PC)','Uncapped, free, runs on your computer','https://lmstudio.ai']];
-const NO=[['Cerebras','needs a payment method (trial credit only)','https://inference-docs.cerebras.ai/support/rate-limits'],['Mistral','API needs billing activation','https://docs.mistral.ai/admin/billing-usage/usage-limits/'],['GitHub Models, NVIDIA NIM, Cloudflare Workers AI, SambaNova','block calls from a web page (no CORS), so Forge cannot use them without your own proxy','https://build.nvidia.com']];
-function light(k){const r=cfg.eps.filter(e=>e.kind===k&&ready(e));if(!r.length)return['⚪','not set up'];const n=Date.now();if(r.some(e=>!(e.until>n)))return['🟢','ready'];const e=r[0];return[e.why==='bad key'?'🔴':'🟡',(e.why||'paused')+' until '+hhmm(e.until)]}
+const CAT=[['gemini','Google Gemini','Free tier, no card (limits shown in AI Studio)','https://aistudio.google.com/apikey'],['groq','Groq','Free plan, no card (gpt-oss, Qwen; limits in console)','https://console.groq.com/keys'],['openrouter','OpenRouter','Free ":free" models, ~20/min and 50/day, no card','https://openrouter.ai/keys'],['ollama','Ollama (your PC)','Uncapped, free, runs on your computer','https://ollama.com'],['lmstudio','LM Studio (your PC)','Uncapped, free, runs on your computer','https://lmstudio.ai']]; const CK={gemini:['shell.cat.gemini.n','shell.cat.gemini.t'],groq:['shell.cat.groq.n','shell.cat.groq.t'],openrouter:['shell.cat.openrouter.n','shell.cat.openrouter.t'],ollama:['shell.cat.ollama.n','shell.cat.ollama.t'],lmstudio:['shell.cat.lmstudio.n','shell.cat.lmstudio.t']};function ct(k,i,f){try{return sh(CK[k][i],null,f)}catch(e){return f}}
+const NO=[['Cerebras','needs a payment method (trial credit only)','https://inference-docs.cerebras.ai/support/rate-limits'],['Mistral','API needs billing activation','https://docs.mistral.ai/admin/billing-usage/usage-limits/'],['GitHub Models, NVIDIA NIM, Cloudflare Workers AI, SambaNova','block calls from a web page (no CORS), so Forge cannot use them without your own proxy','https://build.nvidia.com']]; function noT(n,t){try{return sh(n==='Cerebras'?'shell.no.cerebras':n==='Mistral'?'shell.no.mistral':'shell.no.cors',null,t)}catch(e){return t}}
+function light(k){const r=cfg.eps.filter(e=>e.kind===k&&ready(e));if(!r.length)return['⚪',sh('shell.set.notSetUpShort',null,'not set up')];const n=Date.now();if(r.some(e=>!(e.until>n)))return['🟢',sh('shell.set.readyShort',null,'ready')];const e=r[0];return[e.why==='bad key'?'🔴':'🟡',sh('shell.set.pausedUntilShort',{why:whyT(e.why||'paused'),time:hhmm(e.until)},(e.why||'paused')+' until '+hhmm(e.until))]}
 
 Forge.ui.registerSettingsPanel('providers-status',40,box=>{
  const d=document.createElement('div');d.className='prov';
- const hdr=document.createElement('div');const hb=document.createElement('b');hb.textContent='Providers';const hs=document.createElement('span');hs.className='small';hs.textContent=' (one key each, made by you, free only)';hdr.append(hb,hs);d.appendChild(hdr);
+ const hdr=document.createElement('div');const hb=document.createElement('b');hb.textContent=sh('shell.set.providers',null,'Providers');const hs=document.createElement('span');hs.className='small';hs.textContent=' '+sh('shell.set.providersHint',null,'(one key each, made by you, free only)');hdr.append(hb,hs);d.appendChild(hdr);
  for(const[k,n,t,l]of CAT){const[a,s]=light(k);const row=document.createElement('div');row.className='row';row.style.padding='2px 0';
   const ic=document.createElement('span');ic.textContent=a;
-  const info=document.createElement('span');info.style.flex='1';const nb=document.createElement('b');nb.textContent=n;const sm=document.createElement('span');sm.className='small';sm.textContent=' '+t+' · '+s;info.append(nb,sm);
+  const info=document.createElement('span');info.style.flex='1';const nb=document.createElement('b');nb.textContent=ct(k,0,n);const sm=document.createElement('span');sm.className='small';sm.textContent=' '+ct(k,1,t)+' · '+s;info.append(nb,sm);
   row.append(ic,info);
-  if(isSafeHttpUrl(l)){const link=document.createElement('a');link.style.color='var(--a)';link.target='_blank';link.rel='noopener noreferrer';link.href=l;link.textContent=(k==='ollama'||k==='lmstudio')?'install':'get key';row.appendChild(link)}
+  if(isSafeHttpUrl(l)){const link=document.createElement('a');link.style.color='var(--a)';link.target='_blank';link.rel='noopener noreferrer';link.href=l;link.textContent=(k==='ollama'||k==='lmstudio')?sh('shell.set.install',null,'install'):sh('shell.set.getKey',null,'get key');row.appendChild(link)}
   d.appendChild(row)}
  const foot=document.createElement('div');foot.className='small';foot.style.marginTop='6px';
- const nb2=document.createElement('b');nb2.textContent='Not supported as free:';foot.appendChild(nb2);
- for(const[n,t,l]of NO){foot.appendChild(document.createElement('br'));foot.append('• '+n+': '+t+' ');
-  if(isSafeHttpUrl(l)){const link=document.createElement('a');link.style.color='var(--a)';link.target='_blank';link.rel='noopener noreferrer';link.href=l;link.textContent='source';foot.appendChild(link)}}
+ const nb2=document.createElement('b');nb2.textContent=sh('shell.set.notFree',null,'Not supported as free:');foot.appendChild(nb2);
+ for(const[n,t,l]of NO){foot.appendChild(document.createElement('br'));foot.append('• '+n+': '+noT(n,t)+' ');
+  if(isSafeHttpUrl(l)){const link=document.createElement('a');link.style.color='var(--a)';link.target='_blank';link.rel='noopener noreferrer';link.href=l;link.textContent=sh('shell.set.source',null,'source');foot.appendChild(link)}}
  foot.appendChild(document.createElement('br'));
- foot.append('Order = chain order. If a model stops mid-build, the next one continues from the work so far. Add the provider below, paste its key, tap "Load models / test".');
+ foot.append(sh('shell.set.order',{btn:sh('shell.set.loadModels',null,'Load models / test')},'Order = chain order. If a model stops mid-build, the next one continues from the work so far. Add the provider below, paste its key, tap "Load models / test".'));
  d.appendChild(foot);
  box.appendChild(d);
 });
@@ -109,4 +109,4 @@ Forge.ai.chainList=chainList;Forge.ai.ask=ask;Forge.ai.collab=collab;Forge.previ
 Forge.modules.register('app3',{layer:'ai-orchestration',responsibility:'Multi-provider chain, mid-build handoff, second-opinion debugger, provider status panel',exports:['chainList','ask','runCheck','collab']});
 // sh() is declared in app.js (the shell's string reader). The directive sits here, at the end, so no legacy line moves and the
 // lint baseline's file:line entries stay where they were.
-/* global sh */
+/* global sh, whyT */

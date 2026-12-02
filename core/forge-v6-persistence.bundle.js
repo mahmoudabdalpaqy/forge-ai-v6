@@ -1157,6 +1157,7 @@ var ForgeV6Persistence = (() => {
       return d.toISOString().slice(0, 16).replace("T", " ");
     }
   }
+  var BEHIND = ["marker-stale", "raw-has-new-key", "raw-has-family-key"];
   function renderCopyStatus(options) {
     const { doc, box, t, lang, status, restore } = options;
     if (!doc || !box || !status && !restore) return null;
@@ -1171,7 +1172,7 @@ var ForgeV6Persistence = (() => {
     line.className = "copy-status-line";
     if (status) {
       if (status.verified) line.textContent = t("shell.copy.ok", { time: copyTime(status.at, lang) });
-      else line.textContent = status.reason === "raw-partial" ? t("shell.copy.partial") : status.reason === "marker-stale" ? t("shell.copy.behind") : t("shell.copy.bad");
+      else line.textContent = status.reason === "raw-partial" ? t("shell.copy.partial") : BEHIND.includes(status.reason) ? t("shell.copy.behind") : t("shell.copy.bad");
     }
     node.appendChild(title);
     if (status) node.appendChild(line);

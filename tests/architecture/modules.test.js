@@ -198,7 +198,7 @@ test('Forge.ui settings panels render in deterministic order without duplication
       const qImps = box.querySelectorAll('#qimp').length;
       const mems = box.querySelectorAll('#memt').length;
       const orderIds = box.children
-        .map(c => c.id || (c.querySelector('#memt') ? 'memory' : (c.textContent && c.textContent.includes('Providers') ? 'providers' : '')))
+        .map(c => c.id || (c.querySelector('#memt') ? 'memory' : (c.textContent && (c.textContent.includes('Providers') || c.textContent.includes('المزوّدون')) ? 'providers' : '')))
         .filter(Boolean);
       return { panels, cpBoxes, qBoxes, qImps, mems, orderIds };
     })()`);

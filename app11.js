@@ -25,10 +25,12 @@ const _pc11=postChecks;postChecks=async function(fs,mode,auto){if($('#mode').val
 // tasks.md -> step queue
 Forge.ui.registerSettingsPanel('spec-queue-import',25,()=>{
  const q=$('#qbox');if(!q||!$('#qrun')||$('#qimp'))return;
- const b=document.createElement('button');b.id='qimp';b.textContent='Import tasks.md';
- b.onclick=()=>{const t=parseTasks(files['tasks.md']);if(!t.length){alert('No open tasks found in tasks.md. Use Spec mode to create it.');return}const n=qadd(t);alert(n+' task(s) added to the queue.')};
+ const b=document.createElement('button');b.id='qimp';b.textContent=sh('shell.set.tasks.import',null,'Import tasks.md');
+ b.onclick=()=>{const t=parseTasks(files['tasks.md']);if(!t.length){alert(sh('shell.set.tasks.none',null,'No open tasks found in tasks.md. Use Spec mode to create it.'));return}const n=qadd(t);alert(sh('shell.set.tasks.added',{n:n},n+' task(s) added to the queue.'))};
  $('#qrun').parentNode.appendChild(b);
 });
 
 Forge.workflow.specStage=specStage;Forge.workflow.parseTasks=parseTasks;
 Forge.modules.register('app11',{layer:'workflow',responsibility:'Spec-driven development stages (RULES/spec/plan/tasks/CONVERGE) and task import',exports:['specStage','parseTasks','SPEC_STAGES']});
+
+/* global sh */

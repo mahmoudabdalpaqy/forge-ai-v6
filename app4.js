@@ -5,8 +5,8 @@ const _ctx=ctx;ctx=function(){return(mem.trim()?`\n\nProject memory (the user's 
 async function testProv(e,out){const t0=Date.now();const ac=new AbortController();const to=setTimeout(()=>ac.abort(),20000);let got='';
  try{let m=e.model;if(e.kind==='openrouter'||e.kind==='gemini'||e.kind==='groq'){const ms=await models(e);m=ms[0]}
   await stream(Object.assign({},e,{model:m}),[{role:'system',content:'Reply with the single word OK.'},{role:'user',content:'ping'}],t=>{got+=t},ac.signal);
-  out.textContent=`✓ ${epName(e)} · ${m}: works (${((Date.now()-t0)/1000).toFixed(1)}s)`}
- catch(x){out.textContent=`✗ ${epName(e)}: ${x.name==='AbortError'?'timed out after 20s':redactSecrets(String(x.message)).slice(0,160)}`}finally{clearTimeout(to)}}
+  out.textContent=sh('shell.set.testOk',{name:epName(e),model:m,secs:((Date.now()-t0)/1000).toFixed(1)},`✓ ${epName(e)} · ${m}: works (${((Date.now()-t0)/1000).toFixed(1)}s)`)}
+ catch(x){out.textContent=`✗ ${epName(e)}: ${x.name==='AbortError'?sh('shell.set.timedOut',null,'timed out after 20s'):redactSecrets(String(x.message)).slice(0,160)}`}finally{clearTimeout(to)}}
 // The how-it-works panel, drawn from the shell's table (shell.how.*) like every other word on the screen: the Arabic and the
 // English are two columns of one table, so a language change redraws the panel instead of leaving it half in each. The Latin
 // names inside the sentences (Forge, Gemini, Groq, OpenRouter, Architect, Build, Ollama, LM Studio) stay Latin on purpose.
@@ -57,13 +57,15 @@ function buildProjectExport(){
 
 Forge.ui.registerSettingsPanel('project-memory',30,box=>{
  const d=document.createElement('div');d.className='prov';
- d.innerHTML='<b>Project memory</b> <span class="small">(rules/decisions Forge must always follow; saved in this browser)</span><textarea id="memt" dir="auto" rows="4" style="width:100%" placeholder="مثال: استخدم Python فقط. لا تستخدم مكتبات مدفوعة. الواجهة بالعربية."></textarea>'+
- '<div class="row" style="padding:4px 0"><button id="tall">Test my providers</button><button id="expp">Export project</button><button id="impp">Import project</button></div><div id="tres" class="small" style="white-space:pre-wrap"></div>';
+ d.innerHTML='<b>'+sh('shell.set.mem.title',null,'Project memory')+'</b> <span class="small">'+sh('shell.set.mem.hint',null,'(rules/decisions Forge must always follow; saved in this browser)')+'</span><textarea id="memt" dir="auto" rows="4" style="width:100%" placeholder="مثال: استخدم Python فقط. لا تستخدم مكتبات مدفوعة. الواجهة بالعربية."></textarea>'+
+ '<div class="row" style="padding:4px 0"><button id="tall">'+sh('shell.set.mem.test',null,'Test my providers')+'</button><button id="expp">'+sh('shell.set.mem.export',null,'Export project')+'</button><button id="impp">'+sh('shell.set.mem.import',null,'Import project')+'</button></div><div id="tres" class="small" style="white-space:pre-wrap"></div>';
  box.appendChild(d);
  $('#memt').value=mem;$('#memt').onchange=e=>{mem=Forge.v6write('memory','setMem',e.target.value);Forge.storage.writeText('forge.mem',mem)};
- $('#tall').onclick=async()=>{const r=$('#tres');const L=cfg.eps.filter(ready);if(!L.length){r.textContent='No provider set up yet.';return}r.textContent='';
+ $('#tall').onclick=async()=>{const r=$('#tres');const L=cfg.eps.filter(ready);if(!L.length){r.textContent=sh('shell.set.mem.none',null,'No provider set up yet.');return}r.textContent='';
   for(const e of L){const s=document.createElement('div');s.textContent='… '+epName(e);r.appendChild(s);await testProv(e,s)}};
  $('#expp').onclick=()=>downloadBlob('forge-project.json',JSON.stringify(buildProjectExport(),null,1),'application/json');
- $('#impp').onclick=()=>{const i=document.createElement('input');i.type='file';i.accept='.json';i.onchange=async()=>{try{const raw=JSON.parse(await i.files[0].text());const j=sanitizeProjectImport(raw);if(!j)throw 0;if(!confirm('Replace the current project with this file?'))return;files=j.files;hist=j.hist;mem=j.mem;Forge.v6write('memory','setMem',mem);Forge.storage.writeText('forge.mem',mem);snaps=[];save();redraw();render();settings()}catch(err){Forge.errors.record(err,'PROJECT_IMPORT_ERROR');alert('Not a valid Forge project file')}};i.click()}});
+ $('#impp').onclick=()=>{const i=document.createElement('input');i.type='file';i.accept='.json';i.onchange=async()=>{try{const raw=JSON.parse(await i.files[0].text());const j=sanitizeProjectImport(raw);if(!j)throw 0;if(!confirm(sh('shell.set.mem.replace',null,'Replace the current project with this file?')))return;files=j.files;hist=j.hist;mem=j.mem;Forge.v6write('memory','setMem',mem);Forge.storage.writeText('forge.mem',mem);snaps=[];save();redraw();render();settings()}catch(err){Forge.errors.record(err,'PROJECT_IMPORT_ERROR');alert(sh('shell.set.mem.invalid',null,'Not a valid Forge project file'))}};i.click()}});
 
 Forge.modules.register('app4',{layer:'feature',responsibility:'How-it-works panel, project memory, provider self-test, project export/import',exports:['buildProjectExport','testProv']});
+
+/* global sh */

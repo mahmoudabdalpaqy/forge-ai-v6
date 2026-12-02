@@ -108,7 +108,7 @@ const WANT = {
 const CASES = [
   { at: 'newer', files: ['src/fromapp.js'], kind: 'app' },
   { at: 'older', files: SAVED, kind: 'saved' },
-  { at: 'missing', files: ['src/fromapp.js'], kind: 'appNoTime' },
+  { at: 'missing', files: SAVED, kind: 'saved' },
 ];
 
 let browser;
@@ -133,6 +133,10 @@ try {
       if (c.kind === 'saved' && !r.shown) fail(`${tag}: the project came back and nothing said so`);
       if (c.kind === 'app' && r.shown && !/[\d٠-٩]/.test(r.hint || '')) fail(`${tag}: the restored line does not name a time: ${JSON.stringify(r.hint)}`);
       const line = await sourceLine(page);
+      if (c.kind === 'app') {
+        const st = await page.evaluate(() => { const n = document.getElementById('copy-status-line'); return n ? n.textContent.trim() : null; });
+        if (!/older than your latest work|أقدم من عملك الأخير/.test(String(st))) fail(`${tag}: the saved copy is intact and merely older, and Settings says: ${JSON.stringify(st)}`);
+      }
       const shownTime = (r.hint || '').match(/\d{1,2}[ \/٠-٩\u200f]*[A-Za-z\u0600-\u06FF\d\/‏،, :٠-٩]*[ap]m|[٠-٩\d]+\u200f?\/[٠-٩\d]+\u200f?\/[٠-٩\d]+،? [٠-٩\d]+:[٠-٩\d]+ [صم]/);
       if (c.kind !== 'appNoTime' && (!shownTime || !(line || '').includes(shownTime[0]))) fail(`${tag}: the banner time ${JSON.stringify(shownTime && shownTime[0])} is not the time in the Settings line ${JSON.stringify(line)}`);
       if (!line || !WANT[lang][c.kind].test(line)) fail(`${tag}: the Settings source line reads ${JSON.stringify(line)}`);
@@ -141,6 +145,7 @@ try {
       if (lang === 'ar' && notes.clear !== 'مسح المحادثة والمشروع') fail(`${tag}: the clear button reads ${JSON.stringify(notes.clear)}`);
       if (lang === 'en' && notes.clear !== 'Clear chat and project') fail(`${tag}: the clear button reads ${JSON.stringify(notes.clear)}`);
       if (!process.env.FORGE_NO_SHOTS && c.at === 'newer') { await page.setViewportSize({ width: WIDTH, height: 2100 }); await page.evaluate(() => window.scrollTo(0, 0)); await page.waitForTimeout(250); await page.screenshot({ path: path.join(OUT, `banner-settings-${lang}-380.png`) }); await page.setViewportSize({ width: WIDTH, height: HEIGHT }); }
+      if (!process.env.FORGE_NO_SHOTS && c.at === 'newer') { await page.evaluate(() => { const n = document.getElementById('clr'); if (n) n.scrollIntoView({ block: 'end' }); }); await page.waitForTimeout(200); await page.screenshot({ path: path.join(OUT, `notes-${lang}-380.png`) }); }
       if (!process.env.FORGE_NO_SHOTS && c.at === 'newer') { await page.evaluate(() => { const n = document.getElementById('copy-status'); if (n) n.scrollIntoView({ block: 'center' }); }); await page.waitForTimeout(150); await page.screenshot({ path: path.join(OUT, `copy-source-app-${lang}-380.png`) }); }
       report.push(`${tag}: files ${JSON.stringify(r.files)}; banner ${r.shown ? JSON.stringify(r.hint) : 'none'}; Settings ${JSON.stringify(line)}`);
       if (errors.length) fail(`${tag}: page errors: ${errors.join(' | ')}`);

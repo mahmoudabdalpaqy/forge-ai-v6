@@ -505,17 +505,17 @@
 
     var bgEl = buildBackground(); doc.body.insertBefore(bgEl, doc.body.firstChild); if (bgEl._start) bgEl._start();
     // Settings toggle: animated background quality (stored on this device only).
-    function addFxSetting() {
+    function addFxSetting() { var T = function (k, f) { try { return (root.Forge && typeof root.Forge.shellStr === 'function') ? root.Forge.shellStr(k, null, f) : f; } catch (e) { return f; } };
       var box = doc.querySelector('#setbox'); if (!box || box.querySelector('#fx-row')) return;
       var row = doc.createElement('div'); row.id = 'fx-row'; row.style.cssText = 'margin:10px 0;padding:10px;border:1px solid #2a3040;border-radius:10px';
-      var lab = doc.createElement('label'); lab.textContent = 'Animated background '; lab.style.cssText = 'font-weight:600;display:block;margin-bottom:6px';
+      var lab = doc.createElement('label'); lab.textContent = T('shell.set.fx.title', 'Animated background') + ' '; lab.style.cssText = 'font-weight:600;display:block;margin-bottom:6px';
       var sel = doc.createElement('select'); sel.id = 'fx-sel';
-      [['auto', 'Auto (adjusts itself)'], ['lite', 'Light'], ['min', 'Minimal'], ['off', 'Off (fastest, still picture)'], ['full', 'Full']].forEach(function (o) { var op = doc.createElement('option'); op.value = o[0]; op.textContent = o[1]; sel.appendChild(op); });
+      [['auto', T('shell.set.fx.auto', 'Auto (adjusts itself)')], ['lite', T('shell.set.fx.lite', 'Light')], ['min', T('shell.set.fx.min', 'Minimal')], ['off', T('shell.set.fx.off', 'Off (fastest, still picture)')], ['full', T('shell.set.fx.full', 'Full')]].forEach(function (o) { var op = doc.createElement('option'); op.value = o[0]; op.textContent = o[1]; sel.appendChild(op); });
       var cur = ''; try { cur = root.localStorage.getItem('forge.fx') || 'auto'; } catch (e) { cur = 'auto'; }
       sel.value = cur;
       sel.onchange = function () { try { root.localStorage.setItem('forge.fx', sel.value); } catch (e) { } if (bgEl._setFx) bgEl._setFx(sel.value); };
       lab.appendChild(sel); row.appendChild(lab);
-      var note = doc.createElement('div'); note.className = 'small'; note.textContent = 'If the app feels heavy or slow to tap, choose Off.'; row.appendChild(note);
+      var note = doc.createElement('div'); note.className = 'small'; note.textContent = T('shell.set.fx.note', 'If the app feels heavy or slow to tap, choose Off.'); row.appendChild(note);
       box.insertBefore(row, box.firstChild);
     }
     if (root.Forge && Forge.events && typeof Forge.events.on === 'function') Forge.events.on('tab:changed', function (p) { if (p && p.tab === 'set') addFxSetting(); });

@@ -27,6 +27,9 @@ export function copyTime(at, lang, timeZone) {
  * @param {{ doc: any, box: any, t: (key: string, params?: any) => string, lang: string, status: { verified: boolean, at?: any, reason?: string } | null, restore?: { kind: string, at?: any } | null }} options
  * @returns {any} the node added, or null when there is nothing true to say
  */
+/** Reasons that say the project is ahead of an intact saved copy, not that the saved copy failed a check. */
+const BEHIND = ['marker-stale', 'raw-has-new-key', 'raw-has-family-key'];
+
 export function renderCopyStatus(options) {
   const { doc, box, t, lang, status, restore } = options;
   if (!doc || !box || (!status && !restore)) return null;
@@ -43,7 +46,7 @@ export function renderCopyStatus(options) {
   // page made to protect work, the second is a failure, and a person should not have to guess which one they are looking at.
   if (status) {
     if (status.verified) line.textContent = t('shell.copy.ok', { time: copyTime(status.at, lang) });
-    else line.textContent = status.reason === 'raw-partial' ? t('shell.copy.partial') : status.reason === 'marker-stale' ? t('shell.copy.behind') : t('shell.copy.bad');
+    else line.textContent = status.reason === 'raw-partial' ? t('shell.copy.partial') : BEHIND.includes(status.reason) ? t('shell.copy.behind') : t('shell.copy.bad');
   }
   node.appendChild(title);
   if (status) node.appendChild(line);

@@ -57,6 +57,8 @@ const DELAY = Number(process.env.DELAY || 2000);
 const LANG = process.env.LANG_ONLY || 'en';
 // APP: 'newer' (default) = the app's copy is the later one; 'none' = no app copy, the saved copy holds the project; 'undated' = an app copy with no time.
 const APP = process.env.APP || 'newer';
+// APP=typed: no app copy, the store opens late, and the person types after the gate has opened but before the store lands. The store must end up carrying that work.
+const TYPED = JSON.stringify({ 'typed.js': 'typed while the store was away' });
 
 // The saved copy's store answers late: its open is held back by DELAY ms.
 const SLOW = `(() => { const open = IDBFactory.prototype.open; IDBFactory.prototype.open = function (name, v) { const req = open.call(this, name, v); if (name !== 'forge.kv' || !sessionStorage.getItem('probe.slow')) return req; const fake = { onsuccess: null, onerror: null, onupgradeneeded: null, get result() { return req.result; }, get error() { return req.error; } };
@@ -96,6 +98,7 @@ try {
   const t0 = Date.now();
   await page.reload({ waitUntil: 'load' });
   const marks = [];
+  if (APP === 'typed') { await sleep(Math.min(3200, DELAY - 800)); await page.evaluate((t) => { Forge.storage.writeText('forge.files', t); }, TYPED); }
   for (const at of [300, Math.max(600, Math.floor(DELAY / 2)), DELAY - 200, DELAY + 300, DELAY + 1500]) {
     const wait = at - (Date.now() - t0);
     if (wait > 0) await sleep(wait);
@@ -114,7 +117,14 @@ try {
   if (src.loading) fail('the loading line is still up after everything settled');
   const keys = await page.evaluate(() => { let f = null; try { f = JSON.parse(localStorage.getItem('forge.files') || 'null'); } catch (e) {} return f ? Object.keys(f).sort() : null; });
   report.push(`mode ${APP}: raw files after settle ${JSON.stringify(keys)}`);
-  if (APP !== 'newer') {
+  if (APP === 'typed') {
+    await sleep(DELAY + 1500);
+    const got = await page.evaluate(async (t) => { const st = window.ForgeKeyStore; const v = st && st.available ? await st.get('forge.files') : 'no-store'; let m = null; try { m = JSON.parse(localStorage.getItem('forge.import.done') || 'null'); } catch (e) {} const sum = (text) => { let h1 = 0x811c9dc5; let h2 = 0x01000193; for (let i = 0; i < text.length; i += 1) { const c = text.charCodeAt(i) & 0xff; h1 ^= c; h1 = Math.imul(h1, 0x01000193) >>> 0; h2 = (h2 + c) >>> 0; h2 = Math.imul(h2, 0x85ebca6b) >>> 0; } return h1.toString(16).padStart(8, '0') + h2.toString(16).padStart(8, '0'); }; return { inStore: v === t, storeHas: v ? String(v).slice(0, 60) : v, marker: !!m, markerMatches: !!(m && m.checksums && m.checksums['forge.files'] === sum(t)), raw: localStorage.getItem('forge.files') === t }; }, TYPED);
+    report.push(`typed: ${JSON.stringify(got)}`);
+    if (!got.raw) fail('the typed work is not what the browser holds (the probe setup is wrong, or the late open overwrote it)');
+    if (!got.inStore) fail('the work typed before the late store opened never reached the store');
+    if (!got.marker || !got.markerMatches) fail('the browser marker does not describe the typed work');
+  } else if (APP !== 'newer') {
     // The saved copy held the project and the store answered late: it must have come back, with the banner, and not as an empty project.
     if (!keys || !keys.includes('src/a.js')) fail('the saved copy held the project and it did not come back after a slow open');
     if (!src.banner) fail('the project came back with no banner');

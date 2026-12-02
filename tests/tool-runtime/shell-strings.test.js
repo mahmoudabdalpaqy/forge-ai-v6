@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import { SHELL_STRINGS, shellT, shellKeys, applyShell } from '../../packages/tool-runtime/shell.js';
 import { COLLOQUIAL, hasWord } from '../helpers/colloquial.js';
 
-const FILES = ['index.html', 'app.js', 'app2.js', 'app3.js', 'app4.js', 'app5.js', 'app14.js', 'app16.js', 'packages/persistence/import-ui.js', 'packages/persistence/copy-status-ui.js', 'core/forge-persistence-boot.js'];
+const FILES = ['index.html', 'app.js', 'app2.js', 'app3.js', 'app4.js', 'app5.js', 'app7.js', 'app9.js', 'app11.js', 'visuals.js', 'app14.js', 'app16.js', 'packages/persistence/import-ui.js', 'packages/persistence/copy-status-ui.js', 'core/forge-persistence-boot.js'];
 
 /** Every `data-i18n*` key the page names, in the order it appears. */
 function keysInPage() {
@@ -39,7 +39,7 @@ test('shell: both languages hold exactly the same keys, and none is empty', () =
 
 test('shell: the Arabic is Arabic, the English is English, and the Latin exceptions are named', () => {
   // Kept in Latin on purpose: the product name, the two concept tabs, and the technical tokens a person reads as tokens.
-  const LATIN = ['shell.nav.brains', 'shell.nav.factory'];
+  const LATIN = ['shell.nav.brains', 'shell.nav.factory', 'shell.kind.gemini', 'shell.kind.groq', 'shell.cat.gemini.n', 'shell.cat.groq.n', 'shell.cat.openrouter.n'];
   for (const key of shellKeys()) {
     const ar = SHELL_STRINGS.ar[key];
     if (LATIN.includes(key)) assert.equal(/[\u0600-\u06FF]/.test(ar), false, `${key} is deliberately Latin`);

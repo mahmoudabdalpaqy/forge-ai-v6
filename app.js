@@ -87,7 +87,7 @@ const KINDS={gemini:{n:'Google Gemini',url:'',link:'https://aistudio.google.com/
  ollama:{n:'Ollama (your PC, uncapped)',url:'http://localhost:11434/v1',link:'https://ollama.com',key:0},
  lmstudio:{n:'LM Studio (your PC, uncapped)',url:'http://localhost:1234/v1',link:'https://lmstudio.ai',key:0},
  custom:{n:'Custom OpenAI-compatible',url:'',link:'',key:1}};
-function epName(e){return (e.label||KINDS[e.kind]?.n||e.kind||'Provider')}
+function epName(e){return (e.label||kname(e.kind,KINDS[e.kind]?.n)||e.kind||'Provider')}
 function ready(e){return Boolean(e&&e.on!==false&&e.model&&KINDS[e.kind]&&(!KINDS[e.kind].key||hasApiKey(e)))}
 const base=e=>(e.url||(KINDS[e.kind]&&KINDS[e.kind].url)||'').replace(/\/+$/,'');
 async function listModels(e){
@@ -153,47 +153,47 @@ function showCode(){const k=Object.keys(files);$('#files').textContent='';if(!k.
 // settings (safe DOM construction — renders registered panels then core endpoint editor)
 function settings(){const b=$('#setbox');b.textContent='';
  const intro=document.createElement('div');intro.className='small';
- intro.textContent='Forge tries your providers top to bottom. When one hits its free limit it switches to the next and shows it in the top bar. If all are capped, your message waits in a queue and retries by itself. Security: API keys are kept ONLY in memory for this tab session and cleared on reload (never saved to localStorage, IndexedDB, or exports). Note: in a pure browser app without a backend proxy, active session keys are still in browser JS memory while the page is open.';
+ intro.textContent=sh('shell.set.intro',null,'Forge tries your providers top to bottom. When one hits its free limit it switches to the next and shows it in the top bar. If all are capped, your message waits in a queue and retries by itself. Security: API keys are kept ONLY in memory for this tab session and cleared on reload (never saved to localStorage, IndexedDB, or exports). Note: in a pure browser app without a backend proxy, active session keys are still in browser JS memory while the page is open.');
  b.appendChild(intro);
- if(_hadPersistedKeys){const mig=document.createElement('div');mig.className='small err';mig.textContent='Legacy API keys previously stored in browser storage were removed for security. Please re-enter your key(s) for this session.';b.appendChild(mig)}
+ if(_hadPersistedKeys){const mig=document.createElement('div');mig.className='small err';mig.textContent=sh('shell.set.legacyKeys',null,'Legacy API keys previously stored in browser storage were removed for security. Please re-enter your key(s) for this session.');b.appendChild(mig)}
  Forge.ui.renderSettingsPanels(b);
  cfg.eps.forEach((e,i)=>{const K=KINDS[e.kind]||KINDS.custom;const d=document.createElement('div');d.className='prov';
   const top=document.createElement('div');top.className='row';top.style.padding='0';
   const title=document.createElement('b');title.textContent=epName(e);
   const st=document.createElement('span');st.className='small sp';
-  st.textContent=e.until>Date.now()?'⏸ '+(e.why||'paused')+' until '+hhmm(e.until):(ready(e)?'● ready':'○ not set up');
+  st.textContent=e.until>Date.now()?sh('shell.set.pausedUntil',{why:whyT(e.why||'paused'),time:hhmm(e.until)},'⏸ '+(e.why||'paused')+' until '+hhmm(e.until)):(ready(e)?sh('shell.set.ready',null,'● ready'):sh('shell.set.notSetUp',null,'○ not set up'));
   const lblOn=document.createElement('label');lblOn.style.margin='0';
   const chk=document.createElement('input');chk.type='checkbox';chk.checked=e.on!==false;
-  lblOn.append(chk,' on');
+  lblOn.append(chk,' '+sh('shell.set.on',null,'on'));
   const upBtn=document.createElement('button');upBtn.className='up';upBtn.textContent='↑';
   const rmBtn=document.createElement('button');rmBtn.className='rm';rmBtn.textContent='✕';
   top.append(title,st,lblOn,upBtn,rmBtn);d.appendChild(top);
 
   let urlIn=null;
   if(e.kind==='custom'||K.url.startsWith('http://')){
-   const wrap=document.createElement('div');const l=document.createElement('label');l.textContent='Base URL (OpenAI-compatible, ends with /v1)';
+   const wrap=document.createElement('div');const l=document.createElement('label');l.textContent=sh('shell.set.baseUrl',null,'Base URL (OpenAI-compatible, ends with /v1)');
    urlIn=document.createElement('input');urlIn.className='u';urlIn.style.width='100%';urlIn.value=e.url||K.url;
    wrap.append(l,urlIn);d.appendChild(wrap)}
 
   let keyIn=null;
   if(K.key){
-   const wrap=document.createElement('div');const l=document.createElement('label');l.append('API key ');
-   if(K.link&&isSafeHttpUrl(K.link)){const a=document.createElement('a');a.style.color='var(--a)';a.target='_blank';a.rel='noopener noreferrer';a.href=K.link;a.textContent='(get a free key)';l.appendChild(a)}
+   const wrap=document.createElement('div');const l=document.createElement('label');l.append(sh('shell.set.apiKey',null,'API key')+' ');
+   if(K.link&&isSafeHttpUrl(K.link)){const a=document.createElement('a');a.style.color='var(--a)';a.target='_blank';a.rel='noopener noreferrer';a.href=K.link;a.textContent=sh('shell.set.getFreeKey',null,'(get a free key)');l.appendChild(a)}
    const rowK=document.createElement('div');rowK.className='row';rowK.style.padding='0';
    keyIn=document.createElement('input');keyIn.className='k';keyIn.type='password';keyIn.autocomplete='off';keyIn.style.flex='1';
    const curKey=getApiKey(e);
-   keyIn.placeholder=curKey?`Active in memory (${maskApiKey(curKey)}) — enter to replace`:'Enter key (memory only, cleared on reload)';
+   keyIn.placeholder=curKey?sh('shell.set.keyActive',{key:maskApiKey(curKey)},`Active in memory (${maskApiKey(curKey)}) — enter to replace`):sh('shell.set.keyEnter',null,'Enter key (memory only, cleared on reload)');
    rowK.appendChild(keyIn);
-   if(curKey){const clrK=document.createElement('button');clrK.type='button';clrK.textContent='Clear';clrK.onclick=()=>{clearApiKey(e);$('#stat').textContent=statusLine();settings()};rowK.appendChild(clrK)}
+   if(curKey){const clrK=document.createElement('button');clrK.type='button';clrK.textContent=sh('shell.set.clear',null,'Clear');clrK.onclick=()=>{clearApiKey(e);$('#stat').textContent=statusLine();settings()};rowK.appendChild(clrK)}
    wrap.append(l,rowK);d.appendChild(wrap)}
 
-  const mWrap=document.createElement('div');const mLbl=document.createElement('label');mLbl.textContent='Model';
+  const mWrap=document.createElement('div');const mLbl=document.createElement('label');mLbl.textContent=sh('shell.set.model',null,'Model');
   const mSel=document.createElement('select');mSel.className='m';mSel.style.width='100%';
-  mSel.appendChild(new Option(e.model||'(load models first)',e.model||''));
+  mSel.appendChild(new Option(e.model||sh('shell.set.loadFirst',null,'(load models first)'),e.model||''));
   mWrap.append(mLbl,mSel);d.appendChild(mWrap);
 
   const act=document.createElement('div');act.className='row';act.style.padding='0';
-  const lmBtn=document.createElement('button');lmBtn.className='lm';lmBtn.textContent='Load models / test';
+  const lmBtn=document.createElement('button');lmBtn.className='lm';lmBtn.textContent=sh('shell.set.loadModels',null,'Load models / test');
   const msg2=document.createElement('span');msg2.className='small msg2';
   act.append(lmBtn,msg2);d.appendChild(act);
 
@@ -201,24 +201,24 @@ function settings(){const b=$('#setbox');b.textContent='';
   upBtn.onclick=()=>{if(i>0){[cfg.eps[i-1],cfg.eps[i]]=[cfg.eps[i],cfg.eps[i-1]];save();settings()}};
   rmBtn.onclick=()=>{clearApiKey(e);cfg.eps.splice(i,1);save();settings()};
   if(urlIn)urlIn.onchange=ev=>{e.url=ev.target.value.trim();save()};
-  if(keyIn)keyIn.onchange=ev=>{const v=ev.target.value.trim();if(v){setApiKey(e,v);ev.target.value='';ev.target.placeholder=`Active in memory (${maskApiKey(v)}) — enter to replace`;$('#stat').textContent=statusLine()}};
+  if(keyIn)keyIn.onchange=ev=>{const v=ev.target.value.trim();if(v){setApiKey(e,v);ev.target.value='';ev.target.placeholder=sh('shell.set.keyActive',{key:maskApiKey(v)},`Active in memory (${maskApiKey(v)}) — enter to replace`);$('#stat').textContent=statusLine()}};
   mSel.onchange=ev=>{e.model=ev.target.value;e.pinned=true;save()};
   lmBtn.onclick=async()=>{
-   if(keyIn&&keyIn.value.trim()){setApiKey(e,keyIn.value.trim());keyIn.value='';keyIn.placeholder=`Active in memory (${maskApiKey(getApiKey(e))}) — enter to replace`}
+   if(keyIn&&keyIn.value.trim()){setApiKey(e,keyIn.value.trim());keyIn.value='';keyIn.placeholder=sh('shell.set.keyActive',{key:maskApiKey(getApiKey(e))},`Active in memory (${maskApiKey(getApiKey(e))}) — enter to replace`)}
    if(urlIn)e.url=urlIn.value.trim();
-   msg2.textContent='loading...';
+   msg2.textContent=sh('shell.set.loading',null,'loading...');
    try{const l=await listModels(e);mSel.textContent='';l.forEach(n=>mSel.appendChild(new Option(n,n,false,n===e.model)));
     if(!l.includes(e.model)||(e.kind==='openrouter'&&!e.pinned))e.model=pick(e.kind,l);
-    mSel.value=e.model;e.until=0;save();$('#stat').textContent=statusLine();msg2.textContent=l.length+' models found. Connected.'}
-   catch(x){const fe=Forge.errors.record(x,'LOAD_MODELS_ERROR',{kind:e.kind});msg2.textContent=redactSecrets('error: '+String(fe.message).slice(0,140))+(/localhost|127\./.test(base(e))?' | For Ollama set OLLAMA_ORIGINS to this site and restart it.':'')}};
+    mSel.value=e.model;e.until=0;save();$('#stat').textContent=statusLine();msg2.textContent=sh('shell.set.modelsFound',{n:l.length},l.length+' models found. Connected.')}
+   catch(x){const fe=Forge.errors.record(x,'LOAD_MODELS_ERROR',{kind:e.kind});msg2.textContent=redactSecrets(sh('shell.set.error',null,'error')+': '+String(fe.message).slice(0,140))+(/localhost|127\./.test(base(e))?' | '+sh('shell.set.ollamaHint',null,'For Ollama set OLLAMA_ORIGINS to this site and restart it.'):'')}};
   b.appendChild(d)});
  const a=document.createElement('div');a.className='row';a.style.padding='0';
  const addSel=document.createElement('select');addSel.id='addk';
- Object.entries(KINDS).forEach(([k,v])=>addSel.appendChild(new Option(v.n,k)));
- const addBtn=document.createElement('button');addBtn.id='addb';addBtn.textContent='+ Add provider';
+ Object.entries(KINDS).forEach(([k,v])=>addSel.appendChild(new Option(kname(k,v.n),k)));
+ const addBtn=document.createElement('button');addBtn.id='addb';addBtn.textContent=sh('shell.set.addProvider',null,'+ Add provider');
  addBtn.onclick=()=>{cfg.eps.push({kind:addSel.value,model:''});save();settings()};
  a.append(addSel,addBtn);b.appendChild(a);
- const n=document.createElement('div');n.className='small'; const nt=(k,f)=>{try{return(window.Forge&&typeof Forge.shellStr==='function')?Forge.shellStr(k,null,f):f}catch(e){return f}}; const nb=document.createElement('b');nb.textContent=nt('shell.notes.title','Notes');n.appendChild(nb); const note=(label,body)=>{n.appendChild(document.createElement('br'));n.appendChild(document.createTextNode('• '));if(label){const l=document.createElement('b');l.textContent=label;n.appendChild(l);n.appendChild(document.createTextNode(': '))}n.appendChild(document.createTextNode(body))}; note('',nt('shell.notes.limits',"Free limits are per account/project and change. Making extra accounts to dodge limits can break a provider's rules, so Forge does not do that for you. For no cap use Ollama or LM Studio on your own PC.")); note('',nt('shell.notes.local','Ollama/LM Studio: from this page the browser must be allowed to call your PC.')); note(nt('shell.notes.security.label','Security boundary'),nt('shell.notes.security.body','API keys stay in memory only and are cleared on page reload.')); note(nt('shell.notes.selling.label','Selling what you build'),nt('shell.notes.selling.body','Forge writes a THIRD_PARTY.md listing libraries and licences for every build.')); n.appendChild(document.createElement('br'));n.appendChild(document.createElement('br')); const clr=document.createElement('button');clr.id='clr';clr.textContent=nt('shell.notes.clear','Clear chat and project');n.appendChild(clr);b.appendChild(n);
+ const n=document.createElement('div');n.className='small'; const nt=(k,f)=>{try{return(window.Forge&&typeof Forge.shellStr==='function')?Forge.shellStr(k,null,f):f}catch(e){return f}}; const nd=(()=>{try{return document.documentElement.lang==='ar'?'rtl':'ltr'}catch(e){return 'ltr'}})();const nb=document.createElement('div');nb.setAttribute('dir',nd);nb.style.fontWeight='bold';nb.textContent=nt('shell.notes.title','Notes');n.appendChild(nb); const note=(label,body)=>{const d=document.createElement('div');d.setAttribute('dir',nd);d.style.marginTop='4px';d.appendChild(document.createTextNode('• '));if(label){const l=document.createElement('b');l.textContent=label;d.appendChild(l);d.appendChild(document.createTextNode(': '))}d.appendChild(document.createTextNode(body));n.appendChild(d)}; note('',nt('shell.notes.limits',"Free limits are per account/project and change. Making extra accounts to dodge limits can break a provider's rules, so Forge does not do that for you. For no cap use Ollama or LM Studio on your own PC.")); note('',nt('shell.notes.local','Ollama/LM Studio: from this page the browser must be allowed to call your PC.')); note(nt('shell.notes.security.label','Security boundary'),nt('shell.notes.security.body','API keys stay in memory only and are cleared on page reload.')); note(nt('shell.notes.selling.label','Selling what you build'),nt('shell.notes.selling.body','Forge writes a THIRD_PARTY.md listing libraries and licences for every build.')); const sp=document.createElement('div');sp.style.height='12px';n.appendChild(sp); const clr=document.createElement('button');clr.id='clr';clr.textContent=nt('shell.notes.clear','Clear chat and project');n.appendChild(clr);b.appendChild(n);
  $('#clr').onclick=()=>{if(confirm('Delete current chat and files?')){files={};hist=[];snaps=[];save();redraw();render();Forge.events.emit('project:cleared',{})}}}
 $('#newp').onclick=()=>{if(confirm('Start a new project? (current chat and files are deleted)')){files={};hist=[];snaps=[];save();redraw();render();Forge.events.emit('project:cleared',{})}};
 redraw();render();$('#stat').textContent=statusLine();setInterval(()=>{if(!busy)$('#stat').textContent=statusLine()},30000);
@@ -233,7 +233,7 @@ Forge.modules.register('app',{layer:'core-ui',responsibility:'Bootstrap, Chat/Co
 // every baselined lint finding with it. `sh` is a hoisted declaration, so statusLine() and redraw() above already see it.
 // The English passed at each call site is the sentence this file printed before the table existed: a page without the table,
 // or a key that somehow is not there, still reads.
-function sh(k,v,f){try{return(window.Forge&&typeof Forge.shellStr==='function')?Forge.shellStr(k,v,f):f}catch(e){return f}}
+function sh(k,v,f){try{return(window.Forge&&typeof Forge.shellStr==='function')?Forge.shellStr(k,v,f):f}catch(e){return f}} function kname(k,f){const T={gemini:'shell.kind.gemini',groq:'shell.kind.groq',openrouter:'shell.kind.openrouter',cerebras:'shell.kind.cerebras',mistral:'shell.kind.mistral',ollama:'shell.kind.ollama',lmstudio:'shell.kind.lmstudio',custom:'shell.kind.custom'};try{return T[k]?sh(T[k],null,f):f}catch(e){return f}} function whyT(w){return w==='cap hit'?sh('shell.why.cap',null,w):w==='bad key'?sh('shell.why.badKey',null,w):w==='paused'?sh('shell.why.paused',null,w):w}
 // Redrawn when the shell is painted in the page's language: the status line, and the welcome line in an empty chat, which are
 // the two strings this file writes into the page itself.
 Forge.shellPainted=function(){try{const el=$('#stat');if(el)el.textContent=statusLine()}catch(e){}try{if(!hist.length)redraw()}catch(e){}};

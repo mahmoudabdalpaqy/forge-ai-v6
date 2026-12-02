@@ -235,6 +235,25 @@
     } catch (e) { /* a page without the banner still has its project back */ }
   }
 
+  // End of boot, with a store that is there: when the store holds a marker, the browser holds none, and raw holds a project, work was saved
+  // while the store was absent and was never copied (and with no browser marker nothing would refresh the store's). The store's marker is
+  // adopted and the work keys are copied across once, so the copy carries what raw has. Never on a project that is gone, never on a save.
+  var WORK_KEYS = ['forge.files', 'forge.hist', 'forge.mem'];
+  function adoptStoreMarker(P, store) {
+    try {
+      if (!store || store.available !== true || typeof P.readMarker !== 'function' || typeof P.parseMarker !== 'function') return Promise.resolve(false);
+      if (P.readMarker(g.localStorage) || rawFilesGone()) return Promise.resolve(false);
+      return Promise.resolve(store.get(P.IMPORT_MARKER_KEY)).then(function (text) {
+        if (typeof text !== 'string' || !P.parseMarker(text)) return false;
+        if (P.readMarker(g.localStorage) || rawFilesGone()) return false;
+        g.localStorage.setItem(P.IMPORT_MARKER_KEY, text);
+        var S = /** @type {any} */ (g).Forge && /** @type {any} */ (g).Forge.storage;
+        if (S && typeof S.remirror === 'function') S.remirror(WORK_KEYS);
+        return true;
+      }).catch(function () { return false; });
+    } catch (e) { return Promise.resolve(false); }
+  }
+
   var LATE_OPEN_MS = 60000;
   function lateStore(P, first) {
     try {
@@ -242,7 +261,7 @@
       P.openKeyStore({ indexedDB: /** @type {any} */ (g).indexedDB, openTimeoutMs: LATE_OPEN_MS }).then(function (store) {
         if (!store || store.available !== true) return null;
         /** @type {any} */ (g).ForgeKeyStore = store;
-        if (!rawFilesGone()) { copyStatus(P, store); return null; }
+        if (!rawFilesGone()) return adoptStoreMarker(P, store).then(function () { return copyStatus(P, store); });
         return materialiseProject(P, store).then(function () { return copyStatus(P, store); });
       }).catch(function () { /* the page already opened without it */ });
     } catch (e) { /* the page already opened without it */ }
@@ -283,7 +302,7 @@
             if (result && result.materialised === true) { /* the page reloads; the gate stays shut for it */ }
             else if (result && result.reason === 'app-copy') openGate();
             else tellThenOpen(!store || store.available !== true || !!(result && /store|timeout/.test(String(result.reason)))).then(function () {});
-            return copyStatus(P, store);
+            return adoptStoreMarker(P, store).then(function () { return copyStatus(P, store); });
           });
         }).catch(function () { tellThenOpen(true); copyStatus(P, null); });
       } else {

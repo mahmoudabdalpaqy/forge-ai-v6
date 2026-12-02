@@ -54,3 +54,16 @@ test('English writes the date out: 2 December 2026, 8:28 pm, never 02/12/2026', 
   assert.ok(!/\d{1,2}\/\d{1,2}\/\d{2,4}/.test(copyTime(at, 'en', 'Africa/Cairo')));
   assert.match(copyTime(at, 'ar', 'Africa/Cairo'), /٢٠٢٦/);
 });
+
+test('a project that is ahead of an intact saved copy is worded as older, never as a failed check', () => {
+  for (const lang of ['ar', 'en']) {
+    for (const reason of ['marker-stale', 'raw-has-new-key', 'raw-has-family-key']) {
+      const doc = fakeDoc();
+      const node = renderCopyStatus({ doc, box: doc.createElement('div'), t: t(lang), lang, status: { verified: false, at: null, reason } });
+      assert.equal(node.children[1].textContent, shellT(lang, 'shell.copy.behind'), `${lang} ${reason}`);
+    }
+    const doc = fakeDoc();
+    const real = renderCopyStatus({ doc, box: doc.createElement('div'), t: t(lang), lang, status: { verified: false, at: null, reason: 'store-mismatch' } });
+    assert.equal(real.children[1].textContent, shellT(lang, 'shell.copy.bad'), 'a copy that failed a check still says so');
+  }
+});

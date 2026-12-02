@@ -280,6 +280,17 @@
       }
       return keys.length;
     },
+    // A save that ran while the store was not there was never mirrored, and nothing will mirror it until the key is saved again. This puts
+    // the named keys into the store from what raw holds now, once, when the boot decides it is safe to.
+    remirror(keys) {
+      const done = [];
+      for (let i = 0; i < keys.length; i += 1) {
+        let now = null;
+        try { now = root.localStorage.getItem(keys[i]); } catch (e) { now = null; }
+        if (typeof now === 'string') { mirrorToStore(keys[i], now); done.push(keys[i]); }
+      }
+      return done;
+    },
     // The store has just put the project back over what the app wrote on its own: those early writes are not work, and mirroring
     // them would overwrite the copy that was just restored from.
     dropPendingMirror() { pendingMirror.clear(); },

@@ -13,13 +13,13 @@ function cpSave(){
 function cpMake(label,sourceFiles=files){CPS.push({id:'c'+Date.now().toString(36)+(++cpN).toString(36),at:Date.now(),label:String(label).slice(0,70),files:sanitizeFilesMap(sourceFiles)});CPS=CPS.slice(-12);cpSave();cpDraw()}
 function cpRevert(id){const c=CPS.find(x=>x.id===id);if(!c)return false;cpMake('before revert',files);files=Forge.v6write('patches','setFiles',c.files,'checkpoint-revert');save();render();if(typeof showCode==='function')showCode();return true}
 function cpDraw(){const b=$('#cpbox');if(!b)return;const l=b.querySelector('.cpl');l.textContent='';
- if(!CPS.length){l.textContent='No checkpoints yet. One is taken automatically before every Build change.';return}
- CPS.slice().reverse().forEach(c=>{const r=document.createElement('div');r.className='row';r.style.padding='2px 0';const t=document.createElement('span');t.className='small';t.style.flex='1';t.textContent=new Date(c.at).toLocaleTimeString()+' · '+c.label+' · '+Object.keys(c.files).length+' files';
-  const bt=document.createElement('button');bt.textContent='Revert';bt.onclick=()=>{if(confirm('Restore the project to this checkpoint? Current state is saved as a checkpoint first.')){cpRevert(c.id);cpDraw()}};r.appendChild(t);r.appendChild(bt);l.appendChild(r)})}
+ if(!CPS.length){l.textContent=sh('shell.set.cp.none',null,'No checkpoints yet. One is taken automatically before every Build change.');return}
+ CPS.slice().reverse().forEach(c=>{const r=document.createElement('div');r.className='row';r.style.padding='2px 0';const t=document.createElement('span');t.className='small';t.style.flex='1';t.textContent=new Date(c.at).toLocaleTimeString()+' · '+c.label+' · '+sh('shell.set.cp.files',{n:Object.keys(c.files).length},Object.keys(c.files).length+' files');
+  const bt=document.createElement('button');bt.textContent=sh('shell.set.cp.revert',null,'Revert');bt.onclick=()=>{if(confirm(sh('shell.set.cp.confirm',null,'Restore the project to this checkpoint? Current state is saved as a checkpoint first.'))){cpRevert(c.id);cpDraw()}};r.appendChild(t);r.appendChild(bt);l.appendChild(r)})}
 
 Forge.ui.registerSettingsPanel('checkpoints',10,box=>{
  const d=document.createElement('div');d.className='prov';d.id='cpbox';
- d.innerHTML='<b>Checkpoints</b> <span class="small">(project snapshots; revert any time)</span><div class="cpl"></div>';
+ d.innerHTML='<b>'+sh('shell.set.cp.title',null,'Checkpoints')+'</b> <span class="small">'+sh('shell.set.cp.hint',null,'(project snapshots; revert any time)')+'</span><div class="cpl"></div>';
  box.appendChild(d);cpDraw();
 });
 
@@ -64,3 +64,5 @@ ask=async function(msgs,d,opt){
 
 Forge.workflow.gateCheck=gateCheck;Forge.workflow.cpMake=cpMake;Forge.workflow.cpRevert=cpRevert;
 Forge.modules.register('app9',{layer:'workflow',responsibility:'Pre-write static and runtime test gate plus reversible project checkpoints',exports:['gateCheck','buildGateSnapshot','staticErrs','cpMake','cpRevert']});
+
+/* global sh */
