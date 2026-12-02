@@ -927,13 +927,17 @@ var ForgeV6Tools = (() => {
   });
   function readLang(store) {
     let value = "";
+    let readable = false;
     try {
       const raw = store && typeof store.getItem === "function" ? store.getItem(LANG_KEY) : null;
       value = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+      readable = typeof raw === "string";
     } catch {
+      readable = false;
       value = "";
     }
     if (LANGS.includes(value)) return value;
+    if (readable && value) return DEFAULT_LANG;
     return browserLang();
   }
   function browserLang() {

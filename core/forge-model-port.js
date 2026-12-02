@@ -111,6 +111,12 @@
    * used, so this port never depends on it being there. The language is the same stored key the panel reads.
    */
   function uiLang() {
+    // One reader for the whole page: the strings module when it is there (it also knows what to do when the store cannot be read),
+    // and the old inline rule when it is not. With a readable preference the two answers are identical.
+    try {
+      var S = typeof window !== 'undefined' ? /** @type {any} */ (window).ForgeToolStrings : null;
+      if (S && typeof S.readLang === 'function') return S.readLang({ getItem: function (k) { return readSetting(k); } });
+    } catch (e) { /* fall through to the inline rule */ }
     try { var raw = readSetting('forge.ui.lang'); return raw === 'en' || raw === 'ar' ? raw : 'ar'; } catch (e) { return 'ar'; }
   }
   function str(key, params, fallback) {

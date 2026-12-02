@@ -280,11 +280,16 @@ export const MESSAGES = Object.freeze({
  */
 export function readLang(store) {
   let value = '';
+  let readable = false;
   try {
     const raw = store && typeof store.getItem === 'function' ? store.getItem(LANG_KEY) : null;
     value = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
-  } catch { value = ''; }
+    readable = typeof raw === 'string';
+  } catch { readable = false; value = ''; }
   if (LANGS.includes(value)) return value;
+  // A preference that is readable but is not one of ours is the user's answer and stays authoritative, exactly as it did before
+  // this function learned about the browser. Only an unreadable one - missing, or a store that threw - asks the browser.
+  if (readable && value) return DEFAULT_LANG;
   return browserLang();
 }
 

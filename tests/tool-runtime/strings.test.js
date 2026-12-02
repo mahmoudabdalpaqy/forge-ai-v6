@@ -88,6 +88,7 @@ test('strings: with no usable preference the browser decides, so an English user
   assert.equal(withBrowser('en-US', () => readLang(store(''))), 'en', 'an English browser with no preference gets English');
   assert.equal(withBrowser('ar-EG', () => readLang(store(null))), 'ar');
   assert.equal(withBrowser('fr-FR', () => readLang(store(''))), 'en', 'a language the page does not have falls to English, not Arabic');
+  assert.equal(withBrowser('en-US', () => readLang(store('fr'))), 'ar', 'a preference that is readable but unrecognised keeps the old answer');
   assert.equal(withBrowser('en-US', () => readLang(store('ar'))), 'ar', 'a stored preference still wins over the browser');
   assert.equal(withBrowser('en-US', () => readLang({ getItem: () => { throw new Error('blocked'); } })), 'en', 'a blocked store still reads as English in an English browser');
 });
