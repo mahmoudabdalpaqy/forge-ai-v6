@@ -1,0 +1,57 @@
+// tests/persistence/key-store.test.js
+// The destination, judged by what it does when it is not there. A private window, a browser with no IndexedDB and a store that
+// fails to open all have to produce the same thing: a store that says it is unavailable and never pretends to have written, so the
+// caller can fall back to the raw side and the project still renders.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { openKeyStore, memoryKeyStore, KeyStoreError } from '../../packages/persistence/key-store.js';
+
+test('the memory store holds what is written and drops what is removed', async () => {
+  const store = memoryKeyStore();
+  assert.equal(store.available, true);
+  assert.equal(await store.get('forge.cfg'), null);
+  await store.set('forge.cfg', '{"theme":"dark"}');
+  assert.equal(await store.get('forge.cfg'), '{"theme":"dark"}');
+  assert.deepEqual(await store.keys(), ['forge.cfg']);
+  await store.remove('forge.cfg');
+  assert.equal(await store.get('forge.cfg'), null);
+});
+
+test('no IndexedDB in the browser means an unavailable store, not a throw', async () => {
+  const store = await openKeyStore({ indexedDB: null });
+  assert.equal(store.available, false);
+  assert.equal(store.reason, 'no-indexeddb');
+  await assert.rejects(() => store.set('forge.cfg', 'x'), (err) => err instanceof KeyStoreError && err.reason === 'no-indexeddb');
+  await assert.rejects(() => store.get('forge.cfg'), (err) => err instanceof KeyStoreError && err.reason === 'no-indexeddb');
+  assert.deepEqual(await store.keys(), []);
+});
+
+test('a store that fails to open is unavailable, and says so rather than throwing', async () => {
+  const fakeIdb = {
+    open: () => {
+      const request = { result: null, error: new Error('blocked'), onsuccess: null, onerror: null, onupgradeneeded: null };
+      queueMicrotask(() => { if (request.onerror) request.onerror(); });
+      return request;
+    },
+  };
+  const store = await openKeyStore({ indexedDB: fakeIdb });
+  assert.equal(store.available, false);
+  assert.equal(store.reason, 'open-failed');
+  await assert.rejects(() => store.set('forge.cfg', 'x'), (err) => err instanceof KeyStoreError && err.reason === 'open-failed');
+});
+
+test('a store that opens without the object store is reported as such, and is closed again', async () => {
+  let closed = false;
+  const fakeDb = { objectStoreNames: { contains: () => false }, close: () => { closed = true; } };
+  const fakeIdb = {
+    open: () => {
+      const request = { result: fakeDb, error: null, onsuccess: null, onerror: null, onupgradeneeded: null };
+      queueMicrotask(() => { if (request.onsuccess) request.onsuccess(); });
+      return request;
+    },
+  };
+  const store = await openKeyStore({ indexedDB: fakeIdb });
+  assert.equal(store.available, false);
+  assert.equal(store.reason, 'no-store');
+  assert.equal(closed, true, 'a database that cannot hold a key is not left open');
+});
