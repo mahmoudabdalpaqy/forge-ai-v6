@@ -27,7 +27,7 @@ export const SHELL_STRINGS = Object.freeze({
     'shell.storageTooSmall': 'التخزين ممتلئ أو غير كافٍ لهذا المشروع',
     'shell.storageTooSmall.hint': 'عملك محفوظ في الملف الذي تفتحه بنفسك؛ لا يمكن حفظ التغييرات حتى تفرغ مساحة التخزين.',
     'shell.flushFailed': 'تعذّر حفظ العمل على الجهاز',
-    'shell.flushFailed.hint': 'آخر تغيير لم يُحفظ. عملك ما زال في هذه الصفحة؛ أعد المحاولة بعد تفريغ مساحة التخزين أو صدّر الملف.',
+    'shell.flushFailed.hint': 'آخر تغيير لم يُحفظ. عملك ما زال في هذه الصفحة؛ نعيد المحاولة كل بضع ثوانٍ، ويمكنك تصدير الملف.',
     'shell.mode.discuss': 'مناقشة وتخطيط',
     'shell.mode.architect': 'تصميم خطوة بخطوة',
     'shell.mode.build': 'بناء',
