@@ -235,38 +235,64 @@
     } catch (e) { /* a page without the banner still has its project back */ }
   }
 
-  // End of boot, with a store that is there: when the store holds a marker, the browser holds none, and raw holds a project, work was saved
-  // while the store was absent and was never copied (and with no browser marker nothing would refresh the store's). The store's marker is
-  // adopted and the work keys are copied across once, so the copy carries what raw has. Never on a project that is gone, never on a save.
+  // End of boot, with a store that is there. Two things, in this order.
+  // First, a work key the store holds and raw does not is a loss, never a deletion: it is written back into raw from the store when the
+  // store's copy verifies (see repairWorkKeys in core/forge-storage.js, which also states the trade-off). Nothing is ever removed from the
+  // store or dropped from the marker. A person who gets something back is told once, in one line that says what came back.
+  // Second, when the store holds a marker, the browser holds none, and raw holds a project, work was saved while the store was absent and
+  // was never copied (and with no browser marker nothing would refresh the store's). The store's marker is adopted and the work keys are
+  // copied across once, so the copy carries what raw has. Never on a project that is gone, never on a save.
   var WORK_KEYS = ['forge.files', 'forge.hist', 'forge.mem'];
+  function hookRepairNotice() {
+    try {
+      var S = /** @type {any} */ (g).Forge && /** @type {any} */ (g).Forge.storage;
+      if (S && !S.onRepaired) S.onRepaired = function (r) { showRepaired(r); };
+    } catch (e) { /* no notice, the keys are still back */ }
+  }
+  function showRepaired(r) {
+    try {
+      if (!r || !r.keys || !r.keys.length) return;
+      var P = /** @type {any} */ (g).ForgeV6Persistence;
+      var R = /** @type {any} */ (g).ForgeToolRuntime;
+      var lang = R && typeof R.shellLang === 'function' ? R.shellLang(g.localStorage) : 'ar';
+      var t = R && typeof R.shellT === 'function' ? function (k, p) { return R.shellT(lang, k, p); } : function (k) { return k; };
+      var when = r.at && P && typeof P.copyTime === 'function' ? P.copyTime(r.at, lang) : '';
+      var NAMES = { 'forge.hist': 'shell.repaired.forge.hist', 'forge.mem': 'shell.repaired.forge.mem' };
+      var what = r.keys.filter(function (k) { return NAMES[k]; }).map(function (k) { return t(NAMES[k]); }).join(lang === 'ar' ? '\u060c ' : ', ');
+      var box = g.document.getElementById('restored');
+      if (!box) return;
+      var title = box.querySelector('span:not(.hint)');
+      var hint = box.querySelector('span.hint');
+      // Plain text on purpose: the restore wording on these two spans is translated by key, and this is not a restore.
+      if (title) { title.removeAttribute('data-i18n'); title.textContent = t('shell.repaired'); }
+      if (hint) { hint.removeAttribute('data-i18n'); hint.textContent = when ? t('shell.repaired.hint', { what: what, time: when }) : t('shell.repaired.hint.notime', { what: what }); }
+      box.hidden = false;
+    } catch (e) { /* the keys are back; only the line is missing */ }
+  }
+  function repairProject(P, store) {
+    try {
+      var S = /** @type {any} */ (g).Forge && /** @type {any} */ (g).Forge.storage;
+      if (!S || typeof S.repairWorkKeys !== 'function' || !store || store.available !== true || rawFilesGone()) return Promise.resolve([]);
+      hookRepairNotice();
+      var browser = typeof P.readMarker === 'function' ? P.readMarker(g.localStorage) : null;
+      var marker = browser ? Promise.resolve(browser) : Promise.resolve(store.get(P.IMPORT_MARKER_KEY)).then(function (text) { return typeof text === 'string' ? P.parseMarker(text) : null; });
+      return marker.then(function (m) { return m ? S.repairWorkKeys(m) : []; }).catch(function () { return []; });
+    } catch (e) { return Promise.resolve([]); }
+  }
   function adoptStoreMarker(P, store) {
+    return repairProject(P, store).then(function () { return adoptMarkerOnly(P, store); });
+  }
+  function adoptMarkerOnly(P, store) {
     try {
       if (!store || store.available !== true || typeof P.readMarker !== 'function' || typeof P.parseMarker !== 'function') return Promise.resolve(false);
       if (P.readMarker(g.localStorage) || rawFilesGone()) return Promise.resolve(false);
       return Promise.resolve(store.get(P.IMPORT_MARKER_KEY)).then(function (text) {
         if (typeof text !== 'string' || !P.parseMarker(text)) return false;
         if (P.readMarker(g.localStorage) || rawFilesGone()) return false;
-        // The copy becomes the project as it is, not the project plus what it used to be. A work key raw does not hold, while the project
-        // itself is there, is something the person deleted: it comes out of the store and out of the marker, so a later restore cannot bring
-        // it back. A key whose removal fails stays named, so the copy is not called verified over it.
-        var parsed = P.parseMarker(text);
-        var gone = WORK_KEYS.filter(function (k) { var v = null; try { v = g.localStorage.getItem(k); } catch (e) { v = null; } return v === null && parsed.keys.indexOf(k) >= 0; });
-        return Promise.all(gone.map(function (k) {
-          return Promise.resolve().then(function () { return store.remove(k); }).then(function () { return k; }, function () { return null; });
-        })).then(function (removed) {
-          var drop = removed.filter(function (k) { return k !== null; });
-          var out = text;
-          if (drop.length) {
-            var next = { keys: parsed.keys.filter(function (k) { return drop.indexOf(k) < 0; }), checksums: {}, times: {}, at: parsed.at };
-            next.keys.forEach(function (k) { next.checksums[k] = parsed.checksums[k]; if (parsed.times && typeof parsed.times[k] === 'number') next.times[k] = parsed.times[k]; });
-            out = P.markerPayload(next);
-          }
-          g.localStorage.setItem(P.IMPORT_MARKER_KEY, out);
-          var written = out === text ? Promise.resolve() : Promise.resolve(store.set(P.IMPORT_MARKER_KEY, out)).catch(function () { /* the browser marker is the one verified against */ });
-          var S = /** @type {any} */ (g).Forge && /** @type {any} */ (g).Forge.storage;
-          if (S && typeof S.remirror === 'function') S.remirror(WORK_KEYS);
-          return written.then(function () { return true; });
-        });
+        g.localStorage.setItem(P.IMPORT_MARKER_KEY, text);
+        var S = /** @type {any} */ (g).Forge && /** @type {any} */ (g).Forge.storage;
+        if (S && typeof S.remirror === 'function') S.remirror(WORK_KEYS);
+        return true;
       }).catch(function () { return false; });
     } catch (e) { return Promise.resolve(false); }
   }

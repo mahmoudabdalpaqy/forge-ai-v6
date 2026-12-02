@@ -290,3 +290,63 @@ test('a refresh that read the store marker because the browser had none builds o
   const m = JSON.parse(data.get('forge.import.done'));
   assert.deepEqual(m.keys, ['forge.files'], 'the deleted key is not put back by a refresh that started before the adopt');
 });
+
+function repairSetup({ histInStore = '[1]', histChecksum = checksumOf('[1]'), files = true } = {}) {
+  const store = memoryStore();
+  const { ctx, data } = load(store);
+  if (files) data.set('forge.files', '{"a":"1"}');
+  store.map.set('forge.hist', histInStore);
+  const marker = { at: 9, times: { 'forge.files': 9, 'forge.hist': 9 }, keys: ['forge.files', 'forge.hist'], checksums: { 'forge.files': checksumOf('{"a":"1"}'), 'forge.hist': histChecksum } };
+  return { store, ctx, data, marker };
+}
+
+test('a work key the verified copy holds and raw lacks is written back into raw, and the notice names it', async () => {
+  const { store, ctx, data, marker } = repairSetup();
+  let note = null;
+  ctx.Forge.storage.onRepaired = (r) => { note = r; };
+  const done = await ctx.Forge.storage.repairWorkKeys(marker);
+  assert.deepEqual([...done], ['forge.hist']);
+  assert.equal(data.get('forge.hist'), '[1]');
+  assert.equal(store.map.get('forge.hist'), '[1]', 'the copy keeps it');
+  assert.deepEqual([...note.keys], ['forge.hist']);
+  assert.equal(note.at, 9);
+});
+
+test('a copy that does not verify repairs nothing and removes nothing', async () => {
+  const { store, ctx, data, marker } = repairSetup({ histInStore: 'changed' });
+  let called = false;
+  ctx.Forge.storage.onRepaired = () => { called = true; };
+  const done = await ctx.Forge.storage.repairWorkKeys(marker);
+  assert.deepEqual([...done], []);
+  assert.equal(data.has('forge.hist'), false);
+  assert.equal(store.map.get('forge.hist'), 'changed');
+  assert.equal(called, false, 'no line when nothing came back');
+});
+
+test('nothing is repaired while the project itself is gone: that is the restore path', async () => {
+  const { ctx, data, marker } = repairSetup({ files: false });
+  const done = await ctx.Forge.storage.repairWorkKeys(marker);
+  assert.deepEqual([...done], []);
+  assert.equal(data.has('forge.hist'), false);
+});
+
+test('a key the person saved while the copy was being read is theirs and is not overwritten', async () => {
+  const { store, ctx, data, marker } = repairSetup();
+  const inner = store.get;
+  store.get = async (k) => { const v = await inner(k); data.set('forge.hist', '[2]'); return v; };
+  const done = await ctx.Forge.storage.repairWorkKeys(marker);
+  assert.deepEqual([...done], []);
+  assert.equal(data.get('forge.hist'), '[2]');
+});
+
+test('a save repairs a missing work key before it writes the marker, so the marker never names a key raw lacks', async () => {
+  const { store, ctx, data, marker } = repairSetup();
+  data.set('forge.import.done', JSON.stringify(marker));
+  store.map.set('forge.import.done', JSON.stringify(marker));
+  ctx.Forge.storage.writeText('forge.files', '{"a":"2"}');
+  await settle();
+  const m = JSON.parse(data.get('forge.import.done'));
+  assert.ok(m.keys.includes('forge.hist'));
+  assert.equal(data.get('forge.hist'), '[1]', 'back in raw before the marker was written');
+  assert.equal(m.checksums['forge.hist'], checksumOf('[1]'));
+});

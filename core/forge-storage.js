@@ -219,6 +219,38 @@
     if (!parsed || !Array.isArray(parsed.keys) || !parsed.checksums) return null;
     return parsed;
   }
+  // A work key the store holds and raw does not is a LOSS, never a deletion: put it back into raw, from the store, whenever the store's
+  // copy verifies against the marker's own checksum (so an unverified copy repairs nothing and nothing is ever removed anywhere).
+  // Only while raw holds the project itself (forge.files); a project that is gone is the restore path, not this one.
+  // The trade-off, stated here on purpose: a key a person genuinely wanted gone would come back. The app has no action that deletes
+  // forge.hist or forge.mem today, so that is theoretical. The day it gains one, that delete has to go through this same path (remove
+  // the key from the store and the marker in the same step) and say so, or this repair will undo it.
+  const REPAIRABLE = ['forge.hist', 'forge.mem'];
+  function rawHas(key) { try { return root.localStorage.getItem(key) !== null; } catch (e) { return true; } }
+  function repairWorkKeys(marker) {
+    const store = root.ForgeKeyStore;
+    if (!store || store.available !== true || !marker || !Array.isArray(marker.keys) || !marker.checksums) return Promise.resolve([]);
+    if (!rawHas('forge.files')) return Promise.resolve([]);
+    let need = REPAIRABLE.filter(function (k) { return marker.keys.indexOf(k) >= 0 && typeof marker.checksums[k] === 'string' && !rawHas(k); });
+    if (!need.length) return Promise.resolve([]);
+    return Promise.all(need.map(function (k) {
+      return within(store.get(k), MIRROR_TIMEOUT_MS, null).then(function (v) { return typeof v === 'string' && checksumOf(v) === marker.checksums[k] ? [k, v] : null; }, function () { return null; });
+    })).then(function (found) {
+      const done = [];
+      let at = typeof marker.at === 'number' ? marker.at : 0;
+      for (let i = 0; i < found.length; i += 1) {
+        const f = found[i];
+        // Re-checked at the moment of writing: a key the person saved while the store was being read is theirs, and stays.
+        if (!f || rawHas(f[0])) continue;
+        try { root.localStorage.setItem(f[0], f[1]); done.push(f[0]); } catch (e) { Forge.errors.record(e, 'REPAIR_WRITE_ERROR', { key: f[0] }); continue; }
+        const t = marker.times && marker.times[f[0]];
+        if (typeof t === 'number' && t > at) at = t;
+      }
+      if (done.length && typeof storage.onRepaired === 'function') { try { storage.onRepaired({ keys: done, at: at || null }); } catch (e) { /* the notice is a courtesy */ } }
+      return done;
+    });
+  }
+
   let markerChain = Promise.resolve();
   function refreshMarker(key, str) {
     markerChain = markerChain.then(function () { return refreshMarkerNow(key, str); }).catch(function (e) { Forge.errors.record(e, 'MARKER_MIRROR_ERROR', { key }); });
@@ -236,7 +268,7 @@
       let p = p0;
       let viaStore = fromStore;
       // The store's marker was read because the browser had none. If one has been put there while that read was out (the boot adopting
-      // the store's marker and taking out keys the person deleted), it is the newer word and this refresh builds on it, not on the old copy.
+      // the store's marker), it is the newer word and this refresh builds on it, not on the old copy.
       if (viaStore) {
         let now = null;
         try { now = root.localStorage.getItem(MARKER); } catch (e) { now = null; }
@@ -244,22 +276,24 @@
         if (fresh) { p = fresh; viaStore = false; }
       }
       if (!p) return;
-      // A key the carried set names exactly, or a member of a family the import already carries (a prefix plus a name), that the marker never
-      // listed (the project gained it after the import) joins the marker on its next successful save, so the copy can catch up with it.
-      // Never a key outside those, and never a key that is merely in raw: only a key being saved through the writer right now.
-      if (p.keys.indexOf(key) < 0) { if (!isMirrored(key) || key.length <= longestPrefixLen(key)) return; p.keys.push(key); }
-      const now = Date.now();
-      const legacy = typeof p.at === 'number' ? p.at : 0;
-      const times = p.times && typeof p.times === 'object' ? p.times : {};
-      for (let i = 0; i < p.keys.length; i += 1) if (typeof times[p.keys[i]] !== 'number') times[p.keys[i]] = legacy;
-      p.checksums[key] = checksumOf(str);
-      times[key] = now;
-      p.times = times;
-      if (p.keys.indexOf('forge.files') >= 0) p.at = times['forge.files'];
-      const text = JSON.stringify(p);
-      try { root.localStorage.setItem(MARKER, text); } catch (e) { Forge.errors.record(e, 'MARKER_WRITE_ERROR', { key }); if (!viaStore) return; }
-      // The marker's second home, so a lost browser copy can still be verified. Off the critical path like the key itself.
-      if (storeUp) return within(store.set(MARKER, text), MIRROR_TIMEOUT_MS, false);
+      return repairWorkKeys(p).then(function () {
+        // A key the carried set names exactly, or a member of a family the import already carries (a prefix plus a name), that the marker never
+        // listed (the project gained it after the import) joins the marker on its next successful save, so the copy can catch up with it.
+        // Never a key outside those, and never a key that is merely in raw: only a key being saved through the writer right now.
+        if (p.keys.indexOf(key) < 0) { if (!isMirrored(key) || key.length <= longestPrefixLen(key)) return; p.keys.push(key); }
+        const now = Date.now();
+        const legacy = typeof p.at === 'number' ? p.at : 0;
+        const times = p.times && typeof p.times === 'object' ? p.times : {};
+        for (let i = 0; i < p.keys.length; i += 1) if (typeof times[p.keys[i]] !== 'number') times[p.keys[i]] = legacy;
+        p.checksums[key] = checksumOf(str);
+        times[key] = now;
+        p.times = times;
+        if (p.keys.indexOf('forge.files') >= 0) p.at = times['forge.files'];
+        const text = JSON.stringify(p);
+        try { root.localStorage.setItem(MARKER, text); } catch (e) { Forge.errors.record(e, 'MARKER_WRITE_ERROR', { key }); if (!viaStore) return; }
+        // The marker's second home, so a lost browser copy can still be verified. Off the critical path like the key itself.
+        if (storeUp) return within(store.set(MARKER, text), MIRROR_TIMEOUT_MS, false);
+      });
     });
   }
 
@@ -301,7 +335,9 @@
     },
     // A save that ran while the store was not there was never mirrored, and nothing will mirror it until the key is saved again. This puts
     // the named keys into the store from what raw holds now, once, when the boot decides it is safe to.
-    remirror(keys) {
+    // Called by the boot with the marker of the copy; see repairWorkKeys above. Resolves to the keys put back.
+    repairWorkKeys(marker) { return repairWorkKeys(marker); },
+        remirror(keys) {
       const done = [];
       for (let i = 0; i < keys.length; i += 1) {
         let now = null;

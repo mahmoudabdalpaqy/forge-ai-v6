@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // tests/browser/adopt-deleted-380.playwright.mjs
-// Adopting the store's marker makes the copy the project as it is: a work key the person deleted while the store was away comes out of
-// the store and the marker, so a later restore cannot bring it back.
+// A work key the browser lacks and the verified copy holds is repaired into the browser at boot (a loss, not a deletion). Nothing is
+// removed from the copy or the marker.
 // Exits 2 when no browser is available.
 import http from 'node:http';
 import fs from 'node:fs';
@@ -85,18 +85,20 @@ try {
   await page.waitForFunction(() => window.ForgeKeyStore && window.ForgeKeyStore.available === true, null, { timeout: 15000 });
   await sleep(2500);
   const s1 = await state(page);
-  if (s1.storeHist !== null) fail(`the deleted history is still in the copy: ${JSON.stringify(s1.storeHist)}`);
-  if (!s1.bKeys || s1.bKeys.includes('forge.hist')) fail(`the browser marker still names the deleted key: ${JSON.stringify(s1.bKeys)}`);
-  if (!s1.sKeys || s1.sKeys.includes('forge.hist')) fail(`the store marker still names the deleted key: ${JSON.stringify(s1.sKeys)}`);
-  if (s1.v !== 'verified') fail(`the copy does not verify after adopting: ${s1.v}`);
-  if (s1.rawHist !== null) fail('the project gained a history it did not have');
-  // The decisive case: the project is wiped and restored. The deleted history must not come back under a banner that says restored.
+  const HIST = JSON.stringify([{ t: 1, what: 'old' }]);
+  // A work key the browser lacks and the verified copy holds is a loss, not a deletion: it comes back into raw and the copy keeps it.
+  if (s1.rawHist !== HIST) fail(`the history was not put back into raw at boot: ${JSON.stringify(s1.rawHist)}`);
+  if (s1.storeHist !== HIST) fail(`the copy lost the history: ${JSON.stringify(s1.storeHist)}`);
+  if (!s1.bKeys || !s1.bKeys.includes('forge.hist')) fail(`the browser marker lost the key: ${JSON.stringify(s1.bKeys)}`);
+  if (!s1.sKeys || !s1.sKeys.includes('forge.hist')) fail(`the store marker lost the key: ${JSON.stringify(s1.sKeys)}`);
+  if (s1.v !== 'verified') fail(`the copy does not verify: ${s1.v}`);
+  // The project is wiped and restored: the history is there, because it was never removed.
   await page.evaluate(() => { for (const k of Object.keys(localStorage)) if (k !== 'forge.import.done' && k !== 'forge.ui.lang' && k !== 'forge.seen') localStorage.removeItem(k); });
   await page.reload({ waitUntil: 'load' });
   await sleep(3000);
   const s2 = await state(page);
   if (s2.files === null) fail('the project did not come back after the wipe');
-  if (s2.rawHist !== null) fail(`the deleted history came back with the restore: ${JSON.stringify(s2.rawHist)}`);
+  if (s2.rawHist !== HIST) fail(`the history did not come back with the restore: ${JSON.stringify(s2.rawHist)}`);
 } catch (e) {
   fail(`probe threw: ${e && e.message}`);
 } finally {
