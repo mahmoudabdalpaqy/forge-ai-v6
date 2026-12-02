@@ -94,12 +94,12 @@ try {
   // The seeded project carries 5 items and leaves 13 behind, so the counts below are the ones a person actually sees: 5 takes the
   // Arabic plural (عناصر), 13 the singular accusative (عنصرًا), and 0 takes no numeral at all.
   for (const [lang, expect] of [
-    ['ar', { entry: 'استيراد مشروع من نسخة أقدم', title: 'ما الذي سيُستورد من المشروع الأقدم', only: 'معاينة فقط',
-      tick: 'معي نسخة من المشروع', needBackup: 'احفظ نسخة من المشروع أولًا، ثم يمكنك التحقق من الاستيراد.', backupTaken: 'حُفظت النسخة على جهازك. يمكنك الآن التحقق من الاستيراد.', ready: 'جاهز للتحقق، ولا يتغيّر شيء في مشروعك.',
-      match: 'الخطة مطابقة لما رأيته، ولم يتغيّر شيء.', stale: 'تغيّر المشروع منذ المعاينة. خُذ معاينة جديدة.', counts: ['سيُستورد 5 عناصر', 'لن يبقى أي عنصر خارج الاستيراد', '13 عنصرًا غير موجود في هذا المتصفح'] }],
-    ['en', { entry: 'Preview a project from an older version', title: 'What will move from the older project', only: 'preview only',
-      tick: 'I have a copy of my project', needBackup: 'Save a copy of the project first, then you can check the import.', backupTaken: 'The copy is saved on your device. You can check the import now.', ready: 'Ready to check, and nothing in your project changes.',
-      match: 'The plan matches what you saw, and nothing changed.', stale: 'The project changed since the preview. Take a new preview.', counts: ['5 items will move', 'No items will be left out', '13 items are not in this browser'] }],
+    ['ar', { entry: 'استيراد مشروع من نسخة أقدم', title: 'ما الذي سيُستورد من المشروع الأقدم', only: 'نسخة محفوظة في هذا المتصفح',
+      tick: 'معي نسخة من المشروع', needBackup: 'احفظ نسخة من المشروع أولًا، ثم يمكنك بدء الاستيراد.', backupTaken: 'حُفظت النسخة على جهازك. يمكنك الآن بدء الاستيراد.', ready: 'جاهز للبدء، ومشروعك نفسه لا يتغيّر.',
+      match: 'اكتمل الاستيراد: نُسخت 5 عناصر إلى النسخة المحفوظة وتحقّقنا منها. مشروعك نفسه لم يتغيّر.', stale: 'تغيّر المشروع منذ المعاينة. خُذ معاينة جديدة.', counts: ['سيُستورد 5 عناصر', 'لن يبقى أي عنصر خارج الاستيراد', '13 عنصرًا غير موجود في هذا المتصفح'] }],
+    ['en', { entry: 'Import a project from an older version', title: 'What will be copied from the older project', only: 'saved copy in this browser',
+      tick: 'I have a copy of my project', needBackup: 'Save a copy of the project first, then you can start the import.', backupTaken: 'The copy is saved on your device. You can start the import now.', ready: 'Ready to start. Your project itself does not change.',
+      match: 'The import is done: 5 items were copied to the saved copy and checked. Your project itself did not change.', stale: 'The project changed since the preview. Take a new preview.', counts: ['5 items will be copied', 'No items will be left out', '13 items are not in this browser'] }],
   ]) {
     const context = await browser.newContext({ viewport: { width: WIDTH, height: HEIGHT }, deviceScaleFactor: 2 });
     const page = await context.newPage();
@@ -164,10 +164,11 @@ try {
     if (ticked.status !== expect.backupTaken) fail(`${lang}: after the backup the panel says ${JSON.stringify(ticked.status)}, expected ${JSON.stringify(expect.backupTaken)}`);
     const beforePress = ticked.storage;
     await page.evaluate(() => { const b = document.getElementById('import-start'); if (b) b.click(); });
+    await page.waitForTimeout(700);
 
     const checked = await readPanel(page);
     if (checked.status !== expect.match) fail(`${lang}: pressing the check says ${JSON.stringify(checked.status)}, expected ${JSON.stringify(expect.match)}`);
-    if (checked.marker) fail(`${lang}: the panel wrote a marker, so it is no longer a preview that changes nothing`);
+    if (!checked.marker) fail(`${lang}: the run finished and left no marker`);
     // The raw side is untouched apart from the marker the run writes: nothing is deleted by an import.
     const withoutMarker = (json) => { try { const o = JSON.parse(json); delete o['forge.import.done']; return JSON.stringify(o); } catch { return json; } };
     if (withoutMarker(checked.storage) !== withoutMarker(beforePress)) fail(`${lang}: the import changed the raw side beyond its marker`);

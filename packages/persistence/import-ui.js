@@ -1,11 +1,12 @@
 // @ts-check
-// P8 slice 4: the import's face. This is the smallest honest first step: an entry point in the Files tab that shows a person what an
-// older project would bring across, from the same plan object the run will use. The run itself is not here yet, and the panel says
-// so in the same words a user reads, because a control that looks like it transfers and does not is worse than no control.
+// P8 slice 4: the import's face. An entry point in the Files tab that shows a person what an older project would bring across, from
+// the same plan object the run applies, and a start control that runs it. The run COPIES the carried items into the saved copy; it
+// does not move or rewrite the project, and every line the panel says about the outcome is chosen from what the run returned.
 //
 // Everything it shows comes from planImport, so the preview cannot drift from the plan the run will apply: there is one plan and
 // this draws it.
 import { planImport } from './import-v5.js';
+import { runImport } from './import-run.js';
 
 const el = (doc, tag, props = {}, kids = []) => {
   const e = doc.createElement(tag);
@@ -50,6 +51,10 @@ export function mountImportEntry(options) {
     absent: { zero: 'shell.import.absent.zero', one: 'shell.import.absent.one', two: 'shell.import.absent.two', few: 'shell.import.absent.few', many: 'shell.import.absent.many' },
   });
   const countLine = (row, n) => t(COUNT_KEYS[row][formOf(n)], { n });
+  // Outcome lines by count, whole keys for the same reason as above. Zero never reaches either: a run that wrote nothing is a different
+  // sentence, and a finished run has at least one item.
+  const DONE_KEYS = Object.freeze({ one: 'shell.import.done.one', two: 'shell.import.done.two', few: 'shell.import.done.few', many: 'shell.import.done.many' });
+  const STOPPED_KEYS = Object.freeze({ one: 'shell.import.stopped.one', two: 'shell.import.stopped.two', few: 'shell.import.stopped.few', many: 'shell.import.stopped.many' });
 
   function drawPreview() {
     // The plan is read fresh every time the panel opens, so what is drawn is what is in this browser now.
@@ -62,7 +67,7 @@ export function mountImportEntry(options) {
     body.appendChild(row(countLine('refused', plan.totals.refused), plan.totals.refused > 0));
     body.appendChild(row(countLine('absent', plan.totals.notMigrated), false));
     for (const refused of plan.refused.slice(0, 5)) body.appendChild(row(`- ${refused.key}: ${refused.reason}`, false));
-    body.appendChild(row(t('shell.import.previewOnly'), false));
+    body.appendChild(row(t('shell.import.copyNote'), false));
     return plan;
   }
 
@@ -112,7 +117,7 @@ export function mountImportEntry(options) {
 
   // The run itself, minus the write. It re-reads the source and compares it with the plan the person actually saw: a source that
   // changed between the preview and the press is refused, because applying a stale plan is exactly the case the checksums exist for.
-  function check() {
+  function check(quiet) {
     if (!backupTick() || !backupTick().checked) { syncStart(); return 'refused-no-backup'; }
     const seen = plan;
     const fresh = planImport({ storage, now: options.now });
@@ -130,8 +135,50 @@ export function mountImportEntry(options) {
       say(t('shell.import.stale'), true);
       return 'stale';
     }
-    say(t('shell.import.match'), false);
+    if (!quiet) say(t('shell.import.start.ready'), false);
     return 'match';
+  }
+
+  const closeConfirmation = () => {
+    const tick = backupTick();
+    if (tick) { tick.checked = false; tick.disabled = true; }
+    const start = startButton();
+    if (start) start.disabled = true;
+  };
+
+  let running = false;
+  // The run. Every sentence it says afterwards is picked from what runImport returned, so it cannot claim more than was written: a
+  // run that stopped part way says how many items it did write, and one that wrote nothing says that.
+  async function start() {
+    if (running) return 'running';
+    const gate = check(true);
+    if (gate !== 'match') return gate;
+    const seen = plan;
+    running = true;
+    const startBtn = startButton();
+    if (startBtn) startBtn.disabled = true;
+    say(t('shell.import.running'), false);
+    let result;
+    try {
+      const store = typeof options.store === 'function' ? options.store() : options.store;
+      result = await runImport({ storage, store, plan: seen, now: options.now });
+    } catch {
+      result = { ok: false, reason: 'threw', written: 0, keys: [] };
+    }
+    running = false;
+    closeConfirmation();
+    const total = seen.carried.length;
+    const n = Number(result.written) || 0;
+    if (result.ok) {
+      const line = t(DONE_KEYS[formOf(n)], { n });
+      say(result.markerInStore === false ? `${line} ${t('shell.import.done.noRecord')}` : line, result.markerInStore === false);
+      return 'done';
+    }
+    if (result.reason === 'source-changed' && n === 0) { drawPreview(); say(t('shell.import.stale'), true); return 'stale'; }
+    if (n === 0) { say(t(result.reason === 'store-unavailable' ? 'shell.import.unavailable' : 'shell.import.nothingWritten'), true); return 'failed'; }
+    if (n >= total) { say(t('shell.import.unmarked'), true); return 'unmarked'; }
+    say(t(STOPPED_KEYS[formOf(n)], { n, m: total }), true);
+    return 'stopped';
   }
 
   function open() {
@@ -156,7 +203,7 @@ export function mountImportEntry(options) {
       ]),
       el(doc, 'div', { id: 'import-status', class: 'import-status', role: 'status' }),
       el(doc, 'div', { class: 'import-actions' }, [
-        el(doc, 'button', { id: 'import-start', type: 'button', class: 'pri import-start', text: t('shell.import.start'), onclick: check }),
+        el(doc, 'button', { id: 'import-start', type: 'button', class: 'pri import-start', text: t('shell.import.start'), onclick: start }),
         el(doc, 'button', { id: 'import-close', type: 'button', class: 'import-close', text: t('shell.import.close'), onclick: () => { if (panel) panel.style.display = 'none'; } }),
       ]),
     ]);
@@ -169,5 +216,5 @@ export function mountImportEntry(options) {
 
   const button = el(doc, 'button', { id: 'import-entry', type: 'button', class: 'import-entry', text: t('shell.import.entry'), onclick: open });
   host.insertBefore(button, host.firstChild);
-  return { button, open, check, close: () => { if (panel) panel.style.display = 'none'; }, currentPlan: () => plan };
+  return { button, open, check, start, close: () => { if (panel) panel.style.display = 'none'; }, currentPlan: () => plan };
 }

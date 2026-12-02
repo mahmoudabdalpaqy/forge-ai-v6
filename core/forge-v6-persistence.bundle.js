@@ -700,196 +700,6 @@ var ForgeV6Persistence = (() => {
     return { ok: !blocked, blocked, kind, state, divergences };
   }
 
-  // packages/persistence/import-ui.js
-  var el = (doc, tag, props = {}, kids = []) => {
-    const e = doc.createElement(tag);
-    for (const [k, v] of Object.entries(props)) {
-      if (k === "text") e.textContent = String(v);
-      else if (k === "style") e.style.cssText = String(v);
-      else if (k.slice(0, 2) === "on" && typeof v === "function") e[k] = v;
-      else e.setAttribute(k, String(v));
-    }
-    for (const c of kids) e.appendChild(c);
-    return e;
-  };
-  function mountImportEntry(options) {
-    const { doc, storage, t, lang } = options;
-    if (!doc || typeof doc.createElement !== "function") throw new Error("import-ui: a document is required");
-    const host = doc.getElementById("t-code") || doc.getElementById("files");
-    if (!host) throw new Error("import-ui: the Files tab is not in the page");
-    let panel = null;
-    let plan = null;
-    const formOf = (n) => {
-      const v = Math.abs(Number(n) || 0);
-      if (v === 0) return "zero";
-      if (v === 1) return "one";
-      if (v === 2) return "two";
-      const rest = v % 100;
-      return rest >= 3 && rest <= 10 ? "few" : "many";
-    };
-    const COUNT_KEYS = Object.freeze({
-      moves: { zero: "shell.import.moves.zero", one: "shell.import.moves.one", two: "shell.import.moves.two", few: "shell.import.moves.few", many: "shell.import.moves.many" },
-      refused: { zero: "shell.import.refused.zero", one: "shell.import.refused.one", two: "shell.import.refused.two", few: "shell.import.refused.few", many: "shell.import.refused.many" },
-      absent: { zero: "shell.import.absent.zero", one: "shell.import.absent.one", two: "shell.import.absent.two", few: "shell.import.absent.few", many: "shell.import.absent.many" }
-    });
-    const countLine = (row, n) => t(COUNT_KEYS[row][formOf(n)], { n });
-    function drawPreview() {
-      plan = planImport({ storage, now: options.now });
-      const body = doc.getElementById("import-body");
-      if (!body) return plan;
-      body.textContent = "";
-      const row = (text, strong) => el(doc, "div", { class: strong ? "import-row strong" : "import-row", text });
-      body.appendChild(row(countLine("moves", plan.totals.carried), true));
-      body.appendChild(row(countLine("refused", plan.totals.refused), plan.totals.refused > 0));
-      body.appendChild(row(countLine("absent", plan.totals.notMigrated), false));
-      for (const refused of plan.refused.slice(0, 5)) body.appendChild(row(`- ${refused.key}: ${refused.reason}`, false));
-      body.appendChild(row(t("shell.import.previewOnly"), false));
-      return plan;
-    }
-    const backupTick = () => doc.getElementById("import-backup");
-    const startButton = () => doc.getElementById("import-start");
-    const statusLine = () => doc.getElementById("import-status");
-    function say(text, bad) {
-      const box = statusLine();
-      if (!box) return;
-      box.textContent = String(text);
-      box.className = bad ? "import-status bad" : "import-status";
-      box.setAttribute("role", bad ? "alert" : "status");
-    }
-    function takeBackup() {
-      const keys = {};
-      for (const item of plan && plan.carried || []) {
-        try {
-          const raw = storage.getItem(item.key);
-          if (raw !== null && raw !== void 0) keys[item.key] = String(raw);
-        } catch {
-        }
-      }
-      const payload = JSON.stringify({ app: "forge", kind: "import-backup", at: (/* @__PURE__ */ new Date()).toISOString(), keys, checksums: plan && plan.checksums || {} }, null, 2);
-      const blob = new doc.defaultView.Blob([payload], { type: "application/json" });
-      const url = doc.defaultView.URL.createObjectURL(blob);
-      const a = el(doc, "a", { href: url, download: `forge-keys-${(/* @__PURE__ */ new Date()).toISOString().slice(0, 19).replace(/[:T]/g, "-")}.json` });
-      doc.body.appendChild(a);
-      a.click();
-      a.remove();
-      try {
-        doc.defaultView.URL.revokeObjectURL(url);
-      } catch {
-      }
-      const tick = backupTick();
-      if (tick) {
-        tick.disabled = false;
-        tick.checked = true;
-      }
-      syncStart();
-      say(t("shell.import.backupTaken"), false);
-    }
-    function syncStart() {
-      const ticked = !!(backupTick() && backupTick().checked);
-      const start = startButton();
-      if (start) start.disabled = !ticked;
-      say(ticked ? t("shell.import.start.ready") : t("shell.import.start.needBackup"), false);
-    }
-    function check() {
-      if (!backupTick() || !backupTick().checked) {
-        syncStart();
-        return "refused-no-backup";
-      }
-      const seen = plan;
-      const fresh = planImport({ storage, now: options.now });
-      const keys = Object.keys(seen.checksums);
-      const sameKeys = keys.length === Object.keys(fresh.checksums).length && keys.every((k) => Object.prototype.hasOwnProperty.call(fresh.checksums, k));
-      const sameValues = sameKeys && keys.every((k) => fresh.checksums[k] === seen.checksums[k]);
-      if (!sameValues) {
-        drawPreview();
-        const tick = backupTick();
-        if (tick) {
-          tick.checked = false;
-          tick.disabled = true;
-        }
-        const start = startButton();
-        if (start) start.disabled = true;
-        say(t("shell.import.stale"), true);
-        return "stale";
-      }
-      say(t("shell.import.match"), false);
-      return "match";
-    }
-    function open() {
-      if (panel) {
-        panel.style.display = "block";
-        drawPreview();
-        if (backupTick()) backupTick().checked = false;
-        syncStart();
-        return plan;
-      }
-      panel = el(doc, "div", { id: "import-panel", dir: lang === "ar" ? "rtl" : "ltr", role: "dialog", "aria-label": t("shell.import.title") });
-      const card = el(doc, "div", { id: "import-card" }, [
-        el(doc, "h3", { id: "import-title", text: t("shell.import.title") }),
-        el(doc, "div", { id: "import-body" }),
-        el(doc, "div", { class: "import-backup" }, [
-          el(doc, "label", { class: "import-tick", for: "import-backup" }, [
-            el(doc, "input", { id: "import-backup", type: "checkbox", disabled: "disabled", onchange: syncStart }),
-            el(doc, "span", { text: t("shell.import.backupTick") })
-          ]),
-          el(doc, "button", { id: "import-export", type: "button", class: "import-export", text: t("shell.import.export"), onclick: takeBackup })
-        ]),
-        el(doc, "div", { id: "import-status", class: "import-status", role: "status" }),
-        el(doc, "div", { class: "import-actions" }, [
-          el(doc, "button", { id: "import-start", type: "button", class: "pri import-start", text: t("shell.import.start"), onclick: check }),
-          el(doc, "button", { id: "import-close", type: "button", class: "import-close", text: t("shell.import.close"), onclick: () => {
-            if (panel) panel.style.display = "none";
-          } })
-        ])
-      ]);
-      panel.appendChild(card);
-      doc.body.appendChild(panel);
-      drawPreview();
-      syncStart();
-      return plan;
-    }
-    const button = el(doc, "button", { id: "import-entry", type: "button", class: "import-entry", text: t("shell.import.entry"), onclick: open });
-    host.insertBefore(button, host.firstChild);
-    return { button, open, check, close: () => {
-      if (panel) panel.style.display = "none";
-    }, currentPlan: () => plan };
-  }
-
-  // packages/persistence/copy-status-ui.js
-  function copyTime(at, lang, timeZone) {
-    if (!at) return "";
-    const d = new Date(at);
-    if (Number.isNaN(d.getTime())) return "";
-    const tz = timeZone ? { timeZone } : {};
-    try {
-      if (lang === "ar") return d.toLocaleString("ar-EG", { dateStyle: "short", timeStyle: "short", ...tz });
-      const day = d.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", ...tz });
-      const time = d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true, ...tz }).replace(/\s+/g, " ").toLowerCase();
-      return `${day}, ${time}`;
-    } catch {
-      return d.toISOString().slice(0, 16).replace("T", " ");
-    }
-  }
-  function renderCopyStatus(options) {
-    const { doc, box, t, lang, status } = options;
-    if (!doc || !box || !status) return null;
-    const node = doc.createElement("div");
-    node.id = "copy-status";
-    node.className = "copy-status";
-    const title = doc.createElement("div");
-    title.className = "copy-status-title";
-    title.textContent = t("shell.copy.title");
-    const line = doc.createElement("div");
-    line.id = "copy-status-line";
-    line.className = "copy-status-line";
-    if (status.verified) line.textContent = t("shell.copy.ok", { time: copyTime(status.at, lang) });
-    else line.textContent = status.reason === "raw-partial" ? t("shell.copy.partial") : t("shell.copy.bad");
-    node.appendChild(title);
-    node.appendChild(line);
-    box.appendChild(node);
-    return node;
-  }
-
   // packages/persistence/read-source.js
   var IMPORT_MARKER_KEY = "forge.import.done";
   var TIMEOUTS = Object.freeze({ openMs: 2e3, getMs: 1e3 });
@@ -1005,48 +815,6 @@ var ForgeV6Persistence = (() => {
     return payload;
   }
 
-  // packages/persistence/materialise.js
-  async function materialise(options) {
-    const { storage, store, marker } = options;
-    if (!storage || typeof storage.setItem !== "function") return { materialised: false, reason: "no-raw", keys: [], at: null };
-    if (!store || store.available !== true) return { materialised: false, reason: "store-unavailable", keys: [], at: null };
-    if (!marker) return { materialised: false, reason: "no-marker", keys: [], at: null };
-    const verification = await verifyStore({ storage, store, marker });
-    if (!verification.ok) return { materialised: false, reason: verification.reason || "not-verified", keys: [], at: null };
-    if (verification.reason !== "restore") return { materialised: false, reason: "in-sync", keys: [], at: null };
-    const carried = [];
-    const checksums = {};
-    for (const key of marker.keys) {
-      let value;
-      try {
-        value = await store.get(key);
-      } catch {
-        return { materialised: false, reason: "store-read-failed", keys: [], at: null };
-      }
-      if (typeof value !== "string") return { materialised: false, reason: "store-not-text", keys: [], at: null };
-      if (checksumOf(value) !== marker.checksums[key]) return { materialised: false, reason: "store-mismatch", keys: [], at: null };
-      let parsed;
-      try {
-        parsed = JSON.parse(value);
-      } catch {
-        parsed = value;
-      }
-      carried.push({ key, value: parsed });
-      checksums[key] = marker.checksums[key];
-    }
-    const result = applyImport({ plan: { carried, checksums, refused: [] }, target: storage, now: options.now });
-    if (!result || result.applied !== true) {
-      return { materialised: false, reason: result && result.reason || "apply-failed", keys: [], at: null };
-    }
-    if (!readMarker(storage)) {
-      try {
-        writeMarker(storage, { keys: marker.keys, checksums: marker.checksums, at: typeof marker.at === "number" ? marker.at : void 0 });
-      } catch {
-      }
-    }
-    return { materialised: true, reason: "restored", keys: carried.map((c) => c.key), at: typeof marker.at === "number" ? marker.at : null };
-  }
-
   // packages/persistence/import-run.js
   var timed = (promise) => {
     let timer;
@@ -1108,6 +876,291 @@ var ForgeV6Persistence = (() => {
       markerInStore = false;
     }
     return { ok: true, reason: "imported", written, keys, marker: IMPORT_MARKER_KEY, markerInStore };
+  }
+
+  // packages/persistence/import-ui.js
+  var el = (doc, tag, props = {}, kids = []) => {
+    const e = doc.createElement(tag);
+    for (const [k, v] of Object.entries(props)) {
+      if (k === "text") e.textContent = String(v);
+      else if (k === "style") e.style.cssText = String(v);
+      else if (k.slice(0, 2) === "on" && typeof v === "function") e[k] = v;
+      else e.setAttribute(k, String(v));
+    }
+    for (const c of kids) e.appendChild(c);
+    return e;
+  };
+  function mountImportEntry(options) {
+    const { doc, storage, t, lang } = options;
+    if (!doc || typeof doc.createElement !== "function") throw new Error("import-ui: a document is required");
+    const host = doc.getElementById("t-code") || doc.getElementById("files");
+    if (!host) throw new Error("import-ui: the Files tab is not in the page");
+    let panel = null;
+    let plan = null;
+    const formOf = (n) => {
+      const v = Math.abs(Number(n) || 0);
+      if (v === 0) return "zero";
+      if (v === 1) return "one";
+      if (v === 2) return "two";
+      const rest = v % 100;
+      return rest >= 3 && rest <= 10 ? "few" : "many";
+    };
+    const COUNT_KEYS = Object.freeze({
+      moves: { zero: "shell.import.moves.zero", one: "shell.import.moves.one", two: "shell.import.moves.two", few: "shell.import.moves.few", many: "shell.import.moves.many" },
+      refused: { zero: "shell.import.refused.zero", one: "shell.import.refused.one", two: "shell.import.refused.two", few: "shell.import.refused.few", many: "shell.import.refused.many" },
+      absent: { zero: "shell.import.absent.zero", one: "shell.import.absent.one", two: "shell.import.absent.two", few: "shell.import.absent.few", many: "shell.import.absent.many" }
+    });
+    const countLine = (row, n) => t(COUNT_KEYS[row][formOf(n)], { n });
+    const DONE_KEYS = Object.freeze({ one: "shell.import.done.one", two: "shell.import.done.two", few: "shell.import.done.few", many: "shell.import.done.many" });
+    const STOPPED_KEYS = Object.freeze({ one: "shell.import.stopped.one", two: "shell.import.stopped.two", few: "shell.import.stopped.few", many: "shell.import.stopped.many" });
+    function drawPreview() {
+      plan = planImport({ storage, now: options.now });
+      const body = doc.getElementById("import-body");
+      if (!body) return plan;
+      body.textContent = "";
+      const row = (text, strong) => el(doc, "div", { class: strong ? "import-row strong" : "import-row", text });
+      body.appendChild(row(countLine("moves", plan.totals.carried), true));
+      body.appendChild(row(countLine("refused", plan.totals.refused), plan.totals.refused > 0));
+      body.appendChild(row(countLine("absent", plan.totals.notMigrated), false));
+      for (const refused of plan.refused.slice(0, 5)) body.appendChild(row(`- ${refused.key}: ${refused.reason}`, false));
+      body.appendChild(row(t("shell.import.copyNote"), false));
+      return plan;
+    }
+    const backupTick = () => doc.getElementById("import-backup");
+    const startButton = () => doc.getElementById("import-start");
+    const statusLine = () => doc.getElementById("import-status");
+    function say(text, bad) {
+      const box = statusLine();
+      if (!box) return;
+      box.textContent = String(text);
+      box.className = bad ? "import-status bad" : "import-status";
+      box.setAttribute("role", bad ? "alert" : "status");
+    }
+    function takeBackup() {
+      const keys = {};
+      for (const item of plan && plan.carried || []) {
+        try {
+          const raw = storage.getItem(item.key);
+          if (raw !== null && raw !== void 0) keys[item.key] = String(raw);
+        } catch {
+        }
+      }
+      const payload = JSON.stringify({ app: "forge", kind: "import-backup", at: (/* @__PURE__ */ new Date()).toISOString(), keys, checksums: plan && plan.checksums || {} }, null, 2);
+      const blob = new doc.defaultView.Blob([payload], { type: "application/json" });
+      const url = doc.defaultView.URL.createObjectURL(blob);
+      const a = el(doc, "a", { href: url, download: `forge-keys-${(/* @__PURE__ */ new Date()).toISOString().slice(0, 19).replace(/[:T]/g, "-")}.json` });
+      doc.body.appendChild(a);
+      a.click();
+      a.remove();
+      try {
+        doc.defaultView.URL.revokeObjectURL(url);
+      } catch {
+      }
+      const tick = backupTick();
+      if (tick) {
+        tick.disabled = false;
+        tick.checked = true;
+      }
+      syncStart();
+      say(t("shell.import.backupTaken"), false);
+    }
+    function syncStart() {
+      const ticked = !!(backupTick() && backupTick().checked);
+      const start2 = startButton();
+      if (start2) start2.disabled = !ticked;
+      say(ticked ? t("shell.import.start.ready") : t("shell.import.start.needBackup"), false);
+    }
+    function check(quiet) {
+      if (!backupTick() || !backupTick().checked) {
+        syncStart();
+        return "refused-no-backup";
+      }
+      const seen = plan;
+      const fresh = planImport({ storage, now: options.now });
+      const keys = Object.keys(seen.checksums);
+      const sameKeys = keys.length === Object.keys(fresh.checksums).length && keys.every((k) => Object.prototype.hasOwnProperty.call(fresh.checksums, k));
+      const sameValues = sameKeys && keys.every((k) => fresh.checksums[k] === seen.checksums[k]);
+      if (!sameValues) {
+        drawPreview();
+        const tick = backupTick();
+        if (tick) {
+          tick.checked = false;
+          tick.disabled = true;
+        }
+        const start2 = startButton();
+        if (start2) start2.disabled = true;
+        say(t("shell.import.stale"), true);
+        return "stale";
+      }
+      if (!quiet) say(t("shell.import.start.ready"), false);
+      return "match";
+    }
+    const closeConfirmation = () => {
+      const tick = backupTick();
+      if (tick) {
+        tick.checked = false;
+        tick.disabled = true;
+      }
+      const start2 = startButton();
+      if (start2) start2.disabled = true;
+    };
+    let running = false;
+    async function start() {
+      if (running) return "running";
+      const gate = check(true);
+      if (gate !== "match") return gate;
+      const seen = plan;
+      running = true;
+      const startBtn = startButton();
+      if (startBtn) startBtn.disabled = true;
+      say(t("shell.import.running"), false);
+      let result;
+      try {
+        const store = typeof options.store === "function" ? options.store() : options.store;
+        result = await runImport({ storage, store, plan: seen, now: options.now });
+      } catch {
+        result = { ok: false, reason: "threw", written: 0, keys: [] };
+      }
+      running = false;
+      closeConfirmation();
+      const total = seen.carried.length;
+      const n = Number(result.written) || 0;
+      if (result.ok) {
+        const line = t(DONE_KEYS[formOf(n)], { n });
+        say(result.markerInStore === false ? `${line} ${t("shell.import.done.noRecord")}` : line, result.markerInStore === false);
+        return "done";
+      }
+      if (result.reason === "source-changed" && n === 0) {
+        drawPreview();
+        say(t("shell.import.stale"), true);
+        return "stale";
+      }
+      if (n === 0) {
+        say(t(result.reason === "store-unavailable" ? "shell.import.unavailable" : "shell.import.nothingWritten"), true);
+        return "failed";
+      }
+      if (n >= total) {
+        say(t("shell.import.unmarked"), true);
+        return "unmarked";
+      }
+      say(t(STOPPED_KEYS[formOf(n)], { n, m: total }), true);
+      return "stopped";
+    }
+    function open() {
+      if (panel) {
+        panel.style.display = "block";
+        drawPreview();
+        if (backupTick()) backupTick().checked = false;
+        syncStart();
+        return plan;
+      }
+      panel = el(doc, "div", { id: "import-panel", dir: lang === "ar" ? "rtl" : "ltr", role: "dialog", "aria-label": t("shell.import.title") });
+      const card = el(doc, "div", { id: "import-card" }, [
+        el(doc, "h3", { id: "import-title", text: t("shell.import.title") }),
+        el(doc, "div", { id: "import-body" }),
+        el(doc, "div", { class: "import-backup" }, [
+          el(doc, "label", { class: "import-tick", for: "import-backup" }, [
+            el(doc, "input", { id: "import-backup", type: "checkbox", disabled: "disabled", onchange: syncStart }),
+            el(doc, "span", { text: t("shell.import.backupTick") })
+          ]),
+          el(doc, "button", { id: "import-export", type: "button", class: "import-export", text: t("shell.import.export"), onclick: takeBackup })
+        ]),
+        el(doc, "div", { id: "import-status", class: "import-status", role: "status" }),
+        el(doc, "div", { class: "import-actions" }, [
+          el(doc, "button", { id: "import-start", type: "button", class: "pri import-start", text: t("shell.import.start"), onclick: start }),
+          el(doc, "button", { id: "import-close", type: "button", class: "import-close", text: t("shell.import.close"), onclick: () => {
+            if (panel) panel.style.display = "none";
+          } })
+        ])
+      ]);
+      panel.appendChild(card);
+      doc.body.appendChild(panel);
+      drawPreview();
+      syncStart();
+      return plan;
+    }
+    const button = el(doc, "button", { id: "import-entry", type: "button", class: "import-entry", text: t("shell.import.entry"), onclick: open });
+    host.insertBefore(button, host.firstChild);
+    return { button, open, check, start, close: () => {
+      if (panel) panel.style.display = "none";
+    }, currentPlan: () => plan };
+  }
+
+  // packages/persistence/copy-status-ui.js
+  function copyTime(at, lang, timeZone) {
+    if (!at) return "";
+    const d = new Date(at);
+    if (Number.isNaN(d.getTime())) return "";
+    const tz = timeZone ? { timeZone } : {};
+    try {
+      if (lang === "ar") return d.toLocaleString("ar-EG", { dateStyle: "short", timeStyle: "short", ...tz });
+      const day = d.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", ...tz });
+      const time = d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true, ...tz }).replace(/\s+/g, " ").toLowerCase();
+      return `${day}, ${time}`;
+    } catch {
+      return d.toISOString().slice(0, 16).replace("T", " ");
+    }
+  }
+  function renderCopyStatus(options) {
+    const { doc, box, t, lang, status } = options;
+    if (!doc || !box || !status) return null;
+    const node = doc.createElement("div");
+    node.id = "copy-status";
+    node.className = "copy-status";
+    const title = doc.createElement("div");
+    title.className = "copy-status-title";
+    title.textContent = t("shell.copy.title");
+    const line = doc.createElement("div");
+    line.id = "copy-status-line";
+    line.className = "copy-status-line";
+    if (status.verified) line.textContent = t("shell.copy.ok", { time: copyTime(status.at, lang) });
+    else line.textContent = status.reason === "raw-partial" ? t("shell.copy.partial") : t("shell.copy.bad");
+    node.appendChild(title);
+    node.appendChild(line);
+    box.appendChild(node);
+    return node;
+  }
+
+  // packages/persistence/materialise.js
+  async function materialise(options) {
+    const { storage, store, marker } = options;
+    if (!storage || typeof storage.setItem !== "function") return { materialised: false, reason: "no-raw", keys: [], at: null };
+    if (!store || store.available !== true) return { materialised: false, reason: "store-unavailable", keys: [], at: null };
+    if (!marker) return { materialised: false, reason: "no-marker", keys: [], at: null };
+    const verification = await verifyStore({ storage, store, marker });
+    if (!verification.ok) return { materialised: false, reason: verification.reason || "not-verified", keys: [], at: null };
+    if (verification.reason !== "restore") return { materialised: false, reason: "in-sync", keys: [], at: null };
+    const carried = [];
+    const checksums = {};
+    for (const key of marker.keys) {
+      let value;
+      try {
+        value = await store.get(key);
+      } catch {
+        return { materialised: false, reason: "store-read-failed", keys: [], at: null };
+      }
+      if (typeof value !== "string") return { materialised: false, reason: "store-not-text", keys: [], at: null };
+      if (checksumOf(value) !== marker.checksums[key]) return { materialised: false, reason: "store-mismatch", keys: [], at: null };
+      let parsed;
+      try {
+        parsed = JSON.parse(value);
+      } catch {
+        parsed = value;
+      }
+      carried.push({ key, value: parsed });
+      checksums[key] = marker.checksums[key];
+    }
+    const result = applyImport({ plan: { carried, checksums, refused: [] }, target: storage, now: options.now });
+    if (!result || result.applied !== true) {
+      return { materialised: false, reason: result && result.reason || "apply-failed", keys: [], at: null };
+    }
+    if (!readMarker(storage)) {
+      try {
+        writeMarker(storage, { keys: marker.keys, checksums: marker.checksums, at: typeof marker.at === "number" ? marker.at : void 0 });
+      } catch {
+      }
+    }
+    return { materialised: true, reason: "restored", keys: carried.map((c) => c.key), at: typeof marker.at === "number" ? marker.at : null };
   }
 
   // packages/persistence/key-store.js
