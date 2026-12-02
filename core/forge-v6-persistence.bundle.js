@@ -671,6 +671,7 @@ var ForgeV6Persistence = (() => {
 
   // packages/persistence/read-source.js
   var READ_SIDE = Object.freeze({ RAW: "localStorage", STORE: "store" });
+  var READS_ROUTED = false;
   var IMPORT_MARKER_KEY = "forge.import.done";
   var READ_SIDE_KEY = "forge.v6.readSide";
   var TIMEOUTS = Object.freeze({ openMs: 2e3, getMs: 1e3, verifyMs: 3e3 });
@@ -744,6 +745,7 @@ var ForgeV6Persistence = (() => {
     if (input.switchOn !== true) return { side: READ_SIDE.RAW, reason: "switch-off" };
     const v = input.verification || { ok: false, reason: "not-verified" };
     if (!v.ok) return { side: READ_SIDE.RAW, reason: v.reason || "not-verified" };
+    if (!READS_ROUTED) return { side: READ_SIDE.RAW, reason: "reads-not-routed" };
     return { side: READ_SIDE.STORE, reason: "verified" };
   }
   function writeMarker(storage, marker) {

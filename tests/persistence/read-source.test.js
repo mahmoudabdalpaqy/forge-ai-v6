@@ -4,7 +4,7 @@
 // merely exists, and a store that cannot answer at all. Every one of them must send the whole page to raw.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chooseReadSide, verifyStore, readMarker, writeMarker, readSwitch, setSwitch, withTimeout, READ_SIDE, IMPORT_MARKER_KEY, READ_SIDE_KEY } from '../../packages/persistence/read-source.js';
+import { chooseReadSide, verifyStore, readMarker, writeMarker, readSwitch, setSwitch, withTimeout, READ_SIDE, IMPORT_MARKER_KEY, READ_SIDE_KEY, READS_ROUTED } from '../../packages/persistence/read-source.js';
 import { memoryKeyStore, KeyStoreError, openKeyStore } from '../../packages/persistence/key-store.js';
 import { checksumOf } from '../../packages/persistence/import-v5.js';
 
@@ -26,12 +26,17 @@ async function importedPair(entries = { 'forge.cfg': '{"theme":"dark"}', 'forge.
   return { raw, store, keys: Object.keys(entries), checksums };
 }
 
-test('an import that verified opens the door, and the whole page reads the store', async () => {
+test('an import that verified is the only thing that can open the door, and until reads are routed it still answers raw', async () => {
   const { raw, store } = await importedPair();
   const verification = await verifyStore({ storage: raw, store, marker: readMarker(raw) });
   assert.equal(verification.ok, true);
   assert.equal(verification.reason, 'verified');
-  assert.deepEqual(chooseReadSide({ switchOn: true, verification }), { side: READ_SIDE.STORE, reason: 'verified' });
+  if (READS_ROUTED) {
+    assert.deepEqual(chooseReadSide({ switchOn: true, verification }), { side: READ_SIDE.STORE, reason: 'verified' });
+  } else {
+    // The store verifies, and the app still reads localStorage, so the answer has to be the side that is actually being read.
+    assert.deepEqual(chooseReadSide({ switchOn: true, verification }), { side: READ_SIDE.RAW, reason: 'reads-not-routed' });
+  }
 });
 
 test('reviewer case 1: raw edited after the import makes the marker stale, and the page reads raw', async () => {

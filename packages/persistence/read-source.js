@@ -18,6 +18,13 @@ import { checksumOf } from './import-v5.js';
 
 export const READ_SIDE = Object.freeze({ RAW: 'localStorage', STORE: 'store' });
 
+/**
+ * Whether the app's reads actually go through this decision yet. They do not: the app reads its keys straight from localStorage in a
+ * dozen places, and until those go through one accessor, a line saying "read from the new copy" would be a statement about a
+ * mechanism that is not there. So the decision can verify the store and still answer the old side, and it says why.
+ */
+export const READS_ROUTED = false;
+
 /** The door. Written after the last carried key and its checksum verify; deleted by nothing in this slice. */
 export const IMPORT_MARKER_KEY = 'forge.import.done';
 
@@ -94,6 +101,7 @@ export function chooseReadSide(input = {}) {
   if (input.switchOn !== true) return { side: READ_SIDE.RAW, reason: 'switch-off' };
   const v = input.verification || { ok: false, reason: 'not-verified' };
   if (!v.ok) return { side: READ_SIDE.RAW, reason: v.reason || 'not-verified' };
+  if (!READS_ROUTED) return { side: READ_SIDE.RAW, reason: 'reads-not-routed' };
   return { side: READ_SIDE.STORE, reason: 'verified' };
 }
 
