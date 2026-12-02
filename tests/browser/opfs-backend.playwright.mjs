@@ -96,6 +96,28 @@ try {
   if (!chunks.length) fail(`no chunk files in the origin private directory: ${JSON.stringify(files)}`);
   if (!manifests.length) fail(`no manifest file in the origin private directory: ${JSON.stringify(files)}`);
   if (chunks.length && manifests.length) report.push(`${chunks.length} chunk file(s) and ${manifests.length} manifest(s) in forge-p8`);
+
+  // Compaction against the real file system: a big image, then a small one twice, and the chunks only the older generation
+  // named must be gone while the live image still reads back byte for byte.
+  const sweep = await page.evaluate(async () => {
+    const P = window.ForgeV6Persistence;
+    const big = new Uint8Array(3 * 1024 * 1024); for (let i = 0; i < big.length; i += 1) big[i] = i % 251;
+    const small = new Uint8Array(1024 * 1024); for (let i = 0; i < small.length; i += 1) small[i] = i % 251;
+    const first = await P.writeImage('sweep', big);
+    const second = await P.writeImage('sweep', small);
+    const third = await P.writeImage('sweep', small);
+    const back = await P.readImage('sweep');
+    const root = await navigator.storage.getDirectory();
+    const dir = await root.getDirectoryHandle('forge-p8', { create: true });
+    const names = [];
+    for await (const [n] of dir.entries()) names.push(n);
+    return { first, second, third, same: back.length === small.length && back.every((v, i) => v === small[i]), chunks: names.filter((n) => n.startsWith('chunk-')).length };
+  });
+  if (sweep.first.swept !== 0) fail(`the first sweep deleted ${sweep.first.swept} chunks`);
+  if (sweep.second.swept !== 0) fail(`the second sweep deleted ${sweep.second.swept} chunks while the previous manifest still named them`);
+  if (sweep.third.swept !== 2) fail(`the third sweep deleted ${sweep.third.swept} chunks; expected the 2 the older generation alone named`);
+  if (!sweep.same) fail('the image did not read back after compaction');
+  report.push(`compaction: ${sweep.third.swept} chunks swept, image intact, ${sweep.chunks} chunk files left`);
   if (errors.length) fail(`page errors: ${errors.join(' | ')}`);
 } finally {
   if (browser) await browser.close();

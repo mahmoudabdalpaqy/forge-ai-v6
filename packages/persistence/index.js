@@ -87,6 +87,25 @@ async function opfsWriteFile(dir, fileName, bytes) {
   }
 }
 
+/** Delete the chunks neither the live manifest nor the previous one names. After the flip, never before. */
+async function opfsCompact(dir) {
+  const live = new Set();
+  for (const fileName of (await opfsNames(dir)).filter((f) => f.endsWith('.manifest') || f.endsWith('.manifest.prev'))) {
+    const bytes = await opfsReadFile(dir, fileName);
+    if (!bytes) continue;
+    try {
+      const m = JSON.parse(new (G['TextDecoder'])().decode(bytes));
+      if (m && Array.isArray(m.chunks)) for (const k of m.chunks) live.add(`chunk-${k}`);
+    } catch { /* an unreadable manifest names nothing; it cannot make a chunk reachable */ }
+  }
+  let swept = 0;
+  for (const fileName of await opfsNames(dir)) {
+    if (!fileName.startsWith('chunk-') || live.has(fileName)) continue;
+    try { await dir.removeEntry(fileName); swept += 1; } catch { /* a chunk that will not delete is a leak, not a wrong image */ }
+  }
+  return swept;
+}
+
 async function opfsReadImage(dir, name) {
   const manifestBytes = await opfsReadFile(dir, `${name}.manifest`);
   if (!manifestBytes) return null;
@@ -108,6 +127,12 @@ async function opfsReadImage(dir, name) {
   return out;
 }
 
+async function opfsNames(dir) {
+  const names = [];
+  for await (const [fileName] of dir.entries()) names.push(fileName);
+  return names;
+}
+
 async function opfsWriteImage(dir, name, bytes) {
   const keys = [];
   let written = 0;
@@ -121,10 +146,14 @@ async function opfsWriteImage(dir, name, bytes) {
     await opfsWriteFile(dir, fileName, chunk);
     written += 1;
   }
+  // Keep the manifest we are about to replace for one generation, so a read that started before this flip can still finish.
+  const previous = await opfsReadFile(dir, `${name}.manifest`);
+  if (previous) await opfsWriteFile(dir, `${name}.manifest.prev`, previous);
   // The pointer is one small write, after every chunk: a reader sees the old manifest or the new one, never a mixture.
   const manifest = new (G['TextEncoder'])().encode(JSON.stringify({ chunks: keys, at: Date.now(), bytes: bytes.length }));
   await opfsWriteFile(dir, `${name}.manifest`, manifest);
-  return { chunks: keys.length, written };
+  const swept = await opfsCompact(dir);
+  return { chunks: keys.length, written, swept };
 }
 
 /**
@@ -196,6 +225,41 @@ export async function readImage(name) {
   return idbReadImage(name);
 }
 
+/** Delete the chunk keys neither the live manifest nor the previous one names. After the flip, never before. */
+async function idbCompact() {
+  const db = await openIdb();
+  try {
+    const live = new Set();
+    const allKeys = await new Promise((resolve) => {
+      const tx = db.transaction(IDB_STORE, 'readonly');
+      const req = tx.objectStore(IDB_STORE).getAllKeys();
+      req.onsuccess = () => resolve(req.result || []);
+      req.onerror = () => resolve([]);
+    });
+    const manifestKeys = allKeys.filter((k) => String(k).endsWith(':manifest') || String(k).endsWith(':manifest.prev'));
+    for (const manifestKey of manifestKeys) {
+      const manifest = await new Promise((resolve) => {
+        const tx = db.transaction(IDB_STORE, 'readonly');
+        const req = tx.objectStore(IDB_STORE).get(manifestKey);
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => resolve(null);
+      });
+      if (manifest && Array.isArray(manifest.chunks)) for (const k of manifest.chunks) live.add(`chunk:${k}`);
+    }
+    const keys = allKeys;
+    const dead = keys.filter((k) => String(k).startsWith('chunk:') && !live.has(String(k)));
+    if (!dead.length) return 0;
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      for (const k of dead) tx.objectStore(IDB_STORE).delete(k);
+      tx.oncomplete = () => resolve(undefined);
+      tx.onabort = () => reject(writeFailure('the sweep', tx));
+      tx.onerror = () => reject(writeFailure('the sweep', tx));
+    });
+    return dead.length;
+  } finally { db.close(); }
+}
+
 async function idbReadImage(name) {
   const db = await openIdb();
   try {
@@ -260,6 +324,22 @@ async function idbWriteImage(name, bytes) {
       });
       written += 1;
     }
+    // Keep the manifest we are about to replace for one generation, so a read that started before this flip can still finish.
+    const previousManifest = await new Promise((resolve) => {
+      const tx = db.transaction(IDB_STORE, 'readonly');
+      const req = tx.objectStore(IDB_STORE).get(`${name}:manifest`);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => resolve(null);
+    });
+    if (previousManifest) {
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction(IDB_STORE, 'readwrite');
+        tx.objectStore(IDB_STORE).put(previousManifest, `${name}:manifest.prev`);
+        tx.oncomplete = () => resolve(undefined);
+        tx.onabort = () => reject(writeFailure('the previous manifest', tx));
+        tx.onerror = () => reject(writeFailure('the previous manifest', tx));
+      });
+    }
     // The pointer is one small put: a reader sees either the old manifest or the new one, never a mixture.
     await new Promise((resolve, reject) => {
       const tx = db.transaction(IDB_STORE, 'readwrite');
@@ -268,7 +348,8 @@ async function idbWriteImage(name, bytes) {
       tx.onabort = () => reject(writeFailure('the manifest', tx));
       tx.onerror = () => reject(writeFailure('the manifest', tx));
     });
-    return { chunks: keys.length, written };
+    const swept = await idbCompact();
+    return { chunks: keys.length, written, swept };
   } finally { db.close(); }
 }
 

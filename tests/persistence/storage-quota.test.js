@@ -57,6 +57,18 @@ function makeIdb({ maxBytes = Infinity } = {}) {
         schedule();
         return req;
       },
+      getAllKeys() {
+        const req = { result: undefined, onsuccess: null, onerror: null };
+        ops.push(() => { req.result = [...data.keys()]; if (req.onsuccess) req.onsuccess(); return null; });
+        schedule();
+        return req;
+      },
+      delete(key) {
+        const req = { result: undefined, onsuccess: null, onerror: null };
+        ops.push(() => { data.delete(key); if (req.onsuccess) req.onsuccess(); return null; });
+        schedule();
+        return req;
+      },
       getKey(key) {
         const req = { result: undefined, onsuccess: null, onerror: null };
         ops.push(() => { req.result = data.has(key) ? key : undefined; if (req.onsuccess) req.onsuccess(); return null; });
@@ -100,7 +112,7 @@ test('an image round-trips through chunks, and a second write of the same bytes 
   const second = await writeImage('forge', image);
   assert.equal(second.chunks, 3);
   assert.equal(second.written, 0, 'every chunk is already stored, so unchanged bytes write nothing');
-  assert.equal(fake.puts() - before, 1, 'the only put on a no-change flush is the manifest pointer');
+  assert.equal(fake.puts() - before, 2, 'a no-change flush writes the pointer and the previous manifest, and no chunks');
 });
 
 test('only the changed chunk is written when one chunk of the image changes', async () => {
@@ -115,7 +127,7 @@ test('only the changed chunk is written when one chunk of the image changes', as
   const again = await writeImage('forge', changed);
   assert.equal(again.chunks, 3);
   assert.equal(again.written, 1, 'the third chunk changed and the first two did not');
-  assert.equal(fake.puts() - before, 2, 'one chunk put plus the pointer');
+  assert.equal(fake.puts() - before, 3, 'one chunk put, the pointer, and the previous manifest');
 });
 
 test('a genuine QuotaExceededError from the store is named storage-too-small', async () => {
@@ -137,6 +149,44 @@ test('the open-time probe reports too-small under a full budget and ok otherwise
   assert.equal(await probeStorage(), 'too-small');
   install(makeIdb({ maxBytes: 1024 }));
   assert.equal(await probeStorage(), 'ok');
+});
+
+test('compaction deletes only chunks no live or previous manifest names, and only after the flip', async () => {
+  const fake = makeIdb();
+  install(fake);
+  const big = new Uint8Array(3 * 1024 * 1024);
+  for (let i = 0; i < big.length; i += 1) big[i] = i % 251;
+  const first = await writeImage('forge', big);
+  assert.equal(first.chunks, 3);
+  assert.equal(first.swept, 0, 'the first write has nothing to sweep');
+
+  const small = new Uint8Array(1024 * 1024);
+  for (let i = 0; i < small.length; i += 1) small[i] = i % 251;
+  const second = await writeImage('forge', small);
+  // The previous manifest still names the three chunks, so a read that started before this flip can finish.
+  assert.equal(second.swept, 0, 'nothing is swept while the previous manifest still names it');
+
+  const third = await writeImage('forge', small);
+  assert.equal(third.swept, 2, 'the two chunks only the older generation named are now unreachable and go');
+
+  const chunkKeys = [...fake.data.keys()].filter((k) => String(k).startsWith('chunk:'));
+  assert.equal(chunkKeys.length, 1, 'one chunk remains, the one the image actually needs');
+  const back = await readImage('forge');
+  assert.deepEqual(Buffer.from(back), Buffer.from(small), 'and the image still reads back exactly');
+});
+
+test('compacting one image does not touch a chunk another image still names', async () => {
+  const fake = makeIdb();
+  install(fake);
+  const a = new Uint8Array(1024 * 1024); for (let i = 0; i < a.length; i += 1) a[i] = i % 251;
+  const b = new Uint8Array(1024 * 1024); for (let i = 0; i < b.length; i += 1) b[i] = (i * 7) % 251;
+  await writeImage('one', a);
+  await writeImage('two', b);
+  // Rewriting 'two' with something else must not delete the chunk 'one' still names.
+  await writeImage('two', a);
+  await writeImage('two', a);
+  assert.deepEqual(Buffer.from(await readImage('one')), Buffer.from(a), 'the first image still reads back');
+  assert.deepEqual(Buffer.from(await readImage('two')), Buffer.from(a));
 });
 
 test('a torn image refuses instead of returning half of one', async () => {

@@ -247,6 +247,28 @@ var ForgeV6Persistence = (() => {
       throw writeFailure(fileName, { error: err });
     }
   }
+  async function opfsCompact(dir) {
+    const live = /* @__PURE__ */ new Set();
+    for (const fileName of (await opfsNames(dir)).filter((f) => f.endsWith(".manifest") || f.endsWith(".manifest.prev"))) {
+      const bytes = await opfsReadFile(dir, fileName);
+      if (!bytes) continue;
+      try {
+        const m = JSON.parse(new G["TextDecoder"]().decode(bytes));
+        if (m && Array.isArray(m.chunks)) for (const k of m.chunks) live.add(`chunk-${k}`);
+      } catch {
+      }
+    }
+    let swept = 0;
+    for (const fileName of await opfsNames(dir)) {
+      if (!fileName.startsWith("chunk-") || live.has(fileName)) continue;
+      try {
+        await dir.removeEntry(fileName);
+        swept += 1;
+      } catch {
+      }
+    }
+    return swept;
+  }
   async function opfsReadImage(dir, name) {
     const manifestBytes = await opfsReadFile(dir, `${name}.manifest`);
     if (!manifestBytes) return null;
@@ -272,6 +294,11 @@ var ForgeV6Persistence = (() => {
     }
     return out;
   }
+  async function opfsNames(dir) {
+    const names = [];
+    for await (const [fileName] of dir.entries()) names.push(fileName);
+    return names;
+  }
   async function opfsWriteImage(dir, name, bytes) {
     const keys = [];
     let written = 0;
@@ -290,9 +317,12 @@ var ForgeV6Persistence = (() => {
       await opfsWriteFile(dir, fileName, chunk);
       written += 1;
     }
+    const previous = await opfsReadFile(dir, `${name}.manifest`);
+    if (previous) await opfsWriteFile(dir, `${name}.manifest.prev`, previous);
     const manifest = new G["TextEncoder"]().encode(JSON.stringify({ chunks: keys, at: Date.now(), bytes: bytes.length }));
     await opfsWriteFile(dir, `${name}.manifest`, manifest);
-    return { chunks: keys.length, written };
+    const swept = await opfsCompact(dir);
+    return { chunks: keys.length, written, swept };
   }
   async function probeStorage() {
     const dir = await opfsDir();
@@ -348,6 +378,41 @@ var ForgeV6Persistence = (() => {
     const dir = await opfsDir();
     if (dir) return opfsReadImage(dir, name);
     return idbReadImage(name);
+  }
+  async function idbCompact() {
+    const db = await openIdb();
+    try {
+      const live = /* @__PURE__ */ new Set();
+      const allKeys = await new Promise((resolve) => {
+        const tx = db.transaction(IDB_STORE, "readonly");
+        const req = tx.objectStore(IDB_STORE).getAllKeys();
+        req.onsuccess = () => resolve(req.result || []);
+        req.onerror = () => resolve([]);
+      });
+      const manifestKeys = allKeys.filter((k) => String(k).endsWith(":manifest") || String(k).endsWith(":manifest.prev"));
+      for (const manifestKey of manifestKeys) {
+        const manifest = await new Promise((resolve) => {
+          const tx = db.transaction(IDB_STORE, "readonly");
+          const req = tx.objectStore(IDB_STORE).get(manifestKey);
+          req.onsuccess = () => resolve(req.result || null);
+          req.onerror = () => resolve(null);
+        });
+        if (manifest && Array.isArray(manifest.chunks)) for (const k of manifest.chunks) live.add(`chunk:${k}`);
+      }
+      const keys = allKeys;
+      const dead = keys.filter((k) => String(k).startsWith("chunk:") && !live.has(String(k)));
+      if (!dead.length) return 0;
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction(IDB_STORE, "readwrite");
+        for (const k of dead) tx.objectStore(IDB_STORE).delete(k);
+        tx.oncomplete = () => resolve(void 0);
+        tx.onabort = () => reject(writeFailure("the sweep", tx));
+        tx.onerror = () => reject(writeFailure("the sweep", tx));
+      });
+      return dead.length;
+    } finally {
+      db.close();
+    }
   }
   async function idbReadImage(name) {
     const db = await openIdb();
@@ -411,6 +476,21 @@ var ForgeV6Persistence = (() => {
         });
         written += 1;
       }
+      const previousManifest = await new Promise((resolve) => {
+        const tx = db.transaction(IDB_STORE, "readonly");
+        const req = tx.objectStore(IDB_STORE).get(`${name}:manifest`);
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => resolve(null);
+      });
+      if (previousManifest) {
+        await new Promise((resolve, reject) => {
+          const tx = db.transaction(IDB_STORE, "readwrite");
+          tx.objectStore(IDB_STORE).put(previousManifest, `${name}:manifest.prev`);
+          tx.oncomplete = () => resolve(void 0);
+          tx.onabort = () => reject(writeFailure("the previous manifest", tx));
+          tx.onerror = () => reject(writeFailure("the previous manifest", tx));
+        });
+      }
       await new Promise((resolve, reject) => {
         const tx = db.transaction(IDB_STORE, "readwrite");
         tx.objectStore(IDB_STORE).put({ chunks: keys, at: Date.now(), bytes: bytes.length }, `${name}:manifest`);
@@ -418,7 +498,8 @@ var ForgeV6Persistence = (() => {
         tx.onabort = () => reject(writeFailure("the manifest", tx));
         tx.onerror = () => reject(writeFailure("the manifest", tx));
       });
-      return { chunks: keys.length, written };
+      const swept = await idbCompact();
+      return { chunks: keys.length, written, swept };
     } finally {
       db.close();
     }
