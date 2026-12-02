@@ -3176,6 +3176,8 @@ var ForgeV6Tools = (() => {
       // both languages like every other visible string, not a literal at the place that renders it.
       "shell.secondInstance": "\u0647\u0630\u0627 \u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0645\u0641\u062A\u0648\u062D \u0641\u064A \u0646\u0627\u0641\u0630\u0629 \u0623\u062E\u0631\u0649",
       "shell.secondInstance.hint": "\u0633\u062A\u0635\u0628\u062D \u0647\u0630\u0647 \u0627\u0644\u0646\u0627\u0641\u0630\u0629 \u062C\u0627\u0647\u0632\u0629 \u0644\u0644\u0643\u062A\u0627\u0628\u0629 \u0639\u0646\u062F\u0645\u0627 \u062A\u064F\u063A\u0644\u0642 \u0627\u0644\u0646\u0627\u0641\u0630\u0629 \u0627\u0644\u0623\u062E\u0631\u0649.",
+      "shell.storageTooSmall": "\u0627\u0644\u062A\u062E\u0632\u064A\u0646 \u0645\u0645\u062A\u0644\u0626 \u0623\u0648 \u063A\u064A\u0631 \u0643\u0627\u0641\u064D \u0644\u0647\u0630\u0627 \u0627\u0644\u0645\u0634\u0631\u0648\u0639",
+      "shell.storageTooSmall.hint": "\u0639\u0645\u0644\u0643 \u0645\u062D\u0641\u0648\u0638 \u0641\u064A \u0627\u0644\u0645\u0644\u0641 \u0627\u0644\u0630\u064A \u062A\u0641\u062A\u062D\u0647 \u0628\u0646\u0641\u0633\u0643\u061B \u0644\u0627 \u064A\u0645\u0643\u0646 \u062D\u0641\u0638 \u0627\u0644\u062A\u063A\u064A\u064A\u0631\u0627\u062A \u062D\u062A\u0649 \u062A\u0641\u0631\u063A \u0645\u0633\u0627\u062D\u0629 \u0627\u0644\u062A\u062E\u0632\u064A\u0646.",
       "shell.mode.discuss": "\u0645\u0646\u0627\u0642\u0634\u0629 \u0648\u062A\u062E\u0637\u064A\u0637",
       "shell.mode.architect": "\u062A\u0635\u0645\u064A\u0645 \u062E\u0637\u0648\u0629 \u0628\u062E\u0637\u0648\u0629",
       "shell.mode.build": "\u0628\u0646\u0627\u0621",
@@ -3358,6 +3360,8 @@ var ForgeV6Tools = (() => {
       "shell.title": "Forge - free AI engineer",
       "shell.secondInstance": "the app is open in another window",
       "shell.secondInstance.hint": "this window becomes writable when the other window closes.",
+      "shell.storageTooSmall": "storage is full or too small for this project",
+      "shell.storageTooSmall.hint": "your work is safe in the file you open yourself; changes cannot be saved until space is freed.",
       "shell.mode.discuss": "Discuss / plan",
       "shell.mode.architect": "Architect / step-by-step",
       "shell.mode.build": "Build",

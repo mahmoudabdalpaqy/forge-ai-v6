@@ -225,3 +225,12 @@ input.u,select.u,textarea.u{margin-left:0;background:var(--p2)}
 #second-instance { padding: 6px 10px; background: #3a2c12; border-bottom: 1px solid #6a4c1c; display: flex; flex-direction: column; gap: 2px; }
 #second-instance[hidden] { display: none; }
 #second-instance .hint { opacity: .85; font-size: 12px; }
+
+/* storage-too-small: same shape as the second-instance banner, different colour, because the consequence is different. */
+#storage-too-small {
+  display: flex; flex-direction: column; gap: 2px; margin: 8px 0; padding: 8px 10px;
+  border: 1px solid #b45309; border-inline-start: 4px solid #b45309; border-radius: 6px;
+  background: rgba(180, 83, 9, 0.12); color: inherit; font-size: 13px; line-height: 1.5;
+}
+#storage-too-small[hidden] { display: none; }
+#storage-too-small .hint { opacity: 0.85; font-size: 12px; }

@@ -151,7 +151,9 @@ var ForgeV6Persistence = (() => {
     secondInstanceHintAr: "\u0633\u062A\u0635\u0628\u062D \u0647\u0630\u0647 \u0627\u0644\u0646\u0627\u0641\u0630\u0629 \u062C\u0627\u0647\u0632\u0629 \u0644\u0644\u0643\u062A\u0627\u0628\u0629 \u0639\u0646\u062F\u0645\u0627 \u062A\u064F\u063A\u0644\u0642 \u0627\u0644\u0646\u0627\u0641\u0630\u0629 \u0627\u0644\u0623\u062E\u0631\u0649.",
     secondInstanceHintEn: "this window becomes writable when the other window closes.",
     notSavedAr: "\u062A\u0639\u0630\u0651\u0631 \u062D\u0641\u0638 \u0627\u0644\u0639\u0645\u0644 \u0639\u0644\u0649 \u0627\u0644\u062C\u0647\u0627\u0632",
-    notSavedEn: "the work could not be saved to this device"
+    notSavedEn: "the work could not be saved to this device",
+    tooSmallAr: "\u0627\u0644\u062A\u062E\u0632\u064A\u0646 \u0645\u0645\u062A\u0644\u0626 \u0623\u0648 \u063A\u064A\u0631 \u0643\u0627\u0641\u064D \u0644\u0647\u0630\u0627 \u0627\u0644\u0645\u0634\u0631\u0648\u0639",
+    tooSmallEn: "storage is full or too small for this project"
   };
   function secondInstanceState() {
     return {
@@ -202,15 +204,75 @@ var ForgeV6Persistence = (() => {
       req.onblocked = () => reject(new PersistenceError("image-open-blocked", "another connection holds the image database open at an older version"));
     });
   }
+  async function probeStorage() {
+    const db = await openIdb();
+    try {
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction(IDB_STORE, "readwrite");
+        tx.objectStore(IDB_STORE).put({ at: Date.now() }, "storage-probe");
+        tx.oncomplete = () => resolve(void 0);
+        tx.onabort = () => reject(tx.error || new Error("aborted"));
+        tx.onerror = () => reject(tx.error || new Error("failed"));
+      });
+      return "ok";
+    } catch (err) {
+      if (err && err.name === "QuotaExceededError") return "too-small";
+      throw new PersistenceError("storage-probe-failed", `the storage probe failed: ${err && err.message}`);
+    } finally {
+      db.close();
+    }
+  }
+  function chunkKey(bytes) {
+    let h1 = 2166136261;
+    let h2 = 16777619;
+    for (let i = 0; i < bytes.length; i += 1) {
+      h1 ^= bytes[i];
+      h1 = Math.imul(h1, 16777619) >>> 0;
+      h2 = h2 + bytes[i] >>> 0;
+      h2 = Math.imul(h2, 2246822507) >>> 0;
+    }
+    return h1.toString(16).padStart(8, "0") + h2.toString(16).padStart(8, "0");
+  }
+  var CHUNK_BYTES = 1024 * 1024;
+  function writeFailure(what, tx) {
+    const err = tx && tx.error;
+    if (err && err.name === "QuotaExceededError") return new PersistenceError("storage-too-small", `storage is full or too small for this image (writing ${what})`);
+    return new PersistenceError("image-write-failed", `writing ${what} failed: ${err && err.message}`);
+  }
+  function splitChunks(bytes) {
+    const out = [];
+    for (let i = 0; i < bytes.length; i += CHUNK_BYTES) out.push(bytes.subarray(i, Math.min(i + CHUNK_BYTES, bytes.length)));
+    return out;
+  }
   async function readImage(name) {
     const db = await openIdb();
     try {
-      return await new Promise((resolve, reject) => {
+      const manifest = await new Promise((resolve, reject) => {
         const tx = db.transaction(IDB_STORE, "readonly");
-        const req = tx.objectStore(IDB_STORE).get(name);
-        req.onsuccess = () => resolve(req.result ? new Uint8Array(req.result) : null);
-        req.onerror = () => reject(new PersistenceError("image-read-failed", `reading the image failed: ${req.error && req.error.message}`));
+        const req = tx.objectStore(IDB_STORE).get(`${name}:manifest`);
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => reject(new PersistenceError("image-read-failed", `reading the manifest failed: ${req.error && req.error.message}`));
       });
+      if (!manifest || !Array.isArray(manifest.chunks) || !manifest.chunks.length) return null;
+      const parts = [];
+      for (const key of manifest.chunks) {
+        const part = await new Promise((resolve, reject) => {
+          const tx = db.transaction(IDB_STORE, "readonly");
+          const req = tx.objectStore(IDB_STORE).get(`chunk:${key}`);
+          req.onsuccess = () => resolve(req.result || null);
+          req.onerror = () => reject(new PersistenceError("image-read-failed", `reading chunk ${key} failed: ${req.error && req.error.message}`));
+        });
+        if (!part) throw new PersistenceError("image-torn", `chunk ${key} is missing; the image is incomplete and will not be used`);
+        parts.push(new Uint8Array(part));
+      }
+      const total = parts.reduce((n, p) => n + p.length, 0);
+      const out = new Uint8Array(total);
+      let at = 0;
+      for (const p of parts) {
+        out.set(p, at);
+        at += p.length;
+      }
+      return out;
     } finally {
       db.close();
     }
@@ -218,13 +280,35 @@ var ForgeV6Persistence = (() => {
   async function writeImage(name, bytes) {
     const db = await openIdb();
     try {
+      const keys = [];
+      let written = 0;
+      for (const chunk of splitChunks(bytes)) {
+        const key = chunkKey(chunk);
+        keys.push(key);
+        const exists = await new Promise((resolve) => {
+          const tx = db.transaction(IDB_STORE, "readonly");
+          const req = tx.objectStore(IDB_STORE).getKey(`chunk:${key}`);
+          req.onsuccess = () => resolve(!!req.result);
+          req.onerror = () => resolve(false);
+        });
+        if (exists) continue;
+        await new Promise((resolve, reject) => {
+          const tx = db.transaction(IDB_STORE, "readwrite");
+          tx.objectStore(IDB_STORE).put(chunk, `chunk:${key}`);
+          tx.oncomplete = () => resolve(void 0);
+          tx.onabort = () => reject(writeFailure(`chunk ${key}`, tx));
+          tx.onerror = () => reject(writeFailure(`chunk ${key}`, tx));
+        });
+        written += 1;
+      }
       await new Promise((resolve, reject) => {
         const tx = db.transaction(IDB_STORE, "readwrite");
-        tx.objectStore(IDB_STORE).put(bytes, name);
+        tx.objectStore(IDB_STORE).put({ chunks: keys, at: Date.now(), bytes: bytes.length }, `${name}:manifest`);
         tx.oncomplete = () => resolve(void 0);
-        tx.onabort = () => reject(new PersistenceError("image-write-failed", `writing the image was aborted: ${tx.error && tx.error.message}`));
-        tx.onerror = () => reject(new PersistenceError("image-write-failed", `writing the image failed: ${tx.error && tx.error.message}`));
+        tx.onabort = () => reject(writeFailure("the manifest", tx));
+        tx.onerror = () => reject(writeFailure("the manifest", tx));
       });
+      return { chunks: keys.length, written };
     } finally {
       db.close();
     }
@@ -284,10 +368,11 @@ var ForgeV6Persistence = (() => {
     const SQL = await loadEngine();
     const image = await readImage(name);
     const db = image && image.length ? new SQL.Database(image) : new SQL.Database();
+    const storage = await probeStorage();
     let inTransaction = false;
     let timer = null;
     let writesSinceFlush = 0;
-    let failure = null;
+    let failure = storage === "too-small" ? { code: "storage-too-small", ar: STRINGS.tooSmallAr, en: STRINGS.tooSmallEn, message: "storage refused a write at open" } : null;
     let closed = false;
     async function flushNow() {
       if (closed) return;
@@ -327,6 +412,10 @@ var ForgeV6Persistence = (() => {
       lockMechanism: lock.mechanism,
       get flushFailure() {
         return failure;
+      },
+      /** What open-time storage said. 'too-small' is the state the shell shows before the user types. */
+      get storage() {
+        return storage;
       },
       exec(sql, params) {
         if (closed) throw new PersistenceError("closed", "the database handle is closed");

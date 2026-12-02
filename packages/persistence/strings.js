@@ -12,6 +12,8 @@ export const STRINGS = {
   secondInstanceHintEn: 'this window becomes writable when the other window closes.',
   notSavedAr: 'تعذّر حفظ العمل على الجهاز',
   notSavedEn: 'the work could not be saved to this device',
+  tooSmallAr: 'التخزين ممتلئ أو غير كافٍ لهذا المشروع',
+  tooSmallEn: 'storage is full or too small for this project',
 };
 
 /** The named second-instance state, as the surface needs it. */

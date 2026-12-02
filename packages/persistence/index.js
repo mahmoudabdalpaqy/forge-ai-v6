@@ -50,28 +50,126 @@ function openIdb() {
   });
 }
 
-async function readImage(name) {
-  const db = await openIdb();
-  try {
-    return await new Promise((resolve, reject) => {
-      const tx = db.transaction(IDB_STORE, 'readonly');
-      const req = tx.objectStore(IDB_STORE).get(name);
-      req.onsuccess = () => resolve(req.result ? new Uint8Array(req.result) : null);
-      req.onerror = () => reject(new PersistenceError('image-read-failed', `reading the image failed: ${req.error && req.error.message}`));
-    });
-  } finally { db.close(); }
-}
-
-async function writeImage(name, bytes) {
+/**
+ * Ask storage whether it can take a write at all (ADR-P8-08 §4: `storage-too-small` is decided at open, not at the first
+ * flush). A tiny put is the only question the browser answers honestly, and the answer is on the handle before the user types.
+ */
+async function probeStorage() {
   const db = await openIdb();
   try {
     await new Promise((resolve, reject) => {
       const tx = db.transaction(IDB_STORE, 'readwrite');
-      tx.objectStore(IDB_STORE).put(bytes, name);
+      tx.objectStore(IDB_STORE).put({ at: Date.now() }, 'storage-probe');
       tx.oncomplete = () => resolve(undefined);
-      tx.onabort = () => reject(new PersistenceError('image-write-failed', `writing the image was aborted: ${tx.error && tx.error.message}`));
-      tx.onerror = () => reject(new PersistenceError('image-write-failed', `writing the image failed: ${tx.error && tx.error.message}`));
+      tx.onabort = () => reject(tx.error || new Error('aborted'));
+      tx.onerror = () => reject(tx.error || new Error('failed'));
     });
+    return 'ok';
+  } catch (err) {
+    if (err && err.name === 'QuotaExceededError') return 'too-small';
+    throw new PersistenceError('storage-probe-failed', `the storage probe failed: ${err && err.message}`);
+  } finally { db.close(); }
+}
+
+/** A content address for a chunk: FNV-1a over the bytes, twice with different offsets, as a 16-hex key. Fast, stable, and not a
+ *  security hash - integrity is the checksum's job, this is only "have I already stored these bytes". */
+function chunkKey(bytes) {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x01000193;
+  for (let i = 0; i < bytes.length; i += 1) {
+    h1 ^= bytes[i]; h1 = Math.imul(h1, 0x01000193) >>> 0;
+    h2 = (h2 + bytes[i]) >>> 0; h2 = Math.imul(h2, 0x85ebca6b) >>> 0;
+  }
+  return (h1.toString(16).padStart(8, '0') + h2.toString(16).padStart(8, '0'));
+}
+
+const CHUNK_BYTES = 1024 * 1024;
+
+/** A write that failed, named. A quota refusal is its own state because the user can act on it: free space, or keep the file. */
+function writeFailure(what, tx) {
+  const err = tx && tx.error;
+  if (err && err.name === 'QuotaExceededError') return new PersistenceError('storage-too-small', `storage is full or too small for this image (writing ${what})`);
+  return new PersistenceError('image-write-failed', `writing ${what} failed: ${err && err.message}`);
+}
+
+/** Split an image into fixed chunks. */
+function splitChunks(bytes) {
+  const out = [];
+  for (let i = 0; i < bytes.length; i += CHUNK_BYTES) out.push(bytes.subarray(i, Math.min(i + CHUNK_BYTES, bytes.length)));
+  return out;
+}
+
+/**
+ * Read the image the pointer names. The manifest is one small record listing the ordered chunk keys; a chunk that is missing is
+ * a torn read and refuses, because half an image is worse than none.
+ */
+async function readImage(name) {
+  const db = await openIdb();
+  try {
+    const manifest = await new Promise((resolve, reject) => {
+      const tx = db.transaction(IDB_STORE, 'readonly');
+      const req = tx.objectStore(IDB_STORE).get(`${name}:manifest`);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => reject(new PersistenceError('image-read-failed', `reading the manifest failed: ${req.error && req.error.message}`));
+    });
+    if (!manifest || !Array.isArray(manifest.chunks) || !manifest.chunks.length) return null;
+    const parts = [];
+    for (const key of manifest.chunks) {
+      const part = await new Promise((resolve, reject) => {
+        const tx = db.transaction(IDB_STORE, 'readonly');
+        const req = tx.objectStore(IDB_STORE).get(`chunk:${key}`);
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => reject(new PersistenceError('image-read-failed', `reading chunk ${key} failed: ${req.error && req.error.message}`));
+      });
+      if (!part) throw new PersistenceError('image-torn', `chunk ${key} is missing; the image is incomplete and will not be used`);
+      parts.push(new Uint8Array(part));
+    }
+    const total = parts.reduce((n, p) => n + p.length, 0);
+    const out = new Uint8Array(total);
+    let at = 0;
+    for (const p of parts) { out.set(p, at); at += p.length; }
+    return out;
+  } finally { db.close(); }
+}
+
+/**
+ * Write the image as content-addressed chunks and flip the pointer last (ADR-P8-08 §4). Only chunks whose bytes changed are
+ * written, so a flush costs the image plus its dirty chunks instead of twice the image - which is what makes a project at the
+ * 24 MiB cap fit where a single whole-image put would not.
+ */
+async function writeImage(name, bytes) {
+  const db = await openIdb();
+  try {
+    const keys = [];
+    let written = 0;
+    for (const chunk of splitChunks(bytes)) {
+      const key = chunkKey(chunk);
+      keys.push(key);
+      const exists = await new Promise((resolve) => {
+        const tx = db.transaction(IDB_STORE, 'readonly');
+        const req = tx.objectStore(IDB_STORE).getKey(`chunk:${key}`);
+        req.onsuccess = () => resolve(!!req.result);
+        req.onerror = () => resolve(false);
+      });
+      if (exists) continue;
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction(IDB_STORE, 'readwrite');
+        tx.objectStore(IDB_STORE).put(chunk, `chunk:${key}`);
+        tx.oncomplete = () => resolve(undefined);
+        tx.onabort = () => reject(writeFailure(`chunk ${key}`, tx));
+        tx.onerror = () => reject(writeFailure(`chunk ${key}`, tx));
+      });
+      written += 1;
+    }
+    // The pointer is one small put: a reader sees either the old manifest or the new one, never a mixture.
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      tx.objectStore(IDB_STORE).put({ chunks: keys, at: Date.now(), bytes: bytes.length }, `${name}:manifest`);
+      tx.oncomplete = () => resolve(undefined);
+      tx.onabort = () => reject(writeFailure('the manifest', tx));
+      tx.onerror = () => reject(writeFailure('the manifest', tx));
+    });
+    return { chunks: keys.length, written };
   } finally { db.close(); }
 }
 
@@ -132,11 +230,15 @@ async function openWritable(name, { flushMs, writeTrigger, lock }) {
   const SQL = await loadEngine();
   const image = await readImage(name);
   const db = image && image.length ? new SQL.Database(image) : new SQL.Database();
+  // Decided at open, not at the first flush (ADR-P8-08 §4): the user should learn it before typing, not after.
+  const storage = await probeStorage();
 
   let inTransaction = false;
   let timer = null;
   let writesSinceFlush = 0;
-  let failure = null;          // the named failed-flush state; writes refuse while it is set
+  let failure = storage === 'too-small'
+    ? { code: 'storage-too-small', ar: STRINGS.tooSmallAr, en: STRINGS.tooSmallEn, message: 'storage refused a write at open' }
+    : null;                      // the named failed-flush state; writes refuse while it is set
   let closed = false;
 
   async function flushNow() {
@@ -167,6 +269,8 @@ async function openWritable(name, { flushMs, writeTrigger, lock }) {
     db,
     lockMechanism: lock.mechanism,
     get flushFailure() { return failure; },
+    /** What open-time storage said. 'too-small' is the state the shell shows before the user types. */
+    get storage() { return storage; },
     exec(sql, params) {
       if (closed) throw new PersistenceError('closed', 'the database handle is closed');
       if (failure) throw new PersistenceError(failure.code, `${failure.en} / ${failure.ar}`);

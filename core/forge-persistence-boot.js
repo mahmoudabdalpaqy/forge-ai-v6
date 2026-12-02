@@ -17,6 +17,13 @@
     } catch (e) { /* a shell without the node is not a reason to fail the open */ }
   }
 
+  function storageState(db) {
+    try {
+      var R = /** @type {any} */ (g).ForgeToolRuntime;
+      if (R && typeof R.showStorageTooSmall === 'function') R.showStorageTooSmall(g.document, !!db && db.storage === 'too-small');
+    } catch (e) { /* a shell without the node is not a reason to fail the open */ }
+  }
+
   function boot() {
     var P = /** @type {any} */ (g).ForgeV6Persistence;
     if (!P || typeof P.openDatabase !== 'function') return;
@@ -26,6 +33,7 @@
       /** @type {any} */ (g).ForgePersistence = db;
       // The second-instance state is the tab that is open while another window holds the database: read-only, named, waiting.
       state(db.mode === 'read-only');
+      storageState(db);
       if (db.whenWritable && typeof db.whenWritable.then === 'function') {
         db.whenWritable.then(function () { state(false); }, function () { /* it stays read-only, and the state stays up */ });
       }

@@ -24,6 +24,8 @@ export const SHELL_STRINGS = Object.freeze({
     // both languages like every other visible string, not a literal at the place that renders it.
     'shell.secondInstance': 'هذا التطبيق مفتوح في نافذة أخرى',
     'shell.secondInstance.hint': 'ستصبح هذه النافذة جاهزة للكتابة عندما تُغلق النافذة الأخرى.',
+    'shell.storageTooSmall': 'التخزين ممتلئ أو غير كافٍ لهذا المشروع',
+    'shell.storageTooSmall.hint': 'عملك محفوظ في الملف الذي تفتحه بنفسك؛ لا يمكن حفظ التغييرات حتى تفرغ مساحة التخزين.',
     'shell.mode.discuss': 'مناقشة وتخطيط',
     'shell.mode.architect': 'تصميم خطوة بخطوة',
     'shell.mode.build': 'بناء',
@@ -206,6 +208,8 @@ export const SHELL_STRINGS = Object.freeze({
     'shell.title': 'Forge - free AI engineer',
     'shell.secondInstance': 'the app is open in another window',
     'shell.secondInstance.hint': 'this window becomes writable when the other window closes.',
+    'shell.storageTooSmall': 'storage is full or too small for this project',
+    'shell.storageTooSmall.hint': 'your work is safe in the file you open yourself; changes cannot be saved until space is freed.',
     'shell.mode.discuss': 'Discuss / plan',
     'shell.mode.architect': 'Architect / step-by-step',
     'shell.mode.build': 'Build',
@@ -447,6 +451,19 @@ export function showSecondInstance(doc, on) {
   if (visible) node.removeAttribute('hidden');
   else node.setAttribute('hidden', '');
   node.setAttribute('data-state', visible ? 'read-only' : 'clear');
+  return Object.freeze({ visible });
+}
+
+/** The storage-is-too-small state: the database cannot take the image, so nothing claims durability and the file is the copy. */
+export function showStorageTooSmall(doc, on) {
+  const d = doc || (typeof globalThis.document !== 'undefined' ? globalThis.document : null);
+  if (!d || typeof d.getElementById !== 'function') throw new Error('shell: a document is required');
+  const node = d.getElementById('storage-too-small');
+  if (!node) throw new Error('shell: the storage-too-small node is not in the page');
+  const visible = !!on;
+  if (visible) node.removeAttribute('hidden');
+  else node.setAttribute('hidden', '');
+  node.setAttribute('data-state', visible ? 'too-small' : 'clear');
   return Object.freeze({ visible });
 }
 
