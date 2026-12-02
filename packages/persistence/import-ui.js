@@ -173,7 +173,11 @@ export function mountImportEntry(options) {
       return 'done';
     }
     if (result.reason === 'source-changed' && n === 0) { drawPreview(); say(t('shell.import.stale'), true); return 'stale'; }
-    if (n === 0) { say(t(result.reason === 'store-unavailable' ? 'shell.import.unavailable' : 'shell.import.nothingWritten'), true); return 'failed'; }
+    if (n === 0) {
+      const key = result.reason === 'store-unavailable' ? 'shell.import.unavailable' : result.reason === 'refused-keys' ? 'shell.import.refusedRun' : 'shell.import.nothingWritten';
+      say(t(key), true);
+      return 'failed';
+    }
     // The only way to get here: the copy was committed in one step and this browser could not write its own record of it.
     say(t('shell.import.unmarked'), true); return 'unmarked';
   }

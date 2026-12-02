@@ -12,9 +12,12 @@ import { verifyStore, readMarker, writeMarker, parseMarker, projectIsGone, IMPOR
 import { applyImport } from './import-apply.js';
 import { checksumOf } from './import-v5.js';
 
+/** What the app's own copy brings back by itself. */
+const APP_KEYS = Object.freeze(['forge.files', 'forge.hist', 'forge.mem']);
+
 /**
  * @param {{ storage: any, store: any, marker: any, now?: number, appCopy?: () => Promise<any> }} options
- * @returns {Promise<{ materialised: boolean, reason: string, keys: string[], at: number | null }>}
+ * @returns {Promise<{ materialised: boolean, reason: string, keys: string[], at: number | null, source?: string }>}
  */
 export async function materialise(options) {
   const { storage, store } = options;
@@ -43,7 +46,32 @@ export async function materialise(options) {
       const appAt = readable(app.at);
       const savedAt = readable(marker.at);
       const savedIsNewer = Number.isFinite(appAt) && Number.isFinite(savedAt) && savedAt > appAt;
-      if (!savedIsNewer) return { materialised: false, reason: 'app-copy', keys: [], at: Number.isFinite(appAt) ? appAt : null };
+      if (!savedIsNewer) {
+        const at = Number.isFinite(appAt) ? appAt : null;
+        // The app brings back the files, the history and the memory of its own copy. The rest of the project (settings, planning,
+        // brains and so on) is only in the saved copy, and a restore that returned half the project while the other half sat verified
+        // in the store would look fine and be wrong in the morning. So when the saved copy verifies, everything the app does not
+        // bring back comes from it. When it does not verify, nothing is written and the app restores as it always has.
+        const verified = await verifyStore({ storage, store, marker });
+        if (!verified.ok || verified.reason !== 'restore') return { materialised: false, reason: 'app-copy', keys: [], at };
+        const rest = marker.keys.filter((k) => !APP_KEYS.includes(k));
+        if (rest.length === 0) return { materialised: false, reason: 'app-copy', keys: [], at };
+        const carried = [];
+        const sums = {};
+        for (const key of rest) {
+          let value;
+          try { value = await store.get(key); } catch { return { materialised: false, reason: 'app-copy', keys: [], at }; }
+          if (typeof value !== 'string' || checksumOf(value) !== marker.checksums[key]) return { materialised: false, reason: 'app-copy', keys: [], at };
+          let parsed;
+          try { parsed = JSON.parse(value); } catch { parsed = value; }
+          carried.push({ key, value: parsed });
+          sums[key] = marker.checksums[key];
+        }
+        const applied = applyImport({ plan: { carried, checksums: sums, refused: [] }, target: storage, now: options.now });
+        if (!applied || applied.applied !== true) return { materialised: false, reason: 'app-copy', keys: [], at };
+        try { writeMarker(storage, { keys: marker.keys, checksums: marker.checksums, at: typeof marker.at === 'number' ? marker.at : undefined }); } catch { /* the next open reads the marker from the store */ }
+        return { materialised: true, reason: 'restored-rest', source: 'app', keys: rest, at };
+      }
     }
   }
 

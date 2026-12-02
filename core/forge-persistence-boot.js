@@ -11,7 +11,7 @@
   if (!g) return;
 
   // The gate the app's own restore waits on is created in forge-storage.js; it opens here once the choice of copy is made.
-  var openGate = function () { try { if (typeof /** @type {any} */ (g).ForgeOpenRestoreGate === 'function') /** @type {any} */ (g).ForgeOpenRestoreGate(); } catch (e) { /* it opens by itself after four seconds */ } };
+  var openGate = function () { try { if (typeof /** @type {any} */ (g).ForgeOpenRestoreGate === 'function') /** @type {any} */ (g).ForgeOpenRestoreGate(); } catch (e) { /* it opens by itself after 1.2 seconds */ } };
 
   function state(on) {
     try {
@@ -160,7 +160,7 @@
         // on the restored project, and says so there: the note carries the copy's time across that open.
         var prev = readNote();
         var recent = prev && typeof prev.ts === 'number' && Date.now() - prev.ts < 10000;
-        writeNote({ at: result.at, ts: Date.now(), kind: 'saved' });
+        writeNote({ at: result.at, ts: Date.now(), kind: result.source === 'app' ? 'app' : 'saved' });
         if (recent) { showRestored(result.at); return result; }
         try { g.location.reload(); } catch (e) { showRestored(result.at); }
         return result;
@@ -184,7 +184,7 @@
       var title = box.querySelector('span[data-i18n="shell.restored"]');
       var hint = box.querySelector('span[data-i18n="shell.restored.hint"]');
       if (title) title.textContent = t('shell.restored');
-      if (hint) hint.textContent = t('shell.restored.hint', { time: when });
+      if (hint) hint.textContent = when ? t('shell.restored.hint', { time: when }) : '';
       box.hidden = false;
     } catch (e) { /* a page without the banner still has its project back */ }
   }
@@ -197,7 +197,7 @@
     // Settings gets a status line and no switch: the project is read from one place and the saved copy sits behind it.
     registerCopyPanel(P);
     var note = readNote();
-    if (note) { showRestored(note.at); /** @type {any} */ (g).ForgeRestoreSource = { kind: 'saved', at: note.at }; }
+    if (note) { showRestored(note.at); /** @type {any} */ (g).ForgeRestoreSource = { kind: note.kind === 'app' ? 'app' : 'saved', at: note.at }; }
     try {
       if (typeof P.openKeyStore === 'function') {
         P.openKeyStore({ indexedDB: /** @type {any} */ (g).indexedDB }).then(function (store) {
@@ -209,7 +209,9 @@
               var S = /** @type {any} */ (g).Forge && /** @type {any} */ (g).Forge.storage;
               if (S) { if (result && result.materialised === true) S.dropPendingMirror(); else S.flushPendingMirror(); }
             } catch (e) { /* the next save of each key catches it up */ }
-            openGate();
+            // A restore reloads the page, and the app must not restore its own copy into the project on the way out: the gate stays
+            // shut for the old page, and the new page decides again.
+            if (!(result && result.materialised === true)) openGate();
             return copyStatus(P, store);
           });
         }).catch(function () { openGate(); copyStatus(P, null); });

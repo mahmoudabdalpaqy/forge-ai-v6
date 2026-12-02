@@ -72,6 +72,8 @@ const putApp = (page, at, extra = {}) => page.evaluate(({ at, extra }) => new Pr
 async function setup(page, srv, lang, at) {
   await page.addInitScript(`window.__probeLang = ${JSON.stringify(lang)};`);
   await page.addInitScript(SEED);
+  // Every value written to forge.cfg is remembered across the reload, so the restore can be seen even though the app later rewrites cfg in its own shape.
+  await page.addInitScript(`(() => { const o = Storage.prototype.setItem; Storage.prototype.setItem = function (k, v) { if (k === 'forge.cfg') { try { const l = JSON.parse(sessionStorage.getItem('probe.cfg') || '[]'); l.push(String(v)); sessionStorage.setItem('probe.cfg', JSON.stringify(l)); } catch (e) {} } return o.call(this, k, v); }; })();`);
   await page.goto(srv.origin + '/index.html', { waitUntil: 'load' });
   await page.waitForFunction(() => window.ForgeKeyStore && window.ForgeKeyStore.available === true && window.ForgeV6Persistence && window.ForgeV6Persistence.runImport, null, { timeout: 15000 });
   const imp = await page.evaluate(async () => { const P = window.ForgeV6Persistence; const r = await P.runImport({ storage: localStorage, store: window.ForgeKeyStore, plan: P.planImport({ storage: localStorage }) }); return { ok: r.ok, reason: r.reason }; });
@@ -88,7 +90,7 @@ async function setup(page, srv, lang, at) {
 const read = (page) => page.evaluate(() => {
   const b = document.getElementById('restored');
   let files = null; try { files = JSON.parse(localStorage.getItem('forge.files') || 'null'); } catch (e) {}
-  return { files: files ? Object.keys(files).sort() : null, shown: !!(b && !b.hidden), hint: b ? (b.querySelector('[data-i18n="shell.restored.hint"]') || {}).textContent : null };
+  return { cfg: (JSON.parse(sessionStorage.getItem('probe.cfg') || '[]').includes(JSON.stringify({ theme: 'dark' })) ? JSON.stringify({ theme: 'dark' }) : localStorage.getItem('forge.cfg')), title: b ? (b.querySelector('[data-i18n="shell.restored"]') || {}).textContent : null, files: files ? Object.keys(files).sort() : null, shown: !!(b && !b.hidden), hint: b ? (b.querySelector('[data-i18n="shell.restored.hint"]') || {}).textContent : null };
 });
 const sourceLine = async (page) => {
   await page.evaluate(() => { const b = document.querySelector('#nav button[data-t="set"]'); if (b) b.click(); });
@@ -123,10 +125,16 @@ try {
       page.on('pageerror', (e) => errors.push(String(e && e.message)));
       await setup(page, srv, lang, c.at);
       const r = await read(page);
+      if (process.env.DBG) console.log(JSON.stringify(await page.evaluate(async () => { const P = window.ForgeV6Persistence; const st = window.ForgeKeyStore; const m = P.parseMarker(await st.get('forge.import.done')); const v = await P.verifyStore({ storage: localStorage, store: st, marker: m }); return { note: sessionStorage.getItem('forge.restore.note'), v, ls: Object.keys(localStorage), mk: m && m.keys }; })));
       if (JSON.stringify(r.files) !== JSON.stringify(c.files)) fail(`${tag}: the project that came back holds ${JSON.stringify(r.files)}, expected ${JSON.stringify(c.files)}`);
+      if (r.cfg !== JSON.stringify({ theme: 'dark' })) fail(`${tag}: the rest of the project did not come back with the files: cfg is ${JSON.stringify(r.cfg)}`);
+      const TITLE = { ar: 'استُعيد مشروعك', en: 'Your project was restored' }[lang];
+      if (!r.shown || r.title !== TITLE) fail(`${tag}: the banner title is ${JSON.stringify(r.title)}, expected ${JSON.stringify(TITLE)} with no source named`);
       if (c.kind === 'saved' && !r.shown) fail(`${tag}: the project came back and nothing said so`);
       if (c.kind === 'app' && r.shown && !/[\d٠-٩]/.test(r.hint || '')) fail(`${tag}: the restored line does not name a time: ${JSON.stringify(r.hint)}`);
       const line = await sourceLine(page);
+      const shownTime = (r.hint || '').match(/\d{1,2}[ \/٠-٩\u200f]*[A-Za-z\u0600-\u06FF\d\/‏،, :٠-٩]*[ap]m|[٠-٩\d]+\u200f?\/[٠-٩\d]+\u200f?\/[٠-٩\d]+،? [٠-٩\d]+:[٠-٩\d]+ [صم]/);
+      if (c.kind !== 'appNoTime' && (!shownTime || !(line || '').includes(shownTime[0]))) fail(`${tag}: the banner time ${JSON.stringify(shownTime && shownTime[0])} is not the time in the Settings line ${JSON.stringify(line)}`);
       if (!line || !WANT[lang][c.kind].test(line)) fail(`${tag}: the Settings source line reads ${JSON.stringify(line)}`);
       if (!process.env.FORGE_NO_SHOTS && c.at === 'newer') { await page.evaluate(() => { const n = document.getElementById('copy-status'); if (n) n.scrollIntoView({ block: 'center' }); }); await page.waitForTimeout(150); await page.screenshot({ path: path.join(OUT, `copy-source-app-${lang}-380.png`) }); }
       report.push(`${tag}: files ${JSON.stringify(r.files)}; banner ${r.shown ? JSON.stringify(r.hint) : 'none'}; Settings ${JSON.stringify(line)}`);

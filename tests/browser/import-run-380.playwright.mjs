@@ -73,6 +73,7 @@ try {
     await page.waitForFunction(() => !!document.getElementById('import-entry') && window.ForgeKeyStore && window.ForgeKeyStore.available === true, null, { timeout: 30000 });
     const rawBefore = await page.evaluate(() => JSON.stringify(Object.fromEntries(Object.keys(localStorage).filter((k) => k !== 'forge.import.done').sort().map((k) => [k, localStorage.getItem(k)]))));
     const storeSnap = () => page.evaluate(async () => { const s = window.ForgeKeyStore; const ks = (await s.keys()).sort(); return JSON.stringify(await Promise.all(ks.map(async (k) => [k, await s.get(k)]))); });
+    await page.waitForTimeout(1200); // the app's own boot writes reach the store a moment after load; the snapshot is taken after them
     const storeBefore = await storeSnap();
     // The second write the store is asked for fails, the way a full or blocked disk does.
     await page.evaluate(() => { const s = window.ForgeKeyStore; const set = s.set.bind(s); let n = 0; s.set = async (k, v) => { n += 1; if (n === 2) throw new Error('disk full'); return set(k, v); }; });

@@ -156,10 +156,13 @@ const appAt = (at, hasFiles = true) => async () => ({ hasFiles, at });
 test('app copy newer than the saved copy: the app\'s copy wins, nothing is written, and its time is reported', async () => {
   const { raw, store } = await gone(1234);
   const result = await materialise({ storage: raw, store, marker: readMarker(raw), appCopy: appAt(5000) });
-  assert.equal(result.materialised, false);
-  assert.equal(result.reason, 'app-copy');
+  assert.equal(result.materialised, true);
+  assert.equal(result.reason, 'restored-rest');
+  assert.equal(result.source, 'app');
   assert.equal(result.at, 5000);
-  assert.equal(raw.getItem('forge.files'), null, 'nothing was written into the project');
+  assert.equal(raw.getItem('forge.files'), null, 'the files are the app\'s to bring back, not written from the saved copy');
+  assert.equal(raw.getItem('forge.cfg'), project['forge.cfg'], 'the rest of the project comes from the verified saved copy');
+  assert.deepEqual(result.keys, ['forge.cfg']);
 });
 
 test('saved copy newer than the app copy: the saved copy comes back', async () => {
@@ -172,14 +175,14 @@ test('saved copy newer than the app copy: the saved copy comes back', async () =
 test('equal times: the app copy wins', async () => {
   const { raw, store } = await gone(5000);
   const result = await materialise({ storage: raw, store, marker: readMarker(raw), appCopy: appAt(5000) });
-  assert.equal(result.reason, 'app-copy');
+  assert.equal(result.source, 'app');
 });
 
 test('an app copy whose time cannot be read wins when it holds a project', async () => {
   for (const bad of [undefined, null, 'soon', NaN]) {
     const { raw, store } = await gone(9000);
     const result = await materialise({ storage: raw, store, marker: readMarker(raw), appCopy: appAt(bad) });
-    assert.equal(result.reason, 'app-copy', `at=${String(bad)}`);
+    assert.equal(result.source, 'app', `at=${String(bad)}`);
   }
 });
 
@@ -196,4 +199,13 @@ test('the app copy is not even read while the project is there', async () => {
   let read = 0;
   await materialise({ storage: raw, store, marker: readMarker(raw), appCopy: async () => { read += 1; return { hasFiles: true, at: 1 }; } });
   assert.equal(read, 0);
+});
+
+test('the app copy wins but the saved copy does not verify: nothing is written and the app restores as it always has', async () => {
+  const { raw, store } = await gone(1234);
+  await store.set('forge.cfg', '{"theme":"CORRUPT');
+  const result = await materialise({ storage: raw, store, marker: readMarker(raw), appCopy: appAt(5000) });
+  assert.equal(result.materialised, false);
+  assert.equal(result.reason, 'app-copy');
+  assert.equal(raw.map.has('forge.cfg'), false);
 });

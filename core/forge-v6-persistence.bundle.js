@@ -1082,7 +1082,8 @@ var ForgeV6Persistence = (() => {
         return "stale";
       }
       if (n === 0) {
-        say(t(result.reason === "store-unavailable" ? "shell.import.unavailable" : "shell.import.nothingWritten"), true);
+        const key = result.reason === "store-unavailable" ? "shell.import.unavailable" : result.reason === "refused-keys" ? "shell.import.refusedRun" : "shell.import.nothingWritten";
+        say(t(key), true);
         return "failed";
       }
       say(t("shell.import.unmarked"), true);
@@ -1174,6 +1175,7 @@ var ForgeV6Persistence = (() => {
   }
 
   // packages/persistence/materialise.js
+  var APP_KEYS = Object.freeze(["forge.files", "forge.hist", "forge.mem"]);
   async function materialise(options) {
     const { storage, store } = options;
     let marker = options.marker;
@@ -1202,7 +1204,39 @@ var ForgeV6Persistence = (() => {
         const appAt = readable(app.at);
         const savedAt = readable(marker.at);
         const savedIsNewer = Number.isFinite(appAt) && Number.isFinite(savedAt) && savedAt > appAt;
-        if (!savedIsNewer) return { materialised: false, reason: "app-copy", keys: [], at: Number.isFinite(appAt) ? appAt : null };
+        if (!savedIsNewer) {
+          const at = Number.isFinite(appAt) ? appAt : null;
+          const verified = await verifyStore({ storage, store, marker });
+          if (!verified.ok || verified.reason !== "restore") return { materialised: false, reason: "app-copy", keys: [], at };
+          const rest = marker.keys.filter((k) => !APP_KEYS.includes(k));
+          if (rest.length === 0) return { materialised: false, reason: "app-copy", keys: [], at };
+          const carried2 = [];
+          const sums = {};
+          for (const key of rest) {
+            let value;
+            try {
+              value = await store.get(key);
+            } catch {
+              return { materialised: false, reason: "app-copy", keys: [], at };
+            }
+            if (typeof value !== "string" || checksumOf(value) !== marker.checksums[key]) return { materialised: false, reason: "app-copy", keys: [], at };
+            let parsed;
+            try {
+              parsed = JSON.parse(value);
+            } catch {
+              parsed = value;
+            }
+            carried2.push({ key, value: parsed });
+            sums[key] = marker.checksums[key];
+          }
+          const applied = applyImport({ plan: { carried: carried2, checksums: sums, refused: [] }, target: storage, now: options.now });
+          if (!applied || applied.applied !== true) return { materialised: false, reason: "app-copy", keys: [], at };
+          try {
+            writeMarker(storage, { keys: marker.keys, checksums: marker.checksums, at: typeof marker.at === "number" ? marker.at : void 0 });
+          } catch {
+          }
+          return { materialised: true, reason: "restored-rest", source: "app", keys: rest, at };
+        }
       }
     }
     const verification = await verifyStore({ storage, store, marker });

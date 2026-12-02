@@ -1,0 +1,111 @@
+#!/usr/bin/env node
+// tests/browser/read-side-380.playwright.mjs
+// The switch and the line beside it, on the real page, in both languages. The line is the half that matters: it says which side the
+// project is actually read from, and with the switch on and nothing verified it must say the old side, not the one asked for.
+// Exits 2 when no browser is available.
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const ROOT = process.cwd();
+const DIST = path.join(ROOT, 'dist');
+const SERVE = fs.existsSync(path.join(DIST, 'index.html')) ? DIST : ROOT;
+const OUT = '/downloads';
+const WIDTH = 380;
+const HEIGHT = 800;
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.wasm': 'application/wasm' };
+
+let chromium = null;
+let executablePath = null;
+try {
+  const pw = await import('playwright-core');
+  chromium = pw.chromium;
+  for (const p of ['/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser']) if (fs.existsSync(p)) { executablePath = p; break; }
+} catch { /* no browser library */ }
+if (!chromium || !executablePath) {
+  console.log('GATE_SLOW_BROWSER: PENDING (no browser library or no chrome binary in this environment)');
+  process.exit(2);
+}
+
+function serve(baseDir) {
+  const server = http.createServer((req, res) => {
+    const clean = decodeURIComponent((req.url || '/').split('?')[0]);
+    const rel = clean === '/' ? 'index.html' : clean.replace(/^\/+/, '');
+    const full = path.resolve(baseDir, rel);
+    if (!full.startsWith(baseDir) || !fs.existsSync(full) || fs.statSync(full).isDirectory()) { res.writeHead(404); res.end('not found'); return; }
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(full)] || 'application/octet-stream' });
+    fs.createReadStream(full).pipe(res);
+  });
+  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({ server, origin: `http://127.0.0.1:${server.address().port}` })));
+}
+
+const SEED = `(() => {
+  try {
+    if (sessionStorage.getItem('probe.seeded')) return;
+    sessionStorage.setItem('probe.seeded', '1');
+    localStorage.setItem('forge.ui.lang', window.__probeLang || 'ar');
+    localStorage.setItem('forge.seen', '1');
+    localStorage.setItem('forge.cfg', JSON.stringify({ theme: 'dark' }));
+    localStorage.setItem('forge.files', JSON.stringify({ 'src/a.js': 'console.log(1)', 'src/b.js': 'two' }));
+  } catch (e) {}
+})();`;
+
+const report = [];
+const fail = (m) => report.push(`FAIL: ${m}`);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const DELAY = Number(process.env.DELAY || 2000);
+const LANG = process.env.LANG_ONLY || 'en';
+
+// The saved copy's store answers late: its open is held back by DELAY ms.
+const SLOW = `(() => { const open = IDBFactory.prototype.open; IDBFactory.prototype.open = function (name, v) { const req = open.call(this, name, v); if (name !== 'forge.kv' || !sessionStorage.getItem('probe.slow')) return req; const fake = { onsuccess: null, onerror: null, onupgradeneeded: null, get result() { return req.result; }, get error() { return req.error; } };
+  req.onupgradeneeded = (e) => { if (fake.onupgradeneeded) fake.onupgradeneeded(e); };
+  req.onsuccess = (e) => { setTimeout(() => { if (fake.onsuccess) fake.onsuccess(e); }, ${DELAY}); };
+  req.onerror = (e) => { if (fake.onerror) fake.onerror(e); };
+  return fake; }; })();
+  window.__t0 = performance.now();
+  const iv = setInterval(() => { if (window.ForgeRestoreGate) { clearInterval(iv); window.ForgeRestoreGate.then(() => { window.__gateAt = Math.round(performance.now() - window.__t0); }); } }, 2);`;
+const putApp = (page, at) => page.evaluate((at) => new Promise((resolve, reject) => {
+  const q = indexedDB.open('forge-db', 1);
+  q.onupgradeneeded = () => { if (!q.result.objectStoreNames.contains('kv')) q.result.createObjectStore('kv'); };
+  q.onerror = () => reject(q.error);
+  q.onsuccess = () => { const db = q.result; const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put({ files: { 'src/fromapp.js': 'app copy' }, hist: [], mem: '', at }, 'project'); t.oncomplete = () => { db.close(); resolve(true); }; };
+}), at);
+const state = (page) => page.evaluate(() => { let f = null; try { f = JSON.parse(localStorage.getItem('forge.files') || 'null'); } catch (e) {} const b = document.getElementById('restored'); return { raw: f ? Object.keys(f).sort() : null, banner: !!(b && !b.hidden), gateAt: window.__gateAt === undefined ? null : window.__gateAt, now: Math.round(performance.now() - (window.__t0 || 0)) }; });
+
+let browser;
+let srv;
+try {
+  srv = await serve(SERVE);
+  browser = await chromium.launch({ headless: true, executablePath, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+  const context = await browser.newContext({ viewport: { width: WIDTH, height: HEIGHT }, deviceScaleFactor: 2 });
+  const page = await context.newPage();
+  await page.addInitScript(`window.__probeLang = ${JSON.stringify(LANG)};`);
+  await page.addInitScript(SEED);
+  await page.goto(srv.origin + '/index.html', { waitUntil: 'load' });
+  await page.waitForFunction(() => window.ForgeKeyStore && window.ForgeKeyStore.available === true && window.ForgeV6Persistence, null, { timeout: 15000 });
+  await page.evaluate(async () => { const P = window.ForgeV6Persistence; await P.runImport({ storage: localStorage, store: window.ForgeKeyStore, plan: P.planImport({ storage: localStorage }) }); });
+  await sleep(700);
+  await putApp(page, Date.now() + 3600000);
+  await page.evaluate((l) => { localStorage.clear(); localStorage.setItem('forge.ui.lang', l); localStorage.setItem('forge.seen', '1'); sessionStorage.setItem('probe.slow', '1'); }, LANG);
+  await page.addInitScript(SLOW);
+  const t0 = Date.now();
+  await page.reload({ waitUntil: 'load' });
+  const marks = [];
+  for (const at of [300, Math.max(600, Math.floor(DELAY / 2)), DELAY - 200, DELAY + 300, DELAY + 1500]) {
+    const wait = at - (Date.now() - t0);
+    if (wait > 0) await sleep(wait);
+    const st = await state(page).catch(() => ({ raw: 'reloading' }));
+    marks.push({ ms: Date.now() - t0, ...st });
+    if (!process.env.FORGE_NO_SHOTS) await page.screenshot({ path: path.join(OUT, `gate-${DELAY}-${at}-${LANG}-380.png`) }).catch(() => {});
+  }
+  for (const m of marks) report.push(`delay ${DELAY}: at ${m.ms}ms raw=${JSON.stringify(m.raw)} banner=${m.banner} gateOpenedAt=${m.gateAt}`);
+  await context.close();
+} catch (e) {
+  fail(`probe crashed: ${e && e.message}`);
+} finally {
+  if (browser) await browser.close();
+  if (srv) srv.server.close();
+}
+for (const line of report) console.log(line);
+if (report.some((l) => l.startsWith('FAIL'))) { console.log('GATE_SLOW: RED'); process.exit(1); }
+console.log('GATE_SLOW: DONE');

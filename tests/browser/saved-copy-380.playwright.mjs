@@ -83,8 +83,8 @@ const settingsLine = async (page) => {
 };
 
 const TEXT = {
-  ar: { restored: 'استُعيد مشروعك من النسخة المحفوظة', ok: /^توجد نسخة متحقَّق منها بتاريخ .+\. تُعيد هذه النسخة مشروعك إذا فُقدت نسخة المتصفح\.$/, bad: 'تعذّر التحقق من النسخة المحفوظة الآن، ولن تُستخدم لإعادة مشروعك.', partial: 'توجد نسخة محفوظة، لكنها لا تُستخدم لأن في مشروعك الحالي جزءًا ناقصًا. تُركت النسخة المحفوظة كما هي، فلا يعود إليك شيء حذفتَه.' },
-  en: { restored: 'Your project was restored from the saved copy', ok: /^A verified copy exists, from .+\. It brings your project back if this browser's copy goes missing\.$/, bad: 'The saved copy could not be verified now, so it will not be used to bring your project back.', partial: 'A saved copy exists, but it is not being used because your current project is missing part of itself. The saved copy is left alone, so nothing you deleted comes back.' },
+  ar: { restored: 'استُعيد مشروعك', ok: /^توجد نسخة متحقَّق منها بتاريخ .+\. تُعيد هذه النسخة مشروعك إذا فُقدت نسخة المتصفح\.$/, bad: 'تعذّر التحقق من النسخة المحفوظة الآن، ولن تُستخدم لإعادة مشروعك.', partial: 'توجد نسخة محفوظة، لكنها لا تُستخدم لأن في مشروعك الحالي جزءًا ناقصًا. تُركت النسخة المحفوظة كما هي، فلا يعود إليك شيء حذفتَه.' },
+  en: { restored: 'Your project was restored', ok: /^A verified copy exists, from .+\. It brings your project back if this browser's copy goes missing\.$/, bad: 'The saved copy could not be verified now, so it will not be used to bring your project back.', partial: 'A saved copy exists, but it is not being used because your current project is missing part of itself. The saved copy is left alone, so nothing you deleted comes back.' },
 };
 
 let browser;
