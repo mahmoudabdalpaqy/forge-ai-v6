@@ -66,6 +66,14 @@ const M = [
     "void 0;", HOW],
   ['the how panel\'s only way out goes back to English', APP4,
     "ok.textContent=howSh('shell.how.ok',null,'OK');", "ok.textContent='OK';", HOW],
+  // app16's tool list: the Arabic names come from labels.js through name16(). A row that leaves the English fallback on, and a
+  // row that drops the Latin id beside the name, are the two defects this list had before r9.
+  ['the tool list keeps its English names: the label table is never asked', APP16,
+    "      if (L && typeof L.toolLabel === 'function' && lang16() === 'ar') return L.toolLabel(id, 'ar');",
+    "      void 0;", OVERLAY],
+  ['the tool row loses the Latin id beside its name', APP16,
+    "text: '  ' + id + (t.risk !== 'read' ? '  [' + t.risk + ']' : '')",
+    "text: ''", OVERLAY],
   ['the phone tab row scrolls sideways again and the last label is half off the edge', APP16,
     "#toolspanel nav{width:auto;flex-direction:row;flex-wrap:wrap;border-inline-end:0;border-bottom:1px solid #22324f;overflow:visible}",
     "#toolspanel nav{width:auto;flex-direction:row;border-inline-end:0;border-bottom:1px solid #22324f;overflow-x:auto}", OVERLAY],

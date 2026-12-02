@@ -54,6 +54,22 @@
 
   // One shell string, from the table, with the English in this file as the fallback a page without the table still reads.
   function S16(k, v, f) { try { return Forge.shellStr(k, v, f); } catch (e) { return f; } }
+  // A tool's name: the Arabic label the tools panel already draws (packages/tool-runtime/labels.js, one entry per id), so the
+  // same tool cannot read Arabic in one panel and English in the other. English keeps the registry's own title, the Latin id
+  // stays on the row either way (it is what the chat and the docs call the tool), and project.write is Latin in both by decision.
+  function lang16() {
+    try { var d = document.documentElement.getAttribute('lang'); if (d) return d === 'en' ? 'en' : 'ar'; } catch (e) { /* fall through */ }
+    try { return LS.getItem('forge.ui.lang') === 'en' ? 'en' : 'ar'; } catch (e) { return 'ar'; }
+  }
+  function name16(id, t) {
+    try {
+      // The tool runtime is a browser global another script creates, so it is read off window: a page that has not loaded it yet
+      // keeps the registry title instead of throwing halfway through the list.
+      var L = /** @type {any} */ (window)['ForgeToolRuntime'];
+      if (L && typeof L.toolLabel === 'function' && lang16() === 'ar') return L.toolLabel(id, 'ar');
+    } catch (e) { /* the registry title is the fallback, the same way every other string here falls back */ }
+    return t.title;
+  }
   // 2) the panel: left menu on wide screens, top tabs on phones
   var CSS = '#toolspanel{position:fixed;inset:0;z-index:9999;display:none;background:#0a101c;color:#e6edf7;font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans Arabic","Noto Naskh Arabic","Geeza Pro","Al Bayan",Tahoma,sans-serif;flex-direction:column}'
     + '#toolspanel.open{display:flex}#toolspanel *{box-sizing:border-box}'
@@ -198,7 +214,7 @@
       d.appendChild(el('div', { className: 'row', style: 'margin:8px 0' }, [el('span', { className: 'grow s', text: S16('shell.tools.tools.group', null, 'Whole group') }), sw('forge.tools.' + name, true)]));
       ids.forEach(function (id) {
         var t = T.get(id), h = health[id] || '', c = h === 'ok' ? 'g' : /^fail/.test(h) ? 'r' : h === 'needs-helper' ? 'a' : '';
-        d.appendChild(el('div', { className: 'tool', title: t.desc }, [el('span', { className: 'dot ' + c }), el('div', { className: 'nm' }, [el('b', { text: t.title }), el('span', { className: 's', text: '  ' + id + (t.risk !== 'read' ? '  [' + t.risk + ']' : '') }), el('div', { className: 's', text: t.desc + (h && h !== 'ok' ? '  (' + h + ')' : '') })]), sw('forge.tool.' + id, t.defaultOn)]));
+        d.appendChild(el('div', { className: 'tool', title: t.desc }, [el('span', { className: 'dot ' + c }), el('div', { className: 'nm' }, [el('b', { text: name16(id, t) }), el('span', { className: 's', text: '  ' + id + (t.risk !== 'read' ? '  [' + t.risk + ']' : '') }), el('div', { className: 's', text: t.desc + (h && h !== 'ok' ? '  (' + h + ')' : '') })]), sw('forge.tool.' + id, t.defaultOn)]));
       });
       w.appendChild(d);
     });

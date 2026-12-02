@@ -173,21 +173,105 @@ try {
     report.push({ phase: 'tab', tab: id, shot, ...m });
   }
 
+  // 2b) the tool list's names. labels.js has held an Arabic label for every id since the first register pass and the tools panel
+  // draws it; the overlay drew the registry's English title instead, so the same tool read Arabic in one panel and English in the
+  // other. This measures the rows the user actually sees: the label in Arabic, the id still Latin beside it, and the list still
+  // reachable to its last row with the way out on screen.
+  await page.click('#toolspanel nav button:nth-child(3)');
+  await page.waitForFunction(() => { const h = document.querySelector('#toolspanel main h3'); return !!(h && h.textContent.trim() === 'الأدوات'); }, { timeout: 5000 });
+  // Written out here, not read from labels.js: a probe that takes its expectation from the code under test proves only that the
+  // code agrees with itself. One per kind of label: a command passthrough, a Latin run inside Arabic, a plain name, a file tool.
+  const ROWS = {
+    'cargo.build': 'بناء Rust',
+    'git.status': 'حالة Git',
+    'weather.now': 'حالة الطقس',
+    'fs.write': 'كتابة ملف',
+    'npm.test': 'اختبارات npm',
+    'github.repo': 'معلومات مستودع GitHub',
+    'project.write': 'project.write',
+  };
+  const list = await page.evaluate(() => {
+    const main = document.querySelector('#toolspanel main');
+    for (const d of main.querySelectorAll('details')) d.open = true;
+    const strip = (t) => String(t).replace(/[\u2066\u2069]/g, '').trim();
+    const rows = [...main.querySelectorAll('.tool')].map((r) => {
+      const b = r.querySelector('.nm b');
+      const idSpan = r.querySelector('.nm span.s');
+      return { name: strip(b ? b.textContent : ''), id: strip(idSpan ? idSpan.textContent : '').split(/\s+/)[0], title: r.getAttribute('title') || '' };
+    });
+    const scroller = (el) => { for (let p = el; p; p = p.parentElement) if (p.scrollHeight > p.clientHeight + 1) return p; return null; };
+    const mr = main.getBoundingClientRect();
+    const inside = [...main.querySelectorAll('.tool')].every((r) => { const b = r.getBoundingClientRect(); return b.left >= mr.left - 1 && b.right <= mr.right + 1; });
+    const els = [...main.querySelectorAll('.tool')];
+    const lastEl = els[els.length - 1];
+    const sc = scroller(lastEl);
+    if (sc) sc.scrollTop = sc.scrollHeight;
+    const lb = lastEl.getBoundingClientRect();
+    const sb = sc ? sc.getBoundingClientRect() : mr;
+    const closeBtn = [...document.querySelectorAll('#toolspanel button')].find((b) => b.textContent.trim() === 'إغلاق');
+    const cb = closeBtn ? closeBtn.getBoundingClientRect() : null;
+    const nb = document.querySelector('#toolspanel nav').getBoundingClientRect();
+    return {
+      count: rows.length,
+      rows,
+      inside,
+      last: { name: strip(lastEl.querySelector('.nm b').textContent), insideScroller: lb.top >= sb.top - 1 && lb.bottom <= sb.bottom + 1, top: Math.round(lb.top), bottom: Math.round(lb.bottom) },
+      scroller: sc ? { scrollable: sc.scrollHeight - sc.clientHeight, top: Math.round(sb.top), bottom: Math.round(sb.bottom) } : null,
+      close: cb ? { top: Math.round(cb.top), bottom: Math.round(cb.bottom), onScreen: cb.top >= -1 && cb.bottom <= window.innerHeight + 1 } : null,
+      navOnScreen: nb.top >= -1 && nb.bottom <= window.innerHeight + 1,
+      docScrollWidth: document.documentElement.scrollWidth,
+      viewport: window.innerWidth,
+    };
+  });
+  assert.equal(list.count, 83, `the tool list draws every tool (${list.count})`);
+  for (const [id, expected] of Object.entries(ROWS)) {
+    const row = list.rows.find((r) => r.id === id);
+    assert.ok(row, `the list has a row for ${id}`);
+    assert.equal(row.name, expected, `${id} is named from the Arabic table ("${row.name}")`);
+  }
+  for (const row of list.rows) {
+    if (row.id === 'project.write') { assert.equal(row.name, 'project.write', 'project.write stays Latin by decision'); continue; }
+    assert.match(row.name, /[\u0600-\u06FF]/, `every other tool is named in Arabic ("${row.id}" reads "${row.name}")`);
+    assert.ok(row.id && /[a-z]/.test(row.id), `the Latin id stays on the row beside the name (${row.id})`);
+    assert.ok(row.title.length > 0, `the row still carries its description as a tooltip (${row.id})`);
+  }
+  assert.equal(list.inside, true, 'every tool row is inside the list own box');
+  assert.equal(list.last.insideScroller, true, `the last tool row is reachable by scrolling (${list.last.name}, ${list.last.top}..${list.last.bottom})`);
+  assert.ok(list.close && list.close.onScreen, `the way out is on screen at the end of the list (${list.close ? list.close.top + '..' + list.close.bottom : 'no close button'})`);
+  assert.equal(list.navOnScreen, true, 'the seven tabs are still on screen at the end of the list');
+  assert.equal(list.docScrollWidth <= list.viewport + 1, true, `the page does not scroll sideways (${list.docScrollWidth} <= ${list.viewport})`);
+  await page.evaluate(() => { const m = document.querySelector('#toolspanel main'); if (m) m.scrollTop = 0; });
+  await page.screenshot({ path: path.join(OUT, 'tools-list-ar-380.png') });
+  report.push({ phase: 'tool-list-arabic', shot: path.join(OUT, 'tools-list-ar-380.png'), count: list.count, scroller: list.scroller, last: list.last, close: list.close, sample: Object.fromEntries(Object.keys(ROWS).map((id) => [id, (list.rows.find((r) => r.id === id) || {}).name])) });
+
   // 3) the same overlay in English: one path, so the two languages cannot drift apart.
   await page.evaluate(() => { try { localStorage.setItem('forge.ui.lang', 'en'); } catch (e) { /* default */ } });
   await page.evaluate(() => { Forge.toolPanel.mount(); });
   await page.waitForFunction(() => document.documentElement.getAttribute('lang') === 'en', { timeout: 5000 });
-  const en = await page.evaluate(() => ({
-    title: document.querySelector('#toolspanel h2').textContent.trim(),
-    button: document.getElementById('toolsbtn').firstChild.nodeValue.trim(),
-    nav: [...document.querySelectorAll('#toolspanel nav button')].map((b) => b.textContent.trim()),
-    heading: document.querySelector('#toolspanel main h3').textContent.trim(),
-    how: document.querySelector('button[data-i18n-title="shell.how.title"]').getAttribute('title'),
-  }));
+  const en = await page.evaluate(() => {
+    const strip = (t) => String(t).replace(/[\u2066\u2069]/g, '').trim();
+    const rows = [...document.querySelectorAll('#toolspanel main .tool')].map((r) => {
+      const idSpan = r.querySelector('.nm span.s');
+      return { name: strip(r.querySelector('.nm b').textContent), id: strip(idSpan ? idSpan.textContent : '').split(/\s+/)[0] };
+    });
+    return {
+      title: document.querySelector('#toolspanel h2').textContent.trim(),
+      button: document.getElementById('toolsbtn').firstChild.nodeValue.trim(),
+      nav: [...document.querySelectorAll('#toolspanel nav button')].map((b) => b.textContent.trim()),
+      heading: document.querySelector('#toolspanel main h3').textContent.trim(),
+      how: document.querySelector('button[data-i18n-title="shell.how.title"]').getAttribute('title'),
+      rows,
+    };
+  });
   assert.equal(en.title, 'Forge tools', 'en: the overlay is titled from the table');
   assert.equal(en.button, 'Tools', 'en: the button is named again in English');
   assert.deepEqual(en.nav, ['Computer', 'Approvals', 'Tools', 'Team', 'Files changed', 'Log', 'Settings'], 'en: the seven tabs are named in English');
   assert.equal(en.how, 'How it works', 'en: the "?" title follows the language');
+  // The names follow the language too: the registry's own title in English, and no Arabic left in a row.
+  assert.equal(en.rows.length, 83, `en: the tool list still draws every tool (${en.rows.length})`);
+  assert.equal((en.rows.find((r) => r.id === 'cargo.build') || {}).name, 'cargo build', 'en: the tool is named by its registry title');
+  assert.equal((en.rows.find((r) => r.id === 'github.repo') || {}).name, 'GitHub repo info', 'en: a multi-word title reads as the registry writes it');
+  assert.deepEqual(en.rows.filter((r) => /[\u0600-\u06FF]/.test(r.name)).map((r) => r.name), [], 'en: no Arabic is left in the tool list');
   await page.screenshot({ path: path.join(OUT, 'tools-overlay-settings-en-380.png') });
   report.push({ phase: 'english', shot: path.join(OUT, 'tools-overlay-settings-en-380.png'), ...en });
 
