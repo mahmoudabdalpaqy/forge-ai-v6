@@ -16,6 +16,15 @@
 // commits, and this module is only the place they will both talk to.
 
 const DB_NAME = 'forge.kv';
+const OPEN_TIMEOUT_MS = 2000;
+const GET_TIMEOUT_MS = 1000;
+
+/** Race a promise against a timer. A stalled IndexedDB is a normal browser failure, so it resolves to the fallback, never hangs. */
+function within(promise, ms, fallback) {
+  let timer;
+  const timeout = new Promise((resolve) => { timer = globalThis.setTimeout(() => resolve(fallback), ms); });
+  return Promise.race([promise.catch(() => fallback), timeout]).finally(() => globalThis.clearTimeout(timer));
+}
 const DB_VERSION = 1;
 const STORE = 'kv';
 
@@ -30,6 +39,8 @@ export class KeyStoreError extends Error {
 }
 
 /** A store that is not there. Every method says so; none of them pretends to have written. */
+const TIMED_OUT = Symbol('timed-out');
+
 function unavailable(reason) {
   const refuse = (key) => { throw new KeyStoreError(reason, key); };
   return {
@@ -38,7 +49,7 @@ function unavailable(reason) {
     get: async (key) => refuse(key),
     set: async (key) => refuse(key),
     remove: async (key) => refuse(key),
-    keys: async () => [],
+    keys: async (key) => refuse(key || 'keys'),
     close: () => {},
   };
 }
@@ -96,7 +107,10 @@ export async function openKeyStore(options = {}) {
       const opening = request.result;
       if (opening && opening.objectStoreNames && !opening.objectStoreNames.contains(STORE)) opening.createObjectStore(STORE);
     };
-    db = await done(request);
+    let failed = false;
+    const opening = done(request).catch(() => { failed = true; return null; });
+    db = await within(opening, OPEN_TIMEOUT_MS, null);
+    if (!db) return unavailable(failed ? 'open-failed' : 'open-timeout');
   } catch {
     return unavailable('open-failed');
   }
@@ -116,7 +130,8 @@ export async function openKeyStore(options = {}) {
       let tx;
       try { tx = db.transaction(STORE, 'readonly'); } catch { throw new KeyStoreError('tx-failed', key); }
       const req = tx.objectStore(STORE).get(String(key));
-      const value = await done(req).catch(() => { throw new KeyStoreError('read-failed', key); });
+      const value = await within(done(req), GET_TIMEOUT_MS, TIMED_OUT);
+      if (value === TIMED_OUT) throw new KeyStoreError('read-timeout', key);
       return value === undefined ? null : value;
     },
     /** @param {string} key @param {string} value */

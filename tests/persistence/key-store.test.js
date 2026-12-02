@@ -23,7 +23,7 @@ test('no IndexedDB in the browser means an unavailable store, not a throw', asyn
   assert.equal(store.reason, 'no-indexeddb');
   await assert.rejects(() => store.set('forge.cfg', 'x'), (err) => err instanceof KeyStoreError && err.reason === 'no-indexeddb');
   await assert.rejects(() => store.get('forge.cfg'), (err) => err instanceof KeyStoreError && err.reason === 'no-indexeddb');
-  assert.deepEqual(await store.keys(), []);
+  await assert.rejects(() => store.keys(), (err) => err instanceof KeyStoreError && err.reason === 'no-indexeddb');
 });
 
 test('a store that fails to open is unavailable, and says so rather than throwing', async () => {

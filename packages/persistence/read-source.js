@@ -1,52 +1,111 @@
 // @ts-check
-// Where the project is read from. The import writes into the store; this decides whether the app reads it back from there, and it
-// is the only place that decision is made, so the fallbacks are in one function instead of scattered through a boot path.
+// Where the project is read from, as one decision for the whole page.
 //
-// The rule the whole slice is built on: the app must never render an empty or partial project. So every uncertainty resolves to the
-// raw side, which is where the project is today and where it stays until the store has proved it can answer:
+// The rule the slice is built on: the app must never render an empty or partial project, and it must never assemble one from two
+// copies. So the side is decided once, for the page, by verifying the store against the copy the app has always used:
 //
-//   switch off            -> raw
-//   store not available   -> raw
-//   no commit record      -> raw   (a write that was staged but never committed is not a project)
-//   store throws on read  -> raw
-//   store returns nothing -> raw   (for that key: a store missing a key has not finished, and raw still has it)
+//   the switch is off                                   -> raw
+//   there is no marker, or it does not parse            -> raw
+//   the marker names a key raw does not hold            -> raw  (the marker describes a different project)
+//   any key's value in the store does not match the marker's checksum -> raw
+//   any key cannot be read inside the timeout           -> raw
+//   otherwise                                           -> store
 //
-// The store is only chosen when all of that holds. `reason` is carried out so a panel or a log can say which side was used and why,
-// in words that are true, instead of implying the switch always wins.
+// The marker is written by a completed import and by nothing else, and it is compared with raw rather than trusted on its own, so an
+// edit after the import closes the door again instead of serving yesterday's value.
+
+import { checksumOf } from './import-v5.js';
 
 export const READ_SIDE = Object.freeze({ RAW: 'localStorage', STORE: 'store' });
 
-/**
- * @param {{ switchOn?: boolean, storeAvailable?: boolean, commitRecord?: any }} input
- * @returns {{ side: string, reason: string }}
- */
-export function chooseReadSide(input = {}) {
-  if (input.switchOn !== true) return { side: READ_SIDE.RAW, reason: 'switch-off' };
-  if (input.storeAvailable !== true) return { side: READ_SIDE.RAW, reason: 'store-unavailable' };
-  if (input.commitRecord === null || input.commitRecord === undefined || input.commitRecord === '') {
-    return { side: READ_SIDE.RAW, reason: 'no-commit-record' };
+/** The door. Written after the last carried key and its checksum verify; deleted by nothing in this slice. */
+export const IMPORT_MARKER_KEY = 'forge.import.done';
+
+/** The stored preference. Absent means the old side, which is where the project is today. */
+export const READ_SIDE_KEY = 'forge.v6.readSide';
+
+export const TIMEOUTS = Object.freeze({ openMs: 2000, getMs: 1000, verifyMs: 3000 });
+
+/** Resolve with the promise's value, or with `fallback` when it does not settle in time. Never throws, never hangs. */
+export function withTimeout(promise, ms, fallback) {
+  let timer;
+  const timeout = new Promise((resolve) => { timer = globalThis.setTimeout(() => resolve(fallback), ms); });
+  return Promise.race([Promise.resolve(promise).catch(() => fallback), timeout]).finally(() => globalThis.clearTimeout(timer));
+}
+
+/** Is the switch on? Only the exact word 'new' turns it on. */
+export function readSwitch(storage) {
+  try { return storage && typeof storage.getItem === 'function' ? storage.getItem(READ_SIDE_KEY) === 'new' : false; } catch { return false; }
+}
+
+/** Store the preference. False when it could not be stored, so the caller can say the switch did not take. */
+export function setSwitch(storage, on) {
+  try { storage.setItem(READ_SIDE_KEY, on ? 'new' : 'old'); return true; } catch { return false; }
+}
+
+/** The marker, or null when there is none or it does not describe a set of keys with checksums. */
+export function readMarker(storage) {
+  let raw;
+  try { raw = storage && typeof storage.getItem === 'function' ? storage.getItem(IMPORT_MARKER_KEY) : null; } catch { return null; }
+  if (typeof raw !== 'string' || raw === '') return null;
+  let parsed;
+  try { parsed = JSON.parse(raw); } catch { return null; }
+  if (!parsed || typeof parsed !== 'object') return null;
+  if (!Array.isArray(parsed.keys) || !parsed.checksums || typeof parsed.checksums !== 'object') return null;
+  if (parsed.keys.length === 0) return null;
+  for (const key of parsed.keys) {
+    if (typeof key !== 'string' || typeof parsed.checksums[key] !== 'string' || parsed.checksums[key] === '') return null;
   }
-  return { side: READ_SIDE.STORE, reason: 'store-ready' };
+  return { at: parsed.at || null, keys: parsed.keys.slice(), checksums: { ...parsed.checksums } };
 }
 
 /**
- * Read one key from the side that was chosen, falling back to the raw value when the store cannot answer. A store that throws and a
- * store that has nothing are the same thing here: the project keeps working on the copy that already exists.
- * @param {{ side: string, key: string, raw: { getItem: (key: string) => string | null }, store?: { get: (key: string) => Promise<string | null> } }} options
- * @returns {Promise<{ value: string | null, side: string, fellBack: boolean, reason?: string }>}
+ * Verify the store against raw. One answer for the whole page: a single key that cannot be verified sends the page to raw.
+ * @param {{ storage: any, store: any, marker: any }} options
  */
-export async function readKey(options) {
-  const { side, key, raw, store } = options;
-  const rawValue = () => {
-    try { return raw && typeof raw.getItem === 'function' ? raw.getItem(key) : null; } catch { return null; }
-  };
-  if (side !== READ_SIDE.STORE || !store) return { value: rawValue(), side: READ_SIDE.RAW, fellBack: side === READ_SIDE.STORE };
-  let value;
-  try {
-    value = await store.get(key);
-  } catch {
-    return { value: rawValue(), side: READ_SIDE.RAW, fellBack: true, reason: 'store-threw' };
+export async function verifyStore(options) {
+  const { storage, store, marker } = options;
+  if (!store || store.available !== true) return { ok: false, reason: 'store-unavailable' };
+  if (!marker) return { ok: false, reason: 'no-marker' };
+  for (const key of marker.keys) {
+    let rawValue;
+    try { rawValue = storage.getItem(key); } catch { return { ok: false, reason: 'raw-unreadable', key }; }
+    if (rawValue === null || rawValue === undefined) return { ok: false, reason: 'raw-missing-key', key };
+    if (checksumOf(String(rawValue)) !== marker.checksums[key]) return { ok: false, reason: 'marker-stale', key };
+    // Three-way agreement: the marker, the value raw holds now, and the value read back out of the store all have to be the same
+    // bytes. Two out of three is how a store corrupted while raw sat untouched would open a door onto the wrong project.
+    const stored = await withTimeout(store.get(key), TIMEOUTS.getMs, undefined);
+    if (stored === undefined) return { ok: false, reason: 'store-timeout', key };
+    if (stored === null || stored === undefined) return { ok: false, reason: 'store-missing-key', key };
+    if (typeof stored !== 'string') return { ok: false, reason: 'store-not-text', key };
+    if (checksumOf(stored) !== marker.checksums[key]) return { ok: false, reason: 'store-mismatch', key };
   }
-  if (value === null || value === undefined) return { value: rawValue(), side: READ_SIDE.RAW, fellBack: true, reason: 'store-empty' };
-  return { value: String(value), side: READ_SIDE.STORE, fellBack: false };
+  return { ok: true, reason: 'verified' };
+}
+
+/**
+ * The one decision. Everything uncertain lands on raw, and the reason is carried out so Settings can say which side is in use and why.
+ * `demoted` is a side that failed while this page was open: reads stay on raw for the rest of the session, which is stable, rather
+ * than being re-decided per write, which oscillates.
+ * @param {{ switchOn?: boolean, verification?: { ok: boolean, reason: string }, demoted?: string | null }} input
+ */
+export function chooseReadSide(input = {}) {
+  if (input.demoted) return { side: READ_SIDE.RAW, reason: `demoted-${input.demoted}`, demoted: true };
+  if (input.switchOn !== true) return { side: READ_SIDE.RAW, reason: 'switch-off' };
+  const v = input.verification || { ok: false, reason: 'not-verified' };
+  if (!v.ok) return { side: READ_SIDE.RAW, reason: v.reason || 'not-verified' };
+  return { side: READ_SIDE.STORE, reason: 'verified' };
+}
+
+/**
+ * Write the marker a completed import leaves behind. Only an import calls this, and only after every key has been read back and
+ * matched; a read never writes it.
+ * @param {{ setItem: (key: string, value: string) => void }} storage
+ * @param {{ keys: string[], checksums: Record<string, string>, at?: number }} marker
+ */
+export function writeMarker(storage, marker) {
+  const at = typeof marker.at === 'number' ? marker.at : Date.now();
+  const payload = JSON.stringify({ at, keys: marker.keys.slice().sort(), checksums: { ...marker.checksums } });
+  storage.setItem(IMPORT_MARKER_KEY, payload);
+  return payload;
 }

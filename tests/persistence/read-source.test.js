@@ -1,62 +1,131 @@
 // tests/persistence/read-source.test.js
-// The flip's decision, one test per way it can be uncertain. Every uncertainty must land on the raw side, because the alternative is
-// a project that renders empty, and an empty project is worse than a slow one.
+// The flip's rule, one test per way it can be wrong. Four of these are the reviewer's breakages, written as the failing case first:
+// a store that went stale while raw was edited, a store value that no longer matches its checksum, a door opened by a record that
+// merely exists, and a store that cannot answer at all. Every one of them must send the whole page to raw.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chooseReadSide, readKey, READ_SIDE } from '../../packages/persistence/read-source.js';
+import { chooseReadSide, verifyStore, readMarker, writeMarker, readSwitch, setSwitch, withTimeout, READ_SIDE, IMPORT_MARKER_KEY, READ_SIDE_KEY } from '../../packages/persistence/read-source.js';
+import { memoryKeyStore, KeyStoreError, openKeyStore } from '../../packages/persistence/key-store.js';
+import { checksumOf } from '../../packages/persistence/import-v5.js';
 
-const raw = (entries = {}) => ({ getItem: (k) => (Object.prototype.hasOwnProperty.call(entries, k) ? entries[k] : null) });
-const storeOf = (entries = {}, opts = {}) => ({
-  get: async (k) => {
-    if (opts.throws) throw new Error('store is unreadable');
-    return Object.prototype.hasOwnProperty.call(entries, k) ? entries[k] : null;
-  },
+const rawOf = (entries = {}) => ({
+  map: new Map(Object.entries(entries)),
+  getItem(k) { return this.map.has(k) ? this.map.get(k) : null; },
+  setItem(k, v) { this.map.set(k, String(v)); },
 });
 
-test('the store is chosen only when the switch is on, the store is up and a commit record exists', () => {
-  assert.deepEqual(chooseReadSide({ switchOn: true, storeAvailable: true, commitRecord: 'forge.import.commit' }), { side: READ_SIDE.STORE, reason: 'store-ready' });
-});
-
-for (const [name, input, reason] of [
-  ['the switch is off', { switchOn: false, storeAvailable: true, commitRecord: 'c' }, 'switch-off'],
-  ['the switch was never set', { storeAvailable: true, commitRecord: 'c' }, 'switch-off'],
-  ['the store is unavailable', { switchOn: true, storeAvailable: false, commitRecord: 'c' }, 'store-unavailable'],
-  ['there is no commit record', { switchOn: true, storeAvailable: true, commitRecord: null }, 'no-commit-record'],
-  ['the commit record is empty', { switchOn: true, storeAvailable: true, commitRecord: '' }, 'no-commit-record'],
-]) {
-  test(`${name} reads from the raw side`, () => {
-    const chosen = chooseReadSide(input);
-    assert.equal(chosen.side, READ_SIDE.RAW);
-    assert.equal(chosen.reason, reason);
-  });
+async function importedPair(entries = { 'forge.cfg': '{"theme":"dark"}', 'forge.files': '{"a.js":"1"}' }) {
+  const raw = rawOf(entries);
+  const store = memoryKeyStore();
+  for (const [k, v] of Object.entries(entries)) await store.set(k, v);
+  const checksums = {};
+  for (const [k, v] of Object.entries(entries)) checksums[k] = checksumOf(v);
+  const marker = readMarker({ getItem: () => null });
+  assert.equal(marker, null, 'there is no marker until one is written');
+  writeMarker(raw, { keys: Object.keys(entries), checksums });
+  return { raw, store, keys: Object.keys(entries), checksums };
 }
 
-test('a store read that throws falls back to the raw value instead of failing the page', async () => {
-  const result = await readKey({ side: READ_SIDE.STORE, key: 'forge.cfg', raw: raw({ 'forge.cfg': '{"theme":"dark"}' }), store: storeOf({}, { throws: true }) });
-  assert.equal(result.value, '{"theme":"dark"}');
-  assert.equal(result.side, READ_SIDE.RAW);
-  assert.equal(result.fellBack, true);
-  assert.equal(result.reason, 'store-threw');
+test('an import that verified opens the door, and the whole page reads the store', async () => {
+  const { raw, store } = await importedPair();
+  const verification = await verifyStore({ storage: raw, store, marker: readMarker(raw) });
+  assert.equal(verification.ok, true);
+  assert.equal(verification.reason, 'verified');
+  assert.deepEqual(chooseReadSide({ switchOn: true, verification }), { side: READ_SIDE.STORE, reason: 'verified' });
 });
 
-test('a store that has nothing for a key falls back to the raw value for that key', async () => {
-  const result = await readKey({ side: READ_SIDE.STORE, key: 'forge.cfg', raw: raw({ 'forge.cfg': '{"theme":"dark"}' }), store: storeOf({}) });
-  assert.equal(result.value, '{"theme":"dark"}');
-  assert.equal(result.fellBack, true);
-  assert.equal(result.reason, 'store-empty');
+test('reviewer case 1: raw edited after the import makes the marker stale, and the page reads raw', async () => {
+  const { raw, store } = await importedPair();
+  raw.setItem('forge.cfg', '{"theme":"light"}');
+  const verification = await verifyStore({ storage: raw, store, marker: readMarker(raw) });
+  assert.equal(verification.ok, false);
+  assert.equal(verification.reason, 'marker-stale');
+  assert.equal(chooseReadSide({ switchOn: true, verification }).side, READ_SIDE.RAW);
 });
 
-test('a store that answers is the side the value comes from', async () => {
-  const result = await readKey({ side: READ_SIDE.STORE, key: 'forge.cfg', raw: raw({ 'forge.cfg': '{"theme":"light"}' }), store: storeOf({ 'forge.cfg': '{"theme":"dark"}' }) });
-  assert.equal(result.value, '{"theme":"dark"}');
-  assert.equal(result.side, READ_SIDE.STORE);
-  assert.equal(result.fellBack, false);
+test('reviewer case 2: a store corrupted while raw sits untouched does not open the door', async () => {
+  const { raw, store } = await importedPair();
+  await store.set('forge.files', '{"a.js":"trunc');
+  const verification = await verifyStore({ storage: raw, store, marker: readMarker(raw) });
+  assert.equal(verification.ok, false);
+  assert.equal(verification.reason, 'store-mismatch');
+  assert.equal(chooseReadSide({ switchOn: true, verification }).side, READ_SIDE.RAW);
 });
 
-test('the raw side is read directly, and never asks the store', async () => {
-  let asked = 0;
-  const store = { get: async () => { asked += 1; return 'x'; } };
-  const result = await readKey({ side: READ_SIDE.RAW, key: 'forge.cfg', raw: raw({ 'forge.cfg': 'r' }), store });
-  assert.equal(result.value, 'r');
-  assert.equal(asked, 0);
+test('a store value that is not text is a mismatch, not a value', async () => {
+  const { raw, store } = await importedPair();
+  const objectStore = { available: true, get: async () => ({ not: 'a string' }) };
+  const verification = await verifyStore({ storage: raw, store: objectStore, marker: readMarker(raw) });
+  assert.equal(verification.ok, false);
+  assert.equal(verification.reason, 'store-not-text');
+  assert.ok(store);
+});
+
+test('reviewer case 3: a record that merely exists does not open the door; only a marker whose keys and checksums agree does', async () => {
+  const raw = rawOf({ 'forge.cfg': '{"theme":"dark"}' });
+  for (const junk of ['{}', '0', 'false', '"{bad"', 'null', '{"keys":[],"checksums":{}}', '{"keys":["forge.cfg"],"checksums":{}}']) {
+    raw.setItem(IMPORT_MARKER_KEY, junk);
+    assert.equal(readMarker(raw), null, `${junk} is not a marker`);
+    const verification = await verifyStore({ storage: raw, store: memoryKeyStore({ 'forge.cfg': '{"theme":"dark"}' }), marker: readMarker(raw) });
+    assert.equal(verification.ok, false);
+    assert.equal(chooseReadSide({ switchOn: true, verification }).side, READ_SIDE.RAW);
+  }
+});
+
+test('reviewer case 4: a store that cannot answer sends the page to raw, and its keys() refuses like the rest', async () => {
+  const { raw, store } = await importedPair();
+  const gone = await openKeyStore({ indexedDB: null });
+  const verification = await verifyStore({ storage: raw, store: gone, marker: readMarker(raw) });
+  assert.equal(verification.ok, false);
+  assert.equal(verification.reason, 'store-unavailable');
+  await assert.rejects(() => gone.keys(), (err) => err instanceof KeyStoreError);
+  assert.ok(store);
+});
+
+test('a read that never settles becomes a timeout, not a hang, and the page reads raw', async () => {
+  const { raw, store } = await importedPair();
+  const hanging = { available: true, get: () => new Promise(() => {}) };
+  const started = Date.now();
+  const verification = await verifyStore({ storage: raw, store: hanging, marker: readMarker(raw) });
+  assert.equal(verification.ok, false);
+  assert.equal(verification.reason, 'store-timeout');
+  assert.ok(Date.now() - started < 5000, 'the timeout ended the wait');
+  assert.ok(store);
+});
+
+test('a key the marker names and raw does not hold is a different project, not a partial one', async () => {
+  const { raw, store } = await importedPair();
+  raw.map.delete('forge.files');
+  const verification = await verifyStore({ storage: raw, store, marker: readMarker(raw) });
+  assert.equal(verification.ok, false);
+  assert.equal(verification.reason, 'raw-missing-key');
+});
+
+test('the switch off reads raw whatever the store says, and only the word new turns it on', async () => {
+  const { raw, store } = await importedPair();
+  const verification = await verifyStore({ storage: raw, store, marker: readMarker(raw) });
+  assert.equal(chooseReadSide({ switchOn: false, verification }).side, READ_SIDE.RAW);
+  for (const value of [null, 'old', 'true', 'yes', 'NEW', '']) {
+    const s = rawOf();
+    if (value !== null) s.setItem(READ_SIDE_KEY, value);
+    assert.equal(readSwitch(s), false, `${JSON.stringify(value)} does not turn the switch on`);
+  }
+  const s = rawOf();
+  setSwitch(s, true);
+  assert.equal(readSwitch(s), true);
+});
+
+test('a demoted session reads raw even when everything verifies, and says which side failed', async () => {
+  const { raw, store } = await importedPair();
+  const verification = await verifyStore({ storage: raw, store, marker: readMarker(raw) });
+  const chosen = chooseReadSide({ switchOn: true, verification, demoted: 'store' });
+  assert.equal(chosen.side, READ_SIDE.RAW);
+  assert.equal(chosen.reason, 'demoted-store');
+  assert.equal(chosen.demoted, true);
+});
+
+test('withTimeout resolves to the fallback rather than throwing, whatever the promise did', async () => {
+  assert.equal(await withTimeout(Promise.reject(new Error('nope')), 50, 'fallback'), 'fallback');
+  assert.equal(await withTimeout(new Promise(() => {}), 10, 'fallback'), 'fallback');
+  assert.equal(await withTimeout(Promise.resolve('value'), 50, 'fallback'), 'value');
 });
