@@ -15,7 +15,12 @@ function howSh(k,v,f){try{return(window.Forge&&typeof Forge.shellStr==='function
 function howEl(tag,text){const e=document.createElement(tag);e.textContent=text;return e}
 function howBuild(){
  const card=$('#howcard'),body=$('#howbody');if(!card||!body)return;
- const lang=(function(){try{return LS.getItem('forge.ui.lang')==='en'?'en':'ar'}catch(e){return 'ar'}})();
+ // One reader for the page (the strings module when it is loaded, which it is by the time this panel is built); the inline rule
+ // stays for a page that has not loaded it. With a readable preference both give the same answer.
+ const lang=(function(){
+  try{const S=/** @type {any} */ (window).ForgeToolStrings;if(S&&typeof S.readLang==='function')return S.readLang({getItem:function(k){return LS.getItem(k)}})}catch(e){}
+  try{return LS.getItem('forge.ui.lang')==='en'?'en':'ar'}catch(e){return 'ar'}
+ })();
  const dir=lang==='ar'?'rtl':'ltr';
  card.setAttribute('dir',dir);body.textContent='';body.setAttribute('dir',dir);
  body.appendChild(howEl('h3',howSh('shell.how.heading',null,'How Forge works')));
