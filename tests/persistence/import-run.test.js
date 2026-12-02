@@ -50,19 +50,20 @@ test('a store that takes one key and fails on the next leaves no marker', async 
   const storage = source();
   const store = memoryKeyStore();
   let calls = 0;
-  const flaky = { available: true, get: (k) => store.get(k), set: async (k, v) => { calls += 1; if (calls === 2) throw new Error('quota'); return store.set(k, v); } };
+  const flaky = { available: true, get: (k) => store.get(k), setMany: (e) => store.setMany(e), remove: (k) => store.remove(k), set: async (k, v) => { calls += 1; if (calls === 2) throw new Error('quota'); return store.set(k, v); } };
   const plan = planImport({ storage, now: 1000 });
   const result = await runImport({ storage, store: flaky, plan });
   assert.equal(result.ok, false);
   assert.equal(result.reason, 'store-write-failed');
-  assert.equal(result.written, 1);
+  assert.equal(result.written, 0, 'nothing was made live');
+  assert.deepEqual(await store.keys(), [], 'the staged copy is gone and no real key was written');
   assert.equal(storage.getItem(IMPORT_MARKER_KEY), null, 'no marker over a half-written store');
 });
 
 test('a store that gives back something else leaves no marker', async () => {
   const storage = source();
   const store = memoryKeyStore();
-  const lying = { available: true, set: (k, v) => store.set(k, v), get: async () => '{"theme":"trunc' };
+  const lying = { available: true, setMany: (e) => store.setMany(e), remove: (k) => store.remove(k), set: (k, v) => store.set(k, v), get: async () => '{"theme":"trunc' };
   const plan = planImport({ storage, now: 1000 });
   const result = await runImport({ storage, store: lying, plan });
   assert.equal(result.ok, false);
@@ -104,7 +105,7 @@ test('a plan with a refused key writes nothing and leaves no marker', async () =
 
 test('a store write that never settles stops the run instead of hanging it', async () => {
   const storage = source();
-  const stuck = { available: true, set: () => new Promise(() => {}), get: async () => null };
+  const stuck = { available: true, setMany: async () => {}, remove: async () => {}, set: () => new Promise(() => {}), get: async () => null };
   const plan = planImport({ storage, now: 1000 });
   const result = await runImport({ storage, store: stuck, plan });
   assert.equal(result.ok, false);
@@ -114,7 +115,7 @@ test('a store write that never settles stops the run instead of hanging it', asy
 
 test('a store whose set succeeds and whose get never settles stops the run instead of hanging it', async () => {
   const storage = source();
-  const half = { available: true, set: async () => {}, get: () => new Promise(() => {}) };
+  const half = { available: true, setMany: async () => {}, remove: async () => {}, set: async () => {}, get: () => new Promise(() => {}) };
   const plan = planImport({ storage, now: 1000 });
   const result = await runImport({ storage, store: half, plan });
   assert.equal(result.ok, false);
@@ -129,4 +130,54 @@ test('the marker is also in the store, because a wipe takes the browser copy of 
   const result = await runImport({ storage, store, plan, now: 2000 });
   assert.equal(result.markerInStore, true);
   assert.equal(await store.get(IMPORT_MARKER_KEY), storage.getItem(IMPORT_MARKER_KEY));
+});
+
+const OLD = { 'forge.cfg': JSON.stringify({ theme: 'old' }), 'forge.files': JSON.stringify({ 'src/a.js': 'old' }) };
+
+test('a run that fails while staging leaves a previously saved copy exactly as it was', async () => {
+  const storage = source();
+  const store = memoryKeyStore({ ...OLD });
+  const before = JSON.stringify(await Promise.all((await store.keys()).sort().map(async (k) => [k, await store.get(k)])));
+  let calls = 0;
+  const flaky = { available: true, get: (k) => store.get(k), setMany: (e) => store.setMany(e), remove: (k) => store.remove(k), set: async (k, v) => { calls += 1; if (calls === 2) throw new Error('quota'); return store.set(k, v); } };
+  const result = await runImport({ storage, store: flaky, plan: planImport({ storage, now: 1000 }) });
+  assert.equal(result.ok, false);
+  assert.equal(result.written, 0);
+  const after = JSON.stringify(await Promise.all((await store.keys()).sort().map(async (k) => [k, await store.get(k)])));
+  assert.equal(after, before, 'the store is byte for byte what it was, staging included');
+});
+
+test('a commit that fails leaves the previously saved copy exactly as it was and removes the staging', async () => {
+  const storage = source();
+  const store = memoryKeyStore({ ...OLD });
+  const failing = { available: true, get: (k) => store.get(k), set: (k, v) => store.set(k, v), remove: (k) => store.remove(k), setMany: async () => { throw new Error('aborted'); } };
+  const result = await runImport({ storage, store: failing, plan: planImport({ storage, now: 1000 }) });
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, 'commit-failed');
+  assert.equal(result.written, 0);
+  assert.deepEqual((await store.keys()).sort(), Object.keys(OLD).sort());
+  assert.equal(await store.get('forge.cfg'), OLD['forge.cfg']);
+  assert.equal(storage.getItem(IMPORT_MARKER_KEY), null);
+});
+
+test('nothing is live in the store until the commit: during staging the real keys still hold the old values', async () => {
+  const storage = source();
+  const store = memoryKeyStore({ ...OLD });
+  const seen = [];
+  const watching = { available: true, get: (k) => store.get(k), remove: (k) => store.remove(k), setMany: (e) => store.setMany(e), set: async (k, v) => { await store.set(k, v); seen.push(await store.get('forge.cfg')); } };
+  await runImport({ storage, store: watching, plan: planImport({ storage, now: 1000 }) });
+  assert.ok(seen.length > 0 && seen.every((v) => v === OLD['forge.cfg']), 'every staging write left the real key alone');
+  assert.equal(await store.get('forge.cfg'), JSON.stringify({ theme: 'dark' }), 'and the commit then made it live');
+});
+
+test('a successful run leaves no staging behind and a store without a batch write is refused whole', async () => {
+  const storage = source();
+  const store = memoryKeyStore();
+  const result = await runImport({ storage, store, plan: planImport({ storage, now: 1000 }), now: 5 });
+  assert.equal(result.ok, true);
+  assert.ok((await store.keys()).every((k) => !k.startsWith('forge.import.stage.')));
+  const plain = { available: true, get: (k) => store.get(k), set: (k, v) => store.set(k, v) };
+  const refused = await runImport({ storage: source(), store: plain, plan: planImport({ storage: source(), now: 1000 }) });
+  assert.equal(refused.reason, 'store-no-batch');
+  assert.equal(refused.written, 0);
 });

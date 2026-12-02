@@ -54,8 +54,8 @@ const SEED = `(() => {
 const report = [];
 const fail = (m) => report.push(`FAIL: ${m}`);
 const EXPECT = {
-  ar: 'توقّف الاستيراد بعد نسخ عنصر واحد من 5. هذه النسخة الناقصة لا تُستخدم، وقد لا تُقبل نسخة محفوظة سابقة بعد الآن. مشروعك نفسه لم يتغيّر.',
-  en: 'The import stopped after copying 1 item of 5. That partial copy is not used, and an earlier saved copy may no longer be accepted. Your project itself did not change.',
+  ar: 'لم يكتمل الاستيراد ولم يتغيّر شيء. النسخة المحفوظة السابقة كما هي، ومشروعك نفسه لم يتغيّر.',
+  en: 'The import did not finish and nothing changed. The earlier saved copy is as it was, and your project itself did not change.',
 };
 let browser;
 let srv;
@@ -72,6 +72,8 @@ try {
     await page.goto(srv.origin + '/index.html', { waitUntil: 'load' });
     await page.waitForFunction(() => !!document.getElementById('import-entry') && window.ForgeKeyStore && window.ForgeKeyStore.available === true, null, { timeout: 30000 });
     const rawBefore = await page.evaluate(() => JSON.stringify(Object.fromEntries(Object.keys(localStorage).filter((k) => k !== 'forge.import.done').sort().map((k) => [k, localStorage.getItem(k)]))));
+    const storeSnap = () => page.evaluate(async () => { const s = window.ForgeKeyStore; const ks = (await s.keys()).sort(); return JSON.stringify(await Promise.all(ks.map(async (k) => [k, await s.get(k)]))); });
+    const storeBefore = await storeSnap();
     // The second write the store is asked for fails, the way a full or blocked disk does.
     await page.evaluate(() => { const s = window.ForgeKeyStore; const set = s.set.bind(s); let n = 0; s.set = async (k, v) => { n += 1; if (n === 2) throw new Error('disk full'); return set(k, v); }; });
     await page.evaluate(() => document.getElementById('import-entry').click());
@@ -81,12 +83,13 @@ try {
     await page.waitForTimeout(900);
     const out = await page.evaluate(() => ({ status: (document.getElementById('import-status') || {}).textContent, marker: !!localStorage.getItem('forge.import.done'), raw: JSON.stringify(Object.fromEntries(Object.keys(localStorage).filter((k) => k !== 'forge.import.done').sort().map((k) => [k, localStorage.getItem(k)]))), startDisabled: !!document.getElementById('import-start').disabled, scrollX: document.documentElement.scrollWidth - document.documentElement.clientWidth }));
     if (out.status !== EXPECT[lang]) fail(`${lang}: the panel says ${JSON.stringify(out.status)}, expected ${JSON.stringify(EXPECT[lang])}`);
-    if (out.marker) fail(`${lang}: a run that stopped part way left a marker`);
-    if (out.raw !== rawBefore) fail(`${lang}: a run that stopped part way changed the project in the browser`);
+    if ((await storeSnap()) !== storeBefore) fail(`${lang}: a failed run changed what the store holds (staging left behind or a key overwritten)`);
+    if (out.marker) fail(`${lang}: a run that failed left a marker`);
+    if (out.raw !== rawBefore) fail(`${lang}: a run that failed changed the project in the browser`);
     if (!out.startDisabled) fail(`${lang}: the start control can be pressed again on a plan that just failed`);
     if (out.scrollX > 0) fail(`${lang}: the page scrolls sideways by ${out.scrollX}px`);
     if (!process.env.FORGE_NO_SHOTS) await page.screenshot({ path: path.join(OUT, `import-run-stopped-${lang}-380.png`) });
-    report.push(`${lang}: stopped part way -> ${JSON.stringify(out.status)}; no marker; project unchanged`);
+    report.push(`${lang}: failed while staging -> ${JSON.stringify(out.status)}; no marker; project unchanged`);
     if (errors.length) fail(`${lang}: page errors: ${errors.join(' | ')}`);
     await context.close();
   }

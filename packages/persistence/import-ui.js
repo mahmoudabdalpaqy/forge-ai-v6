@@ -54,7 +54,6 @@ export function mountImportEntry(options) {
   // Outcome lines by count, whole keys for the same reason as above. Zero never reaches either: a run that wrote nothing is a different
   // sentence, and a finished run has at least one item.
   const DONE_KEYS = Object.freeze({ one: 'shell.import.done.one', two: 'shell.import.done.two', few: 'shell.import.done.few', many: 'shell.import.done.many' });
-  const STOPPED_KEYS = Object.freeze({ one: 'shell.import.stopped.one', two: 'shell.import.stopped.two', few: 'shell.import.stopped.few', many: 'shell.import.stopped.many' });
 
   function drawPreview() {
     // The plan is read fresh every time the panel opens, so what is drawn is what is in this browser now.
@@ -167,18 +166,16 @@ export function mountImportEntry(options) {
     }
     running = false;
     closeConfirmation();
-    const total = seen.carried.length;
     const n = Number(result.written) || 0;
     if (result.ok) {
       const line = t(DONE_KEYS[formOf(n)], { n });
-      say(result.markerInStore === false ? `${line} ${t('shell.import.done.noRecord')}` : line, result.markerInStore === false);
+      say(line, false);
       return 'done';
     }
     if (result.reason === 'source-changed' && n === 0) { drawPreview(); say(t('shell.import.stale'), true); return 'stale'; }
     if (n === 0) { say(t(result.reason === 'store-unavailable' ? 'shell.import.unavailable' : 'shell.import.nothingWritten'), true); return 'failed'; }
-    if (n >= total) { say(t('shell.import.unmarked'), true); return 'unmarked'; }
-    say(t(STOPPED_KEYS[formOf(n)], { n, m: total }), true);
-    return 'stopped';
+    // The only way to get here: the copy was committed in one step and this browser could not write its own record of it.
+    say(t('shell.import.unmarked'), true); return 'unmarked';
   }
 
   function open() {

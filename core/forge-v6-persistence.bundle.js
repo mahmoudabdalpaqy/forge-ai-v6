@@ -26,6 +26,7 @@ var ForgeV6Persistence = (() => {
     PersistenceError: () => PersistenceError,
     chunkKey: () => chunkKey,
     copyTime: () => copyTime,
+    markerPayload: () => markerPayload,
     materialise: () => materialise,
     memoryKeyStore: () => memoryKeyStore,
     mountImportEntry: () => mountImportEntry,
@@ -808,14 +809,18 @@ var ForgeV6Persistence = (() => {
     }
     return { ok: true, reason: restoring ? "restore" : "verified" };
   }
-  function writeMarker(storage, marker) {
+  function markerPayload(marker) {
     const at = typeof marker.at === "number" ? marker.at : Date.now();
-    const payload = JSON.stringify({ at, keys: marker.keys.slice().sort(), checksums: { ...marker.checksums } });
+    return JSON.stringify({ at, keys: marker.keys.slice().sort(), checksums: { ...marker.checksums } });
+  }
+  function writeMarker(storage, marker) {
+    const payload = markerPayload(marker);
     storage.setItem(IMPORT_MARKER_KEY, payload);
     return payload;
   }
 
   // packages/persistence/import-run.js
+  var STAGE_PREFIX = "forge.import.stage.";
   var timed = (promise) => {
     let timer;
     const limit = new Promise((_, reject) => {
@@ -823,59 +828,76 @@ var ForgeV6Persistence = (() => {
     });
     return Promise.race([promise, limit]).finally(() => globalThis.clearTimeout(timer));
   };
+  var clearStage = async (store, names) => {
+    for (const name of names) {
+      try {
+        await timed(store.remove(name));
+      } catch {
+      }
+    }
+  };
   async function runImport(options) {
     const { storage, store, plan } = options;
     const now = typeof options.now === "number" ? options.now : Date.now();
     if (!storage || typeof storage.getItem !== "function") return { ok: false, reason: "no-raw", written: 0, keys: [] };
     if (!store || store.available !== true) return { ok: false, reason: "store-unavailable", written: 0, keys: [] };
+    if (typeof store.setMany !== "function") return { ok: false, reason: "store-no-batch", written: 0, keys: [] };
     if (!plan || !Array.isArray(plan.carried) || plan.carried.length === 0) return { ok: false, reason: "empty-plan", written: 0, keys: [] };
     if (Array.isArray(plan.refused) && plan.refused.length > 0) return { ok: false, reason: "refused-keys", written: 0, keys: [] };
+    const values = {};
     const keys = [];
     const checksums = {};
-    let written = 0;
     for (const item of plan.carried) {
       const key = item.key;
       let raw;
       try {
         raw = storage.getItem(key);
       } catch {
-        return { ok: false, reason: "raw-unreadable", key, written, keys };
+        return { ok: false, reason: "raw-unreadable", key, written: 0, keys: [] };
       }
-      if (raw === null || raw === void 0) return { ok: false, reason: "raw-missing", key, written, keys };
+      if (raw === null || raw === void 0) return { ok: false, reason: "raw-missing", key, written: 0, keys: [] };
       const text = String(raw);
-      if (checksumOf(text) !== plan.checksums[key]) return { ok: false, reason: "source-changed", key, written, keys };
+      if (checksumOf(text) !== plan.checksums[key]) return { ok: false, reason: "source-changed", key, written: 0, keys: [] };
+      values[key] = text;
+      keys.push(key);
+      checksums[key] = plan.checksums[key];
+    }
+    const staged = [];
+    const fail = async (reason, key) => {
+      await clearStage(store, staged);
+      return { ok: false, reason, key, written: 0, keys: [] };
+    };
+    for (const key of keys) {
+      const name = STAGE_PREFIX + key;
+      staged.push(name);
       try {
-        await timed(store.set(key, text));
+        await timed(store.set(name, values[key]));
       } catch {
-        return { ok: false, reason: "store-write-failed", key, written, keys };
+        return fail("store-write-failed", key);
       }
       let back;
       try {
-        back = await timed(store.get(key));
+        back = await timed(store.get(name));
       } catch {
-        return { ok: false, reason: "store-read-failed", key, written, keys };
+        return fail("store-read-failed", key);
       }
-      if (back === null || back === void 0) return { ok: false, reason: "store-empty", key, written, keys };
-      if (typeof back !== "string") return { ok: false, reason: "store-not-text", key, written, keys };
-      if (checksumOf(back) !== plan.checksums[key]) return { ok: false, reason: "store-mismatch", key, written, keys };
-      keys.push(key);
-      checksums[key] = plan.checksums[key];
-      written += 1;
+      if (back === null || back === void 0) return fail("store-empty", key);
+      if (typeof back !== "string") return fail("store-not-text", key);
+      if (checksumOf(back) !== checksums[key]) return fail("store-mismatch", key);
     }
-    let payload;
+    const payload = markerPayload({ keys, checksums, at: now });
     try {
-      payload = writeMarker(storage, { keys, checksums, at: now });
+      await timed(store.setMany({ ...values, [IMPORT_MARKER_KEY]: payload }));
     } catch {
-      return { ok: false, reason: "marker-not-written", written, keys };
+      return fail("commit-failed");
     }
-    let markerInStore = false;
+    await clearStage(store, staged);
     try {
-      await timed(store.set(IMPORT_MARKER_KEY, payload));
-      markerInStore = await timed(store.get(IMPORT_MARKER_KEY)) === payload;
+      writeMarker(storage, { keys, checksums, at: now });
     } catch {
-      markerInStore = false;
+      return { ok: false, reason: "marker-not-written", written: keys.length, keys };
     }
-    return { ok: true, reason: "imported", written, keys, marker: IMPORT_MARKER_KEY, markerInStore };
+    return { ok: true, reason: "imported", written: keys.length, keys, marker: IMPORT_MARKER_KEY, markerInStore: true };
   }
 
   // packages/persistence/import-ui.js
@@ -912,7 +934,6 @@ var ForgeV6Persistence = (() => {
     });
     const countLine = (row, n) => t(COUNT_KEYS[row][formOf(n)], { n });
     const DONE_KEYS = Object.freeze({ one: "shell.import.done.one", two: "shell.import.done.two", few: "shell.import.done.few", many: "shell.import.done.many" });
-    const STOPPED_KEYS = Object.freeze({ one: "shell.import.stopped.one", two: "shell.import.stopped.two", few: "shell.import.stopped.few", many: "shell.import.stopped.many" });
     function drawPreview() {
       plan = planImport({ storage, now: options.now });
       const body = doc.getElementById("import-body");
@@ -1023,11 +1044,10 @@ var ForgeV6Persistence = (() => {
       }
       running = false;
       closeConfirmation();
-      const total = seen.carried.length;
       const n = Number(result.written) || 0;
       if (result.ok) {
         const line = t(DONE_KEYS[formOf(n)], { n });
-        say(result.markerInStore === false ? `${line} ${t("shell.import.done.noRecord")}` : line, result.markerInStore === false);
+        say(line, false);
         return "done";
       }
       if (result.reason === "source-changed" && n === 0) {
@@ -1039,12 +1059,8 @@ var ForgeV6Persistence = (() => {
         say(t(result.reason === "store-unavailable" ? "shell.import.unavailable" : "shell.import.nothingWritten"), true);
         return "failed";
       }
-      if (n >= total) {
-        say(t("shell.import.unmarked"), true);
-        return "unmarked";
-      }
-      say(t(STOPPED_KEYS[formOf(n)], { n, m: total }), true);
-      return "stopped";
+      say(t("shell.import.unmarked"), true);
+      return "unmarked";
     }
     function open() {
       if (panel) {
@@ -1196,6 +1212,7 @@ var ForgeV6Persistence = (() => {
       get: async (key) => refuse(key),
       set: async (key) => refuse(key),
       remove: async (key) => refuse(key),
+      setMany: async () => refuse("setMany"),
       keys: async (key) => refuse(key || "keys"),
       close: () => {
       }
@@ -1213,6 +1230,9 @@ var ForgeV6Persistence = (() => {
       },
       remove: async (key) => {
         map.delete(String(key));
+      },
+      setMany: async (entries) => {
+        for (const [k, v] of Object.entries(entries)) map.set(k, String(v));
       },
       keys: async () => Array.from(map.keys()),
       close: () => {
@@ -1292,6 +1312,32 @@ var ForgeV6Persistence = (() => {
         tx.objectStore(STORE).put(String(value), String(key));
         await settled.catch(() => {
           throw new KeyStoreError("write-failed", key);
+        });
+      },
+      /**
+       * Several keys in ONE transaction: all of them land or none do. This is what lets a run stage its copy first and make it live in
+       * a single step.
+       * @param {Record<string, string>} entries
+       */
+      setMany: async (entries) => {
+        let tx;
+        try {
+          tx = db.transaction(STORE, "readwrite");
+        } catch {
+          throw new KeyStoreError("tx-failed", "setMany");
+        }
+        const settled = finished(tx);
+        const objects = tx.objectStore(STORE);
+        try {
+          for (const [k, v] of Object.entries(entries)) objects.put(String(v), String(k));
+        } catch {
+          try {
+            tx.abort();
+          } catch {
+          }
+        }
+        await settled.catch(() => {
+          throw new KeyStoreError("write-failed", "setMany");
         });
       },
       /** @param {string} key */

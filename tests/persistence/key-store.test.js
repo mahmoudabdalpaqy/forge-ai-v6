@@ -55,3 +55,12 @@ test('a store that opens without the object store is reported as such, and is cl
   assert.equal(store.reason, 'no-store');
   assert.equal(closed, true, 'a database that cannot hold a key is not left open');
 });
+
+test('setMany lands every key together, and the unavailable store refuses it', async () => {
+  const store = memoryKeyStore();
+  await store.setMany({ a: '1', b: '2' });
+  assert.equal(await store.get('a'), '1');
+  assert.equal(await store.get('b'), '2');
+  const gone = await openKeyStore({ indexedDB: null });
+  await assert.rejects(() => gone.setMany({ a: '1' }));
+});

@@ -49,6 +49,7 @@ function unavailable(reason) {
     get: async (key) => refuse(key),
     set: async (key) => refuse(key),
     remove: async (key) => refuse(key),
+    setMany: async () => refuse('setMany'),
     keys: async (key) => refuse(key || 'keys'),
     close: () => {},
   };
@@ -69,6 +70,7 @@ export function memoryKeyStore(initial = {}) {
     get: async (key) => (map.has(key) ? map.get(key) : null),
     set: async (key, value) => { map.set(String(key), String(value)); },
     remove: async (key) => { map.delete(String(key)); },
+    setMany: async (entries) => { for (const [k, v] of Object.entries(entries)) map.set(k, String(v)); },
     keys: async () => Array.from(map.keys()),
     close: () => {},
   };
@@ -142,6 +144,19 @@ export async function openKeyStore(options = {}) {
       tx.objectStore(STORE).put(String(value), String(key));
       // The transaction is what decides: a put that throws inside a transaction that then aborts must not resolve here.
       await settled.catch(() => { throw new KeyStoreError('write-failed', key); });
+    },
+    /**
+     * Several keys in ONE transaction: all of them land or none do. This is what lets a run stage its copy first and make it live in
+     * a single step.
+     * @param {Record<string, string>} entries
+     */
+    setMany: async (entries) => {
+      let tx;
+      try { tx = db.transaction(STORE, 'readwrite'); } catch { throw new KeyStoreError('tx-failed', 'setMany'); }
+      const settled = finished(tx);
+      const objects = tx.objectStore(STORE);
+      try { for (const [k, v] of Object.entries(entries)) objects.put(String(v), String(k)); } catch { try { tx.abort(); } catch { /* already over */ } }
+      await settled.catch(() => { throw new KeyStoreError('write-failed', 'setMany'); });
     },
     /** @param {string} key */
     remove: async (key) => {

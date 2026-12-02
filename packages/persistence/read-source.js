@@ -120,6 +120,12 @@ export async function verifyStore(options) {
   return { ok: true, reason: restoring ? 'restore' : 'verified' };
 }
 
+/** The marker's text, so the store's copy of it can be written in the same step as the keys it describes. @param {{ keys: string[], checksums: Record<string, string>, at?: number }} marker */
+export function markerPayload(marker) {
+  const at = typeof marker.at === 'number' ? marker.at : Date.now();
+  return JSON.stringify({ at, keys: marker.keys.slice().sort(), checksums: { ...marker.checksums } });
+}
+
 /**
  * Write the marker a completed import leaves behind. Only an import calls this, and only after every key has been read back and
  * matched; a read never writes it.
@@ -127,8 +133,7 @@ export async function verifyStore(options) {
  * @param {{ keys: string[], checksums: Record<string, string>, at?: number }} marker
  */
 export function writeMarker(storage, marker) {
-  const at = typeof marker.at === 'number' ? marker.at : Date.now();
-  const payload = JSON.stringify({ at, keys: marker.keys.slice().sort(), checksums: { ...marker.checksums } });
+  const payload = markerPayload(marker);
   storage.setItem(IMPORT_MARKER_KEY, payload);
   return payload;
 }
