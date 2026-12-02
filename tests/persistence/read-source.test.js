@@ -99,12 +99,29 @@ test('a read that never settles becomes a timeout, not a hang, and the page read
   assert.ok(store);
 });
 
-test('a key the marker names and raw does not hold is a different project, not a partial one', async () => {
+test('some keys present and some missing is a half-wiped project, and reads raw', async () => {
   const { raw, store } = await importedPair();
   raw.map.delete('forge.files');
   const verification = await verifyStore({ storage: raw, store, marker: readMarker(raw) });
   assert.equal(verification.ok, false);
-  assert.equal(verification.reason, 'raw-missing-key');
+  assert.equal(verification.reason, 'raw-partial');
+});
+
+test('every key missing is the wipe the store exists for: it verifies two-way, and says restore', async () => {
+  const { raw, store } = await importedPair();
+  for (const key of [...raw.map.keys()]) if (key !== 'forge.import.done') raw.map.delete(key);
+  const verification = await verifyStore({ storage: raw, store, marker: readMarker(raw) });
+  assert.equal(verification.ok, true);
+  assert.equal(verification.reason, 'restore');
+});
+
+test('a store that is behind while raw is wiped still refuses: the copy is not preferred over a mismatch', async () => {
+  const { raw, store } = await importedPair();
+  for (const key of [...raw.map.keys()]) if (key !== 'forge.import.done') raw.map.delete(key);
+  await store.set('forge.cfg', '{"theme":"trunc');
+  const verification = await verifyStore({ storage: raw, store, marker: readMarker(raw) });
+  assert.equal(verification.ok, false);
+  assert.equal(verification.reason, 'store-mismatch');
 });
 
 test('the switch off reads raw whatever the store says, and only the word new turns it on', async () => {

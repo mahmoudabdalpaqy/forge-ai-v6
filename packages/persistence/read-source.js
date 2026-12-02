@@ -100,11 +100,22 @@ export async function verifyStore(options) {
       if (!marker.keys.includes(key)) return { ok: false, reason: 'raw-has-family-key', key };
     }
   }
+  // All or nothing on the raw side. Every marker key present is the ordinary case and is verified three-way. Every one missing is the
+  // case the store exists for - the project was wiped - and is verified two-way against the marker, because there is no raw value to
+  // disagree with. Some present and some missing is a half-wiped state nobody should guess about, so it reads raw.
+  let present = 0;
   for (const key of marker.keys) {
     let rawValue;
     try { rawValue = storage.getItem(key); } catch { return { ok: false, reason: 'raw-unreadable', key }; }
-    if (rawValue === null || rawValue === undefined) return { ok: false, reason: 'raw-missing-key', key };
-    if (checksumOf(String(rawValue)) !== marker.checksums[key]) return { ok: false, reason: 'marker-stale', key };
+    if (rawValue !== null && rawValue !== undefined) present += 1;
+  }
+  if (present > 0 && present < marker.keys.length) return { ok: false, reason: 'raw-partial' };
+  const restoring = present === 0;
+
+  for (const key of marker.keys) {
+    let rawValue;
+    try { rawValue = storage.getItem(key); } catch { return { ok: false, reason: 'raw-unreadable', key }; }
+    if (!restoring && checksumOf(String(rawValue)) !== marker.checksums[key]) return { ok: false, reason: 'marker-stale', key };
     // Three-way agreement: the marker, the value raw holds now, and the value read back out of the store all have to be the same
     // bytes. Two out of three is how a store corrupted while raw sat untouched would open a door onto the wrong project.
     let pending;
@@ -115,7 +126,7 @@ export async function verifyStore(options) {
     if (typeof stored !== 'string') return { ok: false, reason: 'store-not-text', key };
     if (checksumOf(stored) !== marker.checksums[key]) return { ok: false, reason: 'store-mismatch', key };
   }
-  return { ok: true, reason: 'verified' };
+  return { ok: true, reason: restoring ? 'restore' : 'verified' };
 }
 
 /**

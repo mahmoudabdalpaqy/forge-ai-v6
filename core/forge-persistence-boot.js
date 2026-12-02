@@ -90,6 +90,38 @@
     }
   }
 
+  // Bringing the project back from the durable copy, and saying so. A restore that happens without a word is how a person stops
+  // trusting every save: they open the app, see their project, and never learn it is last Tuesday's.
+  function materialiseProject(P, store) {
+    try {
+      if (!P || typeof P.materialise !== 'function') return Promise.resolve(null);
+      var marker = typeof P.readMarker === 'function' ? P.readMarker(g.localStorage) : null;
+      if (!marker) return Promise.resolve(null);
+      return P.materialise({ storage: g.localStorage, store: store, marker: marker }).then(function (result) {
+        if (!result || result.materialised !== true) return result;
+        showRestored(result.at);
+        return result;
+      }).catch(function () { return null; });
+    } catch (e) { return Promise.resolve(null); }
+  }
+
+  function showRestored(at) {
+    try {
+      var R = /** @type {any} */ (g).ForgeToolRuntime;
+      var lang = R && typeof R.shellLang === 'function' ? R.shellLang(g.localStorage) : 'ar';
+      var t = R && typeof R.shellT === 'function' ? function (k, p) { return R.shellT(lang, k, p); } : function (k) { return k; };
+      var when = '';
+      try { when = at ? new Date(at).toLocaleString(lang === 'ar' ? 'ar-EG' : 'en-GB', { dateStyle: 'short', timeStyle: 'short' }) : ''; } catch (e) { when = at ? new Date(at).toISOString().slice(0, 16).replace('T', ' ') : ''; }
+      var box = g.document.getElementById('restored');
+      if (!box) return;
+      var title = box.querySelector('span[data-i18n="shell.restored"]');
+      var hint = box.querySelector('span[data-i18n="shell.restored.hint"]');
+      if (title) title.textContent = t('shell.restored');
+      if (hint) hint.textContent = t('shell.restored.hint', { time: when });
+      box.hidden = false;
+    } catch (e) { /* a page without the banner still has its project back */ }
+  }
+
   function boot() {
     var P = /** @type {any} */ (g).ForgeV6Persistence;
     if (!P || typeof P.openDatabase !== 'function') return;
@@ -101,7 +133,9 @@
       if (typeof P.openKeyStore === 'function') {
         P.openKeyStore({ indexedDB: /** @type {any} */ (g).indexedDB }).then(function (store) {
           /** @type {any} */ (g).ForgeKeyStore = store;
-          return decideReadSide(P, !!(store && store.available === true), store);
+          return decideReadSide(P, !!(store && store.available === true), store).then(function () {
+            return materialiseProject(P, store);
+          });
         }).catch(function () { decideReadSide(P, false, null); });
       } else {
         decideReadSide(P, false, null);

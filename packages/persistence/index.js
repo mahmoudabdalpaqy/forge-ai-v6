@@ -25,6 +25,7 @@ const clearT = /** @type {any} */ (G['clearTimeout']).bind(G);
 export { openImportGate, webStore } from './import-gate.js';
 export { mountImportEntry } from './import-ui.js';
 export { mountReadSide } from './read-side-ui.js';
+export { materialise } from './materialise.js';
 export { chooseReadSide, verifyStore, readMarker, writeMarker, readSwitch, setSwitch, READ_SIDE, READ_SIDE_KEY, IMPORT_MARKER_KEY } from './read-source.js';
 export { openKeyStore, memoryKeyStore, KeyStoreError } from './key-store.js';
 

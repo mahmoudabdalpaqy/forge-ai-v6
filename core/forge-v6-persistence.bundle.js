@@ -28,6 +28,7 @@ var ForgeV6Persistence = (() => {
     READ_SIDE_KEY: () => READ_SIDE_KEY,
     chooseReadSide: () => chooseReadSide,
     chunkKey: () => chunkKey,
+    materialise: () => materialise,
     memoryKeyStore: () => memoryKeyStore,
     mountImportEntry: () => mountImportEntry,
     mountReadSide: () => mountReadSide,
@@ -551,6 +552,37 @@ var ForgeV6Persistence = (() => {
   // packages/persistence/import-apply.js
   var STAGING_PREFIX = "forge.import.staging.";
   var COMMIT_KEY = "forge.import.commit";
+  var textOf = (value) => JSON.stringify(value);
+  function applyImport(options) {
+    const { plan, target } = options;
+    if (!target || typeof target.setItem !== "function") throw new Error("import: a target with setItem is required");
+    if (!plan || !Array.isArray(plan.carried)) throw new Error("import: a plan is required");
+    if (Array.isArray(plan.refused) && plan.refused.length > 0) {
+      return { applied: false, reason: "source-refused", refused: plan.refused, wrote: 0 };
+    }
+    const id = options.id || `imp-${(options.now ?? Date.now()).toString(36)}`;
+    const staged = [];
+    for (const entry of plan.carried) {
+      const text = textOf(entry.value);
+      const expected = plan.checksums ? plan.checksums[entry.key] : void 0;
+      if (expected && checksumOf(text) !== expected) {
+        return { applied: false, reason: "checksum-mismatch", key: entry.key, wrote: 0 };
+      }
+      const prior = target.getItem(entry.key);
+      const previous = prior === null || prior === void 0 ? null : String(prior);
+      const envelope = textOf({ key: entry.key, v: text, c: checksumOf(text), p: previous, pc: previous === null ? null : checksumOf(previous), had: previous !== null });
+      const stageKey = STAGING_PREFIX + id + "." + entry.key;
+      target.setItem(stageKey, envelope);
+      if (String(target.getItem(stageKey)) !== envelope) {
+        return { applied: false, reason: "stage-not-durable", key: entry.key, wrote: 0 };
+      }
+      staged.push({ key: entry.key, stageKey, checksum: checksumOf(text) });
+    }
+    target.setItem(COMMIT_KEY, textOf({ id, at: options.now ?? Date.now(), entries: staged }));
+    const result = finishImport(target, id);
+    if (result.applied && options.dual) mirrorDual(options.dual, target, result.keys);
+    return result;
+  }
   function mirrorDual(dual, target, keys) {
     for (const key of keys) {
       if (!DUAL_WRITTEN.includes(key)) continue;
@@ -879,35 +911,36 @@ var ForgeV6Persistence = (() => {
     if (!store || store.available !== true) return { ok: false, reason: "store-unavailable" };
     if (!marker) return { ok: false, reason: "no-marker" };
     for (const key of CARRIED_KEYS) {
-      let present;
+      let present2;
       try {
-        present = storage.getItem(key);
+        present2 = storage.getItem(key);
       } catch {
         return { ok: false, reason: "raw-unreadable", key };
       }
-      if (present !== null && present !== void 0 && !marker.keys.includes(key)) return { ok: false, reason: "raw-has-new-key", key };
+      if (present2 !== null && present2 !== void 0 && !marker.keys.includes(key)) return { ok: false, reason: "raw-has-new-key", key };
     }
     for (const prefix of Object.keys(PREFIX_STATE)) {
-      let present = null;
+      let present2 = null;
       try {
         if (typeof storage.keys === "function") {
           const all = storage.keys();
-          if (Array.isArray(all)) present = all.filter((k) => typeof k === "string" && k.startsWith(prefix));
+          if (Array.isArray(all)) present2 = all.filter((k) => typeof k === "string" && k.startsWith(prefix));
         } else if (typeof storage.key === "function" && typeof storage.length === "number") {
-          present = [];
+          present2 = [];
           for (let i = 0; i < storage.length; i += 1) {
             const k = storage.key(i);
-            if (typeof k === "string" && k.startsWith(prefix)) present.push(k);
+            if (typeof k === "string" && k.startsWith(prefix)) present2.push(k);
           }
         }
       } catch {
-        present = null;
+        present2 = null;
       }
-      if (present === null) return { ok: false, reason: "family-not-enumerated", key: prefix };
-      for (const key of present) {
+      if (present2 === null) return { ok: false, reason: "family-not-enumerated", key: prefix };
+      for (const key of present2) {
         if (!marker.keys.includes(key)) return { ok: false, reason: "raw-has-family-key", key };
       }
     }
+    let present = 0;
     for (const key of marker.keys) {
       let rawValue;
       try {
@@ -915,8 +948,18 @@ var ForgeV6Persistence = (() => {
       } catch {
         return { ok: false, reason: "raw-unreadable", key };
       }
-      if (rawValue === null || rawValue === void 0) return { ok: false, reason: "raw-missing-key", key };
-      if (checksumOf(String(rawValue)) !== marker.checksums[key]) return { ok: false, reason: "marker-stale", key };
+      if (rawValue !== null && rawValue !== void 0) present += 1;
+    }
+    if (present > 0 && present < marker.keys.length) return { ok: false, reason: "raw-partial" };
+    const restoring = present === 0;
+    for (const key of marker.keys) {
+      let rawValue;
+      try {
+        rawValue = storage.getItem(key);
+      } catch {
+        return { ok: false, reason: "raw-unreadable", key };
+      }
+      if (!restoring && checksumOf(String(rawValue)) !== marker.checksums[key]) return { ok: false, reason: "marker-stale", key };
       let pending;
       try {
         pending = store.get(key);
@@ -929,7 +972,7 @@ var ForgeV6Persistence = (() => {
       if (typeof stored !== "string") return { ok: false, reason: "store-not-text", key };
       if (checksumOf(stored) !== marker.checksums[key]) return { ok: false, reason: "store-mismatch", key };
     }
-    return { ok: true, reason: "verified" };
+    return { ok: true, reason: restoring ? "restore" : "verified" };
   }
   function chooseReadSide(input = {}) {
     if (input.demoted) return { side: READ_SIDE.RAW, reason: `demoted-${input.demoted}`, demoted: true };
@@ -994,6 +1037,41 @@ var ForgeV6Persistence = (() => {
     return { box, input, line, refresh: () => {
       line.textContent = describe();
     } };
+  }
+
+  // packages/persistence/materialise.js
+  async function materialise(options) {
+    const { storage, store, marker } = options;
+    if (!storage || typeof storage.setItem !== "function") return { materialised: false, reason: "no-raw", keys: [], at: null };
+    if (!store || store.available !== true) return { materialised: false, reason: "store-unavailable", keys: [], at: null };
+    if (!marker) return { materialised: false, reason: "no-marker", keys: [], at: null };
+    const verification = await verifyStore({ storage, store, marker });
+    if (!verification.ok) return { materialised: false, reason: verification.reason || "not-verified", keys: [], at: null };
+    const carried = [];
+    const checksums = {};
+    for (const key of marker.keys) {
+      let value;
+      try {
+        value = await store.get(key);
+      } catch {
+        return { materialised: false, reason: "store-read-failed", keys: [], at: null };
+      }
+      if (typeof value !== "string") return { materialised: false, reason: "store-not-text", keys: [], at: null };
+      if (checksumOf(value) !== marker.checksums[key]) return { materialised: false, reason: "store-mismatch", keys: [], at: null };
+      let parsed;
+      try {
+        parsed = JSON.parse(value);
+      } catch {
+        parsed = value;
+      }
+      carried.push({ key, value: parsed });
+      checksums[key] = marker.checksums[key];
+    }
+    const result = applyImport({ plan: { carried, checksums, refused: [] }, target: storage, now: options.now });
+    if (!result || result.applied !== true) {
+      return { materialised: false, reason: result && result.reason || "apply-failed", keys: [], at: null };
+    }
+    return { materialised: true, reason: "restored", keys: carried.map((c) => c.key), at: typeof marker.at === "number" ? marker.at : null };
   }
 
   // packages/persistence/key-store.js
