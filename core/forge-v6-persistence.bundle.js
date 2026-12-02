@@ -185,6 +185,7 @@ var ForgeV6Persistence = (() => {
   );
   var IDB_NAME = "forge-p8";
   var IDB_STORE = "images";
+  var RETRY_MS = 5e3;
   var DEFAULT_FLUSH_MS = 250;
   var DEFAULT_WRITE_TRIGGER = 20;
   var PersistenceError = class extends Error {
@@ -591,6 +592,7 @@ var ForgeV6Persistence = (() => {
       }
     };
     let flushing = null;
+    let retryTimer = null;
     let failure = storage === "too-small" ? { code: "storage-too-small", ar: STRINGS.tooSmallAr, en: STRINGS.tooSmallEn, message: "storage refused a write at open" } : null;
     let closed = false;
     async function flushNow() {
@@ -608,6 +610,10 @@ var ForgeV6Persistence = (() => {
           await writeImage(name, bytes);
           writesSinceFlush = 0;
           failure = null;
+          if (retryTimer) {
+            clearT(retryTimer);
+            retryTimer = null;
+          }
           notifyFailure(null);
         } catch (err) {
           const tooSmall = err && err.code === "storage-too-small";
@@ -618,6 +624,7 @@ var ForgeV6Persistence = (() => {
             message: String(err && err.message)
           };
           notifyFailure(failure);
+          armRetry();
           throw err;
         }
       });
@@ -627,6 +634,14 @@ var ForgeV6Persistence = (() => {
       } finally {
         if (flushing === mine) flushing = null;
       }
+    }
+    function armRetry() {
+      if (retryTimer || closed) return;
+      retryTimer = setT(() => {
+        retryTimer = null;
+        flushNow().catch(() => {
+        });
+      }, RETRY_MS);
     }
     function schedule() {
       writesSinceFlush += 1;

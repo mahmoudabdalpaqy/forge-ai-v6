@@ -40,13 +40,14 @@ export const V5_STATE_OWNERS = Object.freeze({
 });
 
 /** Additional writers the app allows, per state key. The primary owner is always a writer. */
+/** @type {Readonly<Record<string, readonly string[]>>} */
 export const V5_STATE_WRITERS = Object.freeze({
   files: Object.freeze(['editor', 'patches', 'brain']),
   ui: Object.freeze(['ui', 'runtime']),
 });
 
 /**
- * @param {{ owners?: Record<string, string[]>, writers?: Record<string, string[]> }} [options]
+ * @param {{ owners?: Readonly<Record<string, readonly string[]>>, writers?: Readonly<Record<string, readonly string[]>> }} [options]
  */
 export function createOwnershipRegistry(options = {}) {
   /** @type {Map<string, string>} */

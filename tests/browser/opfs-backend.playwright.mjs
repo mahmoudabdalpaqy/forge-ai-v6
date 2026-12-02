@@ -118,6 +118,28 @@ try {
   if (sweep.third.swept !== 2) fail(`the third sweep deleted ${sweep.third.swept} chunks; expected the 2 the older generation alone named`);
   if (!sweep.same) fail('the image did not read back after compaction');
   report.push(`compaction: ${sweep.third.swept} chunks swept, image intact, ${sweep.chunks} chunk files left`);
+  // An unreadable manifest must stop the sweep, on this backend too (the node test covers the IndexedDB path). A manifest that
+  // cannot be parsed names nothing, and treating that as "every chunk is unreachable" deletes the image.
+  const guarded = await page.evaluate(async () => {
+    const P = window.ForgeV6Persistence;
+    const root = await navigator.storage.getDirectory();
+    const dir = await root.getDirectoryHandle('forge-p8', { create: true });
+    const img = new Uint8Array(1024 * 1024); for (let i = 0; i < img.length; i += 1) img[i] = i % 251;
+    await P.writeImage('guard', img);
+    const prev = await dir.getFileHandle('guard.manifest.prev', { create: true });
+    const w = await prev.createWritable();
+    await w.write(new TextEncoder().encode('this is not a manifest'));
+    await w.close();
+    const before = [];
+    for await (const [n] of dir.entries()) if (n.startsWith('chunk-')) before.push(n);
+    const again = await P.writeImage('guard', img);
+    const back = await P.readImage('guard');
+    return { swept: again.swept, intact: back.length === img.length, before: before.length };
+  }).catch((e) => ({ error: String(e && e.message) }));
+  if (guarded.error) fail(`the corrupt-manifest check threw: ${guarded.error}`);
+  else if (guarded.swept !== 0) fail(`the sweep deleted ${guarded.swept} chunks while a manifest was unreadable`);
+  else if (!guarded.intact) fail('the image did not read back after a sweep was refused');
+  else report.push('an unreadable manifest stops the sweep on OPFS too, and the image still reads back');
   if (errors.length) fail(`page errors: ${errors.join(' | ')}`);
 } finally {
   if (browser) await browser.close();

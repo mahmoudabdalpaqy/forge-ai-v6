@@ -215,7 +215,7 @@ export const SHELL_STRINGS = Object.freeze({
     'shell.mode.discuss': 'Discuss / plan',
     'shell.mode.architect': 'Architect / step-by-step',
     'shell.flushFailed': 'the last change could not be saved',
-    'shell.flushFailed.hint': 'your work is still on this page; retry after freeing storage, or export the file.',
+    'shell.flushFailed.hint': 'your work is still on this page; we try again every few seconds, and you can export the file.',
     'shell.mode.build': 'Build',
     'shell.new': 'New',
     'shell.new.title': 'New project',

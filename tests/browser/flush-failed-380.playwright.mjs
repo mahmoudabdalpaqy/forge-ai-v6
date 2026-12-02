@@ -136,18 +136,27 @@ try {
     report.push(`shot: ${OUT}/flush-failed-ar-380.png`);
   }
 
-  // Recovery: the write works again, the next flush clears the state without a reload.
-  const recovered = await page.evaluate(async () => {
-    const db = window.ForgePersistence;
-    window.__failWrites = false;
-    await db.flush();
-    return true;
-  }).catch((e) => { fail(`the recovery flush failed: ${e && e.message}`); return false; });
-  if (recovered) {
-    await page.waitForTimeout(150);
+  // Recovery WITHOUT anyone calling flush(): the layer's own retry has to clear it. While the state is set, exec() refuses, so no
+  // write can arm the normal flush timer - the retry is the only thing that can recover, which is why it is not a nicety.
+  await page.evaluate(() => { window.__failWrites = false; });
+  let cleared = false;
+  try {
+    await page.waitForFunction(() => { const n = document.getElementById('flush-failed'); return n ? n.hasAttribute('hidden') : false; }, null, { timeout: 20000 });
+    cleared = true;
+  } catch { /* reported */ }
+  if (!cleared) fail('the banner did not clear within 20 s of storage working again, and nothing calls flush() by hand: the retry is what has to do it');
+  else {
     const after = await readState(page);
-    if (after.visible) fail('the banner is still up after a flush succeeded');
-    else report.push('a successful flush cleared the state without a reload');
+    if (after.visible) fail('the banner is still up after the retry succeeded');
+    else report.push('the retry cleared the state without a reload and without anyone calling flush()');
+    // And writes work again: the refusal is gone, not just hidden.
+    const resumed = await page.evaluate(async () => {
+      const db = window.ForgePersistence;
+      db.exec("INSERT INTO probe (id, v) VALUES ('after-recovery', 'yes') ON CONFLICT(id) DO UPDATE SET v = excluded.v");
+      await db.flush();
+      return true;
+    }).catch((e) => { fail(`a write after the recovery failed: ${e && e.message}`); return false; });
+    if (resumed) report.push('writes resumed after the recovery');
   }
 
   // The language switch the way the app does it.

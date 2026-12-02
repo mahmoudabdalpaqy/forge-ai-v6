@@ -24,6 +24,8 @@ const clearT = /** @type {any} */ (G['clearTimeout']).bind(G);
 
 const IDB_NAME = 'forge-p8';
 const IDB_STORE = 'images';
+/** How long a failed flush waits before trying again. Fixed, and stated in the failed-flush banner's own words. */
+const RETRY_MS = 5000;
 const DEFAULT_FLUSH_MS = 250;
 const DEFAULT_WRITE_TRIGGER = 20;
 
@@ -436,6 +438,7 @@ async function openWritable(name, { flushMs, writeTrigger, lock }) {
   const failureListeners = new Set();
   const notifyFailure = (state) => { for (const cb of failureListeners) { try { cb(state); } catch { /* a listener that throws is not a reason to fail the flush */ } } };
   let flushing = null;         // the flush in flight, so a burst of writes cannot start a second one
+  let retryTimer = null;       // armed while a flush is failing, so a save recovers without anyone calling flush()
   let failure = storage === 'too-small'
     ? { code: 'storage-too-small', ar: STRINGS.tooSmallAr, en: STRINGS.tooSmallEn, message: 'storage refused a write at open' }
     : null;                      // the named failed-flush state; writes refuse while it is set
@@ -446,7 +449,9 @@ async function openWritable(name, { flushMs, writeTrigger, lock }) {
     if (inTransaction) throw new PersistenceError('flush-in-transaction', 'export() cannot run inside an open write transaction');
     // One flush at a time. A burst of writes can trigger several flushes; running them concurrently makes two writers race over
     // the same chunk files, and the loser's chunks disappear while the winner's manifest still names them - a torn image with no
-    // error. The 24 MiB gate found this: 25 chunks named, 18 on disk. A second request joins the flush already in flight.
+    // error. The 24 MiB gate found this: 25 chunks named, 18 on disk. A request that arrives while one is in flight runs AFTER
+    // it, not instead of it: joining would return before the writes made since the first flush started were captured, which is
+    // the other half of what the gate showed (19 of 24 rows back after the reload).
     if (timer) { clearT(timer); timer = null; }
     const previous = flushing ? flushing.catch(() => {}) : Promise.resolve();
     const mine = previous.then(async () => {
@@ -455,6 +460,7 @@ async function openWritable(name, { flushMs, writeTrigger, lock }) {
       await writeImage(name, bytes);
       writesSinceFlush = 0;
       failure = null;
+      if (retryTimer) { clearT(retryTimer); retryTimer = null; }
       notifyFailure(null);
     } catch (err) {
       const tooSmall = err && err.code === 'storage-too-small';
@@ -464,12 +470,26 @@ async function openWritable(name, { flushMs, writeTrigger, lock }) {
         en: tooSmall ? STRINGS.tooSmallEn : STRINGS.notSavedEn,
         message: String(err && err.message),
       };
-      notifyFailure(failure);
+      notifyFailure(failure);   // the banner goes up, in the language on screen
+      armRetry();               // and a timer is armed, so the state can clear without anyone calling flush()
       throw err;
     }
     });
     flushing = mine;
     try { return await mine; } finally { if (flushing === mine) flushing = null; }
+  }
+
+  /**
+   * Retry a failed flush on a timer. This is what makes the failed state recoverable by a user: while `failure` is set, exec() and
+   * transaction() refuse, so no write can arm the normal flush timer, and without this the only way out was something calling
+   * flush() by hand - which a user cannot do. Five seconds, fixed, no backoff: the usual cause is that storage is full, the fix is
+   * the user freeing space, and a constant cadence is a behaviour that can be explained ("it tries again every five seconds")
+   * rather than a schedule that changes as it fails. Each attempt is one small write. If it keeps failing the banner stays up and
+   * writes stay refused, and nothing is lost from the page: the work is still in memory and can be exported.
+   */
+  function armRetry() {
+    if (retryTimer || closed) return;
+    retryTimer = setT(() => { retryTimer = null; flushNow().catch(() => {}); }, RETRY_MS);
   }
 
   function schedule() {

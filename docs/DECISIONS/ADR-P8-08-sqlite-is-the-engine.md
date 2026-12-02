@@ -243,11 +243,13 @@ tested without a second browser.
 **The fold takes the same instance lock as migration** (section 3), so a fold and a second tab cannot interleave.
 
 
-**Which backend a user gets, in one line.** If the browser has an Origin Private File System the app stores the database there,
-and if it does not the app falls back to IndexedDB; nothing a user does changes between the two, and the app reports which one it
-is on (`ForgePersistence.backend`) rather than leaving it to be guessed. Measured on `file://` in this environment's Chrome, OPFS
-is available, so the constrained IndexedDB path is the fallback rather than the main one - and the chunked write, the quota
-behaviour and compaction are the same shape on both.
+**Which backend a user gets, and it depends on how they opened the app.** Measured by `tests/browser/quota-cap-380.playwright.mjs`,
+which now runs the same 24 MiB project on both origins and reports each as its own row: served over **http** the page gets an
+Origin Private File System and the app uses OPFS (flush about 1.2 s); opened as a **`file://`** document it does not, and the app
+uses IndexedDB (flush about 6 s, and `navigator.storage.estimate()` grew by 1.8 MiB for a 24 MiB image, so the estimate is not
+usable for that backend). Both return all 24 rows byte for byte after a reload. An earlier revision of this paragraph claimed OPFS
+was available on `file://`; that was measured over http and mislabelled, and it is retracted here. Nothing a user does changes
+between the two backends, and the app reports which one it is on (`ForgePersistence.backend`).
 
 ## The r6 review's items, and where each one landed
 

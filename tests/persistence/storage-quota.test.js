@@ -213,6 +213,21 @@ test('a sweep that cannot read a manifest deletes nothing, because an unreadable
   assert.deepEqual(Buffer.from(await readImage('forge')), Buffer.from(image), 'the image still reads back');
 });
 
+test('an absent manifest names nothing and the sweep continues, unlike an unreadable one', async () => {
+  // The two must not collapse: real IndexedDB returns undefined for a missing key, which is "no manifest here", while a read that
+  // throws is "cannot tell". The first lets the sweep run; the second must stop it. This pins the difference.
+  const fake = makeIdb();
+  install(fake);
+  const image = new Uint8Array(2 * 1024 * 1024); for (let i = 0; i < image.length; i += 1) image[i] = i % 251;
+  await writeImage('forge', image);
+  // A chunk nothing names, plus a manifest key that does not exist: the orphan is swept, the image survives.
+  fake.data.set('chunk:0000000000000000', new Uint8Array(16));
+  fake.data.delete('forge:manifest.prev');
+  const again = await writeImage('forge', image);
+  assert.equal(again.swept, 1, 'the orphan goes and the absent manifest does not stop the sweep');
+  assert.deepEqual(Buffer.from(await readImage('forge')), Buffer.from(image));
+});
+
 test('a torn image refuses instead of returning half of one', async () => {
   const fake = makeIdb();
   install(fake);

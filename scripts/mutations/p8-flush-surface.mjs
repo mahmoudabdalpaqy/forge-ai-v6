@@ -12,6 +12,7 @@ const ROOT = path.dirname(path.dirname(path.dirname(fileURLToPath(import.meta.ur
 const INDEX = path.join(ROOT, 'packages/persistence/index.js');
 const PROBE = 'tests/browser/flush-failed-380.playwright.mjs';
 const CAP_PROBE = 'tests/browser/quota-cap-380.playwright.mjs';
+const CHAIN_PROBE = 'tests/browser/flush-chain-380.playwright.mjs';
 
 const orig = fs.readFileSync(INDEX, 'utf8');
 const restore = () => fs.writeFileSync(INDEX, orig);
@@ -40,6 +41,12 @@ const M = [
   ['a successful flush leaves the banner up, so the user is told work is lost when it is not', INDEX,
     '      notifyFailure(null);',
     '      // MUTATION: the recovery is not announced'],
+  ['a flush requested during another joins it instead of running after it, so a write made during the flush is lost silently', INDEX,
+    '    const previous = flushing ? flushing.catch(() => {}) : Promise.resolve();',
+    '    const previous = flushing ? Promise.resolve() : Promise.resolve(); if (flushing) return flushing; // MUTATION: joins', CHAIN_PROBE],
+  ['the failed state never retries, so the banner stays up and writes stay refused until someone calls flush by hand', INDEX,
+    '      armRetry();',
+    '      // MUTATION: no retry'],
 ];
 
 const baseline = probe();
