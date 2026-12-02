@@ -121,6 +121,7 @@ try {
         if (after.files !== before.files || after.cfg !== before.cfg) fail(`${tag}: the project that came back is not the project that was saved`);
         if (!after.marker) fail(`${tag}: the marker did not come back beside the project`);
         if (!b.shown) fail(`${tag}: the project came back and nothing said so`);
+        if (!process.env.FORGE_NO_SHOTS) await page.locator('#restored').screenshot({ path: path.join(OUT, `restore-banner-${lang}-380.png`) }).catch(() => {});
         if (b.title !== TEXT[lang].restored) fail(`${tag}: the restored line reads ${JSON.stringify(b.title)}`);
         if (lang === 'en' && !/\b\d{1,2} [A-Z][a-z]+ \d{4}, \d{1,2}:\d{2} [ap]m\b/.test(b.hint || '')) fail(`${tag}: the English time is not a written date: ${JSON.stringify(b.hint)}`);
         if (!b.hint || /\{time\}/.test(b.hint) || !/[\d٠-٩]/.test(b.hint)) fail(`${tag}: the restored line does not name the copy's time: ${JSON.stringify(b.hint)}`);

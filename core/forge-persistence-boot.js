@@ -229,6 +229,11 @@
       if (!box) return;
       var title = box.querySelector('span[data-i18n="shell.restored"]');
       var hint = box.querySelector('span[data-i18n="shell.restored.hint"]');
+      // The text runs the way its language does inside this box (the page layout is untouched): the full stop of an Arabic sentence
+      // otherwise lands at the wrong end of the line.
+      var dir = lang === 'ar' ? 'rtl' : 'ltr';
+      if (title) title.setAttribute('dir', dir);
+      if (hint) hint.setAttribute('dir', dir);
       if (title) title.textContent = t('shell.restored');
       if (hint) hint.textContent = when ? t('shell.restored.hint', { time: when }) : '';
       box.hidden = false;
