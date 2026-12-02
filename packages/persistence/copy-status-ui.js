@@ -48,12 +48,12 @@ export function renderCopyStatus(options) {
   node.appendChild(title);
   if (status) node.appendChild(line);
   // Where the last restore of this session came from, in plain words, so the person is never left guessing which copy they are on.
-  if (restore && (restore.kind === 'app' || restore.kind === 'saved')) {
+  if (restore && (restore.kind === 'app' || restore.kind === 'saved' || restore.kind === 'app-late')) {
     const source = doc.createElement('div');
     source.id = 'copy-status-source';
     source.className = 'copy-status-line';
     const when = copyTime(restore.at, lang);
-    source.textContent = restore.kind === 'app' ? (when ? t('shell.copy.source.app', { time: when }) : t('shell.copy.source.appNoTime')) : t('shell.copy.source.saved', { time: when });
+    source.textContent = restore.kind === 'app-late' ? t(when ? 'shell.copy.source.late' : 'shell.copy.source.lateNoTime', { time: when }) : restore.kind === 'app' ? (when ? t('shell.copy.source.app', { time: when }) : t('shell.copy.source.appNoTime')) : t('shell.copy.source.saved', { time: when });
     node.appendChild(source);
   }
   box.appendChild(node);

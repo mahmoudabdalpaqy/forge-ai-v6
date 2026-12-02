@@ -255,6 +255,7 @@ input.u,select.u,textarea.u{margin-left:0;background:var(--p2)}
   background: rgba(37, 99, 235, 0.14); color: inherit; font-size: 13px; line-height: 1.5;
 }
 #restored[hidden] { display: none; }
+#gate-loading { padding: 10px 14px; font-size: 13px; opacity: 0.85; }
 #restored .hint { opacity: 0.85; font-size: 12px; }
 
 /* The saved-copy line in Settings: a status, with no control in it. */

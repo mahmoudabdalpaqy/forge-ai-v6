@@ -70,7 +70,7 @@ const putApp = (page, at) => page.evaluate((at) => new Promise((resolve, reject)
   q.onerror = () => reject(q.error);
   q.onsuccess = () => { const db = q.result; const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put({ files: { 'src/fromapp.js': 'app copy' }, hist: [], mem: '', at }, 'project'); t.oncomplete = () => { db.close(); resolve(true); }; };
 }), at);
-const state = (page) => page.evaluate(() => { let f = null; try { f = JSON.parse(localStorage.getItem('forge.files') || 'null'); } catch (e) {} const b = document.getElementById('restored'); return { raw: f ? Object.keys(f).sort() : null, banner: !!(b && !b.hidden), gateAt: window.__gateAt === undefined ? null : window.__gateAt, now: Math.round(performance.now() - (window.__t0 || 0)) }; });
+const state = (page) => page.evaluate(() => { const ld = document.getElementById('gate-loading'); let f = null; try { f = JSON.parse(localStorage.getItem('forge.files') || 'null'); } catch (e) {} const b = document.getElementById('restored'); return { loading: ld ? ld.textContent : null, raw: f ? Object.keys(f).sort() : null, banner: !!(b && !b.hidden), gateAt: window.__gateAt === undefined ? null : window.__gateAt, now: Math.round(performance.now() - (window.__t0 || 0)) }; });
 
 let browser;
 let srv;
@@ -88,6 +88,8 @@ try {
   await putApp(page, Date.now() + 3600000);
   await page.evaluate((l) => { localStorage.clear(); localStorage.setItem('forge.ui.lang', l); localStorage.setItem('forge.seen', '1'); sessionStorage.setItem('probe.slow', '1'); }, LANG);
   await page.addInitScript(SLOW);
+  page.on('console', (m) => { if (process.env.DBG) console.log('console:', m.text()); });
+  page.on('pageerror', (e) => console.log('pageerror:', String(e && e.message)));
   const t0 = Date.now();
   await page.reload({ waitUntil: 'load' });
   const marks = [];
@@ -98,7 +100,19 @@ try {
     marks.push({ ms: Date.now() - t0, ...st });
     if (!process.env.FORGE_NO_SHOTS) await page.screenshot({ path: path.join(OUT, `gate-${DELAY}-${at}-${LANG}-380.png`) }).catch(() => {});
   }
-  for (const m of marks) report.push(`delay ${DELAY}: at ${m.ms}ms raw=${JSON.stringify(m.raw)} banner=${m.banner} gateOpenedAt=${m.gateAt}`);
+  for (const m of marks) report.push(`delay ${DELAY}: at ${m.ms}ms raw=${JSON.stringify(m.raw)} loading=${JSON.stringify(m.loading)} banner=${m.banner}`);
+  // After everything has settled: Settings must say where the project came from.
+  await sleep(1000);
+  await page.evaluate(() => { const b = document.querySelector('#nav button[data-t="set"]'); if (b) b.click(); });
+  await page.waitForSelector('#copy-status', { timeout: 6000 }).catch(() => {});
+  const src = await page.evaluate(() => { const n = document.getElementById('copy-status-source'); const b = document.getElementById('restored'); return { source: n ? n.textContent.trim() : null, banner: !!(b && !b.hidden), bannerHint: b ? (b.querySelector('[data-i18n="shell.restored.hint"]') || {}).textContent : null, loading: !!document.getElementById('gate-loading') }; });
+  report.push(`settled: ${JSON.stringify(src)}`);
+  if (src.loading) fail('the loading line is still up after everything settled');
+  if (DELAY > 2500) {
+    if (!src.banner) fail('a project came back after a timeout with no banner');
+    if (!/could not be checked in time/.test(src.source || '')) fail(`Settings does not say the saved copy could not be checked: ${JSON.stringify(src.source)}`);
+    if (!marks.some((m) => m.loading === "Checking your project's saved copy")) fail('the loading line was never shown while waiting');
+  }
   await context.close();
 } catch (e) {
   fail(`probe crashed: ${e && e.message}`);

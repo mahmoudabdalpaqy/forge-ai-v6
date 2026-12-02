@@ -11,7 +11,53 @@
   if (!g) return;
 
   // The gate the app's own restore waits on is created in forge-storage.js; it opens here once the choice of copy is made.
-  var openGate = function () { try { if (typeof /** @type {any} */ (g).ForgeOpenRestoreGate === 'function') /** @type {any} */ (g).ForgeOpenRestoreGate(); } catch (e) { /* it opens by itself after 1.2 seconds */ } };
+  var openGate = function () { try { if (typeof /** @type {any} */ (g).ForgeOpenRestoreGate === 'function') /** @type {any} */ (g).ForgeOpenRestoreGate(); } catch (e) { /* the page's own safety timer opens it */ } };
+
+  // The wait is bounded from the moment the boot starts, not from page load: a slow phone spends its time loading scripts before the boot
+  // can even begin, and a bound that ran during that would open the gate before the choice had been tried. 2.5 s is about eight times the
+  // slowest healthy boot-to-choice time measured (315 ms, store-open-380).
+  var GATE_BOUND_MS = 2500;
+  var LOADING_AFTER_MS = 350;
+  var gateOpen = false;
+  var _open = openGate;
+  openGate = function () { gateOpen = true; hideLoading(); _open(); };
+
+  function rawFilesGone() { try { return g.localStorage.getItem('forge.files') === null; } catch (e) { return false; } }
+
+  // One honest line while the saved copy is being checked: it is checking, not restoring, so it stays true when nothing is found.
+  function showLoading() {
+    try {
+      if (gateOpen || !g.document || g.document.getElementById('gate-loading')) return;
+      var R = /** @type {any} */ (g).ForgeToolRuntime;
+      var lang = R && typeof R.shellLang === 'function' ? R.shellLang(g.localStorage) : 'ar';
+      var text = R && typeof R.shellT === 'function' ? R.shellT(lang, 'shell.gate.loading') : '';
+      var host = g.document.getElementById('t-chat');
+      if (!host || !text) return;
+      var line = g.document.createElement('div');
+      line.id = 'gate-loading';
+      line.setAttribute('role', 'status');
+      line.textContent = text;
+      host.insertBefore(line, host.firstChild);
+    } catch (e) { /* a page without the line still opens */ }
+  }
+  function hideLoading() { try { var n = g.document && g.document.getElementById('gate-loading'); if (n && n.parentNode) n.parentNode.removeChild(n); } catch (e) { /* gone */ } }
+
+  // Whenever the gate opens without the saved copy having been restored, the app is about to bring back its own copy. That must never
+  // happen quietly: when the project is gone, the person is told the time of that copy first, and Settings records why the app's copy was
+  // the one used. `late` is true when the saved copy could not be checked (store unavailable, failed, or out of time).
+  function tellThenOpen(late) {
+    if (gateOpen) return Promise.resolve();
+    if (!rawFilesGone()) { openGate(); return Promise.resolve(); }
+    return readAppCopy().then(function (app) {
+      if (app && app.hasFiles === true) {
+        var at = typeof app.at === 'number' && isFinite(app.at) && app.at > 0 ? app.at : null;
+        /** @type {any} */ (g).ForgeRestoreSource = { kind: late ? 'app-late' : 'app', at: at };
+        showRestored(at);
+      }
+      openGate();
+    }, function () { openGate(); });
+  }
+  function gateTimedOut() { tellThenOpen(true); }
 
   function state(on) {
     try {
@@ -192,6 +238,8 @@
   function boot() {
     var P = /** @type {any} */ (g).ForgeV6Persistence;
     if (!P || typeof P.openDatabase !== 'function') { openGate(); return; }
+    g.setTimeout(gateTimedOut, GATE_BOUND_MS);
+    if (rawFilesGone()) g.setTimeout(showLoading, LOADING_AFTER_MS);
     var gate = importGate(P);
     mountImport(P, gate);
     // Settings gets a status line and no switch: the project is read from one place and the saved copy sits behind it.
@@ -211,15 +259,17 @@
             } catch (e) { /* the next save of each key catches it up */ }
             // A restore reloads the page, and the app must not restore its own copy into the project on the way out: the gate stays
             // shut for the old page, and the new page decides again.
-            if (!(result && result.materialised === true)) openGate();
+            if (result && result.materialised === true) { /* the page reloads; the gate stays shut for it */ }
+            else if (result && result.reason === 'app-copy') openGate();
+            else tellThenOpen(!store || store.available !== true || !!(result && /store|timeout/.test(String(result.reason)))).then(function () {});
             return copyStatus(P, store);
           });
-        }).catch(function () { openGate(); copyStatus(P, null); });
+        }).catch(function () { tellThenOpen(true); copyStatus(P, null); });
       } else {
-        openGate();
+        tellThenOpen(true);
         copyStatus(P, null);
       }
-    } catch (e) { openGate(); /* no store is a normal answer, not a reason to fail the open */ }
+    } catch (e) { tellThenOpen(true); /* no store is a normal answer, not a reason to fail the open */ }
     var opening;
     try { opening = P.openDatabase({ name: 'forge' }); } catch (err) { /** @type {any} */ (g).ForgePersistenceError = String((err && err.message) || err); return; }
     opening.then(function (db) {

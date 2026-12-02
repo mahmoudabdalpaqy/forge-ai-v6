@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import { SHELL_STRINGS, shellT, shellKeys, applyShell } from '../../packages/tool-runtime/shell.js';
 import { COLLOQUIAL, hasWord } from '../helpers/colloquial.js';
 
-const FILES = ['index.html', 'app.js', 'app2.js', 'app3.js', 'app4.js', 'app5.js', 'app14.js', 'app16.js', 'packages/persistence/import-ui.js', 'packages/persistence/copy-status-ui.js'];
+const FILES = ['index.html', 'app.js', 'app2.js', 'app3.js', 'app4.js', 'app5.js', 'app14.js', 'app16.js', 'packages/persistence/import-ui.js', 'packages/persistence/copy-status-ui.js', 'core/forge-persistence-boot.js'];
 
 /** Every `data-i18n*` key the page names, in the order it appears. */
 function keysInPage() {
