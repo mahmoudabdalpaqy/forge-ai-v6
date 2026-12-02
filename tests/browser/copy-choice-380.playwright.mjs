@@ -136,6 +136,11 @@ try {
       const shownTime = (r.hint || '').match(/\d{1,2}[ \/٠-٩\u200f]*[A-Za-z\u0600-\u06FF\d\/‏،, :٠-٩]*[ap]m|[٠-٩\d]+\u200f?\/[٠-٩\d]+\u200f?\/[٠-٩\d]+،? [٠-٩\d]+:[٠-٩\d]+ [صم]/);
       if (c.kind !== 'appNoTime' && (!shownTime || !(line || '').includes(shownTime[0]))) fail(`${tag}: the banner time ${JSON.stringify(shownTime && shownTime[0])} is not the time in the Settings line ${JSON.stringify(line)}`);
       if (!line || !WANT[lang][c.kind].test(line)) fail(`${tag}: the Settings source line reads ${JSON.stringify(line)}`);
+      const notes = await page.evaluate(() => { const t = (document.getElementById('setbox') || document.body).innerText || ''; return { selling: /Selling what you build|Security boundary|Notes\b/.test(t), ar: /[\u0600-\u06FF]/.test(t), clear: (document.getElementById('clr') || {}).textContent }; });
+      if (lang === 'ar' && notes.selling) fail(`${tag}: English notes are still in the Arabic Settings`);
+      if (lang === 'ar' && notes.clear !== 'مسح المحادثة والمشروع') fail(`${tag}: the clear button reads ${JSON.stringify(notes.clear)}`);
+      if (lang === 'en' && notes.clear !== 'Clear chat and project') fail(`${tag}: the clear button reads ${JSON.stringify(notes.clear)}`);
+      if (!process.env.FORGE_NO_SHOTS && c.at === 'newer') { await page.setViewportSize({ width: WIDTH, height: 2100 }); await page.evaluate(() => window.scrollTo(0, 0)); await page.waitForTimeout(250); await page.screenshot({ path: path.join(OUT, `banner-settings-${lang}-380.png`) }); await page.setViewportSize({ width: WIDTH, height: HEIGHT }); }
       if (!process.env.FORGE_NO_SHOTS && c.at === 'newer') { await page.evaluate(() => { const n = document.getElementById('copy-status'); if (n) n.scrollIntoView({ block: 'center' }); }); await page.waitForTimeout(150); await page.screenshot({ path: path.join(OUT, `copy-source-app-${lang}-380.png`) }); }
       report.push(`${tag}: files ${JSON.stringify(r.files)}; banner ${r.shown ? JSON.stringify(r.hint) : 'none'}; Settings ${JSON.stringify(line)}`);
       if (errors.length) fail(`${tag}: page errors: ${errors.join(' | ')}`);
