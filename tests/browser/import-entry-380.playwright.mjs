@@ -94,10 +94,10 @@ try {
   // Arabic plural (عناصر), 13 the singular accusative (عنصرًا), and 0 takes no numeral at all.
   for (const [lang, expect] of [
     ['ar', { entry: 'استيراد مشروع من نسخة أقدم', title: 'ما الذي سيُستورد من المشروع الأقدم', only: 'معاينة فقط',
-      tick: 'معي نسخة من المشروع', needBackup: 'احفظ نسخة من المفاتيح أولًا، ثم يمكنك التحقق من الاستيراد.', backupTaken: 'حُفظت النسخة على جهازك. يمكنك الآن التحقق من الاستيراد.', ready: 'جاهز للتحقق، ولا يتغيّر شيء في مشروعك.',
+      tick: 'معي نسخة من المشروع', needBackup: 'احفظ نسخة من المشروع أولًا، ثم يمكنك التحقق من الاستيراد.', backupTaken: 'حُفظت النسخة على جهازك. يمكنك الآن التحقق من الاستيراد.', ready: 'جاهز للتحقق، ولا يتغيّر شيء في مشروعك.',
       match: 'الخطة مطابقة لما رأيته، ولم يتغيّر شيء.', stale: 'تغيّر المشروع منذ المعاينة. خُذ معاينة جديدة.', counts: ['سيُستورد 5 عناصر', 'لن يبقى أي عنصر خارج الاستيراد', '13 عنصرًا غير موجود في هذا المتصفح'] }],
     ['en', { entry: 'Preview a project from an older version', title: 'What will move from the older project', only: 'preview only',
-      tick: 'I have a copy of my project', needBackup: 'Save a copy of the keys first, then you can check the import.', backupTaken: 'The copy is saved on your device. You can check the import now.', ready: 'Ready to check, and nothing in your project changes.',
+      tick: 'I have a copy of my project', needBackup: 'Save a copy of the project first, then you can check the import.', backupTaken: 'The copy is saved on your device. You can check the import now.', ready: 'Ready to check, and nothing in your project changes.',
       match: 'The plan matches what you saw, and nothing changed.', stale: 'The project changed since the preview. Take a new preview.', counts: ['5 items will move', 'No items will be left out', '13 items are not in this browser'] }],
   ]) {
     const context = await browser.newContext({ viewport: { width: WIDTH, height: HEIGHT }, deviceScaleFactor: 2 });
