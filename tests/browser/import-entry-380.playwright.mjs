@@ -68,6 +68,7 @@ async function readPanel(page) {
       panelOpen: !!(panel && panel.style.display !== 'none'),
       panelDir: panel ? panel.getAttribute('dir') : null,
       lines: body ? Array.from(body.children).map((c) => c.textContent.trim()) : [],
+      titleText: (document.getElementById('import-title') || {}).textContent ? document.getElementById('import-title').textContent.trim() : null,
       closeText: close ? close.textContent.trim() : null,
       bodyText: panel ? panel.innerText : '',
       scrollX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
@@ -81,7 +82,12 @@ let srv;
 try {
   srv = await serve(SERVE);
   browser = await chromium.launch({ headless: true, executablePath, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
-  for (const [lang, expect] of [['ar', { entry: 'معاينة مشروع من نسخة أقدم', moves: 'سينتقل', only: 'معاينة فقط' }], ['en', { entry: 'preview a project from an older version', moves: 'will move', only: 'preview only' }]]) {
+  // The seeded project carries 5 items and leaves 13 behind, so the counts below are the ones a person actually sees: 5 takes the
+  // Arabic plural (عناصر), 13 the singular accusative (عنصرًا), and 0 takes no numeral at all.
+  for (const [lang, expect] of [
+    ['ar', { entry: 'استيراد مشروع من نسخة أقدم', title: 'ما الذي سيستورده من المشروع الأقدم', only: 'معاينة فقط', counts: ['سيُستورد 5 عناصر', 'لن يبقى أي عنصر خارج الاستيراد', '13 عنصرًا غير موجود في هذا المتصفح'] }],
+    ['en', { entry: 'Preview a project from an older version', title: 'What will move from the older project', only: 'preview only', counts: ['5 items will move', 'No items will be left out', '13 items are not in this browser'] }],
+  ]) {
     const context = await browser.newContext({ viewport: { width: WIDTH, height: HEIGHT }, deviceScaleFactor: 2 });
     const page = await context.newPage();
     const errors = [];
@@ -102,8 +108,18 @@ try {
     if (!after.panelOpen) fail(`${lang}: the control was pressed and no preview appeared`);
     if (after.panelDir !== (lang === 'ar' ? 'rtl' : 'ltr')) fail(`${lang}: the panel direction is ${JSON.stringify(after.panelDir)}`);
     const all = after.lines.join(' | ');
-    if (!all.includes(expect.moves)) fail(`${lang}: the preview does not say what moves: ${JSON.stringify(all)}`);
+    if (after.titleText !== expect.title) fail(`${lang}: the panel title reads ${JSON.stringify(after.titleText)}, expected ${JSON.stringify(expect.title)}`);
+    // Number agreement and one word for the concept: the three count lines are compared whole, not by a fragment, so a form that
+    // only fits a different count, or a second word for the same idea, fails here.
+    for (let i = 0; i < expect.counts.length; i += 1) {
+      if (after.lines[i] !== expect.counts[i]) fail(`${lang}: preview line ${i + 1} reads ${JSON.stringify(after.lines[i])}, expected ${JSON.stringify(expect.counts[i])}`);
+    }
     if (!all.includes(expect.only)) fail(`${lang}: the preview does not say the transfer is not enabled: ${JSON.stringify(all)}`);
+    if (lang === 'en') {
+      for (const [what, text] of [['control', after.entryText], ['title', after.titleText], ['close', after.closeText]]) {
+        if (!text || text[0] !== text[0].toUpperCase()) fail(`en: the ${what} starts lowercase: ${JSON.stringify(text)}`);
+      }
+    }
     if (after.scrollX > 0) fail(`${lang}: the page scrolls sideways by ${after.scrollX}px`);
     if (after.cfg !== before.cfg) fail(`${lang}: opening the preview changed the project in storage`);
     for (const f of bannerFailures({ present: true, visible: after.panelOpen, text: after.lines[0] || '', hint: after.lines[after.lines.length - 1] || '', box: await page.evaluate(() => { const c = document.getElementById('import-card'); if (!c) return null; const r = c.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right }; }), children: await page.evaluate(() => Array.from(document.querySelectorAll('#import-body .import-row')).map((c) => { const r = c.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right }; })), scrollX: after.scrollX }, { id: 'import-preview', lang, width: WIDTH, expectedText: after.lines[0] || '', forbid: ['planImport', 'forge.import.commit', 'undefined'] })) fail(f);

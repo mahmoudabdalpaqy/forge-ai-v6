@@ -32,6 +32,25 @@ export function mountImportEntry(options) {
   let panel = null;
   let plan = null;
 
+  // Arabic counts by form, not by a fixed phrase: zero takes no numeral, 3-10 the plural, 11-99 the singular accusative. The table
+  // holds all five forms in both languages, so this only picks one; it never writes a number into a sentence that does not fit it.
+  const formOf = (n) => {
+    const v = Math.abs(Number(n) || 0);
+    if (v === 0) return 'zero';
+    if (v === 1) return 'one';
+    if (v === 2) return 'two';
+    const rest = v % 100;
+    return rest >= 3 && rest <= 10 ? 'few' : 'many';
+  };
+  // Written out as whole keys, not built from a base and a suffix: the shell's own scan (tests/tool-runtime/shell-strings.test.js)
+  // reads the table for keys that no file names, and a key assembled at run time reads as one nobody draws.
+  const COUNT_KEYS = Object.freeze({
+    moves: { zero: 'shell.import.moves.zero', one: 'shell.import.moves.one', two: 'shell.import.moves.two', few: 'shell.import.moves.few', many: 'shell.import.moves.many' },
+    refused: { zero: 'shell.import.refused.zero', one: 'shell.import.refused.one', two: 'shell.import.refused.two', few: 'shell.import.refused.few', many: 'shell.import.refused.many' },
+    absent: { zero: 'shell.import.absent.zero', one: 'shell.import.absent.one', two: 'shell.import.absent.two', few: 'shell.import.absent.few', many: 'shell.import.absent.many' },
+  });
+  const countLine = (row, n) => t(COUNT_KEYS[row][formOf(n)], { n });
+
   function drawPreview() {
     // The plan is read fresh every time the panel opens, so what is drawn is what is in this browser now.
     plan = planImport({ storage, now: options.now });
@@ -39,9 +58,9 @@ export function mountImportEntry(options) {
     if (!body) return plan;
     body.textContent = '';
     const row = (text, strong) => el(doc, 'div', { class: strong ? 'import-row strong' : 'import-row', text });
-    body.appendChild(row(t('shell.import.moves', { n: plan.totals.carried }), true));
-    body.appendChild(row(t('shell.import.refused', { n: plan.totals.refused }), plan.totals.refused > 0));
-    body.appendChild(row(t('shell.import.absent', { n: plan.totals.notMigrated }), false));
+    body.appendChild(row(countLine('moves', plan.totals.carried), true));
+    body.appendChild(row(countLine('refused', plan.totals.refused), plan.totals.refused > 0));
+    body.appendChild(row(countLine('absent', plan.totals.notMigrated), false));
     for (const refused of plan.refused.slice(0, 5)) body.appendChild(row(`- ${refused.key}: ${refused.reason}`, false));
     body.appendChild(row(t('shell.import.previewOnly'), false));
     return plan;
