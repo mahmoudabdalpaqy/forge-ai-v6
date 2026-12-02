@@ -423,10 +423,6 @@
    "owner": "app13.js"
   },
   {
-   "global": "HOW",
-   "owner": "app4.js"
-  },
-  {
    "global": "IDBN",
    "owner": "app6.js"
   },

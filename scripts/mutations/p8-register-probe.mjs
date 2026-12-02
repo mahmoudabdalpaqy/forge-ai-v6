@@ -15,7 +15,8 @@ const SHELL = path.join(ROOT, 'packages/tool-runtime/shell.js');
 const APP2 = path.join(ROOT, 'app2.js');
 const UI = path.join(ROOT, 'core/forge-tools-ui.js');
 const APP16 = path.join(ROOT, 'app16.js');
-const FILES = [SHELL, APP2, UI, APP16];
+const APP4 = path.join(ROOT, 'app4.js');
+const FILES = [SHELL, APP2, UI, APP16, APP4];
 const orig = Object.fromEntries(FILES.map((f) => [f, fs.readFileSync(f, 'utf8')]));
 const restore = () => { for (const [p, t] of Object.entries(orig)) fs.writeFileSync(p, t); };
 process.on('exit', restore);
@@ -35,6 +36,8 @@ function probe(script) {
 }
 /** The overlay's own probe: the shell probe cannot see app16's panel, so a row about it names this one. */
 const OVERLAY = 'tests/browser/tools-overlay-380.playwright.mjs';
+/** The how-it-works panel's probe, for the rows about app4's reading block. */
+const HOW = 'tests/browser/how-panel-380.playwright.mjs';
 
 const M = [
   ['the run chips keep their English fallback: nothing finds them to repaint', APP2,
@@ -58,6 +61,11 @@ const M = [
   ['the overlay is never repainted, so it keeps the language it was built in', APP16,
     "  Forge.shellPainted = function (l) { try { _paint16 && _paint16(l); } catch (e) { /* the status line is not this file's */ } try { repaint(); } catch (e) { /* the panel keeps its old words */ } };",
     "  void 0;", OVERLAY],
+  ['the how-it-works panel keeps its English fallback: nothing redraws it from the table', APP4,
+    "const _paint4=Forge.shellPainted;Forge.shellPainted=function(l){try{_paint4&&_paint4(l)}catch(e){}try{howBuild()}catch(e){}};",
+    "void 0;", HOW],
+  ['the how panel\'s only way out goes back to English', APP4,
+    "ok.textContent=howSh('shell.how.ok',null,'OK');", "ok.textContent='OK';", HOW],
   ['the phone tab row scrolls sideways again and the last label is half off the edge', APP16,
     "#toolspanel nav{width:auto;flex-direction:row;flex-wrap:wrap;border-inline-end:0;border-bottom:1px solid #22324f;overflow:visible}",
     "#toolspanel nav{width:auto;flex-direction:row;border-inline-end:0;border-bottom:1px solid #22324f;overflow-x:auto}", OVERLAY],

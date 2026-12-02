@@ -1,6 +1,9 @@
 :root{--bg:#0f1115;--p:#171a21;--p2:#1f2430;--t:#e8eaf0;--m:#9aa3b5;--a:#6ea8ff;--ok:#4ade80;--er:#f87171;color-scheme:dark}
 *{box-sizing:border-box}
-html,body{height:100%;margin:0;background:var(--bg);color:var(--t);font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+/* Arabic-capable faces come after the platform default: no webfont, no request, and a device whose system font already
+   handles Arabic keeps using it. Without them the page falls back to whatever face the device happens to pick, which on a
+   bare Linux container draws Arabic cramped (measured: ن+ا read as one glyph in the 380 shots). */
+html,body{height:100%;margin:0;background:var(--bg);color:var(--t);font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,"Noto Sans Arabic","Noto Naskh Arabic","Geeza Pro","Al Bayan",Tahoma,sans-serif}
 #app{display:flex;flex-direction:column;height:100%;height:100dvh}
 header{display:flex;gap:8px;align-items:center;padding:8px 10px;background:var(--p);border-bottom:1px solid #2a3040}
 header b{font-size:16px}

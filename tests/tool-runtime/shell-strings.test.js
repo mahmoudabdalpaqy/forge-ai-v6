@@ -78,7 +78,10 @@ test('shell: every key the page names is in the table, and every key in the tabl
   // The run chips are built from a key family (`'shell.chip.' + k`), because one loop makes all of them; what matters is the
   // rendered result, and tests/browser/shell-380.playwright.mjs asserts each chip's visible words in the browser.
   const DYNAMIC = /'shell\.chip\.'\s*\+/;
-  const uses = (key) => named.includes(key) || src.some((f) => f.text.includes(`'${key}'`)) || (key.startsWith('shell.chip.') && src.some((f) => DYNAMIC.test(f.text)));
+  // The how-it-works panel builds its four label/body pairs in one loop (`'shell.how.' + k + '.label'`), so what matters there is
+  // the rendered result too: tests/browser/how-panel-380.playwright.mjs asserts each label and both languages on the page.
+  const HOW_DYNAMIC = /'shell\.how\.'\s*\+\s*k\s*\+\s*'\.(label|body)'/;
+  const uses = (key) => named.includes(key) || src.some((f) => f.text.includes(`'${key}'`)) || (key.startsWith('shell.chip.') && src.some((f) => DYNAMIC.test(f.text))) || (key.startsWith('shell.how.') && src.some((f) => HOW_DYNAMIC.test(f.text)));
   const unused = shellKeys().filter((key) => !DRAWN_BY_MODULE.includes(key) && !uses(key));
   assert.deepEqual(unused, [], 'a key nobody draws is a translation nobody sees');
 });

@@ -55,7 +55,7 @@
   // One shell string, from the table, with the English in this file as the fallback a page without the table still reads.
   function S16(k, v, f) { try { return Forge.shellStr(k, v, f); } catch (e) { return f; } }
   // 2) the panel: left menu on wide screens, top tabs on phones
-  var CSS = '#toolspanel{position:fixed;inset:0;z-index:9999;display:none;background:#0a101c;color:#e6edf7;font:15px/1.45 system-ui,sans-serif;flex-direction:column}'
+  var CSS = '#toolspanel{position:fixed;inset:0;z-index:9999;display:none;background:#0a101c;color:#e6edf7;font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans Arabic","Noto Naskh Arabic","Geeza Pro","Al Bayan",Tahoma,sans-serif;flex-direction:column}'
     + '#toolspanel.open{display:flex}#toolspanel *{box-sizing:border-box}'
     + '#toolspanel .tp-top{display:flex;align-items:center;gap:12px;padding:12px 18px;border-bottom:1px solid #22324f;background:#0d1626}'
     + '#toolspanel .tp-top h2{margin:0;font-size:18px;flex:1}'

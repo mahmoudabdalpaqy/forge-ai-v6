@@ -7,17 +7,40 @@ async function testProv(e,out){const t0=Date.now();const ac=new AbortController(
   await stream(Object.assign({},e,{model:m}),[{role:'system',content:'Reply with the single word OK.'},{role:'user',content:'ping'}],t=>{got+=t},ac.signal);
   out.textContent=`✓ ${epName(e)} · ${m}: works (${((Date.now()-t0)/1000).toFixed(1)}s)`}
  catch(x){out.textContent=`✗ ${epName(e)}: ${x.name==='AbortError'?'timed out after 20s':redactSecrets(String(x.message)).slice(0,160)}`}finally{clearTimeout(to)}}
-const HOW=`<h3>كيف يعمل Forge؟ / How Forge works</h3>
-<p dir="rtl">Forge صفحة تعمل داخل متصفحك فقط، بدون سيرفر وبدون تكلفة. تكتب ما تريد، فيرسل طلبك إلى نموذج ذكاء اصطناعي مجاني (Gemini أو Groq أو OpenRouter) باستخدام مفتاحك أنت. المفاتيح تبقى في ذاكرة الجلسة الحالية فقط وتُمسح عند إعادة تحميل الصفحة.</p>
-<p dir="rtl"><b>الخطوات:</b> (1) ضع مفتاحاً مجانياً واحداً على الأقل في الإعدادات. (2) اختر الوضع: نقاش، أو Architect خطوة بخطوة، أو Build. (3) يكتب الملفات ويعرضها في المعاينة. (4) مراجع متخصص يفحص الكود، ثم يُشغَّل الكود في المتصفح لاكتشاف الأخطاء. (5) إن فشل يستدعي نموذجاً آخر كمصحّح (3 محاولات كحد أقصى) وتراه في الشات.</p>
-<p dir="rtl"><b>إن توقف نموذج أو بلغ حده المجاني:</b> ينتقل تلقائياً للتالي ويكمل من حيث توقف بدون إعادة البناء. وإن كلها وصلت الحد، تنتظر رسالتك في طابور وتعاود تلقائياً.</p>
-<p dir="rtl"><b>الذاكرة:</b> اكتب قراراتك وقواعد مشروعك في الإعدادات (ذاكرة المشروع) وسيلتزم بها في كل رد. <b>الحدود الصادقة:</b> يقلل الأخطاء ولا يضمنها، وللحدود المجانية سقف. للاستخدام بلا سقف شغّل Ollama أو LM Studio على جهازك.</p>
-<p>English: runs fully in your browser, no server. Your own free keys, kept in memory only for the active session (re-entered after reload). Chain of free models with automatic hand-over mid-build, review plus live checks, second-opinion debugging (max 3 rounds). Reduces errors, cannot promise zero.</p>`;
-(function(){const o=document.createElement('div');o.id='how';o.style.cssText='display:none;position:fixed;inset:0;background:#000c;z-index:9;overflow:auto;padding:16px';
- o.innerHTML='<div style="max-width:640px;margin:auto;background:var(--p);padding:16px;border-radius:12px">'+HOW+'<button class="pri" id="howx">OK</button></div>';document.body.appendChild(o);
- $('#howx').onclick=()=>{o.style.display='none';LS.setItem('forge.seen','1')};
+// The how-it-works panel, drawn from the shell's table (shell.how.*) like every other word on the screen: the Arabic and the
+// English are two columns of one table, so a language change redraws the panel instead of leaving it half in each. The Latin
+// names inside the sentences (Forge, Gemini, Groq, OpenRouter, Architect, Build, Ollama, LM Studio) stay Latin on purpose.
+(function(){
+function howSh(k,v,f){try{return(window.Forge&&typeof Forge.shellStr==='function')?Forge.shellStr(k,v,f):f}catch(e){return f}}
+function howEl(tag,text){const e=document.createElement(tag);e.textContent=text;return e}
+function howBuild(){
+ const card=$('#howcard');if(!card)return;
+ const lang=(function(){try{return LS.getItem('forge.ui.lang')==='en'?'en':'ar'}catch(e){return 'ar'}})();
+ const dir=lang==='ar'?'rtl':'ltr';
+ card.textContent='';card.setAttribute('dir',dir);
+ card.appendChild(howEl('h3',howSh('shell.how.heading',null,'How Forge works')));
+ card.appendChild(howEl('p',howSh('shell.how.lead',null,'Forge is a page that runs in your browser alone, with no server and no cost. You write what you want and it sends the request to a free AI model (Gemini, Groq or OpenRouter) using your own key. Keys stay in this session only and are cleared when the page reloads.')));
+ [['steps'],['quota'],['memory'],['limits']].forEach(function(pair){
+  const k=pair[0],p=document.createElement('p');
+  p.appendChild(howEl('b',howSh('shell.how.'+k+'.label',null,k+':')));
+  p.appendChild(document.createTextNode(' '+howSh('shell.how.'+k+'.body',null,'')));
+  card.appendChild(p);
+ });
+ // The OK button is drawn here too, because this function clears the card it sits in: a button created outside would be wiped
+ // on the first redraw and the panel would lose its only way out.
+ let ok=$('#howx');
+ if(!ok){ok=document.createElement('button');ok.className='pri';ok.id='howx';ok.onclick=function(){const o=$('#how');if(o)o.style.display='none';try{LS.setItem('forge.seen','1')}catch(e){}}}
+ ok.textContent=howSh('shell.how.ok',null,'OK');
+ card.appendChild(ok);
+}
+ const o=document.createElement('div');o.id='how';o.style.cssText='display:none;position:fixed;inset:0;background:#000c;z-index:9;overflow:auto;padding:16px';
+ o.innerHTML='<div id="howcard" style="max-width:640px;margin:auto;background:var(--p);padding:16px;border-radius:12px"></div>';document.body.appendChild(o);
+ howBuild();
  const b=document.createElement('button');b.textContent='؟';b.title='How it works';b.setAttribute('data-i18n-title','shell.how.title');b.onclick=()=>o.style.display='block';$('#newp').before(b);
- if(!LS.getItem('forge.seen'))o.style.display='block'})();
+ if(!LS.getItem('forge.seen'))o.style.display='block';
+ // The panel is built once, so a language change has to draw it again: the same hook the shell and the Tools overlay use.
+ const _paint4=Forge.shellPainted;Forge.shellPainted=function(l){try{_paint4&&_paint4(l)}catch(e){}try{howBuild()}catch(e){}};
+})();
 function buildProjectExport(){
  const cleanFiles={};for(const[p,c]of Object.entries(sanitizeFilesMap(files)))cleanFiles[p]=redactSecrets(c);
  return{files:cleanFiles,hist:sanitizeHistList(hist),mem:redactSecrets(mem)}}
