@@ -21,17 +21,30 @@ var ForgeV6Persistence = (() => {
   // packages/persistence/index.js
   var index_exports = {};
   __export(index_exports, {
+    IMPORT_MARKER_KEY: () => IMPORT_MARKER_KEY,
+    KeyStoreError: () => KeyStoreError,
     PersistenceError: () => PersistenceError,
+    READ_SIDE: () => READ_SIDE,
+    READ_SIDE_KEY: () => READ_SIDE_KEY,
+    chooseReadSide: () => chooseReadSide,
     chunkKey: () => chunkKey,
+    memoryKeyStore: () => memoryKeyStore,
     mountImportEntry: () => mountImportEntry,
+    mountReadSide: () => mountReadSide,
     openDatabase: () => openDatabase,
     openImportGate: () => openImportGate,
+    openKeyStore: () => openKeyStore,
     probeStorage: () => probeStorage,
     readImage: () => readImage,
+    readMarker: () => readMarker,
+    readSwitch: () => readSwitch,
+    setSwitch: () => setSwitch,
     splitChunks: () => splitChunks,
+    verifyStore: () => verifyStore,
     webStore: () => webStore,
     writeFailure: () => writeFailure,
-    writeImage: () => writeImage
+    writeImage: () => writeImage,
+    writeMarker: () => writeMarker
   });
 
   // packages/persistence/lock.js
@@ -617,9 +630,9 @@ var ForgeV6Persistence = (() => {
       return rollBack(target);
     }
     if (!record || !Array.isArray(record.entries)) return rollBack(target);
-    const finished = finishImport(target, record.id);
-    if (finished.applied && dual) mirrorDual(dual, target, finished.keys);
-    return { resumed: true, ...finished };
+    const finished2 = finishImport(target, record.id);
+    if (finished2.applied && dual) mirrorDual(dual, target, finished2.keys);
+    return { resumed: true, ...finished2 };
   }
 
   // packages/persistence/import-gate.js
@@ -810,6 +823,304 @@ var ForgeV6Persistence = (() => {
       if (panel) panel.style.display = "none";
     }, currentPlan: () => plan };
   }
+
+  // packages/persistence/read-source.js
+  var READ_SIDE = Object.freeze({ RAW: "localStorage", STORE: "store" });
+  var IMPORT_MARKER_KEY = "forge.import.done";
+  var READ_SIDE_KEY = "forge.v6.readSide";
+  var TIMEOUTS = Object.freeze({ openMs: 2e3, getMs: 1e3, verifyMs: 3e3 });
+  function withTimeout(promise, ms, fallback) {
+    let timer;
+    const timeout = new Promise((resolve) => {
+      timer = globalThis.setTimeout(() => resolve(fallback), ms);
+    });
+    return Promise.race([Promise.resolve(promise).catch(() => fallback), timeout]).finally(() => globalThis.clearTimeout(timer));
+  }
+  function readSwitch(storage) {
+    try {
+      return storage && typeof storage.getItem === "function" ? storage.getItem(READ_SIDE_KEY) === "new" : false;
+    } catch {
+      return false;
+    }
+  }
+  function setSwitch(storage, on) {
+    try {
+      storage.setItem(READ_SIDE_KEY, on ? "new" : "old");
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  function readMarker(storage) {
+    let raw;
+    try {
+      raw = storage && typeof storage.getItem === "function" ? storage.getItem(IMPORT_MARKER_KEY) : null;
+    } catch {
+      return null;
+    }
+    if (typeof raw !== "string" || raw === "") return null;
+    let parsed;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return null;
+    }
+    if (!parsed || typeof parsed !== "object") return null;
+    if (!Array.isArray(parsed.keys) || !parsed.checksums || typeof parsed.checksums !== "object") return null;
+    if (parsed.keys.length === 0) return null;
+    for (const key of parsed.keys) {
+      if (typeof key !== "string" || typeof parsed.checksums[key] !== "string" || parsed.checksums[key] === "") return null;
+    }
+    return { at: parsed.at || null, keys: parsed.keys.slice(), checksums: { ...parsed.checksums } };
+  }
+  async function verifyStore(options) {
+    const { storage, store, marker } = options;
+    if (!store || store.available !== true) return { ok: false, reason: "store-unavailable" };
+    if (!marker) return { ok: false, reason: "no-marker" };
+    for (const key of marker.keys) {
+      let rawValue;
+      try {
+        rawValue = storage.getItem(key);
+      } catch {
+        return { ok: false, reason: "raw-unreadable", key };
+      }
+      if (rawValue === null || rawValue === void 0) return { ok: false, reason: "raw-missing-key", key };
+      if (checksumOf(String(rawValue)) !== marker.checksums[key]) return { ok: false, reason: "marker-stale", key };
+      const stored = await withTimeout(store.get(key), TIMEOUTS.getMs, void 0);
+      if (stored === void 0) return { ok: false, reason: "store-timeout", key };
+      if (stored === null || stored === void 0) return { ok: false, reason: "store-missing-key", key };
+      if (typeof stored !== "string") return { ok: false, reason: "store-not-text", key };
+      if (checksumOf(stored) !== marker.checksums[key]) return { ok: false, reason: "store-mismatch", key };
+    }
+    return { ok: true, reason: "verified" };
+  }
+  function chooseReadSide(input = {}) {
+    if (input.demoted) return { side: READ_SIDE.RAW, reason: `demoted-${input.demoted}`, demoted: true };
+    if (input.switchOn !== true) return { side: READ_SIDE.RAW, reason: "switch-off" };
+    const v = input.verification || { ok: false, reason: "not-verified" };
+    if (!v.ok) return { side: READ_SIDE.RAW, reason: v.reason || "not-verified" };
+    return { side: READ_SIDE.STORE, reason: "verified" };
+  }
+  function writeMarker(storage, marker) {
+    const at = typeof marker.at === "number" ? marker.at : Date.now();
+    const payload = JSON.stringify({ at, keys: marker.keys.slice().sort(), checksums: { ...marker.checksums } });
+    storage.setItem(IMPORT_MARKER_KEY, payload);
+    return payload;
+  }
+
+  // packages/persistence/read-side-ui.js
+  function mountReadSide(options) {
+    const { doc, storage, t, side } = options;
+    if (!doc || typeof doc.createElement !== "function") throw new Error("read-side-ui: a document is required");
+    const host = doc.getElementById("setbox");
+    if (!host) throw new Error("read-side-ui: the Settings tab is not in the page");
+    const box = doc.createElement("div");
+    box.id = "read-side";
+    box.className = "read-side";
+    const title = doc.createElement("div");
+    title.className = "read-side-title";
+    title.textContent = t("shell.readSide.title");
+    const label = doc.createElement("label");
+    label.className = "read-side-toggle";
+    const input = doc.createElement("input");
+    input.type = "checkbox";
+    input.id = "read-side-switch";
+    input.checked = readSwitch(storage);
+    const span = doc.createElement("span");
+    span.textContent = t("shell.readSide.toggle");
+    label.appendChild(input);
+    label.appendChild(span);
+    const line = doc.createElement("div");
+    line.id = "read-side-line";
+    line.className = "read-side-line";
+    const describe = () => {
+      if (side.side === READ_SIDE.STORE) return t("shell.readSide.new");
+      if (side.demoted) return t("shell.readSide.fallback");
+      return t("shell.readSide.old");
+    };
+    line.textContent = describe();
+    input.addEventListener("change", () => {
+      if (!setSwitch(storage, !!input.checked)) {
+        input.checked = readSwitch(storage);
+        line.textContent = t("shell.readSide.notStored");
+        return;
+      }
+      line.textContent = t("shell.readSide.nextOpen");
+    });
+    box.appendChild(title);
+    box.appendChild(label);
+    box.appendChild(line);
+    host.appendChild(box);
+    return { box, input, line, refresh: () => {
+      line.textContent = describe();
+    } };
+  }
+
+  // packages/persistence/key-store.js
+  var DB_NAME = "forge.kv";
+  var OPEN_TIMEOUT_MS = 2e3;
+  var GET_TIMEOUT_MS = 1e3;
+  function within(promise, ms, fallback) {
+    let timer;
+    const timeout = new Promise((resolve) => {
+      timer = globalThis.setTimeout(() => resolve(fallback), ms);
+    });
+    return Promise.race([promise.catch(() => fallback), timeout]).finally(() => globalThis.clearTimeout(timer));
+  }
+  var DB_VERSION = 1;
+  var STORE = "kv";
+  var KeyStoreError = class extends Error {
+    /** @param {string} reason @param {string} key */
+    constructor(reason, key) {
+      super(`key-store: ${reason} for "${key}"`);
+      this.name = "KeyStoreError";
+      this.reason = reason;
+      this.key = key;
+    }
+  };
+  var TIMED_OUT = /* @__PURE__ */ Symbol("timed-out");
+  function unavailable(reason) {
+    const refuse = (key) => {
+      throw new KeyStoreError(reason, key);
+    };
+    return {
+      available: false,
+      reason,
+      get: async (key) => refuse(key),
+      set: async (key) => refuse(key),
+      remove: async (key) => refuse(key),
+      keys: async (key) => refuse(key || "keys"),
+      close: () => {
+      }
+    };
+  }
+  function memoryKeyStore(initial = {}) {
+    const map = new Map(Object.entries(initial).map(([k, v]) => [k, String(v)]));
+    return {
+      available: true,
+      reason: "memory",
+      durable: false,
+      get: async (key) => map.has(key) ? map.get(key) : null,
+      set: async (key, value) => {
+        map.set(String(key), String(value));
+      },
+      remove: async (key) => {
+        map.delete(String(key));
+      },
+      keys: async () => Array.from(map.keys()),
+      close: () => {
+      }
+    };
+  }
+  function done(request) {
+    return new Promise((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error || new Error("request failed"));
+    });
+  }
+  function finished(tx) {
+    return new Promise((resolve, reject) => {
+      tx.oncomplete = () => resolve(void 0);
+      tx.onerror = () => reject(tx.error || new Error("transaction failed"));
+      tx.onabort = () => reject(tx.error || new Error("transaction aborted"));
+    });
+  }
+  async function openKeyStore(options = {}) {
+    const idb = options.indexedDB || (typeof globalThis !== "undefined" ? (
+      /** @type {any} */
+      globalThis.indexedDB
+    ) : null);
+    const name = options.name || DB_NAME;
+    if (!idb || typeof idb.open !== "function") return unavailable("no-indexeddb");
+    let db;
+    try {
+      const request = idb.open(name, DB_VERSION);
+      request.onupgradeneeded = () => {
+        const opening2 = request.result;
+        if (opening2 && opening2.objectStoreNames && !opening2.objectStoreNames.contains(STORE)) opening2.createObjectStore(STORE);
+      };
+      let failed = false;
+      const opening = done(request).catch(() => {
+        failed = true;
+        return null;
+      });
+      db = await within(opening, OPEN_TIMEOUT_MS, null);
+      if (!db) return unavailable(failed ? "open-failed" : "open-timeout");
+    } catch {
+      return unavailable("open-failed");
+    }
+    if (!db || !db.objectStoreNames || !db.objectStoreNames.contains(STORE)) {
+      try {
+        db && db.close && db.close();
+      } catch {
+      }
+      return unavailable("no-store");
+    }
+    const store = {
+      available: true,
+      reason: "indexeddb",
+      durable: true,
+      /** @param {string} key */
+      get: async (key) => {
+        let tx;
+        try {
+          tx = db.transaction(STORE, "readonly");
+        } catch {
+          throw new KeyStoreError("tx-failed", key);
+        }
+        const req = tx.objectStore(STORE).get(String(key));
+        const value = await within(done(req), GET_TIMEOUT_MS, TIMED_OUT);
+        if (value === TIMED_OUT) throw new KeyStoreError("read-timeout", key);
+        return value === void 0 ? null : value;
+      },
+      /** @param {string} key @param {string} value */
+      set: async (key, value) => {
+        let tx;
+        try {
+          tx = db.transaction(STORE, "readwrite");
+        } catch {
+          throw new KeyStoreError("tx-failed", key);
+        }
+        const settled = finished(tx);
+        tx.objectStore(STORE).put(String(value), String(key));
+        await settled.catch(() => {
+          throw new KeyStoreError("write-failed", key);
+        });
+      },
+      /** @param {string} key */
+      remove: async (key) => {
+        let tx;
+        try {
+          tx = db.transaction(STORE, "readwrite");
+        } catch {
+          throw new KeyStoreError("tx-failed", key);
+        }
+        const settled = finished(tx);
+        tx.objectStore(STORE).delete(String(key));
+        await settled.catch(() => {
+          throw new KeyStoreError("remove-failed", key);
+        });
+      },
+      keys: async () => {
+        let tx;
+        try {
+          tx = db.transaction(STORE, "readonly");
+        } catch {
+          return [];
+        }
+        const result = await done(tx.objectStore(STORE).getAllKeys()).catch(() => []);
+        return Array.isArray(result) ? result.map(String) : [];
+      },
+      close: () => {
+        try {
+          db.close();
+        } catch {
+        }
+      }
+    };
+    return store;
+  }
+  var KEY_STORE_NAMES = Object.freeze({ DB_NAME, STORE, DB_VERSION });
 
   // packages/persistence/index.js
   var G = (

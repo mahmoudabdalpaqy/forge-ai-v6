@@ -65,11 +65,62 @@
     } catch (e) { return null; }
   }
 
+  // The read side: one decision for the page, made from the marker and the store's own answer, and a line in Settings that says which
+  // side came out. Nothing here changes what the app reads yet; the decision is what the run will switch on.
+  function decideReadSide(P, storeAvailable, store) {
+    try {
+      var switchOn = P && typeof P.readSwitch === 'function' ? P.readSwitch(g.localStorage) : false;
+      var marker = P && typeof P.readMarker === 'function' ? P.readMarker(g.localStorage) : null;
+      var verify = P && typeof P.verifyStore === 'function'
+        ? P.verifyStore({ storage: g.localStorage, store: store || null, marker: marker })
+        : Promise.resolve({ ok: false, reason: 'no-verifier' });
+      return verify.then(function (verification) {
+        var decided = P && typeof P.chooseReadSide === 'function'
+          ? P.chooseReadSide({ switchOn: switchOn, verification: verification, demoted: /** @type {any} */ (g).ForgeReadSideDemoted || null })
+          : { side: 'localStorage', reason: 'no-decision' };
+        /** @type {any} */ (g).ForgeReadSide = decided;
+        var UI = /** @type {any} */ (g).ForgeReadSideUI;
+        if (UI && typeof UI.refresh === 'function') UI.refresh();
+        return decided;
+      }).catch(function () { return { side: 'localStorage', reason: 'decide-failed' }; });
+    } catch (e) {
+      var fallback = { side: 'localStorage', reason: 'decide-failed' };
+      /** @type {any} */ (g).ForgeReadSide = fallback;
+      return Promise.resolve(fallback);
+    }
+  }
+
+  function mountReadSide(P) {
+    try {
+      if (!P || typeof P.mountReadSide !== 'function') return null;
+      var R = /** @type {any} */ (g).ForgeToolRuntime;
+      var t = R && typeof R.shellT === 'function'
+        ? function (key, params) { return R.shellT(R.shellLang(g.localStorage), key, params); }
+        : function (key) { return key; };
+      // Before the store has answered, the line says the old copy, which is true until something says otherwise.
+      var side = /** @type {any} */ (g).ForgeReadSide || { side: 'localStorage', reason: 'not-verified' };
+      var handle = P.mountReadSide({ doc: g.document, storage: g.localStorage, t: t, side: side });
+      /** @type {any} */ (g).ForgeReadSideUI = handle;
+      return handle;
+    } catch (e) { return null; }
+  }
+
   function boot() {
     var P = /** @type {any} */ (g).ForgeV6Persistence;
     if (!P || typeof P.openDatabase !== 'function') return;
     var gate = importGate(P);
     mountImport(P, gate);
+    mountReadSide(P);
+    try {
+      if (typeof P.openKeyStore === 'function') {
+        P.openKeyStore({ indexedDB: /** @type {any} */ (g).indexedDB }).then(function (store) {
+          /** @type {any} */ (g).ForgeKeyStore = store;
+          return decideReadSide(P, !!(store && store.available === true), store);
+        }).catch(function () { decideReadSide(P, false, null); });
+      } else {
+        decideReadSide(P, false, null);
+      }
+    } catch (e) { /* no store is a normal answer, not a reason to fail the open */ }
     var opening;
     try { opening = P.openDatabase({ name: 'forge' }); } catch (err) { /** @type {any} */ (g).ForgePersistenceError = String((err && err.message) || err); return; }
     opening.then(function (db) {

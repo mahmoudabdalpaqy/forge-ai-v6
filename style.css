@@ -267,3 +267,9 @@ input.u,select.u,textarea.u{margin-left:0;background:var(--p2)}
 .import-status.bad{color:#ffb4a8}
 .import-actions{display:flex;gap:8px;justify-content:flex-start;margin-top:10px}
 #import-start[disabled]{opacity:.5}
+
+.read-side{display:flex;flex-direction:column;gap:6px;padding:10px 0;border-top:1px solid #2a3140;margin-top:10px}
+.read-side-title{font-size:13px;font-weight:600;color:var(--t)}
+.read-side-toggle{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--m)}
+.read-side-toggle input{width:16px;height:16px;margin:0}
+.read-side-line{font-size:12px;line-height:1.5;color:var(--m)}
