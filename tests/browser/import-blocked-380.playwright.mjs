@@ -10,6 +10,7 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import { bannerFailures, bannerLine } from './banner-checks.mjs';
 
 const ROOT = process.cwd();
 const DIST = path.join(ROOT, 'dist');
@@ -80,23 +81,14 @@ async function readState(page) {
 }
 
 function check(state, expected, lang, words) {
-  if (!state.present) { fail(`${lang}: there is no import-blocked node in the page`); return; }
-  if (!state.visible) { fail(`${lang}: the store is blocked and nothing is on screen`); return; }
-  if (state.text !== expected) fail(`${lang}: the banner reads ${JSON.stringify(state.text)}; expected ${JSON.stringify(expected)}`);
-  if (!state.hint || !words.every((w) => state.hint.includes(w))) fail(`${lang}: the hint does not name the way back: ${JSON.stringify(state.hint)}`);
-  if (/rollback-unavailable/i.test(state.body)) fail(`${lang}: the layer's own words are on the screen`);
-  const b = state.box;
-  if (!b || b.bottom - b.top < 40) fail(`${lang}: the banner has no real height`);
-  if (b && (b.left < 0 || b.right > WIDTH + 0.5)) fail(`${lang}: the banner leaves the ${WIDTH}px viewport`);
-  for (const c of state.children) {
-    if (b && (c.top < b.top - 0.5 || c.bottom > b.bottom + 0.5)) fail(`${lang}: a line runs out of the banner`);
-    if (c.right > WIDTH + 0.5 || c.left < -0.5) fail(`${lang}: a line leaves the viewport`);
-  }
-  if (state.children.length >= 2 && state.children[0].bottom > state.children[1].top + 0.5) fail(`${lang}: the two lines run together instead of reading as two`);
-  if (state.scrollX > 0) fail(`${lang}: the page scrolls sideways by ${state.scrollX}px`);
-  if (state.mixed !== MIXED) fail(`${lang}: the gate wrote over the store: forge.cfg is now ${JSON.stringify(state.mixed)}`);
-  if (state.commit !== 'not json') fail(`${lang}: the gate dropped the evidence it could not act on`);
-  report.push(`${lang}: visible, text and hint match, contained, no sideways scroll (${Math.round(b ? b.bottom - b.top : 0)}px), and the store was not written`);
+  const failures = bannerFailures(state, {
+    id: 'import-blocked', lang, width: WIDTH, expectedText: expected,
+    words, forbid: ['rollback-unavailable'],
+  });
+  if (state.mixed !== MIXED) failures.push(`import-blocked (${lang}): the gate wrote over the store: forge.cfg is now ${JSON.stringify(state.mixed)}`);
+  if (state.commit !== 'not json') failures.push(`import-blocked (${lang}): the gate dropped the evidence it could not act on`);
+  for (const f of failures) fail(f);
+  if (failures.length === 0) report.push(bannerLine(state, { id: 'import-blocked', lang }));
 }
 
 let browser;

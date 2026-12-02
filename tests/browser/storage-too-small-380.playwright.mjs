@@ -9,6 +9,7 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import { bannerFailures, bannerLine } from './banner-checks.mjs';
 
 const ROOT = process.cwd();
 const DIST = path.join(ROOT, 'dist');
@@ -90,21 +91,15 @@ async function readState(page) {
 }
 
 function check(state, expected, lang) {
-  if (state.error) { fail(`${lang}: the page could not open the database: ${state.error}`); return; }
-  if (state.storage !== 'too-small') fail(`${lang}: the handle's storage is ${JSON.stringify(state.storage)}, not too-small`);
-  if (state.code !== 'storage-too-small') fail(`${lang}: the named state is ${JSON.stringify(state.code)}`);
-  if (!state.visible) { fail(`${lang}: storage is too-small but nothing is on screen`); return; }
-  if (state.text !== expected) fail(`${lang}: the banner reads ${JSON.stringify(state.text)}; expected ${JSON.stringify(expected)}`);
-  if (!state.hint || state.hint.length < 20) fail(`${lang}: the hint line is ${JSON.stringify(state.hint)}`);
-  const b = state.box;
-  if (!b || b.bottom - b.top < 40) fail(`${lang}: the banner has no real height (${b ? b.bottom - b.top : 'none'})`);
-  if (b && (b.left < 0 || b.right > WIDTH + 0.5)) fail(`${lang}: the banner leaves the ${WIDTH}px viewport (${b.left}..${b.right})`);
-  for (const c of state.children) {
-    if (b && (c.top < b.top - 0.5 || c.bottom > b.bottom + 0.5)) fail(`${lang}: a line runs out of the banner (${c.top}..${c.bottom} vs ${b.top}..${b.bottom})`);
-    if (c.right > WIDTH + 0.5 || c.left < -0.5) fail(`${lang}: a line leaves the viewport (${c.left}..${c.right})`);
-  }
-  if (state.scrollX > 0) fail(`${lang}: the page scrolls sideways by ${state.scrollX}px`);
-  report.push(`${lang}: visible on ${state.backend}, text and hint match, contained, no sideways scroll (${Math.round(b ? b.bottom - b.top : 0)}px)`);
+  if (state.error) { fail(`storage-too-small (${lang}): the page could not open the database: ${state.error}`); return; }
+  if (state.storage !== 'too-small') fail(`storage-too-small (${lang}): the handle's storage is ${JSON.stringify(state.storage)}, not too-small`);
+  if (state.code !== 'storage-too-small') fail(`storage-too-small (${lang}): the named state is ${JSON.stringify(state.code)}`);
+  const failures = bannerFailures({ ...state, present: true }, {
+    id: 'storage-too-small', lang, width: WIDTH, expectedText: expected,
+    forbid: ['storage-too-small'],
+  });
+  for (const f of failures) fail(f);
+  if (failures.length === 0) report.push(bannerLine(state, { id: 'storage-too-small', lang }));
 }
 
 let browser;

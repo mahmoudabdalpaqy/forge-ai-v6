@@ -9,6 +9,7 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import { bannerFailures, bannerLine } from './banner-checks.mjs';
 
 const ROOT = process.cwd();
 const DIST = path.join(ROOT, 'dist');
@@ -86,19 +87,12 @@ async function readState(page) {
 }
 
 function check(state, expected, lang) {
-  if (state.code !== 'image-write-failed') fail(`${lang}: the named state is ${JSON.stringify(state.code)}, expected image-write-failed`);
-  if (!state.visible) { fail(`${lang}: the flush failed and nothing is on screen`); return; }
-  if (state.text !== expected) fail(`${lang}: the banner reads ${JSON.stringify(state.text)}; expected ${JSON.stringify(expected)}`);
-  if (!state.hint || state.hint.length < 20) fail(`${lang}: the hint line is ${JSON.stringify(state.hint)}`);
-  const b = state.box;
-  if (!b || b.bottom - b.top < 40) fail(`${lang}: the banner has no real height`);
-  if (b && (b.left < 0 || b.right > WIDTH + 0.5)) fail(`${lang}: the banner leaves the ${WIDTH}px viewport`);
-  for (const c of state.children) {
-    if (b && (c.top < b.top - 0.5 || c.bottom > b.bottom + 0.5)) fail(`${lang}: a line runs out of the banner`);
-    if (c.right > WIDTH + 0.5 || c.left < -0.5) fail(`${lang}: a line leaves the viewport`);
-  }
-  if (state.scrollX > 0) fail(`${lang}: the page scrolls sideways by ${state.scrollX}px`);
-  report.push(`${lang}: visible, text and hint match, contained, no sideways scroll (${Math.round(b ? b.bottom - b.top : 0)}px)`);
+  const failures = bannerFailures({ ...state, present: true }, {
+    id: 'flush-failed', lang, width: WIDTH, expectedText: expected,
+    words: lang === 'ar' ? ['تصدير'] : ['export'], forbid: ['image-write-failed', 'flush-failed'],
+  });
+  for (const f of failures) fail(f);
+  if (failures.length === 0) report.push(bannerLine(state, { id: 'flush-failed', lang }));
 }
 
 let browser;
