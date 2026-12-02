@@ -36,6 +36,25 @@ export function checksumOf(text) {
   return h1.toString(16).padStart(8, '0') + h2.toString(16).padStart(8, '0');
 }
 
+/** The keys that really carry a prefix, or null when this storage cannot be walked. */
+function keysWithPrefix(storage, prefix) {
+  if (!storage) return null;
+  // A storage that lists its own keys is asked directly; localStorage has no such method, so the length/key pair is the second route.
+  if (typeof storage.keys === 'function') {
+    let all;
+    try { all = storage.keys(); } catch { return null; }
+    if (Array.isArray(all)) return all.filter((k) => typeof k === 'string' && k.startsWith(prefix)).sort();
+  }
+  if (typeof storage.key !== 'function' || typeof storage.length !== 'number') return null;
+  const out = [];
+  for (let i = 0; i < storage.length; i += 1) {
+    let k;
+    try { k = storage.key(i); } catch { return null; }
+    if (typeof k === 'string' && k.startsWith(prefix)) out.push(k);
+  }
+  return out.sort();
+}
+
 /**
  * Plan the import.
  * @param {{ storage: { getItem: (key: string) => string | null }, now?: number }} options
@@ -52,17 +71,17 @@ export function planImport(options) {
   const perFile = [];
   const checksums = {};
 
-  for (const key of CARRIED_KEYS) {
+  function readOne(key) {
     let raw;
     try { raw = storage.getItem(key); } catch (err) {
       refused.push({ key, reason: 'read-failed', detail: String((err && err.message) || err) });
-      continue;
+      return;
     }
-    if (raw === null || raw === undefined) { notMigrated.push(key); continue; }
+    if (raw === null || raw === undefined) { notMigrated.push(key); return; }
     const text = String(raw);
-    if (text.length > MAX_VALUE_BYTES) { refused.push({ key, reason: 'too-large', bytes: text.length, limit: MAX_VALUE_BYTES }); continue; }
+    if (text.length > MAX_VALUE_BYTES) { refused.push({ key, reason: 'too-large', bytes: text.length, limit: MAX_VALUE_BYTES }); return; }
     let value;
-    try { value = JSON.parse(text); } catch { refused.push({ key, reason: 'not-json', bytes: text.length }); continue; }
+    try { value = JSON.parse(text); } catch { refused.push({ key, reason: 'not-json', bytes: text.length }); return; }
     checksums[key] = checksumOf(text);
     const described = describeStorageKey(key);
     carried.push({ key, stateKey: described.kind === 'state' ? described.stateKey : null, bytes: text.length, at: now, value });
@@ -76,10 +95,15 @@ export function planImport(options) {
     }
   }
 
-  // The families: a prefix key cannot be read by name, so the plan reports the prefix as not enumerated rather than pretending it
-  // was carried. The enumeration belongs to the registry the prefix points at.
+  for (const key of CARRIED_KEYS) readOne(key);
+
+  // The families: a prefix is not a key, so the plan enumerates the keys that actually carry it. What is there is carried like any
+  // other key, what is not there is absent, and a storage that cannot be enumerated says so instead of claiming the family is empty.
   for (const prefix of Object.keys(PREFIX_STATE)) {
-    if (!notMigrated.includes(prefix)) notMigrated.push(prefix);
+    const present = keysWithPrefix(storage, prefix);
+    if (present === null) { refused.push({ key: prefix, reason: 'not-enumerated' }); continue; }
+    if (present.length === 0) { if (!notMigrated.includes(prefix)) notMigrated.push(prefix); continue; }
+    for (const key of present) readOne(key);
   }
 
   return {

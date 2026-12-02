@@ -71,6 +71,7 @@ async function readPanel(page) {
       titleText: (document.getElementById('import-title') || {}).textContent ? document.getElementById('import-title').textContent.trim() : null,
       closeText: close ? close.textContent.trim() : null,
       tickChecked: !!(document.getElementById('import-backup') || {}).checked,
+      tickDisabled: !!(document.getElementById('import-backup') || {}).disabled,
       tickText: (() => { const t = document.querySelector('label.import-tick span'); return t ? t.textContent.trim() : null; })(),
       startDisabled: !!(document.getElementById('import-start') || {}).disabled,
       startText: (document.getElementById('import-start') || {}).textContent ? document.getElementById('import-start').textContent.trim() : null,
@@ -93,11 +94,11 @@ try {
   // Arabic plural (عناصر), 13 the singular accusative (عنصرًا), and 0 takes no numeral at all.
   for (const [lang, expect] of [
     ['ar', { entry: 'استيراد مشروع من نسخة أقدم', title: 'ما الذي سيُستورد من المشروع الأقدم', only: 'معاينة فقط',
-      tick: 'معي نسخة من المشروع', needBackup: 'صدّر نسخة أولًا، ثم يمكنك التحقق من الاستيراد.', ready: 'جاهز للتحقق، ولا يتغيّر شيء في مشروعك.',
-      match: 'الخطة مطابقة لما رأيته. الاستيراد نفسه غير مُفعَّل بعد، ولم يتغيّر شيء في مشروعك.', stale: 'تغيّر المشروع منذ المعاينة. خُذ معاينة جديدة.', counts: ['سيُستورد 5 عناصر', 'لن يبقى أي عنصر خارج الاستيراد', '13 عنصرًا غير موجود في هذا المتصفح'] }],
+      tick: 'معي نسخة من المشروع', needBackup: 'احفظ نسخة من المفاتيح أولًا، ثم يمكنك التحقق من الاستيراد.', backupTaken: 'حُفظت النسخة على جهازك. يمكنك الآن التحقق من الاستيراد.', ready: 'جاهز للتحقق، ولا يتغيّر شيء في مشروعك.',
+      match: 'الخطة مطابقة لما رأيته، ولم يتغيّر شيء.', stale: 'تغيّر المشروع منذ المعاينة. خُذ معاينة جديدة.', counts: ['سيُستورد 5 عناصر', 'لن يبقى أي عنصر خارج الاستيراد', '13 عنصرًا غير موجود في هذا المتصفح'] }],
     ['en', { entry: 'Preview a project from an older version', title: 'What will move from the older project', only: 'preview only',
-      tick: 'I have a copy of my project', needBackup: 'Export a copy first, then you can check the import.', ready: 'Ready to check, and nothing in your project changes.',
-      match: 'The plan matches what you saw. The import itself is not enabled yet, and nothing in your project changed.', stale: 'The project changed since the preview. Take a new preview.', counts: ['5 items will move', 'No items will be left out', '13 items are not in this browser'] }],
+      tick: 'I have a copy of my project', needBackup: 'Save a copy of the keys first, then you can check the import.', backupTaken: 'The copy is saved on your device. You can check the import now.', ready: 'Ready to check, and nothing in your project changes.',
+      match: 'The plan matches what you saw, and nothing changed.', stale: 'The project changed since the preview. Take a new preview.', counts: ['5 items will move', 'No items will be left out', '13 items are not in this browser'] }],
   ]) {
     const context = await browser.newContext({ viewport: { width: WIDTH, height: HEIGHT }, deviceScaleFactor: 2 });
     const page = await context.newPage();
@@ -137,12 +138,29 @@ try {
     if (after.tickText !== expect.tick) fail(`${lang}: the backup tick reads ${JSON.stringify(after.tickText)}, expected ${JSON.stringify(expect.tick)}`);
     if (!after.startText) fail(`${lang}: there is no start control in the panel`);
     if (after.tickChecked) fail(`${lang}: the backup tick is already set before anyone set it`);
+    if (!after.tickDisabled) fail(`${lang}: the tick can be set by hand, before any copy exists`);
     if (!after.startDisabled) fail(`${lang}: the start control can be pressed before a copy has been confirmed`);
     if (after.status !== expect.needBackup) fail(`${lang}: with no backup confirmed the panel says ${JSON.stringify(after.status)}, expected ${JSON.stringify(expect.needBackup)}`);
-    await page.evaluate(() => { const b = document.getElementById('import-backup'); if (b) { b.checked = true; b.dispatchEvent(new Event('change')); } });
+    // The backup must cover what the plan carries, so the file is read back and the carried keys are looked for in it.
+    const [download] = await Promise.all([
+      page.waitForEvent('download', { timeout: 8000 }).catch(() => null),
+      page.evaluate(() => { const b = document.getElementById('import-export'); if (b) b.click(); }),
+    ]);
+    if (!download) fail(`${lang}: the backup control produced no file`);
+    else {
+      const file = await download.path().catch(() => null);
+      const text = file ? fs.readFileSync(file, 'utf8') : '';
+      let parsed = null;
+      try { parsed = JSON.parse(text); } catch { fail(`${lang}: the backup file is not JSON`); }
+      if (parsed) {
+        const backed = Object.keys(parsed.keys || {});
+        for (const key of ['forge.cfg', 'forge.files']) if (!backed.includes(key)) fail(`${lang}: the backup does not contain ${key}, which the plan carries`);
+        if (!parsed.checksums || !parsed.checksums['forge.files']) fail(`${lang}: the backup carries no checksums, so it cannot be compared with a plan`);
+      }
+    }
     const ticked = await readPanel(page);
     if (ticked.startDisabled) fail(`${lang}: the start control stays disabled after the copy is confirmed`);
-    if (ticked.status !== expect.ready) fail(`${lang}: after the tick the panel says ${JSON.stringify(ticked.status)}, expected ${JSON.stringify(expect.ready)}`);
+    if (ticked.status !== expect.backupTaken) fail(`${lang}: after the backup the panel says ${JSON.stringify(ticked.status)}, expected ${JSON.stringify(expect.backupTaken)}`);
     const beforePress = ticked.storage;
     await page.evaluate(() => { const b = document.getElementById('import-start'); if (b) b.click(); });
     const checked = await readPanel(page);
@@ -156,6 +174,9 @@ try {
     await page.evaluate(() => { const b = document.getElementById('import-start'); if (b) b.click(); });
     const stale = await readPanel(page);
     if (stale.status !== expect.stale) fail(`${lang}: after the source changed the panel says ${JSON.stringify(stale.status)}, expected ${JSON.stringify(expect.stale)}`);
+    // The screen has to agree with the state it is in: after a refusal the confirmation is gone and the control is closed again.
+    if (stale.tickChecked || !stale.tickDisabled) fail(`${lang}: after a refusal the old copy still counts as a backup`);
+    if (!stale.startDisabled) fail(`${lang}: after a refusal the check can be pressed against the plan that was just refused`);
     if (stale.storage !== beforePress) fail(`${lang}: refusing a stale plan still wrote to storage`);
     if (after.cfg !== stale.cfg) fail(`${lang}: the stale check changed the project in storage`);
     if (after.cfg !== before.cfg) fail(`${lang}: opening the preview changed the project in storage`);

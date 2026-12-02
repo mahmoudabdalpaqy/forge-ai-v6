@@ -81,6 +81,28 @@ export function mountImportEntry(options) {
     box.setAttribute('role', bad ? 'alert' : 'status');
   }
 
+  // The backup has to cover the thing at risk. The app's export writes the generated files, which is not what this panel moves: what
+  // moves is the carried keys. So the panel writes its own file, holding every carried key's raw text exactly as it was read, and the
+  // tick follows that file having been taken rather than a promise that something somewhere was copied.
+  function takeBackup() {
+    const keys = {};
+    for (const item of (plan && plan.carried) || []) {
+      try { const raw = storage.getItem(item.key); if (raw !== null && raw !== undefined) keys[item.key] = String(raw); } catch { /* a key that cannot be read is not in the copy */ }
+    }
+    const payload = JSON.stringify({ app: 'forge', kind: 'import-backup', at: new Date().toISOString(), keys, checksums: (plan && plan.checksums) || {} }, null, 2);
+    const blob = new doc.defaultView.Blob([payload], { type: 'application/json' });
+    const url = doc.defaultView.URL.createObjectURL(blob);
+    const a = el(doc, 'a', { href: url, download: `forge-keys-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.json` });
+    doc.body.appendChild(a);
+    a.click();
+    a.remove();
+    try { doc.defaultView.URL.revokeObjectURL(url); } catch { /* nothing to revoke */ }
+    const tick = backupTick();
+    if (tick) { tick.disabled = false; tick.checked = true; }
+    syncStart();
+    say(t('shell.import.backupTaken'), false);
+  }
+
   function syncStart() {
     const ticked = !!(backupTick() && backupTick().checked);
     const start = startButton();
@@ -97,7 +119,17 @@ export function mountImportEntry(options) {
     const keys = Object.keys(seen.checksums);
     const sameKeys = keys.length === Object.keys(fresh.checksums).length && keys.every((k) => Object.prototype.hasOwnProperty.call(fresh.checksums, k));
     const sameValues = sameKeys && keys.every((k) => fresh.checksums[k] === seen.checksums[k]);
-    if (!sameValues) { say(t('shell.import.stale'), true); return 'stale'; }
+    if (!sameValues) {
+      // The screen and the state have to agree: redraw from the source as it is now, then say why the old plan was not applied. The
+      // tick is cleared with it, because the copy that was taken belongs to the plan that no longer holds.
+      drawPreview();
+      const tick = backupTick();
+      if (tick) { tick.checked = false; tick.disabled = true; }
+      const start = startButton();
+      if (start) start.disabled = true;
+      say(t('shell.import.stale'), true);
+      return 'stale';
+    }
     say(t('shell.import.match'), false);
     return 'match';
   }
@@ -117,10 +149,10 @@ export function mountImportEntry(options) {
       el(doc, 'div', { id: 'import-body' }),
       el(doc, 'div', { class: 'import-backup' }, [
         el(doc, 'label', { class: 'import-tick', for: 'import-backup' }, [
-          el(doc, 'input', { id: 'import-backup', type: 'checkbox', onchange: syncStart }),
+          el(doc, 'input', { id: 'import-backup', type: 'checkbox', disabled: 'disabled', onchange: syncStart }),
           el(doc, 'span', { text: t('shell.import.backupTick') }),
         ]),
-        el(doc, 'button', { id: 'import-export', type: 'button', class: 'import-export', text: t('shell.import.export'), onclick: () => { const dl = doc.getElementById('dl'); if (dl) dl.click(); } }),
+        el(doc, 'button', { id: 'import-export', type: 'button', class: 'import-export', text: t('shell.import.export'), onclick: takeBackup }),
       ]),
       el(doc, 'div', { id: 'import-status', class: 'import-status', role: 'status' }),
       el(doc, 'div', { class: 'import-actions' }, [

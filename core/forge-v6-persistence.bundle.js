@@ -436,6 +436,30 @@ var ForgeV6Persistence = (() => {
     }
     return h1.toString(16).padStart(8, "0") + h2.toString(16).padStart(8, "0");
   }
+  function keysWithPrefix(storage, prefix) {
+    if (!storage) return null;
+    if (typeof storage.keys === "function") {
+      let all;
+      try {
+        all = storage.keys();
+      } catch {
+        return null;
+      }
+      if (Array.isArray(all)) return all.filter((k) => typeof k === "string" && k.startsWith(prefix)).sort();
+    }
+    if (typeof storage.key !== "function" || typeof storage.length !== "number") return null;
+    const out = [];
+    for (let i = 0; i < storage.length; i += 1) {
+      let k;
+      try {
+        k = storage.key(i);
+      } catch {
+        return null;
+      }
+      if (typeof k === "string" && k.startsWith(prefix)) out.push(k);
+    }
+    return out.sort();
+  }
   function planImport(options) {
     const { storage } = options;
     if (!storage || typeof storage.getItem !== "function") throw new Error("import: a storage with getItem is required");
@@ -445,29 +469,29 @@ var ForgeV6Persistence = (() => {
     const notMigrated = [];
     const perFile = [];
     const checksums = {};
-    for (const key of CARRIED_KEYS) {
+    function readOne(key) {
       let raw;
       try {
         raw = storage.getItem(key);
       } catch (err2) {
         refused.push({ key, reason: "read-failed", detail: String(err2 && err2.message || err2) });
-        continue;
+        return;
       }
       if (raw === null || raw === void 0) {
         notMigrated.push(key);
-        continue;
+        return;
       }
       const text = String(raw);
       if (text.length > MAX_VALUE_BYTES) {
         refused.push({ key, reason: "too-large", bytes: text.length, limit: MAX_VALUE_BYTES });
-        continue;
+        return;
       }
       let value;
       try {
         value = JSON.parse(text);
       } catch {
         refused.push({ key, reason: "not-json", bytes: text.length });
-        continue;
+        return;
       }
       checksums[key] = checksumOf(text);
       const described = describeStorageKey(key);
@@ -480,8 +504,18 @@ var ForgeV6Persistence = (() => {
         }
       }
     }
+    for (const key of CARRIED_KEYS) readOne(key);
     for (const prefix of Object.keys(PREFIX_STATE)) {
-      if (!notMigrated.includes(prefix)) notMigrated.push(prefix);
+      const present = keysWithPrefix(storage, prefix);
+      if (present === null) {
+        refused.push({ key: prefix, reason: "not-enumerated" });
+        continue;
+      }
+      if (present.length === 0) {
+        if (!notMigrated.includes(prefix)) notMigrated.push(prefix);
+        continue;
+      }
+      for (const key of present) readOne(key);
     }
     return {
       carried,
@@ -678,6 +712,34 @@ var ForgeV6Persistence = (() => {
       box.className = bad ? "import-status bad" : "import-status";
       box.setAttribute("role", bad ? "alert" : "status");
     }
+    function takeBackup() {
+      const keys = {};
+      for (const item of plan && plan.carried || []) {
+        try {
+          const raw = storage.getItem(item.key);
+          if (raw !== null && raw !== void 0) keys[item.key] = String(raw);
+        } catch {
+        }
+      }
+      const payload = JSON.stringify({ app: "forge", kind: "import-backup", at: (/* @__PURE__ */ new Date()).toISOString(), keys, checksums: plan && plan.checksums || {} }, null, 2);
+      const blob = new doc.defaultView.Blob([payload], { type: "application/json" });
+      const url = doc.defaultView.URL.createObjectURL(blob);
+      const a = el(doc, "a", { href: url, download: `forge-keys-${(/* @__PURE__ */ new Date()).toISOString().slice(0, 19).replace(/[:T]/g, "-")}.json` });
+      doc.body.appendChild(a);
+      a.click();
+      a.remove();
+      try {
+        doc.defaultView.URL.revokeObjectURL(url);
+      } catch {
+      }
+      const tick = backupTick();
+      if (tick) {
+        tick.disabled = false;
+        tick.checked = true;
+      }
+      syncStart();
+      say(t("shell.import.backupTaken"), false);
+    }
     function syncStart() {
       const ticked = !!(backupTick() && backupTick().checked);
       const start = startButton();
@@ -695,6 +757,14 @@ var ForgeV6Persistence = (() => {
       const sameKeys = keys.length === Object.keys(fresh.checksums).length && keys.every((k) => Object.prototype.hasOwnProperty.call(fresh.checksums, k));
       const sameValues = sameKeys && keys.every((k) => fresh.checksums[k] === seen.checksums[k]);
       if (!sameValues) {
+        drawPreview();
+        const tick = backupTick();
+        if (tick) {
+          tick.checked = false;
+          tick.disabled = true;
+        }
+        const start = startButton();
+        if (start) start.disabled = true;
         say(t("shell.import.stale"), true);
         return "stale";
       }
@@ -715,13 +785,10 @@ var ForgeV6Persistence = (() => {
         el(doc, "div", { id: "import-body" }),
         el(doc, "div", { class: "import-backup" }, [
           el(doc, "label", { class: "import-tick", for: "import-backup" }, [
-            el(doc, "input", { id: "import-backup", type: "checkbox", onchange: syncStart }),
+            el(doc, "input", { id: "import-backup", type: "checkbox", disabled: "disabled", onchange: syncStart }),
             el(doc, "span", { text: t("shell.import.backupTick") })
           ]),
-          el(doc, "button", { id: "import-export", type: "button", class: "import-export", text: t("shell.import.export"), onclick: () => {
-            const dl = doc.getElementById("dl");
-            if (dl) dl.click();
-          } })
+          el(doc, "button", { id: "import-export", type: "button", class: "import-export", text: t("shell.import.export"), onclick: takeBackup })
         ]),
         el(doc, "div", { id: "import-status", class: "import-status", role: "status" }),
         el(doc, "div", { class: "import-actions" }, [

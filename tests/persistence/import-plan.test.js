@@ -7,9 +7,22 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { planImport, checksumOf, CARRIED_KEYS, NEVER_MIGRATE, MAX_VALUE_BYTES } from '../../packages/persistence/import-v5.js';
 
+// A storage shaped like the one the page has: getItem by name, and the length/key pair that lets a prefix family be walked. A
+// storage without the pair is a separate case below, because claiming a family is absent when it cannot be walked is the fault
+// this file exists to pin.
 function storageOf(entries) {
   const map = new Map(Object.entries(entries));
-  return { getItem: (key) => (map.has(key) ? map.get(key) : null), keys: () => [...map.keys()] };
+  return {
+    getItem: (key) => (map.has(key) ? map.get(key) : null),
+    get length() { return map.size; },
+    key: (i) => [...map.keys()][i] ?? null,
+    keys: () => [...map.keys()],
+  };
+}
+
+function blindStorageOf(entries) {
+  const map = new Map(Object.entries(entries));
+  return { getItem: (key) => (map.has(key) ? map.get(key) : null) };
 }
 
 test('a value that is there is carried with its state key and a checksum of what was read', () => {
@@ -77,4 +90,26 @@ test('the plan is deterministic: the same storage gives the same report', () => 
   const a = planImport({ storage, now: 5 });
   const b = planImport({ storage, now: 5 });
   assert.deepEqual(a, b);
+});
+
+test('a prefix family is enumerated: the keys that carry it are carried, and one that is not there is absent', () => {
+  const plan = planImport({ storage: storageOf({ 'forge.cfg': '{}', 'forge.brain.mem.a': '{"x":1}', 'forge.brain.mem.b': '{"x":2}' }) });
+  const family = plan.carried.filter((c) => c.key.startsWith('forge.brain.mem.')).map((c) => c.key);
+  assert.deepEqual(family.sort(), ['forge.brain.mem.a', 'forge.brain.mem.b'], 'the keys that carry the prefix are the ones carried');
+  assert.ok(!plan.notMigrated.some((k) => k === 'forge.brain.mem.'), 'a family with keys in it is not reported as absent');
+  assert.equal(plan.totals.carried, plan.carried.length);
+});
+
+test('a prefix family with nothing in it is absent, not refused', () => {
+  const plan = planImport({ storage: storageOf({ 'forge.cfg': '{}' }) });
+  assert.ok(plan.notMigrated.includes('forge.brain.mem.'), 'an empty family is not in this browser');
+  assert.equal(plan.refused.filter((r) => r.reason === 'not-enumerated').length, 0);
+});
+
+test('a storage that cannot be walked refuses the family instead of calling it absent', () => {
+  const plan = planImport({ storage: blindStorageOf({ 'forge.cfg': '{}' }) });
+  const refusal = plan.refused.find((r) => r.key === 'forge.brain.mem.');
+  assert.ok(refusal, 'the family is refused');
+  assert.equal(refusal.reason, 'not-enumerated');
+  assert.ok(!plan.notMigrated.includes('forge.brain.mem.'), 'it is not reported as absent when nobody looked');
 });
