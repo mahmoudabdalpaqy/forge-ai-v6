@@ -78,3 +78,16 @@ test('strings: direction follows the language', () => {
   assert.equal(direction('en'), 'ltr');
   assert.equal(direction('xx'), 'rtl');
 });
+
+test('register: the Arabic interface is Fusha, and the colloquial register stays in the chat', () => {
+  // The product's voice is Fusha; the chat with the user is Egyptian. These tokens are the ones that slipped into the table
+  // before this pass, so the test fails on the old wording rather than describing a rule nobody checks.
+  const colloquial = ['مش', 'لسه', 'ده', 'اللي', 'مفيش', 'جاي', 'عشان', 'دلوقتي', 'كده', 'بقى', 'حاجة', 'بتاع', 'زي', 'خلاص', 'برضه', 'يعني', 'فوقفنا', 'اتعملت', 'هيشغّل', 'أونلاين'];
+  const edge = '[\\s،؛:.!؟«»()\\[\\]"\\\'-]';
+  for (const [key, value] of Object.entries(MESSAGES.ar)) {
+    for (const word of colloquial) {
+      const hit = new RegExp(`(^|${edge})${word}($|${edge})`).test(value);
+      assert.equal(hit, false, `${key}: "${value}" carries the colloquial word "${word}"`);
+    }
+  }
+});

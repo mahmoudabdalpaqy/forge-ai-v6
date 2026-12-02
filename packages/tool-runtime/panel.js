@@ -3,6 +3,7 @@
 // module never hands one to an HTML parser. Nothing here reads the network, runs a tool, or writes to storage.
 
 import { t, readLang, direction } from './strings.js';
+import { toolLabel } from './labels.js';
 
 /** @param {any} doc @param {string} tag @param {string} [text] */
 function el(doc, tag, text) {
@@ -37,7 +38,12 @@ export function renderPanel(input) {
   const list = el(doc, 'ul');
   for (const r of records) {
     const item = el(doc, 'li');
-    item.appendChild(el(doc, 'span', String(r.id)));
+    // The row's name is the Arabic label (labels.js); the id stays on the row as a title and a data attribute, so the Latin
+    // name the docs and the chat use is still one hover or one selector away.
+    const name = el(doc, 'span', toolLabel(String(r.id), lang));
+    name.setAttribute('data-tool-id', String(r.id));
+    name.setAttribute('title', String(r.id));
+    item.appendChild(name);
     // The origin a producer actually writes (manifest.js sets 'imported' on every accepted manifest record); a record with no
     // origin is one of the app's own.
     item.appendChild(el(doc, 'span', t(lang, r.origin === 'imported' ? 'panel.tier.imported' : 'panel.tier.builtin')));
@@ -152,7 +158,9 @@ export function renderPanel(input) {
       for (const item of items) {
         const li = el(doc, 'li');
         li.setAttribute('data-pending-id', String(item.id));
-        li.appendChild(el(doc, 'span', String(item.tool)));
+        const toolName = el(doc, 'span', toolLabel(String(item.tool), lang));
+        toolName.setAttribute('title', String(item.tool));
+        li.appendChild(toolName);
         li.appendChild(el(doc, 'span', String(item.line)));
         const grant = el(doc, 'button', t(lang, 'preset.grant'));
         grant.setAttribute('type', 'button');

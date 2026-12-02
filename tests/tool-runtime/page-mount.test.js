@@ -12,6 +12,7 @@ import { renderPanel } from '../../packages/tool-runtime/panel.js';
 import { installToolRuntime, FLAG } from '../../packages/tool-runtime/page-wiring.js';
 import { TOOL_RECORDS } from '../../packages/tool-runtime/records.generated.js';
 import { MESSAGES } from '../../packages/tool-runtime/strings.js';
+import { toolLabel } from '../../packages/tool-runtime/labels.js';
 
 const ROOT = path.resolve(import.meta.dirname, '../..');
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
@@ -147,7 +148,10 @@ test('the panel mounts into the app shell as its own tab, in Arabic by default',
   const flat = drawn.join(' | ');
   assert.match(flat, new RegExp(MESSAGES.ar['panel.title']));
   assert.match(flat, /أداة مفعّلة/, 'the count line is drawn');
-  assert.match(flat, new RegExp(TOOL_RECORDS[0].id.replace(/\./g, '\\.')), 'the records are drawn');
+  // Register pass: the row is named by its Arabic label, and the Latin id stays on the row as an attribute.
+  const firstLabel = toolLabel(TOOL_RECORDS[0].id, 'ar');
+  assert.match(flat, new RegExp(firstLabel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), 'the records are drawn by their Arabic label');
+  assert.ok(s.walk(panel, (n) => n.attrs && n.attrs['data-tool-id'] === TOOL_RECORDS[0].id), 'the Latin id stays on the row');
 });
 
 test('the page language decides the panel and the tab label, and a change of it redraws', () => {

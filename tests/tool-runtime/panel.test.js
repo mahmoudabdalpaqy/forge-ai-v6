@@ -153,11 +153,12 @@ test('notice r1: the table body carries every fact the bundle sentence states, a
     assert.match(body, /\{provider\}/, `${lang} fills the provider`);
     assert.match(body, /\{cause\}/, `${lang} carries the cause`);
     // What is sent, what is NOT sent, the free tier, and the file contents and paths: the four facts the bundle states.
-    assert.match(body, lang === 'ar' ? /محتوى ومسارات الملفات/ : /contents and paths of the files/);
-    assert.match(body, lang === 'ar' ? /اللي مش بيتبعت/ : /What is NOT sent/);
+    // Updated in the register pass: the Arabic body is Fusha now, so the assertions name the same four facts in the new wording.
+    assert.match(body, lang === 'ar' ? /محتوى الملفات ومساراتها/ : /contents and paths of the files/);
+    assert.match(body, lang === 'ar' ? /ما لا يُرسل/ : /What is NOT sent/);
     assert.match(body, lang === 'ar' ? /مفاتيح الـ API/ : /API keys/);
     assert.match(body, lang === 'ar' ? /النسخة المجانية/ : /Free tier/);
-    assert.match(body, lang === 'ar' ? /المحادثة كلها/ : /the whole conversation so far/);
+    assert.match(body, lang === 'ar' ? /والمحادثة كاملة/ : /the whole conversation so far/);
     assert.equal(MESSAGES[lang]['notice.body'].includes('{provider}'), true);
   }
 });
@@ -192,7 +193,7 @@ test('notice r1: the port fills the provider from the answer, never a raw placeh
   assert.equal(notice.textContent.includes('{provider}'), false, 'no raw placeholder');
   assert.equal(notice.textContent.includes('{cause}'), false);
   assert.match(notice.textContent, /gemini/, 'the provider that answered is named');
-  assert.match(notice.textContent, /اللي مش بيتبعت/, 'the Arabic body states what is not sent');
+  assert.match(notice.textContent, /ما لا يُرسل/, 'the Arabic body states what is not sent');
 });
 
 test('origin: a manifest that narrows a BUILT-IN id keeps origin builtin - it is still the app\'s own tool', () => {

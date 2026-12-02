@@ -44,7 +44,7 @@ function serve(baseDir) {
 }
 
 const WORDS = {
-  ar: { title: 'قائمة الأدوات', enabled: /أداة مفعّلة/, sent: 'ما أُرسل للنموذج', tier: 'مدمجة' },
+  ar: { title: 'قائمة الأدوات', enabled: /أداة مفعّلة/, sent: 'ما أُرسل للنموذج', tier: 'مدمجة', label: 'قراءة صفحة ويب' },
   en: { title: 'Tool list', enabled: /enabled/, sent: 'What was sent to the model', tier: 'built in' },
 };
 
@@ -126,6 +126,16 @@ try {
     assert.match(text, WORDS[lang].enabled, `${lang}: the count line is drawn`);
     assert.ok(text.includes(WORDS[lang].tier), `${lang}: the tier word is drawn`);
     assert.ok(shape.rows > 50, `${lang}: the tool rows are drawn (${shape.rows})`);
+    // Register pass: the row a person reads is the Arabic label; the Latin id is on the row for anyone who needs it.
+    assert.ok(text.includes(lang === 'ar' ? WORDS.ar.label : 'web.read'), `${lang}: the tool row carries its name`);
+    const latinOnRow = await page.evaluate(() => {
+      const span = document.querySelector('#forge-tools-panel li span[data-tool-id="web.read"]');
+      return span ? { title: span.getAttribute('title'), text: span.textContent } : null;
+    });
+    assert.ok(latinOnRow, `${lang}: the row keeps the tool id as an attribute`);
+    assert.equal(latinOnRow.title, 'web.read', `${lang}: the id is the row's title`);
+    if (lang === 'ar') assert.equal(latinOnRow.text, WORDS.ar.label, 'ar: the visible name is the Arabic label');
+    else assert.equal(latinOnRow.text, 'web.read', 'en: the visible name is the id');
     assert.equal(shape.docScrollWidth <= shape.viewport + 1, true, `${lang}: the page does not scroll sideways (${shape.docScrollWidth} <= ${shape.viewport})`);
     assert.equal(shape.panelLeft >= 0 && shape.panelRight <= shape.viewport + 1, true, `${lang}: the panel is inside the viewport (${shape.panelLeft}..${shape.panelRight})`);
     // The one rule set mirrors: the start border is on the right in Arabic and on the left in English.

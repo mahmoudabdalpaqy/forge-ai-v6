@@ -4,6 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
+import { toolLabel } from '../../packages/tool-runtime/labels.js';
 import { renderPanel, panelText } from '../../packages/tool-runtime/panel.js';
 import { t } from '../../packages/tool-runtime/strings.js';
 
@@ -76,7 +77,10 @@ test('presets panel: a held call carries its id, its sentence and the two answer
   renderPanel({
     doc: doc(), root: r, lang: 'ar', records: [],
     pending: {
-      items: [{ id: 'pending-7', tool: 'project.write', line: 'يحتاج موافقتك: الإذن الحالي: يسألني قبل أي شيء' }],
+      items: [
+        { id: 'pending-7', tool: 'project.write', line: 'يحتاج موافقتك: الإذن الحالي: يسألني قبل أي شيء' },
+        { id: 'pending-8', tool: 'fs.write', line: 'يحتاج موافقتك: الإذن الحالي: يسألني قبل أي شيء' },
+      ],
       onGrant: (id) => granted.push(id),
       onRefuse: (id) => refused.push(id),
     },
@@ -88,6 +92,11 @@ test('presets panel: a held call carries its id, its sentence and the two answer
   const text = panelText({ root: box }).join('\n');
   assert.ok(text.includes('project.write'));
   assert.ok(text.includes('يحتاج موافقتك'));
+  // A held call is named the same way a list row is: the Arabic label, with the Latin id on the name for anyone who needs it.
+  const held = find(box, (n) => n.attrs && n.attrs['data-pending-id'] === 'pending-8')[0];
+  const heldName = find(held, (n) => n.attrs && n.attrs.title === 'fs.write')[0];
+  assert.ok(heldName, 'the held call keeps its Latin id');
+  assert.equal(heldName.textContent, toolLabel('fs.write', 'ar'), 'the held call is named by its Arabic label');
   const grant = find(item, (n) => n.attrs && n.attrs['data-pending-grant'] !== undefined)[0];
   const refuse = find(item, (n) => n.attrs && n.attrs['data-pending-refuse'] !== undefined)[0];
   assert.equal(grant.textContent, t('ar', 'preset.grant'));

@@ -1,6 +1,10 @@
-// P7 slice 10(d): the strings the tool panel, the badge and the notice use, in Arabic and English. The user's answer
-// (2026-12-01 18:14, +201131579463): "عربي وانجليزي حسب الاختيار" - Arabic and English, by choice - so every key exists in both,
-// Arabic is the default, and a key that exists in one language only fails the test.
+// P7 slice 10(d): the strings the tool panel, the badge and the notice use, in Arabic and English. Both languages ship and
+// Arabic is the default, per the product decision recorded in the project's own notes (2026-12-01, message
+// wamid.HBgMMjAxMTMxNTc5NDYzFQIAEhggQUNGRDQxOTBCRDVGOEI3NjYxRjRDNEQwRjUyM0M1QjAA), so every key exists in both and a key
+// that exists in one language only fails the test.
+//
+// Register: the interface is Fusha. The chat with the user is Egyptian Arabic; the product's own voice is not, and the register
+// test at the bottom of tests/tool-runtime/strings.test.js fails on the colloquial markers that had slipped in here.
 //
 // These are PLAIN TEXT. Set them with textContent, never innerHTML: the values filled in are untrusted (a host name, a provider
 // or model name, a tool description), and a string table is not a place to hand anyone an HTML parser.
@@ -46,22 +50,22 @@ export const MESSAGES = Object.freeze({
     'panel.attempts': 'محاولات الشبكة',
     'panel.attempt.allowed': 'تم الاتصال',
     'panel.attempt.denied': 'مرفوض',
-    'badge.online': 'الرد جاي من {provider} أونلاين',
+    'badge.online': 'الرد من {provider} عبر الإنترنت',
     'panel.close': 'إغلاق',
     'fixloop.title': 'محاولات الإصلاح',
     'fixloop.attempt': 'المحاولة {n} من {max}',
     'fixloop.stopped.pass': 'نجح',
-    'fixloop.stopped.max': 'وصلنا {max} محاولات والمشكلة لسه موجودة',
-    'fixloop.stopped.repeated': 'نفس المشكلة رجعت، فوقفنا',
-    'fixloop.stopped.budget': 'خلص الوقت المخصص للمحاولات',
-    'fixloop.stopped.inconclusive': 'مش عارفين نقيس النتيجة، فوقفنا',
-    'fixloop.refused.noModel': 'مفيش موديل متاح يقترح إصلاح',
-    'fixloop.stillFailing': 'لسه فاشل: {ids}',
-    'fixloop.changes.kept': 'التعديلات اللي اتعملت لحد دلوقتي لسه في مكانها',
-    'fixloop.offer': 'أحاول أصلحها؟ ده هيشغّل المشروع عشان يتأكد',
+    'fixloop.stopped.max': 'توقّفنا بعد {max} محاولات والمشكلة قائمة',
+    'fixloop.stopped.repeated': 'تكرّر الخطأ نفسه، فتوقّفنا',
+    'fixloop.stopped.budget': 'انتهى الوقت المخصّص للمحاولات',
+    'fixloop.stopped.inconclusive': 'تعذّر قياس النتيجة، فتوقّفنا',
+    'fixloop.refused.noModel': 'لا يوجد نموذج متاح لاقتراح إصلاح',
+    'fixloop.stillFailing': 'ما زال فاشلًا: {ids}',
+    'fixloop.changes.kept': 'التعديلات التي أُجريت حتى الآن ما زالت في مكانها',
+    'fixloop.offer': 'هل أحاول إصلاحها؟ سيُشغّل هذا المشروع للتأكد',
     'fixloop.offerAction': 'أصلحها',
-    'fixloop.refused.withReason': 'الإصلاح اترفض: {reason}',
-    'fixloop.unavailable': 'الإصلاح التلقائي مش جاهز هنا: {why}',
+    'fixloop.refused.withReason': 'رُفض الإصلاح: {reason}',
+    'fixloop.unavailable': 'الإصلاح التلقائي غير جاهز هنا: {why}',
     'snap.step': 'نسخة قبل الخطوة {n}',
     'snap.restore.files': 'استرجاع الملفات',
     'snap.restore.conversation': 'استرجاع المحادثة',
@@ -138,10 +142,10 @@ export const MESSAGES = Object.freeze({
     'preset.why.full-auto': 'الإذن الحالي: يعمل في كل شيء',
 
     'notice.close': 'إغلاق',
-    'notice.title': 'الرد ده جاي من برّه جهازك',
-    'notice.cause.down': 'الموديل المحلي مش شغال دلوقتي، فالتطبيق حوّل للرد أونلاين.',
-    'notice.cause.onlineOnly': 'التطبيق متظبط إنه يجاوب أونلاين على طول.',
-    'notice.body': '{cause} الرد ده جاي من {provider} أونلاين.\n\nاللي بيتبعت: كلامك، والمحادثة كلها لحد دلوقتي، ومحتوى ومسارات الملفات اللي المهمة دي قرأتها، ووصف الأدوات اللي النموذج شافها.\n\nاللي مش بيتبعت: مفاتيح الـ API، ولا أي بيانات دخول، ولا أي حاجة برّه المحادثة دي.\n\nالنسخة المجانية: ممكن المزوّد يستخدم اللي بتبعته لتحسين خدماته.',
+    'notice.title': 'هذا الرد يأتي من خارج جهازك',
+    'notice.cause.down': 'النموذج المحلي غير مشغّل الآن، فتحوّل التطبيق إلى الرد عبر الإنترنت.',
+    'notice.cause.onlineOnly': 'التطبيق مضبوط على الرد عبر الإنترنت دائمًا.',
+    'notice.body': '{cause} هذا الرد يأتي من {provider} عبر الإنترنت.\n\nما يُرسل: كلامك، والمحادثة كاملة حتى الآن، ومحتوى الملفات ومساراتها التي قرأتها هذه المهمة، ووصف الأدوات التي رآها النموذج.\n\nما لا يُرسل: مفاتيح الـ API، ولا أي بيانات دخول، ولا أي شيء خارج هذه المحادثة.\n\nالنسخة المجانية: قد يستخدم المزوّد ما ترسله لتحسين خدماته.',
   }),
   en: Object.freeze({
     'panel.title': 'Tools',
