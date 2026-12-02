@@ -21,8 +21,10 @@ test('the shipped app installs forge.v6 at startup', () => {
     // P7 slice 5 adds two V6 scripts: the model bundle and the port wiring that installs Forge.modelInvoke behind
     // forge.model.enforce. P7 slice 10(d) adds two more: the tool-runtime bundle (the string table and the panel) and the
     // mount script that puts the panel in the app's own tab shell. V5 is untouched: 53 V5 scripts still, plus 14 V6 scripts.
-    assert.equal(rt.scripts.length, 67, '53 V5 scripts + the 14 V6 scripts index.html loads (P7 slice 10(d) added the tool-runtime bundle and the panel mount)');
-    for (const f of ['core/forge-v6-core.bundle.js', 'core/forge-v6-loader.js', 'core/forge-v6-planning.bundle.js', 'core/forge-v6-planning-ui.js', 'core/forge-v6-brains.bundle.js', 'core/forge-brains.js', 'core/forge-v6-collab.bundle.js', 'core/forge-handoff.js', 'core/forge-harness.js', 'core/forge-v6-model.bundle.js', 'core/forge-model-port.js', 'core/forge-v6-tools.bundle.js', 'core/forge-tools-ui.js']) {
+    // P8 slice 2 adds four: the two vendored engine scripts (the sql.js loader and the base64 wasm asset the pin controls), the
+    // persistence bundle, and the boot script that opens the database at startup. 53 V5 + 14 V6 + 4 = 71.
+    assert.equal(rt.scripts.length, 71, "53 V5 scripts + 14 V6 scripts + P8 slice 2's four (two engine scripts, the persistence bundle, the boot script)");
+    for (const f of ['vendor/sqlite/sql-wasm.js', 'vendor/sqlite/sql-wasm-b64.js', 'core/forge-v6-persistence.bundle.js', 'core/forge-persistence-boot.js', 'core/forge-v6-core.bundle.js', 'core/forge-v6-loader.js', 'core/forge-v6-planning.bundle.js', 'core/forge-v6-planning-ui.js', 'core/forge-v6-brains.bundle.js', 'core/forge-brains.js', 'core/forge-v6-collab.bundle.js', 'core/forge-handoff.js', 'core/forge-harness.js', 'core/forge-v6-model.bundle.js', 'core/forge-model-port.js', 'core/forge-v6-tools.bundle.js', 'core/forge-tools-ui.js']) {
       assert.ok(rt.scripts.includes(f), `shipped app must load ${f}`);
     }
     assert.equal(F.v6Error, undefined, 'the loader reported no install error');

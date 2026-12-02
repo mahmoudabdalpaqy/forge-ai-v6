@@ -1,0 +1,39 @@
+// core/forge-persistence-boot.js
+// The app opens its database at boot (slice 2). Until this file existed, the lock, the flush and the second-instance banner
+// were mechanism with no user: the banner only appeared when a probe called showSecondInstance. This is the caller.
+//
+// Failure is fail-open for the shell and fail-closed for storage: if the database cannot open, the app keeps working, nothing
+// claims durability, and the reason is named on the window instead of swallowed. A page whose storage broke must still be a
+// page that can be used and exported.
+(function () {
+  'use strict';
+  var g = typeof window !== 'undefined' ? window : null;
+  if (!g) return;
+
+  function state(on) {
+    try {
+      var R = /** @type {any} */ (g).ForgeToolRuntime;
+      if (R && typeof R.showSecondInstance === 'function') R.showSecondInstance(g.document, on);
+    } catch (e) { /* a shell without the node is not a reason to fail the open */ }
+  }
+
+  function boot() {
+    var P = /** @type {any} */ (g).ForgeV6Persistence;
+    if (!P || typeof P.openDatabase !== 'function') return;
+    var opening;
+    try { opening = P.openDatabase({ name: 'forge' }); } catch (err) { /** @type {any} */ (g).ForgePersistenceError = String((err && err.message) || err); return; }
+    opening.then(function (db) {
+      /** @type {any} */ (g).ForgePersistence = db;
+      // The second-instance state is the tab that is open while another window holds the database: read-only, named, waiting.
+      state(db.mode === 'read-only');
+      if (db.whenWritable && typeof db.whenWritable.then === 'function') {
+        db.whenWritable.then(function () { state(false); }, function () { /* it stays read-only, and the state stays up */ });
+      }
+    }, function (err) {
+      /** @type {any} */ (g).ForgePersistenceError = String((err && err.message) || err);
+    });
+  }
+
+  if (g.document && g.document.readyState === 'loading') g.document.addEventListener('DOMContentLoaded', boot);
+  else boot();
+})();

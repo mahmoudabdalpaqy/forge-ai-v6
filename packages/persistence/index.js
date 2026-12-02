@@ -65,10 +65,10 @@ async function readImage(name) {
 async function writeImage(name, bytes) {
   const db = await openIdb();
   try {
-    await new Promise((/** @type {(value?:any)=>void} */ resolve, reject) => {
+    await new Promise((resolve, reject) => {
       const tx = db.transaction(IDB_STORE, 'readwrite');
       tx.objectStore(IDB_STORE).put(bytes, name);
-      tx.oncomplete = () => resolve();
+      tx.oncomplete = () => resolve(undefined);
       tx.onabort = () => reject(new PersistenceError('image-write-failed', `writing the image was aborted: ${tx.error && tx.error.message}`));
       tx.onerror = () => reject(new PersistenceError('image-write-failed', `writing the image failed: ${tx.error && tx.error.message}`));
     });

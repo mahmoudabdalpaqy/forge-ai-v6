@@ -51,6 +51,13 @@
         "packages/snapshots"
       ],
       "sha256": "85a4f7b2094a15b0f47111f9eb1a14ab981b80462c682d0772a0eb94014495c6"
+    },
+    "core/forge-v6-persistence.bundle.js": {
+      "entry": "packages/persistence/index.js",
+      "roots": [
+        "packages/persistence"
+      ],
+      "sha256": "82c62e60dbca0bdb73677f2a3f5105250d6e606d2e2bb3eb16b98045d9031fe2"
     }
   }
 }

@@ -96,6 +96,7 @@ callsite tools/game-tools.js helper-call 5
 callsite tools/game-tools.js helper-run 1
 callsite tools/pc-tools.js helper-call 8
 callsite tools/pc-tools.js helper-run 2
+callsite vendor/sqlite/sql-wasm.js fetch 2
 resource app.js concurrency 1
 resource app.js max-output 2
 resource app.js timeout 1

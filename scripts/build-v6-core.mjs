@@ -19,6 +19,8 @@ const targets = [
   // fixloop, quality and planning-ui are roots because the tools bundle now carries the fix loop's counter: a change to the
   // loop's stop reasons or to the sha256 the digest uses is a change to what the page runs.
   { entry: 'packages/tool-runtime/browser-entry.js', outfile: 'core/forge-v6-tools.bundle.js', globalName: 'ForgeV6Tools', roots: ['packages/tool-runtime', 'packages/model', 'packages/fixloop', 'packages/quality', 'packages/planning-ui', 'packages/snapshots'] },
+  // Slice 2: the persistence layer, so the app can open its database at boot instead of a probe calling it.
+  { entry: 'packages/persistence/index.js', outfile: 'core/forge-v6-persistence.bundle.js', globalName: 'ForgeV6Persistence', roots: ['packages/persistence'] },
 ];
 
 /** @type {Record<string, { entry: string, roots: string[], sha256: string }>} */
