@@ -13,6 +13,11 @@
 //   prose      - at least one token is an ordinary English word. These are the ones a register pass has to take.
 // A line can be both (a name plus an id); it is counted as prose then, because a person reads the words.
 //
+// The REVERSE direction is counted too, because it is the same defect mirrored and the Latin count cannot see it: in English
+// mode, Arabic that is still on the screen. It happens when a string is painted by script from a copy of the language taken at
+// load instead of from the table, so the surface is half-translated in the other direction. Counted per surface, with the lines
+// named, so the next one is a number and not a surprise in a screenshot.
+//
 // Usage: node scripts/register-inventory.mjs [--out FILE] [--json]
 // Exit 2 when there is no browser: a check that cannot run is reported, never folded into a pass.
 import http from 'node:http';
@@ -169,6 +174,76 @@ await capture('overlay: settings with its details open', '#toolspanel', async ()
   await page.evaluate(() => { document.querySelectorAll('#toolspanel details').forEach((d) => { d.open = true; }); });
 });
 
+// --- the reverse direction: Arabic in English mode ---------------------------------------------------------------
+/** Every visible Arabic-script line under the given roots. */
+function scanArabicFn(rootSel) {
+  const arabic = /[\u0600-\u06FF]/;
+  const sels = Array.isArray(rootSel) ? rootSel : [rootSel];
+  const roots = sels.flatMap((s) => (s === 'body' ? [document.body] : [...document.querySelectorAll(s)]));
+  const out = [];
+  for (const root of roots) {
+    if (!root) continue;
+    const it = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+    let n;
+    while ((n = it.nextNode())) {
+      const t = (n.nodeValue || '').replace(/\s+/g, ' ').trim();
+      if (!t || !arabic.test(t)) continue;
+      const el = n.parentElement;
+      if (!el) continue;
+      const cs = getComputedStyle(el);
+      if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+      const r = el.getBoundingClientRect();
+      if (r.width === 0 && r.height === 0) continue;
+      let where = el.id ? '#' + el.id : '';
+      for (let p = el; p && !where; p = p.parentElement) {
+        if (p.id) where = '#' + p.id;
+        else if (p.dataset && p.dataset.t) where = 'nav:' + p.dataset.t;
+      }
+      out.push({ text: t.slice(0, 120), tag: el.tagName.toLowerCase(), where });
+    }
+  }
+  return out;
+}
+
+const reverse = [];
+const enContext = await browser.newContext({ viewport: { width: WIDTH, height: HEIGHT } });
+const enPage = await enContext.newPage();
+await enPage.route('**/*', (route) => {
+  const url = route.request().url();
+  if (url.startsWith(srv.origin) || url.startsWith('data:') || url.startsWith('blob:')) return route.continue();
+  return route.abort();
+});
+await enPage.addInitScript(() => {
+  try {
+    localStorage.setItem('forge.ui.lang', 'en');
+    localStorage.setItem('forge.seen', '1');
+    localStorage.setItem('forge.tools', 'on');
+    localStorage.setItem('forge.agent', 'on');
+  } catch { /* defaults */ }
+});
+await enPage.goto(srv.origin + '/', { waitUntil: 'domcontentloaded' });
+await enPage.waitForTimeout(900);
+async function captureEn(name, rootSel) {
+  try {
+    await enPage.waitForTimeout(250);
+    const items = await enPage.evaluate(scanArabicFn, rootSel);
+    reverse.push({ surface: name, arabicLines: items.length, lines: items.map((i) => `${i.where || i.tag}: ${i.text}`).slice(0, 6) });
+  } catch (e) {
+    reverse.push({ surface: name, error: String(e).slice(0, 160), arabicLines: 0, lines: [] });
+  }
+}
+await captureEn('en: header, nav, status line, composer', ['#app > header', '#stat', '#nav', '#bar']);
+await captureEn('en: chat log', '#log');
+for (const t of ['prev', 'code', 'brains', 'factory', 'skills', 'plan', 'set']) {
+  await enPage.evaluate((tt) => document.querySelector(`nav button[data-t=${tt}]`).click(), t);
+  await captureEn('en: tab ' + t, '.tab.on');
+}
+await enPage.evaluate(() => document.querySelector('nav button[data-t=chat]').click());
+await captureEn('en: how it works', '#howcard').catch(() => {});
+await enContext.close();
+
+const reverseTotal = reverse.reduce((n, r) => n + (r.arabicLines || 0), 0);
+
 const report = surfaces.map((s) => {
   const latin = s.items.length;
   let prose = 0;
@@ -182,7 +257,7 @@ const report = surfaces.map((s) => {
   return { surface: s.surface, latinLines: latin, prose, identifierOnly: identifier, error: s.error || null, proseLines };
 });
 
-const summary = { width: WIDTH, height: HEIGHT, lang: 'ar', seedError: seedErr, total: { latinLines: 0, prose: 0 }, surfaces: report };
+const summary = { width: WIDTH, height: HEIGHT, lang: 'ar', seedError: seedErr, total: { latinLines: 0, prose: 0 }, surfaces: report, reverse: { lang: 'en', total: reverseTotal, surfaces: reverse } };
 for (const r of report) { summary.total.latinLines += r.latinLines; summary.total.prose += r.prose; }
 
 if (outFile) fs.writeFileSync(outFile, JSON.stringify(summary, null, 1));
@@ -191,6 +266,8 @@ if (args.includes('--json')) {
 } else {
   console.log(`register inventory at ${WIDTH}x${HEIGHT} in Arabic: ${summary.total.latinLines} Latin lines, ${summary.total.prose} of them prose that should read in Fusha`);
   for (const r of report) console.log(`${String(r.prose).padStart(4)} / ${String(r.latinLines).padStart(4)}  ${r.surface}${r.error ? '  [ERROR ' + r.error + ']' : ''}`);
+  console.log(`\nreverse direction, English mode: ${reverseTotal} Arabic lines still on screen`);
+  for (const r of reverse) console.log(`${String(r.arabicLines || 0).padStart(4)}  ${r.surface}${r.error ? '  [ERROR ' + r.error + ']' : ''}${r.lines && r.lines.length ? '  ' + r.lines[0] : ''}`);
 }
 await browser.close();
 srv.server.close();

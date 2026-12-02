@@ -188,6 +188,9 @@ export const SHELL_STRINGS = Object.freeze({
     'shell.tools.note.wrote': 'كُتب {path}. التراجع من الأدوات ← الملفات المعدّلة.',
     'shell.how.title': 'كيف يعمل',
     'shell.how.heading': 'كيف يعمل Forge؟',
+    // The button's own glyph. It is a word in each language (the Arabic question mark is a different character), so it comes
+    // from the table like every other visible string; a hardcoded one stayed Arabic in English mode.
+    'shell.how.glyph': '؟',
     'shell.how.lead': 'Forge صفحة تعمل داخل متصفحك فقط، بدون سيرفر وبدون تكلفة. تكتب ما تريد، فيرسل طلبك إلى نموذج ذكاء اصطناعي مجاني (Gemini أو Groq أو OpenRouter) باستخدام مفتاحك أنت. المفاتيح تبقى في ذاكرة الجلسة الحالية فقط وتُمسح عند إعادة تحميل الصفحة.',
     'shell.how.steps.label': 'الخطوات:',
     'shell.how.steps.body': '(1) ضع مفتاحًا مجانيًا واحدًا على الأقل في الإعدادات. (2) اختر الوضع: نقاش، أو Architect خطوة بخطوة، أو Build. (3) يكتب الملفات ويعرضها في المعاينة. (4) مراجع متخصص يفحص الكود، ثم يُشغَّل الكود في المتصفح لاكتشاف الأخطاء. (5) إن فشل يستدعي نموذجًا آخر كمصحّح (3 محاولات كحد أقصى) وتراه في المحادثة.',
@@ -367,6 +370,7 @@ export const SHELL_STRINGS = Object.freeze({
     'shell.tools.note.wrote': 'Wrote {path}. Undo is in Tools > Files changed.',
     'shell.how.title': 'How it works',
     'shell.how.heading': 'How Forge works',
+    'shell.how.glyph': '?',
     'shell.how.lead': 'Forge is a page that runs in your browser alone, with no server and no cost. You write what you want and it sends the request to a free AI model (Gemini, Groq or OpenRouter) using your own key. Keys stay in this session only and are cleared when the page reloads.',
     'shell.how.steps.label': 'Steps:',
     'shell.how.steps.body': '(1) Put at least one free key in Settings. (2) Pick the mode: Discuss, Architect step by step, or Build. (3) It writes the files and shows them in the preview. (4) A specialist reviewer reads the code, then the code runs in the browser to catch errors. (5) If it fails, another model is called in as the fixer (3 rounds at most) and you see it in the chat.',

@@ -41,7 +41,7 @@ function howBuild(){
  // (a global button rule makes it sticky) and part of the text is unreachable.
  o.innerHTML='<div id="howcard" style="max-width:640px;margin:auto;background:var(--p);padding:16px;border-radius:12px;max-height:calc(100vh - 32px);display:flex;flex-direction:column"><div id="howbody" style="overflow:auto;min-height:0;flex:1 1 auto"></div></div>';document.body.appendChild(o);
  howBuild();
- const b=document.createElement('button');b.textContent='؟';b.title='How it works';b.setAttribute('data-i18n-title','shell.how.title');b.onclick=()=>o.style.display='block';$('#newp').before(b);
+ const b=document.createElement('button');b.textContent='?';b.title='How it works';b.setAttribute('data-i18n','shell.how.glyph');b.setAttribute('data-i18n-title','shell.how.title');b.onclick=()=>o.style.display='block';$('#newp').before(b);
  if(!LS.getItem('forge.seen'))o.style.display='block';
  // The panel is built once, so a language change has to draw it again: the same hook the shell and the Tools overlay use.
  const _paint4=Forge.shellPainted;Forge.shellPainted=function(l){try{_paint4&&_paint4(l)}catch(e){}try{howBuild()}catch(e){}};

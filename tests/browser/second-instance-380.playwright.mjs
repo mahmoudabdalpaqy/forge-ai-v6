@@ -92,10 +92,23 @@ try {
   if (!api.hasShow) fail(`ForgeToolRuntime.showSecondInstance is not exported (shell=${api.shell})`);
   if (!api.hasApply) fail('ForgeToolRuntime.applyShell is not exported');
 
+  // Language is switched the way the APP switches it - the stored key plus a reload - not by calling applyShell directly.
+  // applyShell repaints only the keyed nodes; the app paints the status line, the run line and the hero from its own copy of
+  // the language at load. Calling applyShell alone therefore produced a half-translated screen that the real switch does not
+  // produce, which is a probe defect and not a product one.
+  const switchTo = async (lang) => {
+    await page.evaluate((lg) => { try { localStorage.setItem('forge.ui.lang', lg); } catch { /* no storage */ } }, lang);
+    await page.reload({ waitUntil: 'load' });
+    await page.evaluate(() => {
+      const btns = Array.from(document.querySelectorAll('button'));
+      const ok = btns.find((b) => (b.textContent || '').trim() === 'حسنًا') || btns.find((b) => (b.textContent || '').trim() === 'OK');
+      if (ok) ok.click();
+    });
+    await page.waitForTimeout(200);
+  };
+
   if (api.node && api.hasShow && api.hasApply) {
     const read = async (lang) => page.evaluate((lg) => {
-      const R = (window).ForgeToolRuntime;
-      R.applyShell(document, lg);
       const node = document.getElementById('second-instance');
       const line = node.querySelector('[data-i18n="shell.secondInstance"]');
       const hint = node.querySelector('[data-i18n="shell.secondInstance.hint"]');
@@ -114,6 +127,20 @@ try {
         insideViewport: nb.left >= 0 && nb.right <= window.innerWidth + 0.5,
         scrollW: document.documentElement.scrollWidth,
         viewW: window.innerWidth,
+        // The reverse direction the register inventory does not count: Arabic that survives in English mode. These three were
+        // painted by the app, not by the table, which is why they stayed Arabic when only the keyed nodes were repainted.
+        arabicLeft: (() => {
+          const arabic = /[\u0600-\u06FF]/;
+          const stat = document.getElementById('stat');
+          const run = document.getElementById('runst');
+          const welcome = document.querySelector('[data-i18n="shell.welcome"], #log');
+          const hits = [];
+          for (const [name, el] of [['stat', stat], ['runst', run], ['welcome', welcome]]) {
+            const t = el ? (el.textContent || '').trim() : '';
+            if (t && arabic.test(t)) hits.push(`${name}: ${t.slice(0, 40)}`);
+          }
+          return hits;
+        })(),
       };
     }, lang);
 
@@ -125,6 +152,8 @@ try {
     await page.evaluate(() => { (window).ForgeToolRuntime.showSecondInstance(document, true); });
 
     for (const lang of ['ar', 'en']) {
+      await switchTo(lang);
+      await page.evaluate(() => { (window).ForgeToolRuntime.showSecondInstance(document, true); });
       const r = await read(lang);
       if (r.hidden || r.display === 'none') fail(`${lang}: the state is set but the node is not shown (hidden=${r.hidden}, display=${r.display})`);
       if (r.lang !== lang) fail(`${lang}: document lang is ${r.lang}`);
@@ -137,6 +166,7 @@ try {
       if (!r.hintInside) fail(`${lang}: the hint is outside the node's own box`);
       if (!r.insideViewport) fail(`${lang}: the node runs outside the ${WIDTH}px viewport`);
       if (r.scrollW > r.viewW + 1) fail(`${lang}: the page scrolls sideways (${r.scrollW} > ${r.viewW})`);
+      if (lang === 'en' && r.arabicLeft.length) fail(`en: Arabic survives in English mode - ${r.arabicLeft.join(' | ')}`);
       report.push(`${lang}: line="${r.line}" hint="${r.hint}" box=${Math.round(r.nodeBox.w)}x${Math.round(r.nodeBox.h)} inside=${r.lineInside && r.hintInside} viewport=${r.insideViewport}`);
       if (process.env.FORGE_NO_SHOTS !== '1') {
         const shot = path.join(OUT, `second-instance-${lang}-380.png`);
