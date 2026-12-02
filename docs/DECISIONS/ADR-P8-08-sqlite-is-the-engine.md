@@ -138,7 +138,7 @@ rule is what makes the flush's output always a consistent database instead of a 
   write. They reduce loss; they do not promise it.
 - Every checkpoint, and before any migration or fold starts.
 
-**The stated loss window, honestly:** in a visible tab, at most 250 ms of writes. In a hidden tab, at most the write-count
+**The stated loss window, honestly:** in a visible tab, at most 250 ms of writes plus the flush in progress. In a hidden tab, at most the write-count
 trigger's worth of writes, with no timer guarantee. On a hard kill, everything after the last **completed** flush. The phase
 report says exactly that, and does not claim per-transaction durability.
 
@@ -195,7 +195,8 @@ that no longer reads the old store, marking the old store as read-only from then
 
 1. a write to the old store after the seal is refused with a named error, so a stray old code path cannot resurrect dual-write
    by accident, and
-2. a fold that finds an **open old-database writer** refuses to start, because deleting a store under a live writer is how the
+2. a fold that finds **any open connection** to the old database refuses to start, because deleting a store under a live
+   connection is how the
    fold loses the rows it just verified.
 
 **The checksum is defined, not gestured at.** Two different canonicalisations of the same data give different hashes, and a

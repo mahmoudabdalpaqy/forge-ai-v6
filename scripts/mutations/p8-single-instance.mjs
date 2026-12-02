@@ -23,7 +23,7 @@ for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { resto
 
 function probe() {
   try {
-    execFileSync(process.execPath, [PROBE], { cwd: ROOT, stdio: 'pipe', timeout: 120000 });
+    execFileSync(process.execPath, [PROBE], { cwd: ROOT, stdio: 'pipe', timeout: 120000, env: { ...process.env, FORGE_NO_SHOTS: '1' } });
     return 0;
   } catch (e) { return e.status === 2 ? 2 : 1; }
 }

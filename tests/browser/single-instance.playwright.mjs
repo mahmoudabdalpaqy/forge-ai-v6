@@ -18,6 +18,10 @@ import assert from 'node:assert/strict';
 
 const ROOT = process.cwd();
 const OUT = '/downloads';
+// A mutation run must not overwrite the canonical shot: a probe writes its screenshots on every run, so a mutated run that
+// renders the state with a string emptied would replace the evidence with a picture of the defect. FORGE_NO_SHOTS keeps the
+// shots of the green run.
+const NO_SHOTS = process.env.FORGE_NO_SHOTS === '1';
 const WIDTH = 380;
 const HEIGHT = 800;
 const TAKEOVER_MS = 5000;
@@ -101,10 +105,21 @@ try {
       report.push(`second tab: mode=${bResult.result.mode} reason=${bResult.result.reason} ar="${bResult.ar}" en="${bResult.en}"`);
     }
 
+    // Tab A writes a row through the handle it holds and flushes it to the device. The row is the evidence the takeover
+    // re-reads: a tab that took over with the image it read at open would write a stale database over this one.
+    await a.evaluate(() => {
+      window.__exec('CREATE TABLE IF NOT EXISTS probe (id TEXT PRIMARY KEY, v TEXT NOT NULL)');
+      window.__exec("INSERT INTO probe (id, v) VALUES ('row-1', 'written-by-A')");
+    });
+    await a.evaluate(() => window.__flush());
+    report.push('first tab wrote row-1 and flushed it');
+
     // The state is photographed while it is still the state: after the takeover the text is cleared, so a shot taken later
     // would show an empty box and prove nothing about what the user reads.
-    await b.screenshot({ path: path.join(OUT, 'single-instance-380.png') });
-    report.push(`shot (read-only state): ${OUT}/single-instance-380.png`);
+    if (!NO_SHOTS) {
+      await b.screenshot({ path: path.join(OUT, 'single-instance-380.png') });
+      report.push(`shot (read-only state): ${OUT}/single-instance-380.png`);
+    }
 
     // The second tab waits on the lock and takes over by itself when the first closes. A tab that has to be reloaded is not a
     // takeover, it is a dead window the user has to notice.
@@ -115,10 +130,22 @@ try {
       tookOver = true;
     } catch { /* reported below */ }
     if (!tookOver) fail(`the second tab did not take over within ${TAKEOVER_MS} ms of the first tab closing`);
-    else report.push('second tab took over after the first closed');
+    else {
+      report.push('second tab took over after the first closed');
+      // The takeover must reopen from the CURRENT image before it accepts a write, so A's row has to be there.
+      const seen = await b.evaluate(() => {
+        try { return { rows: window.__rows("SELECT v FROM probe WHERE id = 'row-1'") }; } catch (e) { return { error: String(e && e.message) }; }
+      });
+      if (seen.error) fail(`after takeover the second tab could not read: ${seen.error}`);
+      else if (!seen.rows || !seen.rows.length || seen.rows[0][0] !== 'written-by-A') {
+        fail(`after takeover the second tab read ${JSON.stringify(seen.rows)}; it must see the first tab's row (a takeover that keeps its open-time image writes a stale database over the fresh one)`);
+      } else report.push("second tab reads the first tab's row after takeover");
+    }
 
-    await b.screenshot({ path: path.join(OUT, 'single-instance-takeover-380.png') });
-    report.push(`shot (after takeover): ${OUT}/single-instance-takeover-380.png`);
+    if (!NO_SHOTS) {
+      await b.screenshot({ path: path.join(OUT, 'single-instance-takeover-380.png') });
+      report.push(`shot (after takeover): ${OUT}/single-instance-takeover-380.png`);
+    }
     if (bErrors.length) fail(`second tab page errors: ${bErrors.join(' | ')}`);
   }
   if (aErrors.length) fail(`first tab page errors: ${aErrors.join(' | ')}`);

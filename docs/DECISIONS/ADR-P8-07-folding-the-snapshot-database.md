@@ -44,8 +44,11 @@ no interval in which a write can reach only the side about to be deleted.
   the old store marks the old store read-only from that moment. Two tests pin the property:
   1. **a write to the old store after the seal is refused** with a named error, so a stray old code path cannot resurrect
      dual-write by accident, and
-  2. **a fold that finds an open old-database writer refuses to start**, because deleting a store under a live writer is how a
-     fold loses the rows it just verified.
+  2. **a fold that finds any open connection to the old database refuses to start.** IndexedDB cannot tell a reader from a
+     writer, so "an open writer" is not an observable state; what is observable is that `versionchange` and `deleteDatabase`
+     block while ANY connection is open. The probe therefore holds a plain connection open and asserts the fold refuses with its
+     named state. This is also what protects against a second tab still running the pre-cutover version, which the seal cannot
+     cover because that tab never reads the seal.
 
   This is also what satisfies the slice-1 acceptance condition 3, renamed: "nothing writes the old store after the cutover" is a
   different claim from "the dual-write window was clean", and unlike the old one it is testable.
@@ -105,7 +108,8 @@ no interval in which a write can reach only the side about to be deleted.
   which the keyed copy collapses.
 - The cutover is a reviewable commit: two consumer files, one commit, both pointing at the SQL-backed store, plus the seal write.
 - The cost is a re-verification on resume, a pre-delete backup, and a seal that has to be tested in both directions.
-- **The gate names seven tests**: a write after the seal is refused; a fold with an open old-database writer refuses; a kill
+- **The gate names seven tests**: a write after the seal is refused; a fold with any open connection to the old database
+  refuses; a kill
   between copy and delete re-verifies and finishes; a kill between delete and `fold.cleaned` records the honest state; a store
   whose source changed after it was copied is redone; the fold refuses to start on a declined migration (`fold-precondition`);
   and a rollback to a backup taken before the fold refuses with `rollback-predates-fold` and offers the fold's own backup.
