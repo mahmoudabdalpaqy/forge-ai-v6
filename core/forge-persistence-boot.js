@@ -10,6 +10,9 @@
   var g = typeof window !== 'undefined' ? window : null;
   if (!g) return;
 
+  // The gate the app's own restore waits on is created in forge-storage.js; it opens here once the choice of copy is made.
+  var openGate = function () { try { if (typeof /** @type {any} */ (g).ForgeOpenRestoreGate === 'function') /** @type {any} */ (g).ForgeOpenRestoreGate(); } catch (e) { /* it opens by itself after four seconds */ } };
+
   function state(on) {
     try {
       var R = /** @type {any} */ (g).ForgeToolRuntime;
@@ -100,7 +103,7 @@
           var old = g.document.getElementById('copy-status');
           if (old && old.parentNode) old.parentNode.removeChild(old);
           var host = g.document.getElementById('setbox') || box;
-          P.renderCopyStatus({ doc: g.document, box: host, t: t, lang: lang, status: /** @type {any} */ (g).ForgeCopyStatus || null });
+          P.renderCopyStatus({ doc: g.document, box: host, t: t, lang: lang, status: /** @type {any} */ (g).ForgeCopyStatus || null, restore: /** @type {any} */ (g).ForgeRestoreSource || null });
         });
       });
     } catch (e) { /* Settings without the line still has a working project */ }
@@ -108,19 +111,56 @@
 
   // Bringing the project back from the durable copy, and saying so. A restore that happens without a word is how a person stops
   // trusting every save: they open the app, see their project, and never learn it is last Tuesday's.
+  // The app's own copy of the project (IndexedDB 'forge-db', store 'kv', key 'project'), read only when the project is gone. It is opened
+  // with the schema the app itself creates, so reading it first cannot leave the app with a database that has no store.
+  function readAppCopy() {
+    return new Promise(function (resolve) {
+      var done = false;
+      function finish(v) { if (!done) { done = true; resolve(v); } }
+      g.setTimeout(function () { finish(null); }, 1500);
+      try {
+        var idb = /** @type {any} */ (g).indexedDB;
+        if (!idb) return finish(null);
+        var q = idb.open('forge-db', 1);
+        q.onupgradeneeded = function () { q.result.createObjectStore('kv'); };
+        q.onerror = function () { finish(null); };
+        q.onsuccess = function () {
+          try {
+            var db = q.result;
+            var r = db.transaction('kv').objectStore('kv').get('project');
+            r.onsuccess = function () {
+              var p = r.result;
+              try { db.close(); } catch (e) { /* closed */ }
+              var files = p && p.files && typeof p.files === 'object' ? Object.keys(p.files).length : 0;
+              finish(files > 0 ? { hasFiles: true, at: p.at } : { hasFiles: false });
+            };
+            r.onerror = function () { finish(null); };
+          } catch (e) { finish(null); }
+        };
+      } catch (e) { finish(null); }
+    });
+  }
+
   function materialiseProject(P, store) {
     try {
       if (!P || typeof P.materialise !== 'function') return Promise.resolve(null);
       var marker = typeof P.readMarker === 'function' ? P.readMarker(g.localStorage) : null;
       // No marker in the browser's copy is exactly what a wipe leaves: the store's own copy of it is read, and verified like any other.
       var found = marker ? Promise.resolve(marker) : Promise.resolve(store && store.available === true ? store.get(P.IMPORT_MARKER_KEY) : null).then(function (text) { return typeof P.parseMarker === 'function' ? P.parseMarker(text) : null; });
-      return found.then(function (m) { return m ? P.materialise({ storage: g.localStorage, store: store, marker: m }) : null; }).then(function (result) {
+      return found.then(function (m) { return m ? P.materialise({ storage: g.localStorage, store: store, marker: m, appCopy: readAppCopy }) : null; }).then(function (result) {
+        // The app's own copy was the newer one (or the saved copy could not be shown newer): the app restores from it as it always has,
+        // and the person is told the time of the copy they are on.
+        if (result && result.reason === 'app-copy') {
+          /** @type {any} */ (g).ForgeRestoreSource = { kind: 'app', at: result.at };
+          if (result.at) showRestored(result.at);
+          return result;
+        }
         if (!result || result.materialised !== true) return result;
         // The app read its project before the copy came back, so what is on the screen is the empty one. The page opens again once,
         // on the restored project, and says so there: the note carries the copy's time across that open.
         var prev = readNote();
         var recent = prev && typeof prev.ts === 'number' && Date.now() - prev.ts < 10000;
-        writeNote({ at: result.at, ts: Date.now() });
+        writeNote({ at: result.at, ts: Date.now(), kind: 'saved' });
         if (recent) { showRestored(result.at); return result; }
         try { g.location.reload(); } catch (e) { showRestored(result.at); }
         return result;
@@ -151,30 +191,33 @@
 
   function boot() {
     var P = /** @type {any} */ (g).ForgeV6Persistence;
-    if (!P || typeof P.openDatabase !== 'function') return;
+    if (!P || typeof P.openDatabase !== 'function') { openGate(); return; }
     var gate = importGate(P);
     mountImport(P, gate);
     // Settings gets a status line and no switch: the project is read from one place and the saved copy sits behind it.
     registerCopyPanel(P);
     var note = readNote();
-    if (note) showRestored(note.at);
+    if (note) { showRestored(note.at); /** @type {any} */ (g).ForgeRestoreSource = { kind: 'saved', at: note.at }; }
     try {
       if (typeof P.openKeyStore === 'function') {
         P.openKeyStore({ indexedDB: /** @type {any} */ (g).indexedDB }).then(function (store) {
           /** @type {any} */ (g).ForgeKeyStore = store;
-          return materialiseProject(P, store).then(function (result) {
+          var swept = typeof P.sweepStage === 'function' ? P.sweepStage(store).catch(function () { return 0; }) : Promise.resolve(0);
+          return swept.then(function () { return materialiseProject(P, store); }).then(function (result) {
             // Writes the app made before the store opened: caught up when nothing was restored, dropped when the project was.
             try {
               var S = /** @type {any} */ (g).Forge && /** @type {any} */ (g).Forge.storage;
               if (S) { if (result && result.materialised === true) S.dropPendingMirror(); else S.flushPendingMirror(); }
             } catch (e) { /* the next save of each key catches it up */ }
+            openGate();
             return copyStatus(P, store);
           });
-        }).catch(function () { copyStatus(P, null); });
+        }).catch(function () { openGate(); copyStatus(P, null); });
       } else {
+        openGate();
         copyStatus(P, null);
       }
-    } catch (e) { /* no store is a normal answer, not a reason to fail the open */ }
+    } catch (e) { openGate(); /* no store is a normal answer, not a reason to fail the open */ }
     var opening;
     try { opening = P.openDatabase({ name: 'forge' }); } catch (err) { /** @type {any} */ (g).ForgePersistenceError = String((err && err.message) || err); return; }
     opening.then(function (db) {

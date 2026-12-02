@@ -113,3 +113,87 @@ test('a project that is there and matches is the normal open: nothing is written
   assert.equal(result.reason, 'in-sync');
   assert.deepEqual([...raw.map], [...before]);
 });
+
+// The crash between the store's commit and the browser's own marker write: the store holds new data and the marker committed with
+// it, the browser's marker still describes the old project.
+async function crashedAfterCommit() {
+  const { raw, store } = await pair();
+  const next = { 'forge.cfg': '{"theme":"light"}', 'forge.files': '{"src/a.js":"2"}' };
+  const checksums = {};
+  for (const [k, v] of Object.entries(next)) checksums[k] = checksumOf(v);
+  const marker = JSON.stringify({ at: 9999, keys: Object.keys(next).sort(), checksums });
+  await store.setMany({ ...next, 'forge.import.done': marker });
+  return { raw, store, next };
+}
+
+test('project gone and the browser marker stale: the store\'s own marker decides, and the newer copy comes back', async () => {
+  const { raw, store, next } = await crashedAfterCommit();
+  for (const k of Object.keys(project)) raw.removeItem(k);
+  const result = await materialise({ storage: raw, store, marker: readMarker(raw) });
+  assert.equal(result.materialised, true);
+  assert.equal(result.at, 9999, 'the time of the copy that was used, not the stale marker\'s');
+  assert.equal(raw.getItem('forge.files'), next['forge.files']);
+  assert.equal(readMarker(raw).at, 9999, 'the browser marker is brought up to date beside the project');
+});
+
+test('project present and the browser marker stale: nothing is restored and nothing is written', async () => {
+  const { raw, store } = await crashedAfterCommit();
+  const before = new Map(raw.map);
+  const result = await materialise({ storage: raw, store, marker: readMarker(raw) });
+  assert.equal(result.materialised, false);
+  for (const [k, v] of before) assert.equal(raw.getItem(k), v);
+  assert.equal(raw.map.size, before.size);
+});
+
+// Item 4: the app's own copy against the saved copy, one test per branch.
+async function gone(at = 1234) {
+  const { raw, store } = await pair(project, at);
+  for (const k of Object.keys(project)) raw.removeItem(k);
+  return { raw, store };
+}
+const appAt = (at, hasFiles = true) => async () => ({ hasFiles, at });
+
+test('app copy newer than the saved copy: the app\'s copy wins, nothing is written, and its time is reported', async () => {
+  const { raw, store } = await gone(1234);
+  const result = await materialise({ storage: raw, store, marker: readMarker(raw), appCopy: appAt(5000) });
+  assert.equal(result.materialised, false);
+  assert.equal(result.reason, 'app-copy');
+  assert.equal(result.at, 5000);
+  assert.equal(raw.getItem('forge.files'), null, 'nothing was written into the project');
+});
+
+test('saved copy newer than the app copy: the saved copy comes back', async () => {
+  const { raw, store } = await gone(9000);
+  const result = await materialise({ storage: raw, store, marker: readMarker(raw), appCopy: appAt(5000) });
+  assert.equal(result.materialised, true);
+  assert.equal(result.at, 9000);
+});
+
+test('equal times: the app copy wins', async () => {
+  const { raw, store } = await gone(5000);
+  const result = await materialise({ storage: raw, store, marker: readMarker(raw), appCopy: appAt(5000) });
+  assert.equal(result.reason, 'app-copy');
+});
+
+test('an app copy whose time cannot be read wins when it holds a project', async () => {
+  for (const bad of [undefined, null, 'soon', NaN]) {
+    const { raw, store } = await gone(9000);
+    const result = await materialise({ storage: raw, store, marker: readMarker(raw), appCopy: appAt(bad) });
+    assert.equal(result.reason, 'app-copy', `at=${String(bad)}`);
+  }
+});
+
+test('no app copy, an empty one, or one that cannot be read: the saved copy comes back', async () => {
+  for (const appCopy of [async () => null, appAt(5000, false), async () => { throw new Error('idb'); }]) {
+    const { raw, store } = await gone(1234);
+    const result = await materialise({ storage: raw, store, marker: readMarker(raw), appCopy });
+    assert.equal(result.materialised, true);
+  }
+});
+
+test('the app copy is not even read while the project is there', async () => {
+  const { raw, store } = await pair();
+  let read = 0;
+  await materialise({ storage: raw, store, marker: readMarker(raw), appCopy: async () => { read += 1; return { hasFiles: true, at: 1 }; } });
+  assert.equal(read, 0);
+});

@@ -20,7 +20,7 @@ let _t6=null;const _save6=save;
 save=function(){_save6();clearTimeout(_t6);_t6=setTimeout(()=>idbPut('project',{files:sanitizeFilesMap(files),hist:sanitizeHistList(hist).slice(-60),mem:redactSecrets(LS.getItem('forge.mem')||''),at:Date.now()}),400)};
 const _rs6=runSave;let _last6=0;
 runSave=function(p){_rs6(p);const n=Date.now();if(n-_last6>800||(p&&p.state!=='working')){_last6=n;idbPut('run',run)}};
-(async()=>{const P=await idbGet('project');
+(async()=>{try{await (/** @type {any} */(window).ForgeRestoreGate||Promise.resolve())}catch(_){}const P=await idbGet('project');
  if(P&&P.files&&Object.keys(files).length===0&&Object.keys(P.files).length){const clean=sanitizeProjectImport(P);if(clean){files=clean.files;if(!hist.length&&clean.hist.length)hist=clean.hist;if(clean.mem&&!LS.getItem('forge.mem')){mem=clean.mem;try{Forge.v6write('memory','setMem',mem)}catch(e){Forge.errors.record(e,'RESTORE_V6WRITE_ERROR')}Forge.storage.writeText('forge.mem',mem)}save();redraw();render();add('sys','♻ Restored your project from the browser\'s IndexedDB backup ('+Object.keys(files).length+' files).')}}
  const R=await idbGet('run');const cur=runLoad();
  if(R&&R.text&&R.state!=='idle'&&(!cur||cur.state==='idle'||(R.at||0)>(cur.at||0)+1000)&&!busy){LS.setItem(RUNK,JSON.stringify(R));resumeBanner()}})();

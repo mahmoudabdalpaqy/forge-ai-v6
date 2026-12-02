@@ -24,12 +24,12 @@ export function copyTime(at, lang, timeZone) {
 }
 
 /**
- * @param {{ doc: any, box: any, t: (key: string, params?: any) => string, lang: string, status: { verified: boolean, at?: any, reason?: string } | null }} options
+ * @param {{ doc: any, box: any, t: (key: string, params?: any) => string, lang: string, status: { verified: boolean, at?: any, reason?: string } | null, restore?: { kind: string, at?: any } | null }} options
  * @returns {any} the node added, or null when there is nothing true to say
  */
 export function renderCopyStatus(options) {
-  const { doc, box, t, lang, status } = options;
-  if (!doc || !box || !status) return null;
+  const { doc, box, t, lang, status, restore } = options;
+  if (!doc || !box || (!status && !restore)) return null;
   const node = doc.createElement('div');
   node.id = 'copy-status';
   node.className = 'copy-status';
@@ -41,10 +41,21 @@ export function renderCopyStatus(options) {
   line.className = 'copy-status-line';
   // A copy that is there and left alone is a different sentence from one that could not be verified: the first is a decision the
   // page made to protect work, the second is a failure, and a person should not have to guess which one they are looking at.
-  if (status.verified) line.textContent = t('shell.copy.ok', { time: copyTime(status.at, lang) });
-  else line.textContent = status.reason === 'raw-partial' ? t('shell.copy.partial') : t('shell.copy.bad');
+  if (status) {
+    if (status.verified) line.textContent = t('shell.copy.ok', { time: copyTime(status.at, lang) });
+    else line.textContent = status.reason === 'raw-partial' ? t('shell.copy.partial') : t('shell.copy.bad');
+  }
   node.appendChild(title);
-  node.appendChild(line);
+  if (status) node.appendChild(line);
+  // Where the last restore of this session came from, in plain words, so the person is never left guessing which copy they are on.
+  if (restore && (restore.kind === 'app' || restore.kind === 'saved')) {
+    const source = doc.createElement('div');
+    source.id = 'copy-status-source';
+    source.className = 'copy-status-line';
+    const when = copyTime(restore.at, lang);
+    source.textContent = restore.kind === 'app' ? (when ? t('shell.copy.source.app', { time: when }) : t('shell.copy.source.appNoTime')) : t('shell.copy.source.saved', { time: when });
+    node.appendChild(source);
+  }
   box.appendChild(node);
   return node;
 }

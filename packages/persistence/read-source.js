@@ -53,6 +53,28 @@ export function parseMarker(raw) {
   return { at: parsed.at || null, keys: parsed.keys.slice(), checksums: { ...parsed.checksums } };
 }
 
+const ANCHOR_KEYS = ['forge.files', 'forge.cfg'];
+
+/** How much of the marker's project raw still holds. `gone` is the restore condition: none of the anchors the marker names is there. */
+function countPresent(storage, marker) {
+  const anchors = ANCHOR_KEYS.filter((k) => marker.keys.includes(k));
+  let present = 0;
+  let anchorsPresent = 0;
+  for (const key of marker.keys) {
+    let rawValue;
+    try { rawValue = storage.getItem(key); } catch { return { error: key, present: 0, gone: false }; }
+    if (rawValue !== null && rawValue !== undefined) { present += 1; if (anchors.includes(key)) anchorsPresent += 1; }
+  }
+  return { present, gone: anchors.length > 0 ? anchorsPresent === 0 : present === 0 };
+}
+
+/** True when raw holds none of the anchors the marker names: the project is gone and the store is the only copy. */
+export function projectIsGone(storage, marker) {
+  if (!marker) return false;
+  const counted = countPresent(storage, marker);
+  return !counted.error && counted.gone;
+}
+
 /**
  * Verify the store against raw. One answer for the whole page: a single key that cannot be verified sends the page to raw.
  * @param {{ storage: any, store: any, marker: any }} options
@@ -92,15 +114,10 @@ export async function verifyStore(options) {
   // "Gone" is judged on the keys a person's work lives in, not on every carried key: the app writes its own defaults for a few of
   // them the moment it opens, so a wiped project is never literally empty by the time anyone looks. The project is gone when none of
   // the anchors the marker names is in raw; any anchor still there means raw holds work, and the half-wiped rule applies.
-  const ANCHORS = ['forge.files', 'forge.cfg'].filter((k) => marker.keys.includes(k));
-  let present = 0;
-  let anchorsPresent = 0;
-  for (const key of marker.keys) {
-    let rawValue;
-    try { rawValue = storage.getItem(key); } catch { return { ok: false, reason: 'raw-unreadable', key }; }
-    if (rawValue !== null && rawValue !== undefined) { present += 1; if (ANCHORS.includes(key)) anchorsPresent += 1; }
-  }
-  const restoring = ANCHORS.length > 0 ? anchorsPresent === 0 : present === 0;
+  const counted = countPresent(storage, marker);
+  if (counted.error) return { ok: false, reason: 'raw-unreadable', key: counted.error };
+  const present = counted.present;
+  const restoring = counted.gone;
   if (!restoring && present < marker.keys.length) return { ok: false, reason: 'raw-partial' };
 
   for (const key of marker.keys) {

@@ -24,6 +24,7 @@ var ForgeV6Persistence = (() => {
     IMPORT_MARKER_KEY: () => IMPORT_MARKER_KEY,
     KeyStoreError: () => KeyStoreError,
     PersistenceError: () => PersistenceError,
+    STAGE_PREFIX: () => STAGE_PREFIX,
     chunkKey: () => chunkKey,
     copyTime: () => copyTime,
     markerPayload: () => markerPayload,
@@ -36,11 +37,13 @@ var ForgeV6Persistence = (() => {
     parseMarker: () => parseMarker,
     planImport: () => planImport,
     probeStorage: () => probeStorage,
+    projectIsGone: () => projectIsGone,
     readImage: () => readImage,
     readMarker: () => readMarker,
     renderCopyStatus: () => renderCopyStatus,
     runImport: () => runImport,
     splitChunks: () => splitChunks,
+    sweepStage: () => sweepStage,
     verifyStore: () => verifyStore,
     webStore: () => webStore,
     writeFailure: () => writeFailure,
@@ -736,6 +739,30 @@ var ForgeV6Persistence = (() => {
     }
     return { at: parsed.at || null, keys: parsed.keys.slice(), checksums: { ...parsed.checksums } };
   }
+  var ANCHOR_KEYS = ["forge.files", "forge.cfg"];
+  function countPresent(storage, marker) {
+    const anchors = ANCHOR_KEYS.filter((k) => marker.keys.includes(k));
+    let present = 0;
+    let anchorsPresent = 0;
+    for (const key of marker.keys) {
+      let rawValue;
+      try {
+        rawValue = storage.getItem(key);
+      } catch {
+        return { error: key, present: 0, gone: false };
+      }
+      if (rawValue !== null && rawValue !== void 0) {
+        present += 1;
+        if (anchors.includes(key)) anchorsPresent += 1;
+      }
+    }
+    return { present, gone: anchors.length > 0 ? anchorsPresent === 0 : present === 0 };
+  }
+  function projectIsGone(storage, marker) {
+    if (!marker) return false;
+    const counted = countPresent(storage, marker);
+    return !counted.error && counted.gone;
+  }
   async function verifyStore(options) {
     const { storage, store, marker } = options;
     if (!store || store.available !== true) return { ok: false, reason: "store-unavailable" };
@@ -770,22 +797,10 @@ var ForgeV6Persistence = (() => {
         if (!marker.keys.includes(key)) return { ok: false, reason: "raw-has-family-key", key };
       }
     }
-    const ANCHORS = ["forge.files", "forge.cfg"].filter((k) => marker.keys.includes(k));
-    let present = 0;
-    let anchorsPresent = 0;
-    for (const key of marker.keys) {
-      let rawValue;
-      try {
-        rawValue = storage.getItem(key);
-      } catch {
-        return { ok: false, reason: "raw-unreadable", key };
-      }
-      if (rawValue !== null && rawValue !== void 0) {
-        present += 1;
-        if (ANCHORS.includes(key)) anchorsPresent += 1;
-      }
-    }
-    const restoring = ANCHORS.length > 0 ? anchorsPresent === 0 : present === 0;
+    const counted = countPresent(storage, marker);
+    if (counted.error) return { ok: false, reason: "raw-unreadable", key: counted.error };
+    const present = counted.present;
+    const restoring = counted.gone;
     if (!restoring && present < marker.keys.length) return { ok: false, reason: "raw-partial" };
     for (const key of marker.keys) {
       let rawValue;
@@ -836,6 +851,17 @@ var ForgeV6Persistence = (() => {
       }
     }
   };
+  async function sweepStage(store) {
+    if (!store || store.available !== true) return 0;
+    let names = [];
+    try {
+      names = (await timed(store.keys())).filter((k) => typeof k === "string" && k.startsWith(STAGE_PREFIX));
+    } catch {
+      return 0;
+    }
+    await clearStage(store, names);
+    return names.length;
+  }
   async function runImport(options) {
     const { storage, store, plan } = options;
     const now = typeof options.now === "number" ? options.now : Date.now();
@@ -1118,8 +1144,8 @@ var ForgeV6Persistence = (() => {
     }
   }
   function renderCopyStatus(options) {
-    const { doc, box, t, lang, status } = options;
-    if (!doc || !box || !status) return null;
+    const { doc, box, t, lang, status, restore } = options;
+    if (!doc || !box || !status && !restore) return null;
     const node = doc.createElement("div");
     node.id = "copy-status";
     node.className = "copy-status";
@@ -1129,20 +1155,56 @@ var ForgeV6Persistence = (() => {
     const line = doc.createElement("div");
     line.id = "copy-status-line";
     line.className = "copy-status-line";
-    if (status.verified) line.textContent = t("shell.copy.ok", { time: copyTime(status.at, lang) });
-    else line.textContent = status.reason === "raw-partial" ? t("shell.copy.partial") : t("shell.copy.bad");
+    if (status) {
+      if (status.verified) line.textContent = t("shell.copy.ok", { time: copyTime(status.at, lang) });
+      else line.textContent = status.reason === "raw-partial" ? t("shell.copy.partial") : t("shell.copy.bad");
+    }
     node.appendChild(title);
-    node.appendChild(line);
+    if (status) node.appendChild(line);
+    if (restore && (restore.kind === "app" || restore.kind === "saved")) {
+      const source = doc.createElement("div");
+      source.id = "copy-status-source";
+      source.className = "copy-status-line";
+      const when = copyTime(restore.at, lang);
+      source.textContent = restore.kind === "app" ? when ? t("shell.copy.source.app", { time: when }) : t("shell.copy.source.appNoTime") : t("shell.copy.source.saved", { time: when });
+      node.appendChild(source);
+    }
     box.appendChild(node);
     return node;
   }
 
   // packages/persistence/materialise.js
   async function materialise(options) {
-    const { storage, store, marker } = options;
+    const { storage, store } = options;
+    let marker = options.marker;
     if (!storage || typeof storage.setItem !== "function") return { materialised: false, reason: "no-raw", keys: [], at: null };
     if (!store || store.available !== true) return { materialised: false, reason: "store-unavailable", keys: [], at: null };
     if (!marker) return { materialised: false, reason: "no-marker", keys: [], at: null };
+    if (projectIsGone(storage, marker)) {
+      let text = null;
+      try {
+        text = await store.get(IMPORT_MARKER_KEY);
+      } catch {
+        text = null;
+      }
+      const own = parseMarker(text);
+      if (own) marker = own;
+    }
+    if (typeof options.appCopy === "function" && projectIsGone(storage, marker)) {
+      let app = null;
+      try {
+        app = await options.appCopy();
+      } catch {
+        app = null;
+      }
+      if (app && app.hasFiles === true) {
+        const readable = (v) => typeof v === "number" && Number.isFinite(v) && v > 0 ? v : NaN;
+        const appAt = readable(app.at);
+        const savedAt = readable(marker.at);
+        const savedIsNewer = Number.isFinite(appAt) && Number.isFinite(savedAt) && savedAt > appAt;
+        if (!savedIsNewer) return { materialised: false, reason: "app-copy", keys: [], at: Number.isFinite(appAt) ? appAt : null };
+      }
+    }
     const verification = await verifyStore({ storage, store, marker });
     if (!verification.ok) return { materialised: false, reason: verification.reason || "not-verified", keys: [], at: null };
     if (verification.reason !== "restore") return { materialised: false, reason: "in-sync", keys: [], at: null };
@@ -1170,7 +1232,8 @@ var ForgeV6Persistence = (() => {
     if (!result || result.applied !== true) {
       return { materialised: false, reason: result && result.reason || "apply-failed", keys: [], at: null };
     }
-    if (!readMarker(storage)) {
+    const held = readMarker(storage);
+    if (!held || JSON.stringify(held.checksums) !== JSON.stringify(marker.checksums)) {
       try {
         writeMarker(storage, { keys: marker.keys, checksums: marker.checksums, at: typeof marker.at === "number" ? marker.at : void 0 });
       } catch {

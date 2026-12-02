@@ -23,6 +23,15 @@ const clearStage = async (store, names) => {
   for (const name of names) { try { await timed(store.remove(name)); } catch { /* best effort: staging names are never read as a project */ } }
 };
 
+/** Remove every staging key. They are never read as a project, so this cannot cost anything; it runs when the page opens. */
+export async function sweepStage(store) {
+  if (!store || store.available !== true) return 0;
+  let names = [];
+  try { names = (await timed(store.keys())).filter((k) => typeof k === 'string' && k.startsWith(STAGE_PREFIX)); } catch { return 0; }
+  await clearStage(store, names);
+  return names.length;
+}
+
 /**
  * @param {{ storage: any, store: any, plan: any, now?: number }} options
  * @returns {Promise<{ ok: boolean, reason: string, key?: string, written: number, keys: string[], marker?: string, markerInStore?: boolean }>}

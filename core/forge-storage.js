@@ -4,6 +4,15 @@
   'use strict';
 
   const Forge = root.Forge;
+
+  // The app restores its own copy of the project from IndexedDB when the browser's copy is empty, within a few milliseconds of
+  // opening. The choice between that copy and the saved copy has to be made first, so the app waits on this gate. The persistence boot
+  // opens it once the choice is made, and it opens by itself after four seconds, so a page whose persistence cannot start restores
+  // exactly as it always did.
+  if (!root.ForgeRestoreGate) {
+    root.ForgeRestoreGate = new Promise(function (resolve) { root.ForgeOpenRestoreGate = function () { resolve(true); }; });
+    root.setTimeout(function () { root.ForgeOpenRestoreGate(); }, 4000);
+  }
   const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
   const _lastW = Object.create(null);
 

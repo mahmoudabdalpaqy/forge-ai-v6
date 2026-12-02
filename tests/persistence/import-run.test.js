@@ -181,3 +181,10 @@ test('a successful run leaves no staging behind and a store without a batch writ
   assert.equal(refused.reason, 'store-no-batch');
   assert.equal(refused.written, 0);
 });
+
+test('the sweep on open removes every staging key and nothing else', async () => {
+  const { sweepStage } = await import('../../packages/persistence/import-run.js');
+  const store = memoryKeyStore({ 'forge.cfg': '{}', 'forge.import.stage.forge.cfg': 'x', 'forge.import.stage.forge.files': 'y' });
+  assert.equal(await sweepStage(store), 2);
+  assert.deepEqual(await store.keys(), ['forge.cfg']);
+});
