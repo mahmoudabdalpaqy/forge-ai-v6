@@ -190,3 +190,16 @@ test('a damaged envelope as well as a damaged commit record writes nothing and s
   assert.ok(target.getItem(COMMIT_KEY), 'and the evidence of the unfinished import is left for the next open to retry');
   assert.equal(target.getItem(STAGING_PREFIX + 'imp-y.forge.cfg') !== null, true, 'the readable envelope is kept too');
 });
+
+test('an import writes the raw copies of the three dual-written keys as well as the repository', async () => {
+  const { createDualWriter } = await import('../../packages/persistence/dual-write.js');
+  const raw = storageOf({ 'forge.mem': 'old note' });
+  const target = storageOf();
+  const dual = createDualWriter({ raw, store: target });
+  const plan = planImport({ storage: storageOf({ 'forge.mem': JSON.stringify('a note'), 'forge.cfg': JSON.stringify({ theme: 'dark' }) }), now: 1000 });
+  const result = applyImport({ plan, target, now: 2000, dual });
+  assert.equal(result.applied, true);
+  assert.equal(raw.getItem('forge.mem'), JSON.stringify('a note'), 'the V5 reader sees the imported value');
+  assert.equal(target.getItem('forge.mem'), JSON.stringify('a note'));
+  assert.equal(raw.getItem('forge.cfg'), null, 'a key that is not dual-written is not copied back to the raw path');
+});

@@ -27,10 +27,10 @@ export function webStore(storage) {
  * @param {{ getItem: Function, setItem: Function, removeItem: Function, length: number, key: Function }} storage
  * @returns {{ ok: boolean, blocked: boolean, state: any }}
  */
-export function openImportGate(storage) {
+export function openImportGate(storage, dual) {
   if (!storage || typeof storage.getItem !== 'function') return { ok: false, blocked: false, state: { error: 'no-storage' } };
   let state;
-  try { state = recoverImport(webStore(storage)); } catch (err) {
+  try { state = recoverImport(webStore(storage), dual || null); } catch (err) {
     // Recovery that throws is not a reason to lose the page: the app opens, nothing claims the store is whole, and the state is
     // named for whoever asks.
     return { ok: false, blocked: false, state: { error: String((err && err.message) || err) } };

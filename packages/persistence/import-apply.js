@@ -20,7 +20,7 @@
 // The one state this cannot repair: a damaged commit record AND a damaged staging envelope for a key. Then the old value for that
 // key is not readable from anywhere, so nothing is written and recoverImport says so (blocked: 'rollback-unavailable') rather
 // than guessing. That is reported, never silent.
-import { checksumOf } from './import-v5.js';
+import { checksumOf, DUAL_WRITTEN } from './import-v5.js';
 
 export const STAGING_PREFIX = 'forge.import.staging.';
 export const COMMIT_KEY = 'forge.import.commit';
@@ -29,7 +29,7 @@ const textOf = (value) => JSON.stringify(value);
 
 /**
  * Apply a plan to a target storage.
- * @param {{ plan: any, target: { getItem: Function, setItem: Function, removeItem: Function, keys: Function }, now?: number, id?: string }} options
+ * @param {{ plan: any, target: { getItem: Function, setItem: Function, removeItem: Function, keys: Function }, now?: number, id?: string, dual?: any }} options
  */
 export function applyImport(options) {
   const { plan, target } = options;
@@ -65,7 +65,18 @@ export function applyImport(options) {
   // The commit point. One key, written once, naming everything the import will make real.
   target.setItem(COMMIT_KEY, textOf({ id, at: options.now ?? Date.now(), entries: staged }));
 
-  return finishImport(target, id);
+  const result = finishImport(target, id);
+  if (result.applied && options.dual) mirrorDual(options.dual, target, result.keys);
+  return result;
+}
+
+/** The three keys with readers outside the facade are written to the raw path too, so the import cannot leave one side behind. */
+function mirrorDual(dual, target, keys) {
+  for (const key of keys) {
+    if (!DUAL_WRITTEN.includes(key)) continue;
+    const text = target.getItem(key);
+    if (text !== null && text !== undefined) dual.write(key, text);
+  }
 }
 
 /** Copy the staged values into the real keys, then clear the staging area. Safe to call again after any interruption. */
@@ -127,7 +138,7 @@ function rollBack(target) {
  *   - a commit record that cannot be read: the import may have been part way through its copy, so put the old values back.
  * @param {{ getItem: Function, setItem: Function, removeItem: Function, keys: Function }} target
  */
-export function recoverImport(target) {
+export function recoverImport(target, dual) {
   const raw = target.getItem(COMMIT_KEY);
   if (raw === null || raw === undefined) {
     const orphans = (target.keys() || []).filter((k) => String(k).startsWith(STAGING_PREFIX));
@@ -137,5 +148,7 @@ export function recoverImport(target) {
   let record;
   try { record = JSON.parse(String(raw)); } catch { return rollBack(target); }
   if (!record || !Array.isArray(record.entries)) return rollBack(target);
-  return { resumed: true, ...finishImport(target, record.id) };
+  const finished = finishImport(target, record.id);
+  if (finished.applied && dual) mirrorDual(dual, target, finished.keys);
+  return { resumed: true, ...finished };
 }

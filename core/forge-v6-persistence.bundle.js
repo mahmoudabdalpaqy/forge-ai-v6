@@ -357,6 +357,13 @@ var ForgeV6Persistence = (() => {
   // packages/persistence/import-apply.js
   var STAGING_PREFIX = "forge.import.staging.";
   var COMMIT_KEY = "forge.import.commit";
+  function mirrorDual(dual, target, keys) {
+    for (const key of keys) {
+      if (!DUAL_WRITTEN.includes(key)) continue;
+      const text = target.getItem(key);
+      if (text !== null && text !== void 0) dual.write(key, text);
+    }
+  }
   function finishImport(target, id) {
     const record = JSON.parse(String(target.getItem(COMMIT_KEY)));
     if (!record || record.id !== id) return { applied: false, reason: "commit-missing", wrote: 0 };
@@ -403,7 +410,7 @@ var ForgeV6Persistence = (() => {
     target.removeItem(COMMIT_KEY);
     return { resumed: false, rolledBack: envelopes.length };
   }
-  function recoverImport(target) {
+  function recoverImport(target, dual) {
     const raw = target.getItem(COMMIT_KEY);
     if (raw === null || raw === void 0) {
       const orphans = (target.keys() || []).filter((k) => String(k).startsWith(STAGING_PREFIX));
@@ -417,7 +424,9 @@ var ForgeV6Persistence = (() => {
       return rollBack(target);
     }
     if (!record || !Array.isArray(record.entries)) return rollBack(target);
-    return { resumed: true, ...finishImport(target, record.id) };
+    const finished = finishImport(target, record.id);
+    if (finished.applied && dual) mirrorDual(dual, target, finished.keys);
+    return { resumed: true, ...finished };
   }
 
   // packages/persistence/import-gate.js
@@ -436,11 +445,11 @@ var ForgeV6Persistence = (() => {
       }
     };
   }
-  function openImportGate(storage) {
+  function openImportGate(storage, dual) {
     if (!storage || typeof storage.getItem !== "function") return { ok: false, blocked: false, state: { error: "no-storage" } };
     let state;
     try {
-      state = recoverImport(webStore(storage));
+      state = recoverImport(webStore(storage), dual || null);
     } catch (err2) {
       return { ok: false, blocked: false, state: { error: String(err2 && err2.message || err2) } };
     }
