@@ -119,3 +119,74 @@ test('the checksum the plan records is the one apply checks, so a plan cannot ca
   const key = 'forge.cfg';
   assert.equal(plan.checksums[key], checksumOf(JSON.stringify(plan.carried.find((c) => c.key === key).value)));
 });
+
+// The rollback path, which only matters when the commit record itself is damaged at the moment the target is part way through
+// its copy: without it the target stays a mixture of the old project and the new one, with no way back.
+test('a damaged commit record at the mid-copy moment puts the old set back byte for byte', () => {
+  const oldCfg = JSON.stringify({ theme: 'light' });
+  const oldFiles = JSON.stringify({ 'src/keep.js': 'keep' });
+  const target = storageOf({ 'forge.cfg': oldCfg, 'forge.files': oldFiles });
+  const plan = planImport({ storage: source(), now: 1000 });
+  let realWrites = 0;
+  const failing = {
+    ...target,
+    setItem: (key, value) => {
+      if (!key.startsWith(STAGING_PREFIX) && key !== COMMIT_KEY) { realWrites += 1; if (realWrites === 2) throw new Error('power cut mid-copy'); }
+      target.setItem(key, value);
+    },
+  };
+  assert.throws(() => applyImport({ plan, target: failing, now: 2000 }), /power cut mid-copy/);
+  // forge.cfg was already overwritten with the new value; the record that would finish the job is now unreadable.
+  target.setItem(COMMIT_KEY, 'not json');
+  const recovery = recoverImport(target);
+  assert.equal(recovery.rolledBack, plan.carried.length);
+  assert.equal(target.getItem('forge.cfg'), oldCfg, 'byte for byte, not merely equal as JSON');
+  assert.equal(target.getItem('forge.files'), oldFiles);
+  assert.equal(target.getItem('forge.v6.planning'), null, 'a key that was absent before the import is absent again');
+  assert.equal(target.keys().filter((k) => k.startsWith(STAGING_PREFIX)).length, 0);
+  assert.equal(target.getItem(COMMIT_KEY), null);
+});
+
+test('a rollback interrupted part way still reaches the old set at the next open', () => {
+  const oldCfg = JSON.stringify({ theme: 'light' });
+  const target = storageOf({ 'forge.cfg': oldCfg });
+  const plan = planImport({ storage: source(), now: 1000 });
+  // Reach the real mid-copy state: staging written, one real key copied, the copy interrupted.
+  let realWrites = 0;
+  const failing = {
+    ...target,
+    setItem: (key, value) => {
+      if (!key.startsWith(STAGING_PREFIX) && key !== COMMIT_KEY) { realWrites += 1; if (realWrites === 2) throw new Error('power cut mid-copy'); }
+      target.setItem(key, value);
+    },
+  };
+  assert.throws(() => applyImport({ plan, target: failing, now: 2000 }), /power cut mid-copy/);
+  target.setItem(COMMIT_KEY, 'not json');
+  // Now interrupt the rollback itself, on its first restore.
+  let restores = 0;
+  const rollbackFailing = { ...target, setItem: (key, value) => { if (!key.startsWith(STAGING_PREFIX) && key !== COMMIT_KEY) { restores += 1; if (restores === 1) throw new Error('power cut during rollback'); } target.setItem(key, value); } };
+  assert.throws(() => recoverImport(rollbackFailing), /power cut during rollback/);
+  const second = recoverImport(target);
+  assert.ok(second.rolledBack >= 1, 'the second open runs the rollback again');
+  assert.equal(target.getItem('forge.cfg'), oldCfg);
+  assert.equal(target.getItem('forge.files'), null);
+  assert.equal(target.getItem('forge.v6.planning'), null);
+  assert.equal(target.keys().filter((k) => k.startsWith(STAGING_PREFIX)).length, 0);
+});
+
+test('a damaged envelope as well as a damaged commit record writes nothing and says so', () => {
+  const oldCfg = JSON.stringify({ theme: 'light' });
+  const target = storageOf({ 'forge.cfg': oldCfg });
+  const plan = planImport({ storage: source(), now: 1000 });
+  // The mid-copy state again: staging present, values already copied, commit record unreadable.
+  target.setItem(STAGING_PREFIX + 'imp-y.forge.cfg', JSON.stringify({ key: 'forge.cfg', v: JSON.stringify(plan.carried.find((c) => c.key === 'forge.cfg').value), c: plan.checksums['forge.cfg'], p: oldCfg, had: true }));
+  target.setItem(STAGING_PREFIX + 'imp-y.forge.files', 'torn');
+  target.setItem('forge.cfg', JSON.stringify({ theme: 'dark', provider: 'local' }));
+  target.setItem(COMMIT_KEY, 'not json');
+  const mixed = target.getItem('forge.cfg');
+  const recovery = recoverImport(target);
+  assert.equal(recovery.blocked, 'rollback-unavailable');
+  assert.equal(target.getItem('forge.cfg'), mixed, 'nothing further is written: a partial rollback would be worse than the mixture');
+  assert.ok(target.getItem(COMMIT_KEY), 'and the evidence of the unfinished import is left for the next open to retry');
+  assert.equal(target.getItem(STAGING_PREFIX + 'imp-y.forge.cfg') !== null, true, 'the readable envelope is kept too');
+});

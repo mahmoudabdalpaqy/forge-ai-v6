@@ -2,16 +2,24 @@
 // P8 slice 3: the V5 import's APPLY - the half that writes.
 //
 // The import writes over stores that already hold the user's work, so it is the one place besides the flush where a wrong answer
-// destroys something instead of merely failing. Two properties are structural here, not hoped for:
+// destroys something instead of merely failing. Three properties are structural here, not hoped for:
 //
 // 1. Nothing the target holds is touched until the whole import has been staged and read back. Every carried value is written
-//    under a staging prefix, re-read, and compared to the checksum the plan recorded. A source that is corrupt or truncated at
-//    this point produces zero writes to the real keys, and the target is exactly as it was.
+//    under a staging prefix as an envelope {key, v (the new value), c (its checksum), p (the value the key held before), had},
+//    re-read, and compared to the checksum the plan recorded. A source that is corrupt or truncated produces zero writes to the
+//    real keys, and the target is exactly as it was.
 // 2. The commit is ONE key. `forge.import.commit` names every staged key with its checksum, and it is the only thing that turns a
 //    staged import into a real one. Before it lands, an interruption leaves only staging garbage (recoverImport deletes it, the
 //    target is untouched). After it lands, the import is decided: recoverImport finishes copying from the staged copies, so a
-//    crash mid-copy is completed rather than half-applied, and every real key holds either its old value or its new one - never a
-//    mixture and never a partial value, because each key is written whole.
+//    crash mid-copy is completed rather than half-applied, and every real key holds either its old value or its new one.
+// 3. It is reversible. Each envelope carries the value its key held before the import, so a commit record that is damaged at the
+//    mid-copy moment rolls the target back to exactly the old set instead of leaving a mixture. The staging envelopes are only
+//    deleted once the rollback has finished, so a rollback interrupted part way converges on the old set at the next open rather
+//    than stopping in a third state.
+//
+// The one state this cannot repair: a damaged commit record AND a damaged staging envelope for a key. Then the old value for that
+// key is not readable from anywhere, so nothing is written and recoverImport says so (blocked: 'rollback-unavailable') rather
+// than guessing. That is reported, never silent.
 import { checksumOf } from './import-v5.js';
 
 export const STAGING_PREFIX = 'forge.import.staging.';
@@ -28,7 +36,7 @@ export function applyImport(options) {
   if (!target || typeof target.setItem !== 'function') throw new Error('import: a target with setItem is required');
   if (!plan || !Array.isArray(plan.carried)) throw new Error('import: a plan is required');
 
-  // A plan that already refused a key is a plan built from a source that could not be read whole. Refusing here is the difference
+  // A plan that already refused a key was built from a source that could not be read whole. Refusing here is the difference
   // between "this file was damaged" and "your work is now half of this file".
   if (Array.isArray(plan.refused) && plan.refused.length > 0) {
     return { applied: false, reason: 'source-refused', refused: plan.refused, wrote: 0 };
@@ -44,9 +52,11 @@ export function applyImport(options) {
     if (expected && checksumOf(text) !== expected) {
       return { applied: false, reason: 'checksum-mismatch', key: entry.key, wrote: 0 };
     }
+    const prior = target.getItem(entry.key);
+    const envelope = textOf({ key: entry.key, v: text, c: checksumOf(text), p: prior === null || prior === undefined ? null : String(prior), had: !(prior === null || prior === undefined) });
     const stageKey = STAGING_PREFIX + id + '.' + entry.key;
-    target.setItem(stageKey, text);
-    if (String(target.getItem(stageKey)) !== text) {
+    target.setItem(stageKey, envelope);
+    if (String(target.getItem(stageKey)) !== envelope) {
       return { applied: false, reason: 'stage-not-durable', key: entry.key, wrote: 0 };
     }
     staged.push({ key: entry.key, stageKey, checksum: checksumOf(text) });
@@ -64,9 +74,9 @@ function finishImport(target, id) {
   if (!record || record.id !== id) return { applied: false, reason: 'commit-missing', wrote: 0 };
   let wrote = 0;
   for (const entry of record.entries) {
-    const text = String(target.getItem(entry.stageKey));
-    if (checksumOf(text) !== entry.checksum) return { applied: false, reason: 'staged-damaged', key: entry.key, wrote };
-    target.setItem(entry.key, text);
+    const envelope = readEnvelope(target, entry.stageKey);
+    if (!envelope || envelope.c !== entry.checksum) return { applied: false, reason: 'staged-damaged', key: entry.key, wrote };
+    target.setItem(entry.key, envelope.v);
     wrote += 1;
   }
   for (const entry of record.entries) target.removeItem(entry.stageKey);
@@ -74,10 +84,47 @@ function finishImport(target, id) {
   return { applied: true, id, wrote, keys: record.entries.map((e) => e.key) };
 }
 
+function readEnvelope(target, stageKey) {
+  const raw = target.getItem(stageKey);
+  if (raw === null || raw === undefined) return null;
+  try {
+    const envelope = JSON.parse(String(raw));
+    if (!envelope || typeof envelope.key !== 'string' || typeof envelope.v !== 'string') return null;
+    if (checksumOf(envelope.v) !== envelope.c) return null;
+    return envelope;
+  } catch { return null; }
+}
+
 /**
- * Called on open, before anything reads the target. Two answers only:
+ * Put every key the staging area names back to the value its envelope recorded. Idempotent, so an interrupted rollback simply runs
+ * again at the next open. Refuses to start unless every envelope is readable, so it cannot leave a half-rolled-back target.
+ */
+function rollBack(target) {
+  const stageKeys = (target.keys() || []).filter((k) => String(k).startsWith(STAGING_PREFIX));
+  if (stageKeys.length === 0) {
+    target.removeItem(COMMIT_KEY);
+    return { resumed: false, rolledBack: 0, discarded: 0 };
+  }
+  const envelopes = [];
+  for (const stageKey of stageKeys) {
+    const envelope = readEnvelope(target, stageKey);
+    if (!envelope) return { resumed: false, rolledBack: 0, blocked: 'rollback-unavailable', stageKey };
+    envelopes.push({ stageKey, envelope });
+  }
+  for (const { envelope } of envelopes) {
+    if (envelope.had) target.setItem(envelope.key, envelope.p);
+    else target.removeItem(envelope.key);
+  }
+  for (const { stageKey } of envelopes) target.removeItem(stageKey);
+  target.removeItem(COMMIT_KEY);
+  return { resumed: false, rolledBack: envelopes.length };
+}
+
+/**
+ * Called on open, before anything reads the target. Three answers:
  *   - no commit record: an import was interrupted before it was decided, so its staging is garbage and goes; nothing else changes.
- *   - a commit record: the import was decided, so finish it from the staged copies.
+ *   - a readable commit record: the import was decided, so finish it from the staged copies.
+ *   - a commit record that cannot be read: the import may have been part way through its copy, so put the old values back.
  * @param {{ getItem: Function, setItem: Function, removeItem: Function, keys: Function }} target
  */
 export function recoverImport(target) {
@@ -88,6 +135,7 @@ export function recoverImport(target) {
     return { resumed: false, discarded: orphans.length };
   }
   let record;
-  try { record = JSON.parse(String(raw)); } catch { target.removeItem(COMMIT_KEY); return { resumed: false, discarded: 0, reason: 'commit-unreadable' }; }
+  try { record = JSON.parse(String(raw)); } catch { return rollBack(target); }
+  if (!record || !Array.isArray(record.entries)) return rollBack(target);
   return { resumed: true, ...finishImport(target, record.id) };
 }
