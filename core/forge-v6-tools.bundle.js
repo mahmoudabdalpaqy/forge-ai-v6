@@ -3183,7 +3183,7 @@ var ForgeV6Tools = (() => {
       "shell.importBlocked": "\u0644\u0645 \u064A\u0643\u062A\u0645\u0644 \u0627\u0633\u062A\u064A\u0631\u0627\u062F \u0627\u0644\u0645\u0634\u0631\u0648\u0639",
       "shell.importBlocked.hint": "\u0644\u0645 \u0646\u062A\u0645\u0643\u0646 \u0645\u0646 \u0625\u0631\u062C\u0627\u0639 \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0643\u0645\u0627 \u0643\u0627\u0646\u060C \u0648\u0644\u0645 \u0646\u0643\u062A\u0628 \u0641\u0648\u0642 \u0639\u0645\u0644\u0643. \u0635\u062F\u0651\u0631 \u0627\u0644\u0645\u0644\u0641 \u0648\u0627\u062D\u062A\u0641\u0638 \u0628\u0646\u0633\u062E\u062A\u0643 \u0627\u0644\u0627\u062D\u062A\u064A\u0627\u0637\u064A\u0629 \u0642\u0628\u0644 \u0623\u0646 \u062A\u062D\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062E\u0631\u0649.",
       "shell.importStaged": "\u062A\u0648\u0642\u0651\u0641 \u0627\u0633\u062A\u064A\u0631\u0627\u062F \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0641\u064A \u0645\u0646\u062A\u0635\u0641\u0647",
-      "shell.importStaged.hint": "\u062A\u0648\u0642\u0651\u0641 \u0627\u0644\u0646\u0642\u0644 \u0641\u064A \u0645\u0646\u062A\u0635\u0641\u0647: \u0628\u0639\u0636 \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0646\u0633\u062E\u062A\u0647 \u0627\u0644\u0642\u062F\u064A\u0645\u0629 \u0648\u0628\u0639\u0636\u0647 \u0627\u0644\u062C\u062F\u064A\u062F\u0629\u060C \u0648\u0644\u0645 \u0646\u0643\u062A\u0628 \u0623\u064A \u0634\u064A\u0621 \u0622\u062E\u0631. \u0635\u062F\u0651\u0631 \u0627\u0644\u0645\u0644\u0641 \u0648\u0627\u062D\u062A\u0641\u0638 \u0628\u0646\u0633\u062E\u062A\u0643 \u0627\u0644\u0627\u062D\u062A\u064A\u0627\u0637\u064A\u0629 \u0642\u0628\u0644 \u0623\u0646 \u062A\u062D\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062E\u0631\u0649.",
+      "shell.importStaged.hint": "\u0628\u0639\u0636 \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0646\u0633\u062E\u062A\u0647 \u0627\u0644\u0642\u062F\u064A\u0645\u0629 \u0648\u0628\u0639\u0636\u0647 \u0627\u0644\u062C\u062F\u064A\u062F\u0629\u060C \u0648\u0644\u0645 \u0646\u0643\u062A\u0628 \u0623\u064A \u0634\u064A\u0621 \u0622\u062E\u0631. \u0635\u062F\u0651\u0631 \u0627\u0644\u0645\u0644\u0641 \u0648\u0627\u062D\u062A\u0641\u0638 \u0628\u0646\u0633\u062E\u062A\u0643 \u0627\u0644\u0627\u062D\u062A\u064A\u0627\u0637\u064A\u0629 \u0642\u0628\u0644 \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629 \u0645\u0631\u0629 \u0623\u062E\u0631\u0649.",
       "shell.mode.discuss": "\u0645\u0646\u0627\u0642\u0634\u0629 \u0648\u062A\u062E\u0637\u064A\u0637",
       "shell.mode.architect": "\u062A\u0635\u0645\u064A\u0645 \u062E\u0637\u0648\u0629 \u0628\u062E\u0637\u0648\u0629",
       "shell.mode.build": "\u0628\u0646\u0627\u0621",
@@ -3375,7 +3375,7 @@ var ForgeV6Tools = (() => {
       "shell.importBlocked": "the project import did not finish",
       "shell.importBlocked.hint": "we could not put the project back as it was, and we have not written over your work. export the file and use your backup before you try again.",
       "shell.importStaged": "the project import stopped part way",
-      "shell.importStaged.hint": "the transfer stopped part way: part of the project is the old version and part is the new one, and we have not written anything else. export the file and use your backup before you try again.",
+      "shell.importStaged.hint": "part of the project is the old version and part is the new one, and we have not written anything else. export the file and use your backup before you try again.",
       "shell.mode.build": "Build",
       "shell.new": "New",
       "shell.new.title": "New project",
@@ -3632,7 +3632,12 @@ var ForgeV6Tools = (() => {
     const staged = kind === "blocked-staged";
     const textKey = staged ? "shell.importStaged" : "shell.importBlocked";
     const hintKey = staged ? "shell.importStaged.hint" : "shell.importBlocked.hint";
-    const lang = readLang(typeof globalThis.localStorage !== "undefined" ? globalThis.localStorage : null);
+    let lang = DEFAULT_LANG;
+    try {
+      lang = readLang(typeof globalThis.localStorage !== "undefined" ? globalThis.localStorage : null);
+    } catch {
+      lang = DEFAULT_LANG;
+    }
     const line = node.querySelector("[data-i18n]");
     const hint = node.querySelector(".hint");
     if (line) {

@@ -31,7 +31,7 @@ export const SHELL_STRINGS = Object.freeze({
     'shell.importBlocked': 'لم يكتمل استيراد المشروع',
     'shell.importBlocked.hint': 'لم نتمكن من إرجاع المشروع كما كان، ولم نكتب فوق عملك. صدّر الملف واحتفظ بنسختك الاحتياطية قبل أن تحاول مرة أخرى.',
     'shell.importStaged': 'توقّف استيراد المشروع في منتصفه',
-    'shell.importStaged.hint': 'توقّف النقل في منتصفه: بعض المشروع نسخته القديمة وبعضه الجديدة، ولم نكتب أي شيء آخر. صدّر الملف واحتفظ بنسختك الاحتياطية قبل أن تحاول مرة أخرى.',
+    'shell.importStaged.hint': 'بعض المشروع نسخته القديمة وبعضه الجديدة، ولم نكتب أي شيء آخر. صدّر الملف واحتفظ بنسختك الاحتياطية قبل المحاولة مرة أخرى.',
     'shell.mode.discuss': 'مناقشة وتخطيط',
     'shell.mode.architect': 'تصميم خطوة بخطوة',
     'shell.mode.build': 'بناء',
@@ -223,7 +223,7 @@ export const SHELL_STRINGS = Object.freeze({
     'shell.importBlocked': 'the project import did not finish',
     'shell.importBlocked.hint': 'we could not put the project back as it was, and we have not written over your work. export the file and use your backup before you try again.',
     'shell.importStaged': 'the project import stopped part way',
-    'shell.importStaged.hint': 'the transfer stopped part way: part of the project is the old version and part is the new one, and we have not written anything else. export the file and use your backup before you try again.',
+    'shell.importStaged.hint': 'part of the project is the old version and part is the new one, and we have not written anything else. export the file and use your backup before you try again.',
     'shell.mode.build': 'Build',
     'shell.new': 'New',
     'shell.new.title': 'New project',
@@ -512,7 +512,10 @@ export function showImportBlocked(doc, kind) {
   const staged = kind === 'blocked-staged';
   const textKey = staged ? 'shell.importStaged' : 'shell.importBlocked';
   const hintKey = staged ? 'shell.importStaged.hint' : 'shell.importBlocked.hint';
-  const lang = readLang(typeof globalThis.localStorage !== 'undefined' ? globalThis.localStorage : null);
+  // The language comes from storage, and this banner exists precisely for the case where storage is the thing that broke: a store
+  // that throws on read must not be able to leave the banner blank.
+  let lang = DEFAULT_LANG;
+  try { lang = readLang(typeof globalThis.localStorage !== 'undefined' ? globalThis.localStorage : null); } catch { lang = DEFAULT_LANG; }
   const line = node.querySelector('[data-i18n]');
   const hint = node.querySelector('.hint');
   if (line) { line.setAttribute('data-i18n', textKey); line.textContent = shellT(lang, textKey); }

@@ -162,6 +162,24 @@ try {
     report.push(`shot: ${OUT}/import-staged-ar-380.png`);
   }
   await stagedContext.close();
+  // The case nobody has run: localStorage itself throws before boot (a sandboxed or blocked store). The gate cannot ask the store
+  // anything, so the page must still say something rather than swallow it.
+  const throwingContext = await browser.newContext({ viewport: { width: WIDTH, height: HEIGHT }, deviceScaleFactor: 2 });
+  const throwingPage = await throwingContext.newPage();
+  await throwingPage.addInitScript(() => {
+    Object.defineProperty(window, 'localStorage', { configurable: true, get() { throw new DOMException('storage is blocked for this page', 'SecurityError'); } });
+  });
+  await throwingPage.goto(srv.origin + '/index.html', { waitUntil: 'load' }).catch(() => {});
+  await throwingPage.waitForTimeout(400);
+  const swallowed = await throwingPage.evaluate(() => {
+    const n = document.getElementById('import-blocked');
+    return { visible: n ? !n.hasAttribute('hidden') : false, text: n && n.firstElementChild ? n.firstElementChild.textContent.trim() : null };
+  }).catch((e) => ({ error: String(e && e.message) }));
+  if (swallowed.error) fail(`throwing-storage: the page could not be read: ${swallowed.error}`);
+  else if (!swallowed.visible) fail('throwing-storage: localStorage threw and the page said nothing at all');
+  else if (!swallowed.text) fail('throwing-storage: the banner is up with no sentence in it');
+  else report.push(`throwing-storage: the gate could not ask the store and the page still says ${JSON.stringify(swallowed.text)}`);
+  await throwingContext.close();
   if (errors.length) fail(`page errors: ${errors.join(' | ')}`);
 } finally {
   if (browser) await browser.close();

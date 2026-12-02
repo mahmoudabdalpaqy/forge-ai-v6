@@ -9,6 +9,23 @@
 // state: { present?, visible, text, hint, box, children, scrollX, body? }
 // opts:  { id, lang, width, expectedText, words?, forbid?, minHint?, requireText? }
 
+/** The words of a sentence, punctuation removed, for the repeat check below. */
+function words(text) {
+  return String(text || '').toLowerCase().replace(/[.,;:!?،؛«»"']/g, ' ').split(/\s+/).filter(Boolean);
+}
+
+/** A phrase of more than a few words shared by the title and the hint: the user reads the same sentence twice and the fact
+ *  arrives late. Three words is the threshold, in both languages. */
+function repeatedPhrase(title, hint, size = 3) {
+  const t = words(title);
+  const h = words(hint).join(' ');
+  for (let i = 0; i + size <= t.length; i += 1) {
+    const gram = t.slice(i, i + size).join(' ');
+    if (h.includes(gram)) return gram;
+  }
+  return null;
+}
+
 export function bannerFailures(state, opts) {
   const { id, lang, width, expectedText, words = [], forbid = [], minHint = 20, requireText = true } = opts;
   const at = `${id} (${lang})`;
@@ -34,6 +51,8 @@ export function bannerFailures(state, opts) {
       if (i > 0 && kids[i - 1].bottom > c.top + 0.5) push(`lines ${i} and ${i + 1} run together instead of reading as two (${kids[i - 1].bottom} > ${c.top})`);
     }
   }
+  const repeated = repeatedPhrase(state.text, state.hint);
+  if (repeated) push(`the title and the hint repeat ${JSON.stringify(repeated)}, so the user reads it twice before the fact`);
   if (state.occluded) push('something is drawn over the banner, so the user cannot read it');
   if (state.scrollX > 0) push(`the page scrolls sideways by ${state.scrollX}px`);
   return out;

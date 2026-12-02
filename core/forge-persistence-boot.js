@@ -33,13 +33,21 @@
 
   // The import gate runs before anything reads the store: a store an import left in a state it could not undo is named, not read.
   function importGate(P) {
+    // Everything here is inside the try, including reading localStorage: a blocked or sandboxed store throws on the getter, and a
+    // swallow would leave the page with no banner and nothing named. The catch puts up the gate-failed banner.
     try {
-      if (typeof P.openImportGate !== 'function') return null;
-      var gate = P.openImportGate(g.localStorage);
       var R = /** @type {any} */ (g).ForgeToolRuntime;
+      if (!P || typeof P.openImportGate !== 'function') { if (R && typeof R.showImportBlocked === 'function') R.showImportBlocked(g.document, 'gate-failed'); return null; }
+      var gate = P.openImportGate(g.localStorage);
       if (R && typeof R.showImportBlocked === 'function') R.showImportBlocked(g.document, gate.blocked ? gate.kind : null);
       return gate;
-    } catch (e) { return null; }
+    } catch (e) {
+      try {
+        var RT = /** @type {any} */ (g).ForgeToolRuntime;
+        if (RT && typeof RT.showImportBlocked === 'function') RT.showImportBlocked(g.document, 'gate-failed');
+      } catch (e2) { /* a page with no shell cannot be told; the open still fails closed for storage below */ }
+      return null;
+    }
   }
 
   function boot() {

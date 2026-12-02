@@ -89,7 +89,15 @@ function finishImport(target, id) {
   let wrote = 0;
   for (const entry of record.entries) {
     const envelope = readEnvelope(target, entry.stageKey);
-    if (!envelope || envelope.c !== entry.checksum) return { applied: false, reason: 'staged-damaged', blocked: 'staged-damaged', key: entry.key, wrote };
+    if (!envelope) {
+      // An envelope that is gone is not the same as one that is damaged. The copy deletes envelopes before it deletes the commit
+      // record, so a crash in that window leaves a finished import with nothing staged; if the real key already holds the value
+      // the commit record vouches for, this entry is done and the import is finished rather than reported as stopped part way.
+      const current = target.getItem(entry.key);
+      if (current !== null && current !== undefined && checksumOf(String(current)) === entry.checksum) { wrote += 1; continue; }
+      return { applied: false, reason: 'staged-damaged', blocked: 'staged-damaged', key: entry.key, wrote };
+    }
+    if (envelope.c !== entry.checksum) return { applied: false, reason: 'staged-damaged', blocked: 'staged-damaged', key: entry.key, wrote };
     target.setItem(entry.key, envelope.v);
     wrote += 1;
   }

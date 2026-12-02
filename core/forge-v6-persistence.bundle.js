@@ -370,7 +370,15 @@ var ForgeV6Persistence = (() => {
     let wrote = 0;
     for (const entry of record.entries) {
       const envelope = readEnvelope(target, entry.stageKey);
-      if (!envelope || envelope.c !== entry.checksum) return { applied: false, reason: "staged-damaged", blocked: "staged-damaged", key: entry.key, wrote };
+      if (!envelope) {
+        const current = target.getItem(entry.key);
+        if (current !== null && current !== void 0 && checksumOf(String(current)) === entry.checksum) {
+          wrote += 1;
+          continue;
+        }
+        return { applied: false, reason: "staged-damaged", blocked: "staged-damaged", key: entry.key, wrote };
+      }
+      if (envelope.c !== entry.checksum) return { applied: false, reason: "staged-damaged", blocked: "staged-damaged", key: entry.key, wrote };
       target.setItem(entry.key, envelope.v);
       wrote += 1;
     }

@@ -222,3 +222,31 @@ test('a previous value whose checksum does not match is not written back: the ke
   assert.equal(recovery.blocked, 'rollback-unavailable', 'a previous value that cannot be trusted blocks the rollback');
   assert.equal(target.getItem('forge.cfg'), mixed, 'the corrupted previous value was not written over the key');
 });
+
+test('a crash between deleting the envelopes and deleting the commit record finishes the import instead of crying damage', () => {
+  const target = storageOf({ 'forge.cfg': JSON.stringify({ theme: 'light' }) });
+  const plan = planImport({ storage: source(), now: 1000 });
+  applyImport({ plan, target, now: 2000, id: 'imp-done' });
+  // The copy completed; the crash landed after the envelopes went and before the commit record did. That state is rebuilt here
+  // because the happy path cleared it: the values are in place, no envelopes, and a commit record naming them.
+  const entries = plan.carried.map((c) => ({ key: c.key, stageKey: STAGING_PREFIX + 'imp-done.' + c.key, checksum: checksumOf(JSON.stringify(c.value)) }));
+  target.setItem(COMMIT_KEY, JSON.stringify({ id: 'imp-done', at: 2000, entries }));
+  const recovery = recoverImport(target);
+  assert.equal(recovery.applied, true, 'the data is complete and new, so the import is finished, not reported as stopped part way');
+  assert.equal(recovery.blocked, undefined);
+  assert.equal(target.getItem(COMMIT_KEY), null);
+  assert.deepEqual(JSON.parse(target.getItem('forge.cfg')), { theme: 'dark', provider: 'local' });
+});
+
+test('an absent envelope whose real key does not match the commit record is still the damaged case', () => {
+  const target = storageOf({ 'forge.cfg': JSON.stringify({ theme: 'light' }) });
+  const plan = planImport({ storage: source(), now: 1000 });
+  applyImport({ plan, target, now: 2000, id: 'imp-half' });
+  const entries = plan.carried.map((c) => ({ key: c.key, stageKey: STAGING_PREFIX + 'imp-half.' + c.key, checksum: checksumOf(JSON.stringify(c.value)) }));
+  target.setItem(COMMIT_KEY, JSON.stringify({ id: 'imp-half', at: 2000, entries }));
+  // Half the copy never landed: the real key is still the old value.
+  target.setItem('forge.cfg', JSON.stringify({ theme: 'light' }));
+  const recovery = recoverImport(target);
+  assert.equal(recovery.blocked, 'staged-damaged');
+  assert.equal(recovery.applied, false);
+});

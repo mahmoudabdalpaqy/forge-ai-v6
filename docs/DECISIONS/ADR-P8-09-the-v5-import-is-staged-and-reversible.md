@@ -45,23 +45,33 @@ import.
 - **Write into a second project directory and swap a pointer.** The swap is still one key, so it is the same design with more
   moving parts, and it breaks V5's single-store layout for the keys the facade still reads.
 
-## The four recovery states, and what a user sees
+## The recovery states as the code produces them, and what a user sees
 
-The gate runs on every open, before anything reads the store, and names the state it found. Two of the four are shown to the user,
-in both languages, in the same red card as the failed-save banner:
+The gate runs on every open, before the app opens its database, and names the state it found. **That is an ordering, not an
+enforcement**: boot goes on to open its database whatever the gate said, so the banner is what a user gets rather than a lock on
+the read path. Making it a rule would mean refusing to open on a blocked state, which is a different decision and is not taken here.
 
-| State found | The app says |
-| --- | --- |
-| Nothing to recover, or an import that was never decided | Nothing. The store is read normally. |
-| A readable commit record: the import was decided and is finished from the staged copies | Nothing, unless it cannot be finished (next row). |
-| A staged copy is damaged, so the copy stopped part way | "the project import stopped part way": part of the project is the old version and part is the new one, nothing else was written, export the file and use the backup. |
-| The commit record is unreadable and the envelopes cannot be trusted | "the project import did not finish": the project could not be put back as it was, nothing of theirs was written over, export the file and use the backup. |
-| The gate itself threw | The same banner as the row above: nobody has explained the store, so it is named rather than passed. |
+| Kind | What it means | What the user sees |
+| --- | --- | --- |
+| `clean` | nothing to recover, or an import that was never decided | nothing |
+| `discarded` | an interrupted import that had not been decided; its staging was thrown away | nothing |
+| `finished` | the import was decided and is complete, or was completed from the staged copies now | nothing |
+| `blocked-staged` | a staged copy is damaged or gone and the real key does not match the commit record | the red card, sentence A |
+| `blocked-rollback` | the commit record is unreadable and the envelopes cannot be trusted | the red card, sentence B |
+| `gate-failed` | the gate itself threw, or there was no storage to ask | the red card, sentence B |
+
+Sentence A: "the project import stopped part way" / "توقّف استيراد المشروع في منتصفه" - part of the project is the old version and
+part is the new one, nothing else was written, export the file and use the backup. Sentence B: "the project import did not finish"
+/ "لم يكتمل استيراد المشروع" - the project could not be put back as it was, nothing of theirs was written over, same way back.
+
+An absent envelope is not a damaged one: the copy deletes envelopes before it deletes the commit record, so a crash in that window
+leaves a finished import with nothing staged. If the real key already holds the value the commit record vouches for, the entry
+counts as done and the import is finished; if it does not, that is `blocked-staged`.
 
 Every value written to storage carries a checksum, including the previous value in a staging envelope, because that is the field
 trusted at the worst moment: a rollback writes it over the user's key. If it fails its checksum the rollback refuses to run and the
 key joins the blocked set. **That is a choice, not a proof**: refusing every key when one envelope is damaged is conservative, and
-it trades a partly-rolled-back store for a store that is left exactly where it was with a banner on it.
+it trades a partly-rolled-back store for a store left exactly where it was with a banner on it.
 
 ## What this is not yet, stated plainly
 
@@ -70,9 +80,10 @@ module rather than behaviour, the import cannot be triggered by a user, and the 
 probes that plant the states, not by a run. Until the importer is wired into the UI, the three dual-written keys are **not** kept
 in step by anything, and no summary may say they are.
 
-## Divergence, and what a user would see if it kept happening
+## Divergence is counted and not surfaced
 
-The dual writer counts the times the two sides disagreed and a read repaired it (`stats().divergences`, with the last error). A
-repair is silent to the user by design, which is exactly why it is counted: if the count keeps rising, the repository side is
-failing to accept writes while the raw side keeps taking them, and the honest surface for that is the same banner, saying the
-work is on the page and exportable. That surface is not built yet; the counter exists so the state can be seen before it is built.
+The dual writer counts the times the two sides disagreed and a read repaired it (`stats().divergences`, with the last error). It is
+**not surfaced anywhere**: boot passes no dual writer, so the count is null at the one real call site, and a writer that was passed
+still returns `clean` with divergences recorded. That is acceptable only because nothing is at risk today - `createDualWriter` has
+no caller - and it must not be described as a visible state. When the writer gets a caller, surfacing a rising count becomes part
+of that work rather than a follow-on.
