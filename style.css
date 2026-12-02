@@ -219,3 +219,9 @@ input.u,select.u,textarea.u{margin-left:0;background:var(--p2)}
    need about 749px before flex:1 can stretch them without squeezing, so the rule reaches 800px. Above that the nav lays out
    exactly as before. */
 @media(max-width:800px){nav{overflow-x:auto;scrollbar-width:none}nav::-webkit-scrollbar{display:none}nav button{flex:0 0 auto;white-space:nowrap;padding:10px 12px}}
+
+/* The second-instance state (ADR-P8-08 §3): the tab that is open while another window holds the database. It is a state the
+   user has to act on, so it sits at the top of the shell, reads in both languages from the table, and never hides the app. */
+#second-instance { padding: 6px 10px; background: #3a2c12; border-bottom: 1px solid #6a4c1c; display: flex; flex-direction: column; gap: 2px; }
+#second-instance[hidden] { display: none; }
+#second-instance .hint { opacity: .85; font-size: 12px; }

@@ -20,6 +20,10 @@ import { fromTable, LANGS, DEFAULT_LANG, readLang } from './strings.js';
 export const SHELL_STRINGS = Object.freeze({
   ar: Object.freeze({
     'shell.title': 'Forge - مهندس برمجيات مجاني',
+    // The second-instance state (ADR-P8-08 §3). It is a sentence the user has to be able to act on, so it is a table entry in
+    // both languages like every other visible string, not a literal at the place that renders it.
+    'shell.secondInstance': 'هذا التطبيق مفتوح في نافذة أخرى',
+    'shell.secondInstance.hint': 'ستصبح هذه النافذة جاهزة للكتابة عندما تُغلق النافذة الأخرى.',
     'shell.mode.discuss': 'مناقشة وتخطيط',
     'shell.mode.architect': 'تصميم خطوة بخطوة',
     'shell.mode.build': 'بناء',
@@ -197,6 +201,8 @@ export const SHELL_STRINGS = Object.freeze({
   }),
   en: Object.freeze({
     'shell.title': 'Forge - free AI engineer',
+    'shell.secondInstance': 'the app is open in another window',
+    'shell.secondInstance.hint': 'this window becomes writable when the other window closes.',
     'shell.mode.discuss': 'Discuss / plan',
     'shell.mode.architect': 'Architect / step-by-step',
     'shell.mode.build': 'Build',
@@ -421,6 +427,23 @@ export function applyShell(doc, lang) {
   if (root && typeof root.setAttribute === 'function' && root.getAttribute('lang') !== lg) root.setAttribute('lang', lg);
   try { d.title = shellT(lg, 'shell.title'); } catch { /* a document without a title is not an error */ }
   return Object.freeze({ lang: lg, filled });
+}
+
+/**
+ * Show or hide the second-instance state in the shell. The text comes from the table, so a language change repaints it like
+ * every other shell string; this function only owns the visibility and the honest naming of the state.
+ * @param {any} doc @param {boolean} on @returns {{visible: boolean}}
+ */
+export function showSecondInstance(doc, on) {
+  const d = doc || (typeof globalThis.document !== 'undefined' ? globalThis.document : null);
+  if (!d || typeof d.getElementById !== 'function') throw new Error('shell: a document is required');
+  const node = d.getElementById('second-instance');
+  if (!node) throw new Error('shell: the second-instance node is not in the page');
+  const visible = !!on;
+  if (visible) node.removeAttribute('hidden');
+  else node.setAttribute('hidden', '');
+  node.setAttribute('data-state', visible ? 'read-only' : 'clear');
+  return Object.freeze({ visible });
 }
 
 /** The language the page is set to, read from the one stored key. */
