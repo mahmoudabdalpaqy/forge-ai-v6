@@ -5,6 +5,8 @@ conditional on the user's engine answer.** ADR-P8-01 stays BLOCKED on that answe
 Four conditions travel from that acceptance into later slices and each is stated where it lands: the key page's access-shape
 column and its decisions (§4.4, slice 3), the importer's identity and a bounded `not-state` (§4.3, slice 3), the fold's
 dual-write closed against asymmetric failure (§4.5, ADR-P8-07, slice 6), and the declined-migration state (§4.2, slice 4).
+**Plus one condition on slice 6: the fold's precondition is that the migration is complete, and the fold takes its own backup
+before it deletes the old database.**
 
 Claim wording to use, nothing broader: **P8 design: a transactional browser store with versioned migrations, repositories as
 the only writers, an enumerated V5 import, one journal, a content-addressed artifact store with checkpoint manifests, a backup
@@ -158,6 +160,10 @@ component for a manual re-run, and it is the same function in both places, so th
   its V5 path: every key is read and written in `localStorage` exactly as before, the read path reports `v5` for every key, and
   **no P8 feature is reachable** - the P8 panel entry is hidden while `meta.migration.state` is `declined`, and the panel's
   manual re-run is the only door, shown on the next open's screen. Nothing in V5 changes because of the decline.
+- **The declined store is never folded.** Slice 6's fold refuses to start unless `meta.migration.state` is `complete`, so the
+  "declined, base schema, no migrated data" store receives no fold records, the pre-migration backup never becomes the only copy
+  of snapshot data, and a later "yes" runs the migration on a store that does not already hold fold records (ADR-P8-07,
+  condition 5).
 - **What the phase report says.** The shipped migrated path is **consent-gated**: on the user's own machine it may never run if
   he declines, so the phase's evidence for the migrated path is the test suite (first-open tests plus the clean-extract gate),
   and the report says exactly that instead of implying his device exercised it.
@@ -315,7 +321,14 @@ Three invariants, each with the failure it prevents:
    migration anyway.
 
 Restore verifies every checksum and the journal head before writing anything, restores into a store at the manifest's version,
-migrates forward, and reports counts. It is refused when a checksum fails, when the manifest's schema version is newer than
+migrates forward, and reports counts.
+
+**A restore does not cover the ten single keys the import left in `localStorage`** (the flags, the settings whose readers still
+read raw, and `forge.helper.estop`), so after an origin eviction and a restore they hold whatever the device has. The restore's
+own report names them, using the key page's `stays put` and `not migrated` rows as its list, and the panel says settings left in
+`localStorage` are not covered by a restore. The one that matters: a user on `safe-auto` or `full-auto` comes back on `ask-all`,
+because `packages/approvals/preset.js:14` defaults to `ask-all` and `:121` treats anything unreadable as `ask-all`. That is the
+safe direction, and the design still says it happens rather than leaving the user to find out. It is refused when a checksum fails, when the manifest's schema version is newer than
 this build knows, when the journal head does not match, or when the target holds data the user touched after the backup and
 has not acknowledged replacing it.
 
@@ -362,7 +375,7 @@ covered.
 | 3 | the V5 import per `docs/P8_V5_KEYS.md`: shapes, checksums, `refused`/`never-migrate`/`not-migrated` reporting, per-file rows for `forge.files`, dual-write for the three keys the facade cannot reach (`forge.mem`, `forge.brains.registry.checksums`, `forge.v6.planning`), the `STATE_KEY -> storage keys` mapping table, the importer as a declared owner of the carried keys, and the per-key ownership check with a bounded `not-state` (condition 1 and condition 2) | tests on the **fake IndexedDB adapter** (not a plain object) using the real key names; the preview's report compared field by field; **a repository write by a non-owner is refused** (per-key check names the key, then the owner's write lands); **an unowned key is refused, not defaulted open**; a dual-write visibility test per dual-written key; the `not-state` count in the import's report |
 | 4 | the compatibility read path behind the facade with a `source` field, the `_lastW` seam with its repeat-write test, and the first open: verified backup, preview summary, one confirmation, run, verify, roll back on failure, and the declined state (condition 4); the flag for tests only | the seam test; **the read-path source-field test** (`read-path.test.js`: migrated key reports `store`, unmigrated reports `v5`, a key in both reports `store` with the raw value still readable); a first-open test that a failure mid-migration lands back on the pre-migration state; a test that declining leaves the store untouched, writes the session-scoped decline record, hides the P8 panel, serves every read as `v5`, and asks again in a new session |
 | 5 | journal + artifact store + checkpoint manifests (head hash and sequence) | content-addressing, manifest/restore agreement, eviction journalled |
-| 6 | the `forge-snapshots` fold: copy, cut over both consumers to dual-write, verify again, mark, delete, with the crash rule, the store-by-store mapping, and the dual-write failure rules (condition 3) | the cutover test with a write landing in the copy-to-delete window (it must reach the new store, not only the old one); **a new-side write failure after the last verification pass blocks the delete**; the dual-write branch still works with the old database absent; a kill between copy and delete, and a kill between delete and the cleaned mark |
+| 6 | the `forge-snapshots` fold: copy, cut over both consumers to dual-write, verify again, mark, delete, with the crash rule, the store-by-store mapping, the dual-write failure rules (condition 3), the fold's precondition that the migration is complete, and the fold's own pre-delete backup (condition 5) | the cutover test with a write landing in the copy-to-delete window (it must reach the new store, not only the old one); **a new-side write failure after the last verification pass blocks the delete**; the dual-write branch still works with the old database absent; a kill between copy and delete, and a kill between delete and the cleaned mark; **the fold refuses to start on a declined migration** (`fold-precondition`); a rollback to a backup taken before the fold refuses with `rollback-predates-fold` and offers the fold's own backup |
 | 7 | backup/restore/preview in the panel, and rollback | round trip, a tampered blob refused, rollback landing exactly on the pre-migration state, retention evicting the right entry |
 | 8 | the recovery suite (real kill + fault matrix) and the P8 phase report | every row a named test; the phase report names what was not covered |
 

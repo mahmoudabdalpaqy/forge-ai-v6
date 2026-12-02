@@ -17,6 +17,20 @@ restore records rather than the event journal's hash chain, and that `meta` had 
 ## Decision
 - The fold is **its own slice**, with its own gate, its own tests, and a named cutover that switches BOTH consumers in the same
   commit. A consumer left pointing at the old database is a review reject.
+- **The fold's precondition is that the migration is complete (acceptance condition 5).** Without it a user who declined the
+  migration at slice 4 has a store at the base schema with the backup record and no migrated data, and the fold would then
+  copy, cut over, verify, mark and delete against that store: the pre-migration backup predates the fold and does not contain
+  the snapshot data, so a rollback to it after the fold would restore a store without the folded snapshots while their only
+  other copy is gone; the idea 3 snapshot panel would read a store holding fold data and no migrated user data, a state no
+  document described; and a later "yes" would run the migration against a store that already holds fold records, with the
+  preview's counts including them. So the fold refuses to start unless `meta.migration.state` is `complete` (its own dedicated
+  precondition check, named `fold-precondition`, reported like any other refusal).
+- **The fold takes its own backup before it deletes the old database.** It is destructive and it has its own rollback need, so
+  it writes a `backups` entry (the same archive shape, `kind: 'pre-fold'`) covering the new store's snapshot and restore-log
+  records with the old database still present, and records its id in `meta.lastBackup` like any other backup. A rollback whose
+  chosen backup predates the fold then either **includes the fold** (when the archive was taken after it) or **refuses with a
+  named reason** (`rollback-predates-fold`), because restoring a store from before the fold would silently drop the folded
+  snapshots whose source is already deleted. The panel offers the fold's own backup as the one to use in that case.
 - **The order, so no write can reach only the old database:**
   1. **Copy** every record into the new schema while the old database is still the live one. The copy is keyed and idempotent.
   2. **Cut over, with dual-write.** The same commit points both consumers at the fold-aware adapter: reads from the new
@@ -64,7 +78,12 @@ restore records rather than the event journal's hash chain, and that `meta` had 
   write aborts the fold, and the delete waits for a verification pass with no dual-write failure behind it. The worst case for a
   crash is a duplicate record, which the keyed copy collapses.
 - The cutover is a reviewable commit: two consumer files, one commit, both pointing at the fold-aware adapter.
-- The cost is one extra verification pass and a temporary dual-write branch, removed in the same slice. The gate names three
-  tests: a write landing after the cutover reaches the new store, a kill between copy and delete re-verifies and finishes, and
-  a kill between delete and the cleaned mark records the honest state.
+- The cost is one extra verification pass, a pre-delete backup and a temporary dual-write branch, removed in the same slice. The
+  gate names five tests: a write landing after the cutover reaches the new store; a kill between copy and delete re-verifies and
+  finishes; a kill between delete and the cleaned mark records the honest state; the fold refuses to start on a declined
+  migration (`fold-precondition`); and a rollback to a backup taken before the fold refuses with `rollback-predates-fold` and
+  offers the fold's own backup.
 - `restoreLog` is a new store name in the schema, so it lands at slice 2, not at slice 6.
+- A declined migration and the fold cannot meet: the fold's precondition is `meta.migration.state === 'complete'`, so the
+  "declined, base schema, no migrated data" state never receives fold records, and a user who declines keeps a store that no
+  destructive step touches.

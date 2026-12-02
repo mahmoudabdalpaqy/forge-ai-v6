@@ -36,6 +36,15 @@ costs, nor what they see when the backup write itself fails.
   migration anyway.
 - Restore verifies every checksum and the journal head BEFORE writing anything, restores at the manifest's version, migrates
   forward, and reports counts: restored, migrated, skipped, refused.
+- **A restore does not cover the keys the import left in `localStorage`, and it says so.** The ten single keys the key page
+  leaves in place (the flags, the settings whose readers still read raw, and `forge.helper.estop`) are not in the backup, so
+  after an origin eviction and a restore they hold whatever the device has - a fresh profile's defaults if the eviction took
+  everything. Two places state it: the **restore's own report names the keys the backup does not contain**, using the key page's
+  `stays put` and `not migrated` rows as its list, and the **panel says settings left in `localStorage` are not covered by a
+  restore**. The one that matters is `forge.approval.preset`: a user on `safe-auto` or `full-auto` comes back on `ask-all`,
+  because `packages/approvals/preset.js:14` defaults to `ask-all` and `:121` treats anything unrecognised, missing or unreadable
+  as `ask-all`. That is the safe direction, so it is not a hazard, but it is a silent reset of a security-relevant setting and
+  the design says it happens rather than leaving the user to discover it.
 - A restore is refused with a named reason when a checksum fails, when the manifest's schema version is newer than this build
   knows, when the journal head does not match, or when the target holds data the user touched after the backup and has not
   acknowledged replacing it.

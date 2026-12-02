@@ -64,7 +64,7 @@ scan, and the arithmetic above is the one that adds up (58 = 9 non-keys + 44 sin
 | `forge.fx` | setting | literal | stays put (raw reader) | visuals.js:88 +3 | `// Quality tiers. Start from device hints (or ?fx= / localStorage forge.fx), ...` |
 | `forge.gate` | flag | literal | stays put | app9.js:47 +1 | `if(!main\|\|(opt&&opt.list)\|\|!r\|\|!r.ok\|\|r.stopped\|\|$('#mode').value!=...` |
 | `forge.hard.` | flag | family | stays put | app15.js:2 +1 | `// Every part has its own kill switch: localStorage 'forge.hard.<name>' = 'of...` |
-| `forge.helper.estop` | data (device state) | raw | not migrated (a stop carried across an upgrade would be stale) | core/forge-helper-trust.js:25 | `var ESTOP = 'forge.helper.estop'; // timestamp string while the emergency-sto...` |
+| `forge.helper.estop` | data (device state) | raw | not migrated (it stays in localStorage: leaving it out of the import changes nothing, and carrying it would duplicate a safety state whose reader is raw) | core/forge-helper-trust.js:25 | `var ESTOP = 'forge.helper.estop'; // timestamp string while the emergency-sto...` |
 | `forge.helper.token` | secret | via const | never migrate | core/forge-helper-client.js:5 | `var KT = 'forge.helper.token', KU = 'forge.helper.url', DEF = 'http://127.0.0...` |
 | `forge.helper.trust` | flag | via const | stays put | core/forge-helper-trust.js:5 +1 | `// behind localStorage flag forge.helper.trust (off by default; off = V5 pass...` |
 | `forge.helper.url` | setting | raw | stays put (raw reader) | core/forge-helper-client.js:5 | `var KT = 'forge.helper.token', KU = 'forge.helper.url', DEF = 'http://127.0.0...` |
@@ -81,7 +81,7 @@ scan, and the arithmetic above is the one that adds up (58 = 9 non-keys + 44 sin
 | `forge.policy.enforce` | flag | via const | stays put | core/forge-policy.js:4 +1 | `// client and window.fetch; no V5 file is edited. Everything is behind localS...` |
 | `forge.queue` | data | via const | carried | app7.js:2 | `const QK='forge.queue';` |
 | `forge.role.` | flag | family | stays put | app16.js:204 +1 | `R.list().forEach(function (r) { roles.appendChild(el('div', { className: 'too...` |
-| `forge.roles` | setting | literal | stays put (raw reader) | core/forge-roles.js:14 | `function enabled(id) { var s = store(); if (!roles[id]) return false; if (s.g...` |
+| `forge.roles` | setting | literal on a store object | stays put (raw reader) | core/forge-roles.js:14 | `function enabled(id) { var s = store(); if (!roles[id]) return false; if (s.g...` |
 | `forge.run` | data (transient) | via const | carried | app5.js:2 | `const RUNK='forge.run';let run=null,pendingCarry='',tick=null;` |
 | `forge.seen` | flag | literal | stays put | app4.js:18 +1 | `$('#howx').onclick=()=>{o.style.display='none';LS.setItem('forge.seen','1')};` |
 | `forge.skillpackage` | not a key: a schema name | n/a | n/a | brain/skill-registry.js:395 +1 | `return { schema: 'forge.skillpackage', schemaVersion: 1, exportedAt: Date.now...` |
@@ -137,7 +137,8 @@ reads and reports the family as `enumerated-from:<registry>`, so a member added 
 ## The eight keys the facade seam cannot reach, and the treatment each one gets
 
 This is the review's first condition, as data rather than prose. Of the 28 non-flag, non-secret entries (the population the
-import chooses from), **eight are not reached through the facade at all**, and each has the treatment `forge.fx` and
+import chooses from), **eight are not reached through the facade at all** - and the shape column reads that as exactly eight:
+four `raw`, three `injected store`, and `forge.roles` as a `literal on a store object`. Each has the treatment `forge.fx` and
 `forge.mem` already had:
 
 | key | how it is reached | decision |
@@ -145,7 +146,7 @@ import chooses from), **eight are not reached through the facade at all**, and e
 | `forge.brains.registry.checksums` | `root.localStorage` directly (`core/forge-brains.js:25,30`) | **carried, dual-written + test** - it is the pair of the facade-path `forge.brains.registry`, so "both or neither" would leave half the pair unreachable; the import writes the repository and keeps the raw write, and a test asserts a raw write is visible in the store |
 | `forge.v6.planning` | an injected store (`packages/planning-ui/controller.js:44,56`) | **carried, dual-written + test** - same treatment, because the panel's injected store is the only writer |
 | `forge.broker.grant.lifecycle` | `root.localStorage` directly (`core/forge-broker.js:178,197`) | stays put - the value is `on`/`off`, a grant switch, not data; migrating a flag its reader still reads raw is two sources of truth |
-| `forge.helper.estop` | `root.localStorage` directly (`core/forge-helper-trust.js:42,184`) | not migrated - a device-local emergency stop carried across an upgrade would be a stale stop; it is re-derived on the device |
+| `forge.helper.estop` | `root.localStorage` directly (`core/forge-helper-trust.js:42,184`) | not migrated - it stays in `localStorage`, so leaving it out of the import changes nothing, and carrying it would duplicate a safety state whose reader is raw (nothing re-derives it: it is set at `:184` and lifted at `:203`) |
 | `forge.helper.url` | `root.localStorage` directly (`core/forge-helper-client.js:9`) | stays put - a loopback URL for this device |
 | `forge.roles` | a literal on a store object (`core/forge-roles.js:14`) | stays put - a setting; the seam could serve it, but its reader would still read raw |
 | `forge.model.mode` | an injected store (`packages/model/fallback.js:47`) | stays put - a P7 setting, same rule as `forge.approval.preset` |
@@ -166,6 +167,10 @@ Reproduced by scan 2, matching the reviewer's count. This is the set a repositor
 (`core/forge-roles.js:14`) · `forge.roles` (`core/forge-roles.js:14`) · `forge.seen` (`app4.js:18,20`) ·
 `forge.skillsui` (`brain/skills-ui.js:428`) · `forge.snaps` (`app.js:17,29`) · `forge.split` (`app8.js:34`) ·
 `forge.toolmode` (`app16.js:11,233`) · `forge.tools` (`app16.js:6`)
+
+`forge.roles` is one of these nineteen, and the shape column labels it `literal on a store object` rather than `literal`
+because the accessor it is passed to is the page's own store object rather than a `localStorage`-shaped helper. That is the same
+label the section above uses, so the column's eight and the section's eight are the same eight.
 
 ## Decisions this enumeration forces
 
