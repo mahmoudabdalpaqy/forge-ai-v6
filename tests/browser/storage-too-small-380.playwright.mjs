@@ -47,13 +47,23 @@ const EN = 'storage is full or too small for this project';
 const report = [];
 const fail = (m) => report.push(`FAIL: ${m}`);
 
-// The refusal, injected before any app script runs: only the open-time probe key is refused, so the rest of the page behaves.
+// The refusal, injected before any app script runs. It is placed at BOTH backends the layer can use, and only for the open-time
+// probe file/key, so the rest of the page behaves: on the Origin Private File System the writable for the probe file refuses,
+// and in IndexedDB the probe key refuses. Which one fires depends on the backend this browser gives the app, and the probe
+// reports that backend rather than assuming it.
 const REFUSE = `(() => {
   const put = IDBObjectStore.prototype.put;
   IDBObjectStore.prototype.put = function (value, key) {
     if (key === 'storage-probe') throw new DOMException('quota refused for this probe', 'QuotaExceededError');
     return put.apply(this, arguments);
   };
+  if (typeof FileSystemFileHandle !== 'undefined') {
+    const cw = FileSystemFileHandle.prototype.createWritable;
+    FileSystemFileHandle.prototype.createWritable = function () {
+      if (this.name === 'storage-probe') throw new DOMException('quota refused for this probe', 'QuotaExceededError');
+      return cw.apply(this, arguments);
+    };
+  }
 })();`;
 
 async function readState(page) {
@@ -65,6 +75,7 @@ async function readState(page) {
     const children = n ? Array.from(n.children).map((c) => { const r = c.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right }; }) : [];
     return {
       storage: window.ForgePersistence ? window.ForgePersistence.storage : null,
+      backend: window.ForgePersistence ? window.ForgePersistence.backend : null,
       code: window.ForgePersistence ? (window.ForgePersistence.flushFailure ? window.ForgePersistence.flushFailure.code : null) : null,
       error: window.ForgePersistenceError || null,
       visible: n ? !n.hasAttribute('hidden') : null,
@@ -93,7 +104,7 @@ function check(state, expected, lang) {
     if (c.right > WIDTH + 0.5 || c.left < -0.5) fail(`${lang}: a line leaves the viewport (${c.left}..${c.right})`);
   }
   if (state.scrollX > 0) fail(`${lang}: the page scrolls sideways by ${state.scrollX}px`);
-  report.push(`${lang}: visible, text and hint match, contained, no sideways scroll (${Math.round(b ? b.bottom - b.top : 0)}px)`);
+  report.push(`${lang}: visible on ${state.backend}, text and hint match, contained, no sideways scroll (${Math.round(b ? b.bottom - b.top : 0)}px)`);
 }
 
 let browser;

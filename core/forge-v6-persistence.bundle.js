@@ -210,7 +210,101 @@ var ForgeV6Persistence = (() => {
       req.onblocked = () => reject(new PersistenceError("image-open-blocked", "another connection holds the image database open at an older version"));
     });
   }
+  var OPFS_DIR = "forge-p8";
+  async function opfsDir() {
+    const nav = G["navigator"];
+    if (!nav || !nav.storage || typeof nav.storage.getDirectory !== "function") return null;
+    try {
+      const root = await nav.storage.getDirectory();
+      return await root.getDirectoryHandle(OPFS_DIR, { create: true });
+    } catch {
+      return null;
+    }
+  }
+  async function opfsReadFile(dir, fileName) {
+    let file;
+    try {
+      const handle = await dir.getFileHandle(fileName);
+      file = await handle.getFile();
+    } catch (err) {
+      if (err && err.name === "NotFoundError") return null;
+      throw new PersistenceError("image-read-failed", `reading ${fileName} from the origin private file system failed: ${err && err.message}`);
+    }
+    return new Uint8Array(await file.arrayBuffer());
+  }
+  async function opfsWriteFile(dir, fileName, bytes) {
+    let writable;
+    try {
+      const handle = await dir.getFileHandle(fileName, { create: true });
+      writable = await handle.createWritable();
+      await writable.write(bytes);
+      await writable.close();
+    } catch (err) {
+      try {
+        if (writable) await writable.abort();
+      } catch {
+      }
+      throw writeFailure(fileName, { error: err });
+    }
+  }
+  async function opfsReadImage(dir, name) {
+    const manifestBytes = await opfsReadFile(dir, `${name}.manifest`);
+    if (!manifestBytes) return null;
+    let manifest;
+    try {
+      manifest = JSON.parse(new G["TextDecoder"]().decode(manifestBytes));
+    } catch (err) {
+      throw new PersistenceError("image-read-failed", `the manifest is not readable: ${err && err.message}`);
+    }
+    if (!manifest || !Array.isArray(manifest.chunks) || !manifest.chunks.length) return null;
+    const parts = [];
+    for (const key of manifest.chunks) {
+      const part = await opfsReadFile(dir, `chunk-${key}`);
+      if (!part) throw new PersistenceError("image-torn", `chunk ${key} is missing; the image is incomplete and will not be used`);
+      parts.push(part);
+    }
+    const total = parts.reduce((n, p) => n + p.length, 0);
+    const out = new Uint8Array(total);
+    let at = 0;
+    for (const p of parts) {
+      out.set(p, at);
+      at += p.length;
+    }
+    return out;
+  }
+  async function opfsWriteImage(dir, name, bytes) {
+    const keys = [];
+    let written = 0;
+    for (const chunk of splitChunks(bytes)) {
+      const key = chunkKey(chunk);
+      keys.push(key);
+      const fileName = `chunk-${key}`;
+      let exists = false;
+      try {
+        await dir.getFileHandle(fileName);
+        exists = true;
+      } catch {
+        exists = false;
+      }
+      if (exists) continue;
+      await opfsWriteFile(dir, fileName, chunk);
+      written += 1;
+    }
+    const manifest = new G["TextEncoder"]().encode(JSON.stringify({ chunks: keys, at: Date.now(), bytes: bytes.length }));
+    await opfsWriteFile(dir, `${name}.manifest`, manifest);
+    return { chunks: keys.length, written };
+  }
   async function probeStorage() {
+    const dir = await opfsDir();
+    if (dir) {
+      try {
+        await opfsWriteFile(dir, "storage-probe", new G["TextEncoder"]().encode("probe"));
+        return "ok";
+      } catch (err) {
+        if (err && err.code === "storage-too-small") return "too-small";
+        throw new PersistenceError("storage-probe-failed", `the storage probe failed: ${err && err.message}`);
+      }
+    }
     const db = await openIdb();
     try {
       await new Promise((resolve, reject) => {
@@ -251,6 +345,11 @@ var ForgeV6Persistence = (() => {
     return out;
   }
   async function readImage(name) {
+    const dir = await opfsDir();
+    if (dir) return opfsReadImage(dir, name);
+    return idbReadImage(name);
+  }
+  async function idbReadImage(name) {
     const db = await openIdb();
     try {
       const manifest = await new Promise((resolve, reject) => {
@@ -284,6 +383,11 @@ var ForgeV6Persistence = (() => {
     }
   }
   async function writeImage(name, bytes) {
+    const dir = await opfsDir();
+    if (dir) return opfsWriteImage(dir, name, bytes);
+    return idbWriteImage(name, bytes);
+  }
+  async function idbWriteImage(name, bytes) {
     const db = await openIdb();
     try {
       const keys = [];
@@ -375,6 +479,7 @@ var ForgeV6Persistence = (() => {
     const image = await readImage(name);
     const db = image && image.length ? new SQL.Database(image) : new SQL.Database();
     const storage = await probeStorage();
+    const backend = await opfsDir() ? "opfs" : "idb";
     let inTransaction = false;
     let timer = null;
     let writesSinceFlush = 0;
@@ -422,6 +527,9 @@ var ForgeV6Persistence = (() => {
       /** What open-time storage said. 'too-small' is the state the shell shows before the user types. */
       get storage() {
         return storage;
+      },
+      get backend() {
+        return backend;
       },
       exec(sql, params) {
         if (closed) throw new PersistenceError("closed", "the database handle is closed");
