@@ -111,3 +111,13 @@ test('a store write that never settles stops the run instead of hanging it', asy
   assert.equal(result.reason, 'store-write-failed');
   assert.equal(storage.getItem(IMPORT_MARKER_KEY), null);
 });
+
+test('a store whose set succeeds and whose get never settles stops the run instead of hanging it', async () => {
+  const storage = source();
+  const half = { available: true, set: async () => {}, get: () => new Promise(() => {}) };
+  const plan = planImport({ storage, now: 1000 });
+  const result = await runImport({ storage, store: half, plan });
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, 'store-read-failed');
+  assert.equal(storage.getItem(IMPORT_MARKER_KEY), null);
+});

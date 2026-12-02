@@ -90,41 +90,13 @@
     }
   }
 
-  function mountReadSide(P) {
-    try {
-      if (!P || typeof P.mountReadSide !== 'function') return null;
-      var R = /** @type {any} */ (g).ForgeToolRuntime;
-      var t = R && typeof R.shellT === 'function'
-        ? function (key, params) { return R.shellT(R.shellLang(g.localStorage), key, params); }
-        : function (key) { return key; };
-      // Before the store has answered, the line says the old copy, which is true until something says otherwise.
-      var side = /** @type {any} */ (g).ForgeReadSide || { side: 'localStorage', reason: 'not-verified' };
-      var mount = function () {
-        var now = /** @type {any} */ (g).ForgeReadSide || side;
-        var handle = P.mountReadSide({ doc: g.document, storage: g.localStorage, t: t, side: now });
-        /** @type {any} */ (g).ForgeReadSideUI = handle;
-        return handle;
-      };
-      // Settings redraws its box every time it is opened, so the block is mounted after the redraw, not once at boot. The nav is the
-      // only place that redraw starts, so it is where this hooks.
-      /** @type {any} */ (g).ForgeReadSideMount = mount;
-      try {
-        var nav = g.document.getElementById('nav');
-        if (nav && !/** @type {any} */ (nav).__readSideHooked) {
-          /** @type {any} */ (nav).__readSideHooked = true;
-          nav.addEventListener('click', function () { g.setTimeout(function () { mount(); }, 0); });
-        }
-      } catch (e) { /* a page with no nav mounts once and stays mounted */ }
-      return mount();
-    } catch (e) { return null; }
-  }
-
   function boot() {
     var P = /** @type {any} */ (g).ForgeV6Persistence;
     if (!P || typeof P.openDatabase !== 'function') return;
     var gate = importGate(P);
     mountImport(P, gate);
-    mountReadSide(P);
+    // The Settings block is NOT mounted yet: with nothing able to change where the project is read from, a switch that says the
+    // project is read from the old copy reads as broken. It ships with the materialise, when turning it on does something.
     try {
       if (typeof P.openKeyStore === 'function') {
         P.openKeyStore({ indexedDB: /** @type {any} */ (g).indexedDB }).then(function (store) {

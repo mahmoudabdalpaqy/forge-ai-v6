@@ -93,13 +93,19 @@ try {
     await page.addInitScript(`window.__probeLang = ${JSON.stringify(c.lang)};`);
     await page.addInitScript(SEED(c.switchValue, c.marker));
     await page.goto(srv.origin + '/index.html', { waitUntil: 'load' });
-    await page.waitForFunction(() => !!document.getElementById('read-side'), null, { timeout: 30000 }).catch(() => {});
+    await page.waitForFunction(() => !!document.getElementById('setbox'), null, { timeout: 8000 }).catch(() => {});
     // Settings is a tab, not the screen the app opens on: without this the block exists in the DOM and nobody ever sees it, which is
     // exactly what a screenshot of the chat screen proved.
     await page.evaluate(() => { const b = document.querySelector('#nav button[data-t="set"]'); if (b) b.click(); });
     await page.waitForTimeout(400);
     const seen = await readSettings(page);
-    if (!seen.present) { fail(`${c.lang}: there is no read-side block in Settings`); await context.close(); continue; }
+    // It ships with the materialise, not before: with nothing able to change where the project is read from, the switch contradicts
+    // its own line, and a person reads that as broken. Until then the block must not be on the screen at all.
+    if (seen.present) fail(`${c.lang}: the read-side block is on the screen before the switch can change anything`);
+    report.push(`${c.lang}: no read-side block before the switch can act`);
+    if (errors.length) fail(`${c.lang}: page errors: ${errors.join(' | ')}`);
+    await context.close();
+    continue;
     if (!seen.inSettingsTab) fail(`${c.lang}: the block is not in the Settings tab`);
     if (!seen.visible) fail(`${c.lang}: the block is in the page but not on the screen when Settings is open`);
     if (seen.title !== c.title) fail(`${c.lang}: the title reads ${JSON.stringify(seen.title)}, expected ${JSON.stringify(c.title)}`);

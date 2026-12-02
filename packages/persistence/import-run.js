@@ -30,14 +30,14 @@ export async function runImport(options) {
     if (raw === null || raw === undefined) return { ok: false, reason: 'raw-missing', key, written, keys };
     const text = String(raw);
     if (checksumOf(text) !== plan.checksums[key]) return { ok: false, reason: 'source-changed', key, written, keys };
-    try {
-      await Promise.race([
-        store.set(key, text),
-        new Promise((_, reject) => { globalThis.setTimeout(() => reject(new Error('timeout')), 1000); }),
-      ]);
-    } catch { return { ok: false, reason: 'store-write-failed', key, written, keys }; }
+    const timed = (promise) => {
+      let timer;
+      const limit = new Promise((_, reject) => { timer = globalThis.setTimeout(() => reject(new Error('timeout')), 1000); });
+      return Promise.race([promise, limit]).finally(() => globalThis.clearTimeout(timer));
+    };
+    try { await timed(store.set(key, text)); } catch { return { ok: false, reason: 'store-write-failed', key, written, keys }; }
     let back;
-    try { back = await store.get(key); } catch { return { ok: false, reason: 'store-read-failed', key, written, keys }; }
+    try { back = await timed(store.get(key)); } catch { return { ok: false, reason: 'store-read-failed', key, written, keys }; }
     if (back === null || back === undefined) return { ok: false, reason: 'store-empty', key, written, keys };
     if (typeof back !== 'string') return { ok: false, reason: 'store-not-text', key, written, keys };
     if (checksumOf(back) !== plan.checksums[key]) return { ok: false, reason: 'store-mismatch', key, written, keys };
