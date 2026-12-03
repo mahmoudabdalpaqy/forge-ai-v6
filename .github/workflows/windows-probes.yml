@@ -28,6 +28,7 @@ jobs:
         env:
           FORGE_BROWSER_CHANNEL: ""
       - name: Probes on Edge
+        if: always()
         run: node scripts/run-windows-probes.mjs
         env:
           FORGE_BROWSER_CHANNEL: msedge
