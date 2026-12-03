@@ -20,6 +20,9 @@ jobs:
         run: node node_modules/playwright-core/cli.js install chromium
       - name: Unit gates
         run: node --test tests/persistence/*.test.js tests/tool-runtime/*.test.js tests/snapshots/*.test.js tests/architecture/*.test.js
+      - name: Screenshot folder (probes write to /downloads, the drive root on Windows)
+        shell: pwsh
+        run: New-Item -ItemType Directory -Force -Path /downloads | Out-Null
       - name: Probes on Chromium
         run: node scripts/run-windows-probes.mjs
         env:
@@ -28,3 +31,10 @@ jobs:
         run: node scripts/run-windows-probes.mjs
         env:
           FORGE_BROWSER_CHANNEL: msedge
+      - name: Keep the probe screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: probe-screenshots
+          path: /downloads
+          if-no-files-found: ignore
