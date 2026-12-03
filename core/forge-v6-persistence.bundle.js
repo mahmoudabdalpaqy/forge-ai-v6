@@ -4079,6 +4079,8 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       "shell.launcher.refuse.no-writer-check": "\u0644\u0627 \u064A\u0645\u0643\u0646 \u0627\u0644\u062A\u0623\u0643\u062F \u0627\u0644\u0622\u0646 \u0645\u0646 \u0623\u0646 \u0647\u0630\u0647 \u0627\u0644\u0646\u0627\u0641\u0630\u0629 \u062A\u0643\u062A\u0628\u060C \u0641\u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621.",
       "shell.launcher.refuse.no-seal-check": "\u0644\u0627 \u064A\u0645\u0643\u0646 \u0627\u0644\u062A\u0623\u0643\u062F \u0645\u0646 \u062D\u0627\u0644\u0629 \u0627\u0644\u0633\u062C\u0644\u0651 \u0627\u0644\u0642\u062F\u064A\u0645\u060C \u0641\u0644\u0645 \u064A\u0628\u062F\u0623 \u0627\u0644\u0646\u0642\u0644 \u0648\u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621.",
       "shell.launcher.refuse.heartbeat": "\u0647\u0630\u0627 \u0627\u0644\u0645\u062A\u0635\u0641\u062D \u0644\u0627 \u064A\u0648\u0641\u0651\u0631 \u0642\u0641\u0644\u064B\u0627 \u0645\u0648\u062B\u0648\u0642\u064B\u0627 \u0628\u064A\u0646 \u0627\u0644\u0646\u0648\u0627\u0641\u0630\u060C \u0641\u0644\u0627 \u064A\u064F\u0646\u0642\u0644 \u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0647\u0646\u0627 \u062D\u062A\u0649 \u0644\u0627 \u062A\u0643\u062A\u0628 \u0646\u0627\u0641\u0630\u062A\u0627\u0646 \u0645\u0639\u064B\u0627. \u0627\u0641\u062A\u062D \u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0639\u0644\u0649 \u0639\u0646\u0648\u0627\u0646\u0647 \u0627\u0644\u0622\u0645\u0646 (https) \u0641\u064A \u0645\u062A\u0635\u0641\u062D \u062D\u062F\u064A\u062B \u062B\u0645 \u0623\u0639\u062F \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629. \u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621.",
+      // Next to a move that was left half-done, "not moved here" and "nothing changed" would claim what this window cannot know.
+      "shell.launcher.heartbeat.move-uncertain": "\u0647\u0630\u0627 \u0627\u0644\u0645\u062A\u0635\u0641\u062D \u0644\u0627 \u064A\u0648\u0641\u0651\u0631 \u0642\u0641\u0644\u064B\u0627 \u0645\u0648\u062B\u0648\u0642\u064B\u0627 \u0628\u064A\u0646 \u0627\u0644\u0646\u0648\u0627\u0641\u0630\u060C \u0641\u0644\u0627 \u0646\u0633\u062A\u0637\u064A\u0639 \u0645\u0646 \u0647\u0646\u0627 \u0645\u0639\u0631\u0641\u0629 \u0647\u0644 \u0627\u0643\u062A\u0645\u0644 \u0646\u0642\u0644 \u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0623\u0645 \u0644\u0627. \u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621. \u0627\u0641\u062A\u062D \u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0639\u0644\u0649 \u0639\u0646\u0648\u0627\u0646\u0647 \u0627\u0644\u0622\u0645\u0646 (https) \u0641\u064A \u0645\u062A\u0635\u0641\u062D \u062D\u062F\u064A\u062B \u0644\u062A\u0631\u0649 \u0623\u064A\u0646 \u0648\u0642\u0641 \u0627\u0644\u0646\u0642\u0644.",
       "shell.launcher.refuse.no-cutover": "\u0644\u0627 \u064A\u0645\u0643\u0646 \u0628\u062F\u0621 \u0627\u0644\u0646\u0642\u0644 \u0627\u0644\u0622\u0646\u060C \u0641\u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621.",
       "shell.launcher.refuse.changed": "\u062A\u063A\u064A\u0651\u0631\u062A \u0642\u0627\u0626\u0645\u0629 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0628\u0639\u062F \u0623\u0646 \u0631\u0623\u064A\u062A\u0647\u0627\u060C \u0641\u0644\u0645 \u0646\u0633\u062C\u0651\u0644 \u0634\u064A\u0626\u064B\u0627. \u0631\u0627\u062C\u0639 \u0627\u0644\u0642\u0627\u0626\u0645\u0629 \u0627\u0644\u062C\u062F\u064A\u062F\u0629.",
       "shell.launcher.refuse.failed": "\u062A\u0639\u0630\u0651\u0631 \u062A\u0646\u0641\u064A\u0630 \u0627\u0644\u0625\u062C\u0631\u0627\u0621. \u0644\u0645 \u0646\u062D\u0630\u0641 \u0634\u064A\u0626\u064B\u0627\u060C \u0648\u062A\u064F\u0639\u0631\u0636 \u062D\u0627\u0644\u0629 \u0627\u0644\u0633\u062C\u0644\u0651 \u0643\u0645\u0627 \u0647\u064A \u0627\u0644\u0622\u0646.",
@@ -4558,6 +4560,8 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       "shell.launcher.refuse.no-writer-check": "We cannot confirm now that this window is the writer, so nothing changed.",
       "shell.launcher.refuse.no-seal-check": "We cannot check the state of the old history, so the move did not start and nothing changed.",
       "shell.launcher.refuse.heartbeat": "This browser does not provide a reliable lock between windows, so the step history is not moved here, to keep two windows from writing at once. Open the app at its secure (https) address in a current browser, then try again. Nothing changed.",
+      // Next to a move that was left half-done, "not moved here" and "nothing changed" would claim what this window cannot know.
+      "shell.launcher.heartbeat.move-uncertain": "This browser does not provide a reliable lock between windows, so we cannot tell from here whether the move of the step history finished. Nothing was changed. Open the app at its secure (https) address in a current browser to see where the move stands.",
       "shell.launcher.refuse.no-cutover": "The move cannot start now, so nothing changed.",
       "shell.launcher.refuse.changed": "The list of steps changed after you saw it, so nothing was recorded. Look at the new list.",
       "shell.launcher.refuse.failed": "The action could not be carried out. Nothing was deleted, and the state of the history is shown as it is now.",
@@ -5013,7 +5017,9 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       if (!mechOk) {
         const dropped = actions.filter((a) => MOVE_ACTIONS.has(a));
         for (const a of dropped) actions.splice(actions.indexOf(a), 1);
-        if (dropped.length || d.store === "old" || d.store === "new") sentence += " " + shellT(lang(), "shell.launcher.refuse.heartbeat");
+        if (dropped.length || d.store === "old" || d.store === "new") {
+          sentence += " " + shellT(lang(), d.state === 5 ? "shell.launcher.heartbeat.move-uncertain" : "shell.launcher.refuse.heartbeat");
+        }
       }
       const moves = actions.some((a) => a === "start" || a === "continue" || a === "reset" || a === "resume-reset");
       return {
@@ -5557,6 +5563,8 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       const handle = {
         mode: "read-only",
         reason: lock.reason,
+        // The launcher refuses to move anything without a real browser lock; it reads this off the handle, never guesses it.
+        lockMechanism: lock.mechanism,
         stateAr: state.ar,
         stateEn: state.en,
         hintAr: state.hintAr,

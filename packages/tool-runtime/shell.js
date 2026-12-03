@@ -139,6 +139,8 @@ export const SHELL_STRINGS = Object.freeze({
     'shell.launcher.refuse.no-writer-check': 'لا يمكن التأكد الآن من أن هذه النافذة تكتب، فلم يتغيّر شيء.',
     'shell.launcher.refuse.no-seal-check': 'لا يمكن التأكد من حالة السجلّ القديم، فلم يبدأ النقل ولم يتغيّر شيء.',
     'shell.launcher.refuse.heartbeat': 'هذا المتصفح لا يوفّر قفلًا موثوقًا بين النوافذ، فلا يُنقل سجلّ الخطوات هنا حتى لا تكتب نافذتان معًا. افتح التطبيق على عنوانه الآمن (https) في متصفح حديث ثم أعد المحاولة. لم يتغيّر شيء.',
+    // Next to a move that was left half-done, "not moved here" and "nothing changed" would claim what this window cannot know.
+    'shell.launcher.heartbeat.move-uncertain': 'هذا المتصفح لا يوفّر قفلًا موثوقًا بين النوافذ، فلا نستطيع من هنا معرفة هل اكتمل نقل سجلّ الخطوات أم لا. لم يتغيّر شيء. افتح التطبيق على عنوانه الآمن (https) في متصفح حديث لترى أين وقف النقل.',
     'shell.launcher.refuse.no-cutover': 'لا يمكن بدء النقل الآن، فلم يتغيّر شيء.',
     'shell.launcher.refuse.changed': 'تغيّرت قائمة الخطوات بعد أن رأيتها، فلم نسجّل شيئًا. راجع القائمة الجديدة.',
     'shell.launcher.refuse.failed': 'تعذّر تنفيذ الإجراء. لم نحذف شيئًا، وتُعرض حالة السجلّ كما هي الآن.',
@@ -618,6 +620,8 @@ export const SHELL_STRINGS = Object.freeze({
     'shell.launcher.refuse.no-writer-check': 'We cannot confirm now that this window is the writer, so nothing changed.',
     'shell.launcher.refuse.no-seal-check': 'We cannot check the state of the old history, so the move did not start and nothing changed.',
     'shell.launcher.refuse.heartbeat': 'This browser does not provide a reliable lock between windows, so the step history is not moved here, to keep two windows from writing at once. Open the app at its secure (https) address in a current browser, then try again. Nothing changed.',
+    // Next to a move that was left half-done, "not moved here" and "nothing changed" would claim what this window cannot know.
+    'shell.launcher.heartbeat.move-uncertain': 'This browser does not provide a reliable lock between windows, so we cannot tell from here whether the move of the step history finished. Nothing was changed. Open the app at its secure (https) address in a current browser to see where the move stands.',
     'shell.launcher.refuse.no-cutover': 'The move cannot start now, so nothing changed.',
     'shell.launcher.refuse.changed': 'The list of steps changed after you saw it, so nothing was recorded. Look at the new list.',
     'shell.launcher.refuse.failed': 'The action could not be carried out. Nothing was deleted, and the state of the history is shown as it is now.',

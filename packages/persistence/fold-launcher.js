@@ -110,7 +110,10 @@ export function createFoldLauncher(input) {
     if (!mechOk) {
       const dropped = actions.filter((a) => MOVE_ACTIONS.has(a));
       for (const a of dropped) actions.splice(actions.indexOf(a), 1);
-      if (dropped.length || d.store === 'old' || d.store === 'new') sentence += ' ' + shellT(lang(), 'shell.launcher.refuse.heartbeat');
+      if (dropped.length || d.store === 'old' || d.store === 'new') {
+        // State 5 is a move left half-done: this window cannot know whether it finished, and the sentence must say exactly that.
+        sentence += ' ' + shellT(lang(), d.state === 5 ? 'shell.launcher.heartbeat.move-uncertain' : 'shell.launcher.refuse.heartbeat');
+      }
     }
     const moves = actions.some((a) => a === 'start' || a === 'continue' || a === 'reset' || a === 'resume-reset');
     return {

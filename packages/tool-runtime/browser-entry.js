@@ -18,6 +18,8 @@ import { checkResultFromV5 } from '../fixloop/check-result.js';
 import { runFixLoop, GUARDED_APPLY, NO_PROPOSER } from '../fixloop/loop.js';
 import { createFixApplier } from '../fixloop/apply.js';
 import { openSnapshotDb, STORE_NAMES, DB_NAME, DB_VERSION } from '../snapshots/idb.js';
+import { idbFoldSource } from '../snapshots/idb-fold-source.js';
+import { keyStoreStepAdapter } from '../snapshots/kv-adapter.js';
 import { createSnapshotStore, LIMITS as SNAP_LIMITS, REFUSED as SNAP_REFUSED } from '../snapshots/store.js';
 import { createPageSnapshots, snapshotLines, ensureIds, messageId, reasonKey } from '../snapshots/page.js';
 import { createPresetEngine, decide, readPreset, PRESETS, DEFAULT_PRESET, PRESET_KEY, PAID_HOSTS } from '../approvals/preset.js';
@@ -31,6 +33,7 @@ root.ForgeToolRuntime = Object.freeze({ installToolRuntime, renderPanel, panelTe
 // The snapshots: the same store slice 1 proved, the IndexedDB adapter under it, and the page's step boundary and restores.
 root.ForgeSnapshots = Object.freeze({
   openSnapshotDb, createSnapshotStore, createPageSnapshots, snapshotLines, ensureIds, messageId, reasonKey,
+  idbFoldSource, keyStoreStepAdapter,
   LIMITS: SNAP_LIMITS, REFUSED: SNAP_REFUSED, STORE_NAMES, DB_NAME, DB_VERSION,
 });
 root.ForgeApprovals = Object.freeze({ createPresetEngine, createSettingsSurface, decide, readPreset, describeVerdict, PRESETS, DEFAULT_PRESET, PRESET_KEY, PAID_HOSTS, REASONS });

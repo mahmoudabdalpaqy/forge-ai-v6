@@ -10,6 +10,15 @@
   var g = typeof window !== 'undefined' ? window : null;
   if (!g) return;
 
+  // The Steps-move launcher's readiness, created at SCRIPT PARSE time: forge-tools-ui.js mounts before this boot runs (it is the
+  // earlier script) and its ensureSnapshots waits on this promise instead of opening a second adapter beside the step switch.
+  // It settles with the launcher once the database handle and the key store both exist and the old adapter is open, or with null
+  // when no launcher can exist on this page load: Steps then open the old store directly, exactly as before the switch existed.
+  var stepsLauncherReadyResolve;
+  var stepsLauncherReadySettled = false;
+  /** @type {any} */ (g).ForgeStepsLauncherReady = new Promise(function (r) { stepsLauncherReadyResolve = r; });
+  function settleStepsLauncher(v) { if (!stepsLauncherReadySettled) { stepsLauncherReadySettled = true; stepsLauncherReadyResolve(v); } }
+
   // The gate the app's own restore waits on is created in forge-storage.js; it opens here once the choice of copy is made.
   var openGate = function () { try { if (typeof /** @type {any} */ (g).ForgeOpenRestoreGate === 'function') /** @type {any} */ (g).ForgeOpenRestoreGate(); } catch (e) { /* the page's own safety timer opens it */ } };
 
@@ -166,6 +175,92 @@
   // into the key store, delete `forge-snapshots`, and leave his Steps list empty with no way back through this panel. Any launcher must
   // ship in the SAME commit as the switch that makes the snapshot store read the key store after a done fold. See docs/P8_SLICE7_SEAL_NOTES.md Part 5.
   var backupState = { result: null, busy: false };
+
+  // The Steps-move launcher, created in boot once BOTH the database handle and the key store exist, whichever arrives first.
+  // The old snapshot adapter is opened here as the switch's initial store; core/forge-tools-ui.js builds the snapshot store over
+  // launcher.db (the switch's forwarding db), so a fold moves the very db Steps read and write. canWrite comes from the handle's
+  // mode and whenWritable through writerOf - never a re-acquired lock - and the mechanism is the handle's own, so a heartbeat
+  // window never moves anything. The localStorage hint 'forge.steps.switched' is written by the cutover and removed by the
+  // uncutover and the reset; it is read once at creation.
+  var HINT_KEY = 'forge.steps.switched';
+  var stepsLauncher = null;
+  function maybeStepsLauncher(P) {
+    try {
+      if (stepsLauncher || stepsLauncherReadySettled) return;
+      var db = /** @type {any} */ (g).ForgePersistence;
+      var ks = /** @type {any} */ (g).ForgeKeyStore;
+      var S = /** @type {any} */ (g).ForgeSnapshots;
+      if (!db || !ks) return;
+      if (!S || typeof S.openSnapshotDb !== 'function' || typeof S.idbFoldSource !== 'function' || typeof S.keyStoreStepAdapter !== 'function'
+        || !P || typeof P.createFoldLauncher !== 'function' || typeof P.keyStoreTarget !== 'function' || typeof P.writerOf !== 'function') { settleStepsLauncher(null); return; }
+      var writer = P.writerOf({ mode: db.mode, whenWritable: db.whenWritable });
+      // The target follows the key store OBJECT, so a slow store that arrives late (lateStore) replaces an unavailable one and the
+      // launcher then sees it; the kv is only ever replaced unavailable -> available, never the other way.
+      var targetCache = { kv: null, target: null };
+      var currentTarget = function () {
+        var cur = /** @type {any} */ (g).ForgeKeyStore;
+        if (targetCache.kv !== cur) { targetCache.kv = cur; targetCache.target = P.keyStoreTarget(cur); }
+        return targetCache.target;
+      };
+      var target = {
+        get: function (t, k) { return currentTarget().get(t, k); },
+        all: function (t) { return currentTarget().all(t); },
+        transaction: function (fn) { return currentTarget().transaction(fn); },
+        flush: function () { return currentTarget().flush(); },
+      };
+      // Every old adapter this page opens is tracked, so the fold's probe can be told honestly whether THIS page holds one open.
+      // The switch closes its adapter before a fold runs, and the close is seen here.
+      var oldOpenCount = 0;
+      var track = function (a) {
+        oldOpenCount += 1;
+        var closed = false;
+        var close0 = a.close;
+        a.close = function () { if (!closed) { closed = true; oldOpenCount -= 1; } return close0.call(a); };
+        return a;
+      };
+      var openOld = function () {
+        return S.openSnapshotDb().then(function (a) {
+          if (!a) throw new Error('the old step store cannot be opened');
+          return track(a);
+        });
+      };
+      openOld().then(function (initial) {
+        if (stepsLauncherReadySettled) { try { initial.close(); } catch (e) { /* nothing drew from it */ } return; }
+        var R = /** @type {any} */ (g).ForgeToolRuntime;
+        var langOf = function () { return R && typeof R.shellLang === 'function' ? R.shellLang(g.localStorage) : 'ar'; };
+        var hint = false;
+        try { hint = g.localStorage.getItem(HINT_KEY) === '1'; } catch (e) { /* no storage, no hint */ }
+        var setHint = function () { try { g.localStorage.setItem(HINT_KEY, '1'); } catch (e) { /* the fold rows still record the move */ } return Promise.resolve(); };
+        var dropHint = function () { try { g.localStorage.removeItem(HINT_KEY); } catch (e) { /* see above */ } return Promise.resolve(); };
+        stepsLauncher = P.createFoldLauncher({
+          source: S.idbFoldSource({ indexedDB: /** @type {any} */ (g).indexedDB, appConnectionOpen: function () { return oldOpenCount > 0; } }),
+          target: target,
+          hash: P.backupHash,
+          initial: initial,
+          reopenOld: openOld,
+          buildNew: function () { return Promise.resolve(S.keyStoreStepAdapter({ target: target, hash: P.backupHash, canWrite: writer.canWrite })); },
+          isSealed: function (a) { return a && typeof a.sealed === 'function' ? a.sealed() : Promise.resolve(false); },
+          canWrite: writer.canWrite,
+          lockMechanism: db.lockMechanism,
+          lockElsewhere: db.mode === 'read-only',
+          cutover: setHint,
+          uncutover: dropHint,
+          clearHint: dropHint,
+          now: function () { return Date.now(); },
+          lang: langOf,
+          keyStore: function () { var cur = /** @type {any} */ (g).ForgeKeyStore; return cur && cur.available === true ? 'ok' : 'unavailable'; },
+          hint: hint,
+        });
+        /** @type {any} */ (g).ForgeStepsLauncher = stepsLauncher;
+        settleStepsLauncher(stepsLauncher);
+        // D8: a move the last page left half-finished is finished here, then the panel is redrawn over the launcher.
+        stepsLauncher.open().then(function () {
+          try { var F = /** @type {any} */ (g).Forge; if (F && F.snapshots && typeof F.snapshots.redraw === 'function') F.snapshots.redraw(); } catch (e) { /* the panel draws on its next redraw */ }
+        }, function () { /* a failed open still leaves view() to say so */ });
+      }, function () { settleStepsLauncher(null); });
+    } catch (e) { settleStepsLauncher(null); }
+  }
+
   function registerBackupPanel(P) {
     try {
       var F = /** @type {any} */ (g).Forge;
@@ -179,15 +274,18 @@
         var draw = function () {
           var target = P.keyStoreTarget(store);
           var db = /** @type {any} */ (g).ForgePersistence;
-          var canWrite = !db || db.mode !== 'read-only';
+          // D5: the buttons and the restore both take the handle's REAL mode; a read-only window is shown the reason, and a restore
+          // that somehow runs anyway is refused by the engine itself as not-the-writer.
+          var canWrite = !!db && db.mode === 'read-write';
+          var lock = { mode: db ? db.mode : 'read-only' };
           return P.listBackups({ target: target, hash: P.backupHash }).then(function (view) {
             var old = g.document.getElementById('backup-panel');
             if (old && old.parentNode) old.parentNode.removeChild(old);
             var host = g.document.getElementById('setbox') || box;
             P.renderBackupPanel({
               doc: g.document, box: host, t: t, lang: lang, view: view, canWrite: canWrite, busy: backupState.busy, result: backupState.result,
-              onRestore: function (id) { run(function () { return P.restoreBackup({ target: target, hash: P.backupHash, id: id, lock: { mode: 'read-write' } }); }); },
-              onRollback: function () { run(function () { return P.listBackups({ target: target, hash: P.backupHash }).then(function (v) { return v.rollback ? P.restoreBackup({ target: target, hash: P.backupHash, id: v.rollback.id, lock: { mode: 'read-write' } }) : { state: 'refused', reason: 'not-restorable' }; }); }); },
+              onRestore: function (id) { run(function () { return P.restoreBackup({ target: target, hash: P.backupHash, id: id, lock: lock }); }); },
+              onRollback: function () { run(function () { return P.listBackups({ target: target, hash: P.backupHash }).then(function (v) { return v.rollback ? P.restoreBackup({ target: target, hash: P.backupHash, id: v.rollback.id, lock: lock }) : { state: 'refused', reason: 'not-restorable' }; }); }); },
             });
           }, function () { /* a listing that cannot be read draws nothing rather than an empty list */ });
         };
@@ -415,6 +513,7 @@
       P.openKeyStore({ indexedDB: /** @type {any} */ (g).indexedDB, openTimeoutMs: LATE_OPEN_MS }).then(function (store) {
         if (!store || store.available !== true) return null;
         /** @type {any} */ (g).ForgeKeyStore = store;
+        maybeStepsLauncher(P);
         if (!rawFilesGone()) return adoptStoreMarker(P, store).then(function () { return copyStatus(P, store); });
         return materialiseProject(P, store).then(function () { return copyStatus(P, store); });
       }).catch(function () { /* the page already opened without it */ });
@@ -423,15 +522,17 @@
 
   function boot() {
     var P = /** @type {any} */ (g).ForgeV6Persistence;
-    if (!P || typeof P.openDatabase !== 'function') { openGate(); return; }
+    if (!P || typeof P.openDatabase !== 'function') { openGate(); settleStepsLauncher(null); return; }
     g.setTimeout(gateTimedOut, GATE_BOUND_MS);
     if (rawFilesGone()) g.setTimeout(showLoading, LOADING_AFTER_MS);
     var gate = importGate(P);
     mountImport(P, gate);
     // Settings gets a status line and no switch: the project is read from one place and the saved copy sits behind it.
     registerCopyPanel(P);
-    // registerBackupPanel(P) is deliberately NOT called: see the comment above registerBackupPanel. Do not register it until the snapshot
-    // store reads the key store, and ship the launcher in the same commit as that switch.
+    // registerBackupPanel ships in the same commit as the launcher and the snapshot-store switch, as the comment above it required:
+    // the snapshot store now reads through the step switch (see maybeStepsLauncher and ensureSnapshots), so a listed backup restores
+    // into the store Steps actually read.
+    registerBackupPanel(P);
     var note = readNote();
     // The banner is for the open that restored the project. The note stays for Settings (the source line) and for the reload guard, but
     // it marks itself shown, so a later reload in the same tab never says a restore happened when it did not.
@@ -443,6 +544,7 @@
       if (typeof P.openKeyStore === 'function') {
         P.openKeyStore({ indexedDB: /** @type {any} */ (g).indexedDB }).then(function (store) {
           /** @type {any} */ (g).ForgeKeyStore = store;
+          maybeStepsLauncher(P);
           // A store that was too slow to open is waited for, not given up on: when it arrives and the project is still gone, it comes back
           // with the banner and the reload, like any other restore. Never once there is content: a slow store must not overwrite typing.
           if (!store || store.available !== true) lateStore(P, store);
@@ -465,7 +567,7 @@
             else tellThenOpen(!store || store.available !== true || !!(result && /store|timeout/.test(String(result.reason)))).then(function () {});
             return adoptStoreMarker(P, store).then(function () { return copyStatus(P, store); });
           });
-        }).catch(function () { tellThenOpen(true); copyStatus(P, null); });
+        }).catch(function () { tellThenOpen(true); copyStatus(P, null); settleStepsLauncher(null); });
       } else {
         tellThenOpen(true);
         copyStatus(P, null);
@@ -475,6 +577,7 @@
     try { opening = P.openDatabase({ name: 'forge' }); } catch (err) { /** @type {any} */ (g).ForgePersistenceError = String((err && err.message) || err); return; }
     opening.then(function (db) {
       /** @type {any} */ (g).ForgePersistence = db;
+      maybeStepsLauncher(P);
       // The second-instance state is the tab that is open while another window holds the database: read-only, named, waiting.
       state(db.mode === 'read-only');
       storageState(db);
@@ -485,7 +588,10 @@
       }
     }, function (err) {
       /** @type {any} */ (g).ForgePersistenceError = String((err && err.message) || err);
+      settleStepsLauncher(null);
     });
+    // A bound on the wait, not on the launcher's life: if either piece never settles, Steps keep the old adapter path.
+    g.setTimeout(function () { settleStepsLauncher(null); }, 60000);
   }
 
   if (g.document && g.document.readyState === 'loading') g.document.addEventListener('DOMContentLoaded', boot);

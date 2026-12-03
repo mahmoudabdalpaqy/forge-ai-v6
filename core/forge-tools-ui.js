@@ -373,7 +373,17 @@
       return Promise.resolve(false);
     }
     snapState.starting = true;
-    return S.openSnapshotDb().then(function (db) {
+    // When boot handed the page a Steps launcher, the store is built over launcher.db - the step switch's forwarding db - so a
+    // fold moves the very db Steps read and write, and no second adapter sits beside the switch. Boot's readiness promise is
+    // created at its script's parse time, before this mount can run; while it is pending the store waits. When it settles null
+    // (or boot is absent), the old adapter opens directly, exactly as before the switch existed.
+    var L = root.ForgeStepsLauncher || null;
+    var waiting = L ? Promise.resolve(L)
+      : (root.ForgeStepsLauncherReady && typeof root.ForgeStepsLauncherReady.then === 'function' ? root.ForgeStepsLauncherReady : Promise.resolve(null));
+    return waiting.then(function (launcher) {
+      if (launcher && launcher.db) return launcher.db;
+      return S.openSnapshotDb();
+    }).then(function (db) {
       if (!db) { snapState.unavailable = true; return false; }
       snapState.store = S.createSnapshotStore({ db: db });
       snapState.page = S.createPageSnapshots({

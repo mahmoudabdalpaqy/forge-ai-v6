@@ -262,3 +262,19 @@ test('retry-store: after done with a failed buildNew the view offers retry and i
   assert.match(v.sentence, /./);
   ok = true; const again = await r.launcher.act('retry-store'); assert.equal(again.ok, true); assert.equal(r.launcher.store(), 'new');
 });
+test('heartbeat with a stopped move (state 5): the sentence says we cannot tell from here whether the move finished; it never claims the move did not happen here', async () => {
+  for (const lang of ['ar', 'en']) {
+    const q = await rig({ lockMechanism: 'heartbeat', lang });
+    await assert.rejects(q.engine({ hook: crashAt('after-cutover') }), /crash/);
+    const v = await q.launcher.view();
+    assert.equal(v.state, 5);
+    assert.equal(v.sentence.includes(shellT(lang, 'shell.launcher.refuse.heartbeat')), false, `${lang}: the plain heartbeat refusal sits next to a move nobody confirmed either way`);
+    assert.ok(v.sentence.includes(shellT(lang, 'shell.launcher.heartbeat.move-uncertain')), `${lang}: the state-5 heartbeat sentence`);
+    assert.equal(v.actions.some((a) => ['start', 'continue', 'reset', 'resume-reset', 'finish-abort'].includes(a)), false, 'no move button on a heartbeat lock');
+    // Any other state keeps the plain heartbeat sentence: it names no half-done move, so "not moved here" is true there.
+    const p = await rig({ lockMechanism: 'heartbeat', lang });
+    const v1 = await p.launcher.view();
+    assert.equal(v1.state, 1);
+    assert.ok(v1.sentence.includes(shellT(lang, 'shell.launcher.refuse.heartbeat')), `${lang}: state 1 keeps the plain heartbeat sentence`);
+  }
+});

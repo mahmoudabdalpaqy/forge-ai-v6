@@ -205,7 +205,7 @@ test('Forge.ui settings panels render in deterministic order without duplication
 
     assert.deepEqual(
       Array.from(res.panels, p => p.id),
-      ['checkpoints', 'step-queue', 'spec-queue-import', 'project-memory', 'providers-status', 'saved-copy']
+      ['checkpoints', 'step-queue', 'spec-queue-import', 'project-memory', 'providers-status', 'saved-copy', 'step-backups']
     );
     assert.equal(res.cpBoxes, 1);
     assert.equal(res.qBoxes, 1);
@@ -217,10 +217,10 @@ test('Forge.ui settings panels render in deterministic order without duplication
   }
 });
 
-test('the backups panel stays unregistered until the snapshot store reads the key store', async () => {
+test('the backups panel is registered now that the snapshot store reads through the step switch', async () => {
   const { readFileSync } = await import('node:fs');
   const src = readFileSync('core/forge-persistence-boot.js', 'utf8');
   const live = src.split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n');
-  assert.equal(/registerBackupPanel\s*\(\s*P\s*\)\s*;/.test(live), false, 'registerBackupPanel(P) is called: the panel is on his screen over a restore Steps does not read');
+  assert.ok(/registerBackupPanel\s*\(\s*P\s*\)\s*;/.test(live), 'registerBackupPanel(P) ships in the same commit as the launcher and the switch, as its own comment required');
   assert.ok(src.includes('function registerBackupPanel'), 'the code is kept');
 });

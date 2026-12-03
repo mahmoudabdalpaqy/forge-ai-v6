@@ -639,28 +639,28 @@ var ForgeV6Tools = (() => {
     const base = { run: originalRun, configure: (c) => originalConfigure.call(tools, c) };
     const trail = Array.isArray(i.log) ? i.log : [];
     let mode = toolMode(store);
-    let guarded = createGuardedTools({ tools: base, records, mode, fetchImpl: i.fetchImpl, log: trail, timeoutMs: i.timeoutMs, approval: i.approval });
+    let guarded2 = createGuardedTools({ tools: base, records, mode, fetchImpl: i.fetchImpl, log: trail, timeoutMs: i.timeoutMs, approval: i.approval });
     const describer = createDescriber({ now: i.now });
-    const apiMode = { value: guarded.mode };
+    const apiMode = { value: guarded2.mode };
     const api = Object.freeze({
       flag: FLAG,
       installed: true,
       get mode() {
         return apiMode.value;
       },
-      run: (id, args, ctx) => guarded.run(id, args, ctx),
+      run: (id, args, ctx) => guarded2.run(id, args, ctx),
       /** Re-read the mode (and with it the guard) without reinstalling. */
       refresh() {
         mode = toolMode(store);
-        guarded = createGuardedTools({ tools: base, records, mode, fetchImpl: i.fetchImpl, log: trail, timeoutMs: i.timeoutMs, approval: i.approval });
-        apiMode.value = guarded.mode;
-        return guarded.mode;
+        guarded2 = createGuardedTools({ tools: base, records, mode, fetchImpl: i.fetchImpl, log: trail, timeoutMs: i.timeoutMs, approval: i.approval });
+        apiMode.value = guarded2.mode;
+        return guarded2.mode;
       },
-      attempts: () => guarded.attempts(),
-      pending: () => guarded.pending(),
-      resolvePending: (id, action) => guarded.resolvePending(id, action),
-      approval: () => guarded.approval(),
-      recordFor: (id) => guarded.recordFor(id),
+      attempts: () => guarded2.attempts(),
+      pending: () => guarded2.pending(),
+      resolvePending: (id, action) => guarded2.resolvePending(id, action),
+      approval: () => guarded2.approval(),
+      recordFor: (id) => guarded2.recordFor(id),
       plan: (planInput) => describer.plan({ records, ...planInput || {} }),
       lastPlan: () => describer.last(),
       lines: () => describer.lines(),
@@ -674,10 +674,10 @@ var ForgeV6Tools = (() => {
       }
     });
     const routedRun = function routedToolRun(id, args, ctx) {
-      return guarded.run(id, args, ctx);
+      return guarded2.run(id, args, ctx);
     };
     tools.run = routedRun;
-    apiMode.value = guarded.mode;
+    apiMode.value = guarded2.mode;
     Forge.toolRuntime = api;
     return api;
   }
@@ -3320,6 +3320,8 @@ var ForgeV6Tools = (() => {
       "shell.launcher.refuse.no-writer-check": "\u0644\u0627 \u064A\u0645\u0643\u0646 \u0627\u0644\u062A\u0623\u0643\u062F \u0627\u0644\u0622\u0646 \u0645\u0646 \u0623\u0646 \u0647\u0630\u0647 \u0627\u0644\u0646\u0627\u0641\u0630\u0629 \u062A\u0643\u062A\u0628\u060C \u0641\u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621.",
       "shell.launcher.refuse.no-seal-check": "\u0644\u0627 \u064A\u0645\u0643\u0646 \u0627\u0644\u062A\u0623\u0643\u062F \u0645\u0646 \u062D\u0627\u0644\u0629 \u0627\u0644\u0633\u062C\u0644\u0651 \u0627\u0644\u0642\u062F\u064A\u0645\u060C \u0641\u0644\u0645 \u064A\u0628\u062F\u0623 \u0627\u0644\u0646\u0642\u0644 \u0648\u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621.",
       "shell.launcher.refuse.heartbeat": "\u0647\u0630\u0627 \u0627\u0644\u0645\u062A\u0635\u0641\u062D \u0644\u0627 \u064A\u0648\u0641\u0651\u0631 \u0642\u0641\u0644\u064B\u0627 \u0645\u0648\u062B\u0648\u0642\u064B\u0627 \u0628\u064A\u0646 \u0627\u0644\u0646\u0648\u0627\u0641\u0630\u060C \u0641\u0644\u0627 \u064A\u064F\u0646\u0642\u0644 \u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0647\u0646\u0627 \u062D\u062A\u0649 \u0644\u0627 \u062A\u0643\u062A\u0628 \u0646\u0627\u0641\u0630\u062A\u0627\u0646 \u0645\u0639\u064B\u0627. \u0627\u0641\u062A\u062D \u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0639\u0644\u0649 \u0639\u0646\u0648\u0627\u0646\u0647 \u0627\u0644\u0622\u0645\u0646 (https) \u0641\u064A \u0645\u062A\u0635\u0641\u062D \u062D\u062F\u064A\u062B \u062B\u0645 \u0623\u0639\u062F \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629. \u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621.",
+      // Next to a move that was left half-done, "not moved here" and "nothing changed" would claim what this window cannot know.
+      "shell.launcher.heartbeat.move-uncertain": "\u0647\u0630\u0627 \u0627\u0644\u0645\u062A\u0635\u0641\u062D \u0644\u0627 \u064A\u0648\u0641\u0651\u0631 \u0642\u0641\u0644\u064B\u0627 \u0645\u0648\u062B\u0648\u0642\u064B\u0627 \u0628\u064A\u0646 \u0627\u0644\u0646\u0648\u0627\u0641\u0630\u060C \u0641\u0644\u0627 \u0646\u0633\u062A\u0637\u064A\u0639 \u0645\u0646 \u0647\u0646\u0627 \u0645\u0639\u0631\u0641\u0629 \u0647\u0644 \u0627\u0643\u062A\u0645\u0644 \u0646\u0642\u0644 \u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0623\u0645 \u0644\u0627. \u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621. \u0627\u0641\u062A\u062D \u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0639\u0644\u0649 \u0639\u0646\u0648\u0627\u0646\u0647 \u0627\u0644\u0622\u0645\u0646 (https) \u0641\u064A \u0645\u062A\u0635\u0641\u062D \u062D\u062F\u064A\u062B \u0644\u062A\u0631\u0649 \u0623\u064A\u0646 \u0648\u0642\u0641 \u0627\u0644\u0646\u0642\u0644.",
       "shell.launcher.refuse.no-cutover": "\u0644\u0627 \u064A\u0645\u0643\u0646 \u0628\u062F\u0621 \u0627\u0644\u0646\u0642\u0644 \u0627\u0644\u0622\u0646\u060C \u0641\u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621.",
       "shell.launcher.refuse.changed": "\u062A\u063A\u064A\u0651\u0631\u062A \u0642\u0627\u0626\u0645\u0629 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0628\u0639\u062F \u0623\u0646 \u0631\u0623\u064A\u062A\u0647\u0627\u060C \u0641\u0644\u0645 \u0646\u0633\u062C\u0651\u0644 \u0634\u064A\u0626\u064B\u0627. \u0631\u0627\u062C\u0639 \u0627\u0644\u0642\u0627\u0626\u0645\u0629 \u0627\u0644\u062C\u062F\u064A\u062F\u0629.",
       "shell.launcher.refuse.failed": "\u062A\u0639\u0630\u0651\u0631 \u062A\u0646\u0641\u064A\u0630 \u0627\u0644\u0625\u062C\u0631\u0627\u0621. \u0644\u0645 \u0646\u062D\u0630\u0641 \u0634\u064A\u0626\u064B\u0627\u060C \u0648\u062A\u064F\u0639\u0631\u0636 \u062D\u0627\u0644\u0629 \u0627\u0644\u0633\u062C\u0644\u0651 \u0643\u0645\u0627 \u0647\u064A \u0627\u0644\u0622\u0646.",
@@ -3799,6 +3801,8 @@ var ForgeV6Tools = (() => {
       "shell.launcher.refuse.no-writer-check": "We cannot confirm now that this window is the writer, so nothing changed.",
       "shell.launcher.refuse.no-seal-check": "We cannot check the state of the old history, so the move did not start and nothing changed.",
       "shell.launcher.refuse.heartbeat": "This browser does not provide a reliable lock between windows, so the step history is not moved here, to keep two windows from writing at once. Open the app at its secure (https) address in a current browser, then try again. Nothing changed.",
+      // Next to a move that was left half-done, "not moved here" and "nothing changed" would claim what this window cannot know.
+      "shell.launcher.heartbeat.move-uncertain": "This browser does not provide a reliable lock between windows, so we cannot tell from here whether the move of the step history finished. Nothing was changed. Open the app at its secure (https) address in a current browser to see where the move stands.",
       "shell.launcher.refuse.no-cutover": "The move cannot start now, so nothing changed.",
       "shell.launcher.refuse.changed": "The list of steps changed after you saw it, so nothing was recorded. Look at the new list.",
       "shell.launcher.refuse.failed": "The action could not be carried out. Nothing was deleted, and the state of the history is shown as it is now.",
@@ -4968,62 +4972,62 @@ ${body}
       }
       await reopening;
     };
-    const run = async (storeName, mode, request, guarded) => {
+    const run = async (storeName, mode, request, guarded2) => {
       await ready();
-      return runOn(storeName, mode, request, guarded);
+      return runOn(storeName, mode, request, guarded2);
     };
-    const runOn = (storeName, mode, request, guarded) => new Promise((resolve, reject) => {
+    const runOn = (storeName, mode, request, guarded2) => new Promise((resolve, reject) => {
       let tx;
       try {
-        tx = guarded && storeName !== "meta" ? db.transaction([storeName, "meta"], mode) : db.transaction(storeName, mode);
+        tx = guarded2 && storeName !== "meta" ? db.transaction([storeName, "meta"], mode) : db.transaction(storeName, mode);
       } catch (e) {
         reject(e);
         return;
       }
       let result;
       let settled = false;
-      const fail = (e) => {
+      const fail2 = (e) => {
         if (settled) return;
         settled = true;
         reject(e);
       };
-      tx.onabort = () => fail(tx.error || new Error("indexeddb: the transaction was aborted"));
-      tx.onerror = () => fail(tx.error || new Error("indexeddb: the transaction failed"));
+      tx.onabort = () => fail2(tx.error || new Error("indexeddb: the transaction was aborted"));
+      tx.onerror = () => fail2(tx.error || new Error("indexeddb: the transaction failed"));
       tx.oncomplete = () => {
         if (settled) return;
         settled = true;
         resolve(result);
       };
-      if (guarded) {
+      if (guarded2) {
         let sealReq;
         try {
           sealReq = tx.objectStore("meta").get(SEAL_ID);
         } catch (e) {
-          fail(e);
+          fail2(e);
           return;
         }
         sealReq.onsuccess = () => {
           if (sealReq.result === void 0 || sealReq.result === null) return;
-          fail(sealedError());
+          fail2(sealedError());
           try {
             tx.abort();
           } catch {
           }
         };
-        sealReq.onerror = () => fail(sealReq.error || new Error("indexeddb: the seal read failed"));
+        sealReq.onerror = () => fail2(sealReq.error || new Error("indexeddb: the seal read failed"));
       }
       let req;
       try {
         req = request(tx.objectStore(storeName));
       } catch (e) {
-        fail(e);
+        fail2(e);
         return;
       }
       if (!req) return;
       req.onsuccess = () => {
         result = req.result;
       };
-      req.onerror = () => fail(req.error || new Error("indexeddb: the request failed"));
+      req.onerror = () => fail2(req.error || new Error("indexeddb: the request failed"));
     });
     return Object.freeze({
       /** One record, or null: the store distinguishes "not there" from "there" and never from undefined. */
@@ -5065,6 +5069,933 @@ ${body}
         }
       }
     });
+  }
+
+  // packages/snapshots/idb-fold-source.js
+  function idbFoldSource(input) {
+    const i = input || {};
+    const factory = i.indexedDB || /** @type {any} */
+    globalThis.indexedDB;
+    const name = i.name || DB_NAME;
+    const hooks = { afterEmpty: null };
+    const appConnectionOpen = typeof i.appConnectionOpen === "function" ? i.appConnectionOpen : () => false;
+    const listed = async () => {
+      if (typeof factory.databases !== "function") throw Object.assign(new Error("this browser cannot list databases"), { code: "fold:source-unsupported" });
+      return (await factory.databases()).find((d) => d.name === name) || null;
+    };
+    const rawOpen = () => new Promise((resolve, reject) => {
+      const req = factory.open(name);
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error || new Error("open failed"));
+      req.onblocked = () => reject(new Error("open blocked"));
+    });
+    const emptied = async () => {
+      const d = await rawOpen();
+      try {
+        return d.objectStoreNames.length === 0;
+      } finally {
+        d.close();
+      }
+    };
+    const withAdapter = async (fn) => {
+      const db = await openSnapshotDb({ indexedDB: factory, name, version: (await listed()).version });
+      if (!db) throw new Error("the old snapshot database cannot be opened");
+      try {
+        return await fn(db);
+      } finally {
+        db.close();
+      }
+    };
+    return {
+      hooks,
+      async exists() {
+        return !!await listed();
+      },
+      async probe() {
+        return appConnectionOpen() ? "blocked" : "ok";
+      },
+      async readStore(store) {
+        return withAdapter((db) => db.all(store));
+      },
+      async isEmptied() {
+        return await listed() ? emptied() : false;
+      },
+      async isSealed() {
+        return await emptied() ? true : withAdapter((db) => db.sealed());
+      },
+      async writeSeal() {
+        if (!await emptied()) await withAdapter((db) => db.seal());
+      },
+      async clearSeal() {
+        await withAdapter((db) => db.unseal());
+      },
+      async deleteDatabase(opts) {
+        const info = await listed();
+        if (!info) return "absent";
+        const verify = opts && typeof opts.verify === "function" ? opts.verify : null;
+        const step = await new Promise((resolve, reject) => {
+          let cancelled = false;
+          let settled = false;
+          let changed = null;
+          let failure = null;
+          let unknownFound = null;
+          let keptUnknown = false;
+          const done = (fn) => {
+            if (!settled) {
+              settled = true;
+              fn();
+            }
+          };
+          const req = factory.open(name, info.version + 1);
+          req.onblocked = () => {
+            cancelled = true;
+            done(() => resolve("blocked"));
+          };
+          req.onupgradeneeded = () => {
+            const db = req.result;
+            const tx = req.transaction;
+            if (cancelled) {
+              try {
+                tx.abort();
+              } catch {
+              }
+              return;
+            }
+            const names = [...db.objectStoreNames];
+            if (names.length === 0) return;
+            const all = {};
+            let left = names.length;
+            const finish = () => {
+              const unknown = names.filter((n) => !STORE_NAMES.includes(n) && all[n].length > 0);
+              if (unknown.length && !(opts && opts.keepUnknown)) {
+                unknownFound = unknown;
+                try {
+                  tx.abort();
+                } catch {
+                }
+                return;
+              }
+              keptUnknown = unknown.length > 0;
+              try {
+                changed = verify ? verify(all) : [];
+              } catch (e) {
+                failure = e;
+                try {
+                  tx.abort();
+                } catch {
+                }
+                return;
+              }
+              if (changed.length) {
+                try {
+                  tx.abort();
+                } catch {
+                }
+                return;
+              }
+              for (const n of names) if (!keptUnknown || STORE_NAMES.includes(n)) db.deleteObjectStore(n);
+            };
+            for (const n of names) {
+              const r = tx.objectStore(n).getAll();
+              r.onsuccess = () => {
+                all[n] = n === "meta" ? r.result.filter((x) => !(x && x.id === SEAL_ID)) : r.result;
+                left -= 1;
+                if (left === 0) finish();
+              };
+            }
+          };
+          req.onsuccess = () => {
+            req.result.close();
+            done(() => resolve(keptUnknown ? "kept-unknown" : "emptied"));
+          };
+          req.onerror = () => done(() => {
+            if (failure) reject(failure);
+            else if (unknownFound) resolve({ unknown: unknownFound });
+            else if (changed && changed.length) resolve({ changed });
+            else reject(req.error || new Error("version change failed"));
+          });
+        });
+        if (step === "blocked" || step === "kept-unknown" || step && typeof step === "object") return step;
+        if (hooks.afterEmpty) await hooks.afterEmpty();
+        return new Promise((resolve, reject) => {
+          const d = factory.deleteDatabase(name);
+          d.onsuccess = () => resolve("deleted");
+          d.onblocked = () => resolve("blocked");
+          d.onerror = () => reject(d.error || new Error("delete failed"));
+        });
+      }
+    };
+  }
+
+  // packages/persistence/values.js
+  var MAX_SAFE = Number.MAX_SAFE_INTEGER;
+  function assertBindable(value, what) {
+    if (typeof value === "number" && !Number.isInteger(value)) {
+      const err2 = Object.assign(new Error(`${what}: ${value} is not an integer; an INTEGER column takes integers only`), { code: "integer-not-exact" });
+      throw err2;
+    }
+    if (typeof value === "number" && !Number.isSafeInteger(value)) {
+      const err2 = Object.assign(new Error(`${what}: ${value} is outside the exact integer range (|n| <= 2^53 - 1); store it as TEXT or as a BigInt-safe string`), { code: "integer-not-exact" });
+      throw err2;
+    }
+    if (typeof value === "bigint") {
+      const err2 = Object.assign(new Error(`${what}: a BigInt cannot be bound to this layer; convert it to TEXT at the edge`), { code: "integer-not-exact" });
+      throw err2;
+    }
+    return value;
+  }
+
+  // packages/persistence/snapshot-fold.js
+  var FOLD_STORES = Object.freeze(["blobs", "snapshots", "journal", "meta"]);
+  var SNAPSHOT_PREFIX = "snapshot:";
+  var MIGRATION_KEY = "migration";
+  var FOLD_KEYS = Object.freeze({
+    started: "fold:started",
+    manifest: "fold:manifest",
+    cutover: "fold:cutover",
+    cutoverStarted: "fold:cutover-started",
+    aborted: "fold:aborted",
+    complete: "fold:complete",
+    cleaned: "fold:cleaned",
+    keep: "fold:keep",
+    reset: "fold:reset",
+    store: (name) => `fold:store:${name}`
+  });
+  var BACKUP_PREFIX = "backup:";
+  var STEPS_MARKER_KEY = "steps:first-after-move";
+  var RESET_PASS = /* @__PURE__ */ Symbol("forge.reset-pass");
+  var RESET_GRANTS = /* @__PURE__ */ new WeakMap();
+  var takeGrant = (target, input) => {
+    const t2 = input && input[RESET_PASS];
+    if (t2 && RESET_GRANTS.get(target) === t2) {
+      RESET_GRANTS.delete(target);
+      return true;
+    }
+    return false;
+  };
+  var LAST_BACKUP_KEY = "lastBackup";
+  var MAX_VERIFY_PASSES = 5;
+  var FoldError = class extends Error {
+    /** @param {string} code @param {string} message */
+    constructor(code, message) {
+      super(message);
+      this.name = "FoldError";
+      this.code = code;
+    }
+  };
+  var BACKUP_REASONS = Object.freeze({
+    refused: Object.freeze({ notWriter: "not-the-writer", noSuchBackup: "no-such-backup", foldRunning: "fold-running", backupDamaged: "backup-damaged", notRestorable: "not-restorable", predatesFold: "rollback-predates-fold", writeFailed: "write-failed", alreadyRunning: "already-running", sourceMissing: "source-missing", stepsSince: "steps-written-since-move" }),
+    damaged: Object.freeze({ unreadable: "unreadable", checksum: "checksum", manifest: "manifest", pin: "pin" })
+  });
+  var strictReasons = (t2, label) => new Proxy(t2, { get(o, k) {
+    if (typeof k === "string" && !(k in o)) throw new Error(`BACKUP_REASONS.${label}.${k} is not a reason`);
+    return o[k];
+  } });
+  var RR = strictReasons(BACKUP_REASONS.refused, "refused");
+  var DR = strictReasons(BACKUP_REASONS.damaged, "damaged");
+  var ALL_REASONS = /* @__PURE__ */ new Set([...Object.values(BACKUP_REASONS.refused), ...Object.values(BACKUP_REASONS.damaged)]);
+  var fail = (code, message) => {
+    throw new FoldError(code, message);
+  };
+  var FOLD_REASONS = Object.freeze({
+    "not-the-writer": "refused",
+    "no-cutover": "refused",
+    "fold-precondition": "refused",
+    "source-missing": "refused",
+    "abort-in-progress": "refused",
+    "sealed-by-someone-else": "refused",
+    "open-connection": "refused",
+    "old-database-changed-after-manifest": "refused",
+    "old-lost-rows": "refused",
+    "unknown-store": "refused",
+    "cutover-failed": "refused",
+    "cutover-unsure": "refused",
+    "seal-missing": "refused",
+    "old-already-deleted": "refused",
+    "old-changed-after-cutover": "refused",
+    "reset-in-progress": "refused",
+    "already-running": "refused",
+    "steps-written-since-move": "refused",
+    "reset-backup-failed": "refused",
+    "old-gone": "refused",
+    "fold-complete": "refused",
+    "uncutover-needed": "refused",
+    "close-other-window": "blocked",
+    "fold:unstable": "unstable"
+  });
+  function assertFoldReasons(out, where) {
+    if (out && typeof out === "object" && (out.state === "refused" || out.state === "blocked" || out.state === "unstable")) {
+      const r = out.reason;
+      if (typeof r !== "string" || !Object.prototype.hasOwnProperty.call(FOLD_REASONS, r) || FOLD_REASONS[r] !== out.state) {
+        throw new Error(`${where} returned a reason that is not in FOLD_REASONS for state ${String(out.state)}: ${String(r)}`);
+      }
+    }
+    return out;
+  }
+  var guarded = (raw, name) => async (input) => assertFoldReasons(await raw(input), name);
+  var runFold = guarded(runFoldRaw, "runFold");
+  var abortFold = guarded(abortFoldRaw, "abortFold");
+  function canonicalJson(v) {
+    if (v === void 0) return "null";
+    if (v === null || typeof v !== "object") {
+      if (typeof v === "number" && !Number.isFinite(v)) fail("fold:bad-record", "a non-finite number cannot be checksummed");
+      return JSON.stringify(v);
+    }
+    if (Array.isArray(v)) return `[${v.map(canonicalJson).join(",")}]`;
+    return `{${Object.keys(v).filter((k) => v[k] !== void 0).sort().map((k) => `${JSON.stringify(k)}:${canonicalJson(v[k])}`).join(",")}}`;
+  }
+  function recordChecksum(hash, key, json, blobText) {
+    const part = (s) => `${s.length}:${s}`;
+    return hash(part(key) + part(json) + part(blobText));
+  }
+  function storeChecksum(hash, sums) {
+    return hash(sums.slice().sort().join("\n"));
+  }
+  var safeInt = (v, what) => {
+    if (!Number.isSafeInteger(v) || v < 0) fail("fold:bad-record", `${what} must be a non-negative safe integer`);
+    return assertBindable(v, what);
+  };
+  function mapRecord(hash, store, rec) {
+    if (!rec || typeof rec !== "object" || typeof rec.id !== "string" || !rec.id) fail("fold:bad-record", `a ${store} record has no id`);
+    if (store === "blobs") {
+      if (typeof rec.text !== "string" || typeof rec.sha256 !== "string") fail("fold:bad-record", `blob ${rec.id} has no text or sha256`);
+      if (rec.id !== rec.sha256 || hash(rec.text) !== rec.sha256) fail("fold:corrupt-blob", `blob ${rec.id} does not hash to its own name`);
+      const key = SNAPSHOT_PREFIX + rec.sha256;
+      const size = safeInt(rec.bytes, "blob.bytes");
+      return { table: "artifacts", pk: key, row: { key, sha256: rec.sha256, text: rec.text, size }, json: canonicalJson({ key, sha256: rec.sha256, size }), blob: rec.text };
+    }
+    if (store === "snapshots") {
+      const entries = Array.isArray(rec.entries) ? rec.entries : [];
+      const mapped = entries.map((e) => e && typeof e.sha256 === "string" && e.sha256 ? { ...e, blobKey: SNAPSHOT_PREFIX + e.sha256 } : { ...e });
+      const files = canonicalJson({ ...rec, entries: mapped });
+      let bytes = 0;
+      for (const e of entries) if (e && e.status === "captured" && Number.isSafeInteger(e.bytes)) bytes += e.bytes;
+      const row = { step_id: rec.id, created_at: safeInt(rec.at, "snapshot.at"), files, bytes: safeInt(bytes, "snapshot.bytes") };
+      return { table: "snapshots", pk: rec.id, row, json: canonicalJson(row), blob: "", refs: mapped.filter((e) => e.status === "captured" && e.blobKey).map((e) => ({ key: e.blobKey, sha256: e.sha256 })) };
+    }
+    if (store === "journal") {
+      const row = { id: rec.id, step_id: String(rec.stepId == null ? "" : rec.stepId), at: safeInt(rec.at, "restore.at"), record: canonicalJson(rec) };
+      return { table: "restoreLog", pk: rec.id, row, json: canonicalJson(row), blob: "" };
+    }
+    if (store === "meta") {
+      const { id, ...rest } = rec;
+      const row = { key: SNAPSHOT_PREFIX + id, value: canonicalJson(rest) };
+      return { table: "meta", pk: row.key, row, json: canonicalJson(row), blob: "" };
+    }
+    return fail("fold:bad-store", `unknown store ${store}`);
+  }
+  function targetParts(table, row) {
+    if (table === "artifacts") return [row.key, canonicalJson({ key: row.key, sha256: row.sha256, size: row.size }), row.text];
+    const pk = table === "snapshots" ? row.step_id : table === "restoreLog" ? row.id : row.key;
+    const plain2 = table === "snapshots" ? { step_id: row.step_id, created_at: row.created_at, files: row.files, bytes: row.bytes } : table === "restoreLog" ? { id: row.id, step_id: row.step_id, at: row.at, record: row.record } : { key: row.key, value: row.value };
+    return [pk, canonicalJson(plain2), ""];
+  }
+  var targetChecksum = (hash, table, row) => recordChecksum(hash, ...targetParts(table, row));
+  var TABLE_OF = { blobs: "artifacts", snapshots: "snapshots", journal: "restoreLog", meta: "meta" };
+  var pkOf = (table, row) => table === "snapshots" ? row.step_id : table === "restoreLog" ? row.id : row.key;
+  var readJson = async (target, key, code = "fold:bad-record") => {
+    const row = await target.get("meta", key);
+    if (!row) return null;
+    try {
+      return JSON.parse(row.value);
+    } catch {
+      return fail(code, `meta ${key} is not JSON`);
+    }
+  };
+  async function syncStore(ctx, store) {
+    const { hash, source, target, now } = ctx;
+    const table = TABLE_OF[store];
+    const records = await source.readStore(store);
+    const mapped = records.map((r) => mapRecord(hash, store, r));
+    const seen = /* @__PURE__ */ new Set();
+    for (const m of mapped) {
+      if (seen.has(m.pk)) fail("fold:bad-record", `${store} has two records for ${m.pk}`);
+      seen.add(m.pk);
+    }
+    const wanted = new Map(mapped.map((m) => [m.pk, recordChecksum(hash, m.pk, m.json, m.blob)]));
+    const checksum = storeChecksum(hash, [...wanted.values()]);
+    if (store === "snapshots") {
+      for (const m of mapped) {
+        for (const ref of m.refs || []) {
+          const art = await target.get("artifacts", ref.key);
+          if (!art || art.sha256 !== ref.sha256) fail("fold:missing-blob", `snapshot ${m.pk} names ${ref.key}, which the destination does not hold`);
+        }
+      }
+    }
+    const progress = await readJson(target, FOLD_KEYS.store(store));
+    const prior = progress && Array.isArray(progress.keys) ? progress.keys : [];
+    const rows = new Map((await target.all(table)).map((r) => [pkOf(table, r), r]));
+    const strays = prior.filter((pk) => !wanted.has(pk) && rows.has(pk));
+    const stale = [...wanted].filter(([pk, sum]) => !rows.has(pk) || targetChecksum(hash, table, rows.get(pk)) !== sum).map(([pk]) => pk);
+    if (!strays.length && !stale.length && progress && progress.checksum === checksum && progress.copied === records.length) return { changed: false, count: records.length, checksum };
+    await target.transaction(async (tx) => {
+      for (const pk of strays) await tx.delete(table, pk);
+      for (const m of mapped) {
+        if (!stale.includes(m.pk)) continue;
+        const row = table === "artifacts" ? { ...m.row, created_at: safeInt(now(), "created_at") } : m.row;
+        await tx.put(table, row);
+      }
+      await tx.put("meta", { key: FOLD_KEYS.store(store), value: canonicalJson({ copied: records.length, verified: true, checksum, at: now(), keys: [...wanted.keys()].sort() }) });
+    });
+    await target.flush();
+    return { changed: true, count: records.length, checksum };
+  }
+  async function passOverStores(ctx) {
+    const out = {};
+    let changed = false;
+    for (const store of FOLD_STORES) {
+      const r = await syncStore(ctx, store);
+      out[store] = r.checksum;
+      if (r.changed) changed = true;
+      await ctx.point(`after-store:${store}`);
+    }
+    return { changed, checksums: out };
+  }
+  async function storesWithLostRows(ctx, names) {
+    const out = [];
+    for (const store of names) {
+      const progress = await readJson(ctx.target, FOLD_KEYS.store(store));
+      const prior = progress && Array.isArray(progress.keys) ? progress.keys : [];
+      if (!prior.length) continue;
+      const now = new Set((await ctx.source.readStore(store)).map((r) => mapRecord(ctx.hash, store, r).pk));
+      if (prior.some((pk) => !now.has(pk))) out.push(store);
+    }
+    return out;
+  }
+  async function storesChangedSince(ctx, manifest) {
+    const all = {};
+    for (const store of FOLD_STORES) all[store] = await ctx.source.readStore(store);
+    return changedFromRecords(ctx.hash, manifest, all);
+  }
+  function changedFromRecords(hash, manifest, all) {
+    const out = [];
+    for (const store of FOLD_STORES) {
+      const mapped = (all[store] || []).map((r) => mapRecord(hash, store, r));
+      const sum = storeChecksum(hash, mapped.map((m) => recordChecksum(hash, m.pk, m.json, m.blob)));
+      if (sum !== (manifest.stores || {})[store]) out.push(store);
+    }
+    return out;
+  }
+  var RUNNING = /* @__PURE__ */ new WeakSet();
+  async function runFoldRaw(input) {
+    const { source, target, hash } = input;
+    if (!source || !target || typeof hash !== "function") fail("fold:setup", "runFold needs a source, a target and a hash");
+    if (typeof input.cutover !== "function") return { state: "refused", reason: "no-cutover" };
+    if (takeGrant(target, input)) return runFoldOnce({ ...input, [RESET_PASS]: true });
+    if (RUNNING.has(source) || RUNNING.has(target)) return { state: "refused", reason: "already-running" };
+    RUNNING.add(source);
+    RUNNING.add(target);
+    try {
+      return await runFoldOnce(input);
+    } finally {
+      RUNNING.delete(source);
+      RUNNING.delete(target);
+    }
+  }
+  async function runFoldOnce(input) {
+    const { source, target, hash } = input;
+    const now = input.now || (() => Date.now());
+    const ctx = { source, target, hash, now, point: async (n) => {
+      if (input.hook) await input.hook(n);
+    } };
+    if (!input.lock || input.lock.mode !== "read-write") return { state: "refused", reason: "not-the-writer" };
+    if (input[RESET_PASS] !== true && await readJson(target, FOLD_KEYS.reset)) return { state: "refused", reason: "reset-in-progress" };
+    const cleaned = await readJson(target, FOLD_KEYS.cleaned);
+    if (cleaned) return input.keepOld === true ? { state: "refused", reason: "old-already-deleted" } : { state: "done", note: "already-cleaned" };
+    if (input.keepOld === true && !await readJson(target, FOLD_KEYS.keep)) {
+      await target.transaction((tx) => tx.put("meta", { key: FOLD_KEYS.keep, value: canonicalJson({ at: now() }) }));
+      await target.flush();
+    }
+    const migration = await readJson(target, MIGRATION_KEY, "fold:bad-migration-record");
+    if (!migration || migration.state !== "complete") return { state: "refused", reason: "fold-precondition" };
+    if (!await source.exists()) {
+      if (!await readJson(target, FOLD_KEYS.complete)) return { state: "refused", reason: "source-missing" };
+      await target.transaction((tx) => tx.put("meta", { key: FOLD_KEYS.cleaned, value: canonicalJson({ at: now(), note: "old-database-was-absent" }) }));
+      await target.flush();
+      return { state: "done", note: "old-database-was-absent" };
+    }
+    const aborted = await readJson(target, FOLD_KEYS.aborted);
+    if (aborted && aborted.phase === "aborting") return { state: "refused", reason: "abort-in-progress" };
+    let cutDone = !!await readJson(target, FOLD_KEYS.cutover);
+    if (!cutDone && await source.isSealed()) return { state: "refused", reason: "sealed-by-someone-else" };
+    let manifest = await readJson(target, FOLD_KEYS.manifest);
+    if (manifest) {
+      const problems = await manifestProblems(ctx, manifest, cutDone);
+      if (problems.length) {
+        if (cutDone) fail("fold:backup-invalid", `the backup the manifest names is not the one that was verified (${problems.join(", ")}); nothing was completed or deleted`);
+        await target.transaction((tx) => tx.delete("meta", FOLD_KEYS.manifest));
+        await target.flush();
+        manifest = null;
+      }
+    }
+    if (!manifest && await source.probe() === "blocked") return { state: "refused", reason: "open-connection" };
+    if (!await readJson(target, FOLD_KEYS.started)) {
+      await target.transaction((tx) => tx.put("meta", { key: FOLD_KEYS.started, value: canonicalJson({ at: now() }) }));
+      await target.flush();
+    }
+    if (aborted) await target.transaction((tx) => tx.delete("meta", FOLD_KEYS.aborted));
+    let passes = 0;
+    if (!manifest) {
+      let last;
+      for (; ; ) {
+        passes += 1;
+        last = await passOverStores(ctx);
+        if (passes === 1) await ctx.point("after-copy");
+        if (!last.changed) break;
+        if (passes >= MAX_VERIFY_PASSES) return unstableOut(ctx, passes);
+      }
+      await ctx.point("after-verify");
+      const backup = await takeBackup(ctx);
+      await ctx.point("after-backup");
+      manifest = { at: now(), backupId: backup.id, backupChecksum: backup.checksum, backupPin: backup.pin, stores: last.checksums };
+      await target.transaction((tx) => tx.put("meta", { key: FOLD_KEYS.manifest, value: canonicalJson(manifest) }));
+      await target.flush();
+      if ((await manifestProblems(ctx, manifest, false)).length) {
+        await target.transaction((tx) => tx.delete("meta", FOLD_KEYS.manifest));
+        await target.flush();
+        const redo = (input._redo || 0) + 1;
+        if (redo >= MAX_VERIFY_PASSES) return unstableOut(ctx, passes);
+        return runFoldOnce({ ...input, _redo: redo });
+      }
+    }
+    await ctx.point("after-manifest");
+    if (!cutDone) {
+      if (input.unattended === true && await readJson(target, FOLD_KEYS.cutoverStarted)) return { state: "refused", reason: "cutover-unsure" };
+      const stale = await storesChangedSince(ctx, manifest);
+      if (stale.length) {
+        const emptiedNow = typeof source.isEmptied === "function" && await source.isEmptied();
+        if (!emptiedNow) {
+          const lost = await storesWithLostRows(ctx, stale);
+          if (lost.length) return { state: "refused", reason: "old-lost-rows", stores: lost };
+        }
+        if (emptiedNow || await readJson(target, FOLD_KEYS.cutoverStarted)) return { state: "refused", reason: "old-database-changed-after-manifest", stores: stale };
+        await target.transaction((tx) => tx.delete("meta", FOLD_KEYS.manifest));
+        await target.flush();
+        const redo = (input._redo || 0) + 1;
+        if (redo >= MAX_VERIFY_PASSES) return unstableOut(ctx, passes);
+        return runFoldOnce({ ...input, _redo: redo });
+      }
+      if (!await readJson(target, FOLD_KEYS.cutoverStarted)) {
+        await target.transaction((tx) => tx.put("meta", { key: FOLD_KEYS.cutoverStarted, value: canonicalJson({ at: now() }) }));
+        await target.flush();
+      }
+      try {
+        await input.cutover();
+      } catch (e) {
+        return { state: "refused", reason: "cutover-failed", note: String(e && e.message) };
+      }
+      await ctx.point("after-callback");
+      await target.transaction((tx) => tx.put("meta", { key: FOLD_KEYS.cutover, value: canonicalJson({ at: now() }) }));
+      await target.flush();
+      cutDone = true;
+    }
+    await ctx.point("after-cutover");
+    if (!await source.isSealed()) await source.writeSeal();
+    await ctx.point("after-seal");
+    if (!await source.isSealed()) return { state: "refused", reason: "seal-missing" };
+    const emptied = !!await readJson(target, FOLD_KEYS.complete) && typeof source.isEmptied === "function" && await source.isEmptied();
+    const changed = emptied ? [] : await storesChangedSince(ctx, manifest);
+    if (changed.length) return { state: "refused", reason: "old-changed-after-cutover", stores: changed };
+    const bad = await manifestProblems(ctx, manifest, true);
+    if (bad.length) fail("fold:backup-invalid", `the backup the manifest names is not the one that was verified (${bad.join(", ")}); nothing was completed or deleted`);
+    if (!await readJson(target, FOLD_KEYS.complete)) {
+      await target.transaction((tx) => tx.put("meta", { key: FOLD_KEYS.complete, value: canonicalJson({ at: now(), manifest: manifest.stores, backupId: manifest.backupId, old: input.keepOld === true ? "keep" : "delete" }) }));
+      await target.flush();
+    }
+    await ctx.point("after-complete");
+    const again = emptied ? [] : await storesChangedSince(ctx, manifest);
+    if (again.length) return { state: "refused", reason: "old-changed-after-cutover", stores: again };
+    const bad2 = await manifestProblems(ctx, manifest, true);
+    if (bad2.length) fail("fold:backup-invalid", `the backup the manifest names changed before the delete (${bad2.join(", ")}); nothing was deleted`);
+    await ctx.point("before-delete");
+    const deleted = await deleteOld(ctx, { verify: (all) => changedFromRecords(hash, manifest, all), keepUnknown: input.keepUnknown === true });
+    if (deleted === "kept-old") return { state: "done", note: "kept-old", backupId: manifest.backupId, checksums: manifest.stores, passes };
+    if (deleted && typeof deleted === "object" && Array.isArray(deleted.unknown)) return { state: "refused", reason: "unknown-store", stores: deleted.unknown };
+    if (deleted && typeof deleted === "object" && deleted.changed) return { state: "refused", reason: "old-changed-after-cutover", stores: deleted.changed };
+    if (deleted === "blocked") return { state: "blocked", reason: "close-other-window", backupId: manifest.backupId };
+    await ctx.point("after-delete");
+    const note = deleted === "absent" ? "old-database-was-absent" : deleted === "kept-unknown" ? "kept-unknown-stores" : "deleted";
+    await target.transaction((tx) => tx.put("meta", { key: FOLD_KEYS.cleaned, value: canonicalJson({ at: now(), note }) }));
+    await target.flush();
+    return { state: "done", note, backupId: manifest.backupId, checksums: manifest.stores, passes };
+  }
+  async function deleteOld(ctx, opts) {
+    if (await readJson(ctx.target, FOLD_KEYS.keep)) return "kept-old";
+    const row = await readJson(ctx.target, FOLD_KEYS.complete);
+    if (!row || row.old !== "delete") return "kept-old";
+    return ctx.source.deleteDatabase(opts);
+  }
+  var pinOf = (hash, kind, at, checksum) => hash(`${kind}|${at}|${checksum}`);
+  function backupPinned(hash, v) {
+    return !!v && v.kind === "pre-fold" && typeof v.at === "number" && typeof v.pin === "string" && v.pin === pinOf(hash, v.kind, v.at, v.checksum);
+  }
+  function parseBackup(row) {
+    if (!row || typeof row.value !== "string") return null;
+    let v;
+    try {
+      v = JSON.parse(row.value);
+    } catch {
+      return null;
+    }
+    return v && typeof v === "object" && !Array.isArray(v) && typeof v.checksum === "string" && typeof v.body === "string" ? v : null;
+  }
+  async function manifestProblems(ctx, manifest, afterCutover) {
+    const { target, hash } = ctx;
+    const out = [];
+    const backup = parseBackup(await target.get("meta", BACKUP_PREFIX + manifest.backupId));
+    if (!backup || hash(backup.body) !== backup.checksum || backup.checksum !== manifest.backupChecksum || !backupPinned(hash, backup) || backup.pin !== manifest.backupPin) out.push("backup");
+    if (!afterCutover) {
+      for (const store of FOLD_STORES) {
+        const table = TABLE_OF[store];
+        const progress = await readJson(target, FOLD_KEYS.store(store));
+        const keys2 = progress && Array.isArray(progress.keys) ? progress.keys : null;
+        if (!keys2) {
+          out.push(store);
+          continue;
+        }
+        const rows = new Map((await target.all(table)).map((r) => [pkOf(table, r), r]));
+        const sums = keys2.map((k) => rows.has(k) ? recordChecksum(hash, ...targetParts(table, rows.get(k))) : null);
+        if (sums.includes(null) || storeChecksum(hash, sums) !== manifest.stores[store]) out.push(store);
+      }
+    }
+    return out;
+  }
+  async function abortFoldRaw(input) {
+    const { source, target } = input;
+    const now = input.now || (() => Date.now());
+    if (RUNNING.has(source) || RUNNING.has(target)) return { state: "refused", reason: "already-running" };
+    RUNNING.add(source);
+    RUNNING.add(target);
+    try {
+      return await abortOnce(input, now);
+    } finally {
+      RUNNING.delete(source);
+      RUNNING.delete(target);
+    }
+  }
+  async function abortOnce(input, now) {
+    const { source, target } = input;
+    if (!input.lock || input.lock.mode !== "read-write") return { state: "refused", reason: "not-the-writer" };
+    if (await readJson(target, FOLD_KEYS.reset)) return { state: "refused", reason: "reset-in-progress" };
+    if (await readJson(target, FOLD_KEYS.complete) || await readJson(target, FOLD_KEYS.cleaned)) return { state: "refused", reason: "fold-complete" };
+    if (!await source.exists()) return { state: "refused", reason: "source-missing" };
+    const wasSealed = await source.isSealed() || !!await readJson(target, FOLD_KEYS.cutover) || !!await readJson(target, FOLD_KEYS.cutoverStarted);
+    if (wasSealed && typeof input.uncutover !== "function") return { state: "refused", reason: "uncutover-needed" };
+    const marker = await readJson(target, FOLD_KEYS.aborted);
+    if (!marker || marker.phase !== "aborting") {
+      await target.transaction((tx) => tx.put("meta", { key: FOLD_KEYS.aborted, value: canonicalJson({ at: now(), phase: "aborting", wasSealed }) }));
+      await target.flush();
+    }
+    if (wasSealed) {
+      await input.uncutover();
+      if (await source.isSealed()) await source.clearSeal();
+    }
+    await target.transaction(async (tx) => {
+      await tx.delete("meta", FOLD_KEYS.manifest);
+      await tx.delete("meta", FOLD_KEYS.cutover);
+      await tx.delete("meta", FOLD_KEYS.cutoverStarted);
+      await tx.put("meta", { key: FOLD_KEYS.aborted, value: canonicalJson({ at: now(), phase: "done", wasSealed }) });
+    });
+    await target.flush();
+    if (typeof input.lock.release === "function") input.lock.release();
+    return { state: "aborted", wasSealed, note: wasSealed ? "the old database is unsealed and unchanged; the new database keeps whatever it gained since the cutover, and that is not in the old one" : "the old database was never sealed and is unchanged; the new database keeps the rows already copied" };
+  }
+  async function resetFoldRaw(input) {
+    const { source, target } = input;
+    if (!source || !target || typeof input.hash !== "function") fail("fold:setup", "resetFold needs a source, a target and a hash");
+    if (!input.lock || input.lock.mode !== "read-write") return { state: "refused", reason: "not-the-writer" };
+    if (RUNNING.has(source) || RUNNING.has(target)) return { state: "refused", reason: "already-running" };
+    RUNNING.add(source);
+    RUNNING.add(target);
+    try {
+      return await resetOnce(input);
+    } finally {
+      RESET_GRANTS.delete(target);
+      RUNNING.delete(source);
+      RUNNING.delete(target);
+    }
+  }
+  async function resetOnce(input) {
+    const { source, target, hash } = input;
+    const now = input.now || (() => Date.now());
+    const ctx = { source, target, hash, now };
+    const point = async (n) => {
+      if (input.hook) await input.hook(n);
+    };
+    let row = await readJson(target, FOLD_KEYS.reset);
+    const mode = row ? row.mode : input.mode;
+    if (mode !== "rollback" && mode !== "fresh") fail("fold:setup", "resetFold needs mode rollback or fresh");
+    if (mode === "fresh" && typeof input.refold !== "function") fail("fold:setup", "a fresh reset needs the refold callback");
+    if (await readJson(target, FOLD_KEYS.cleaned)) return { state: "refused", reason: "old-gone" };
+    let backupId = row ? row.backupId || null : null;
+    if (!row) {
+      const folded = await readJson(target, FOLD_KEYS.complete) || await readJson(target, FOLD_KEYS.manifest) || await readJson(target, FOLD_KEYS.cutover) || await readJson(target, FOLD_KEYS.started);
+      if (!folded) return { state: "reset", mode, note: "nothing-to-reset" };
+      const marker = await target.get("meta", STEPS_MARKER_KEY);
+      if (mode === "rollback" && marker) return { state: "refused", reason: "steps-written-since-move" };
+      if (mode === "fresh") {
+        const listed = async (id) => {
+          const v = await listBackupsRaw({ target, hash });
+          const b = v.backups.find((x) => x.id === id);
+          return !!b && b.state === "ok";
+        };
+        try {
+          const own = await readJson(target, FOLD_KEYS.complete) || await readJson(target, FOLD_KEYS.manifest);
+          await evictBackups(target, [own && own.backupId], KEEP_BACKUPS - 1);
+          {
+            const b = await takeBackup(ctx);
+            if (!await listed(b.id)) return { state: "refused", reason: "reset-backup-failed" };
+            backupId = b.id;
+          }
+        } catch (e) {
+          if (e instanceof FoldError || e && /refused|storage|write/i.test(String(e.message))) return { state: "refused", reason: "reset-backup-failed" };
+          return { state: "refused", reason: "reset-backup-failed" };
+        }
+      }
+      await target.transaction((tx) => tx.put("meta", { key: FOLD_KEYS.reset, value: canonicalJson({ mode, at: now(), backupId }) }));
+      await target.flush();
+    }
+    await point("after-reset-row");
+    await target.transaction((tx) => tx.put("meta", { key: FOLD_KEYS.aborted, value: canonicalJson({ at: now(), phase: "reset", mode }) }));
+    await target.flush();
+    await point("after-reset-aborted");
+    await target.transaction((tx) => tx.delete("meta", FOLD_KEYS.complete));
+    await target.flush();
+    await point("after-reset-complete-deleted");
+    if (await source.exists() && await source.isSealed()) await source.clearSeal();
+    await point("after-reset-unsealed");
+    await target.transaction(async (tx) => {
+      await tx.delete("meta", FOLD_KEYS.manifest);
+      await tx.delete("meta", FOLD_KEYS.cutover);
+      await tx.delete("meta", FOLD_KEYS.cutoverStarted);
+      if (mode === "fresh") await tx.delete("meta", FOLD_KEYS.started);
+    });
+    await target.flush();
+    await point("after-reset-rows");
+    if (typeof input.clearHint === "function") await input.clearHint();
+    await point("after-reset-hint");
+    if (mode === "fresh") {
+      const token = {};
+      RESET_GRANTS.set(target, token);
+      const res = await input.refold({ [RESET_PASS]: token });
+      await point("after-reset-refold");
+      if (!res || res.state !== "done") return res && typeof res === "object" ? res : { state: "refused", reason: "reset-in-progress" };
+    }
+    await target.transaction((tx) => tx.delete("meta", FOLD_KEYS.reset));
+    await target.flush();
+    return { state: "reset", mode, backupId };
+  }
+  var resetFold = guarded(resetFoldRaw, "resetFold");
+  async function currentBody(target) {
+    const byKey = (k) => (a, b) => a[k] < b[k] ? -1 : a[k] > b[k] ? 1 : 0;
+    const snapshots = (await target.all("snapshots")).map((r) => ({ ...r })).sort(byKey("step_id"));
+    const restoreLog = (await target.all("restoreLog")).map((r) => ({ ...r })).sort(byKey("id"));
+    const artifacts = (await target.all("artifacts")).filter((r) => r.key.startsWith(SNAPSHOT_PREFIX)).map((r) => ({ key: r.key, sha256: r.sha256, size: r.size, text: r.text })).sort(byKey("key"));
+    return canonicalJson({ kind: "pre-fold", snapshots, restoreLog, artifacts });
+  }
+  var KEEP_BACKUPS = 3;
+  async function evictBackups(target, protectedIds, keepNewest) {
+    const rows = (await target.all("meta")).filter((r) => typeof r.key === "string" && r.key.startsWith(BACKUP_PREFIX) && r.key !== LAST_BACKUP_KEY);
+    const items = rows.map((r) => ({ key: r.key, id: r.key.slice(BACKUP_PREFIX.length), at: (parseBackup(r) || {}).at })).sort((a, b) => (Number.isFinite(b.at) ? b.at : -1) - (Number.isFinite(a.at) ? a.at : -1));
+    const protect = new Set(protectedIds.filter(Boolean));
+    const candidates = items.filter((x) => !protect.has(x.id)).slice(keepNewest);
+    if (!candidates.length) return 0;
+    await target.transaction(async (tx) => {
+      for (const c of candidates) await tx.delete("meta", c.key);
+    });
+    await target.flush();
+    return candidates.length;
+  }
+  async function unstableOut(ctx, passes) {
+    const keep = [];
+    for (const k of [FOLD_KEYS.complete, FOLD_KEYS.reset, FOLD_KEYS.manifest]) {
+      const r = await readJson(ctx.target, k);
+      if (r && typeof r.backupId === "string") keep.push(r.backupId);
+    }
+    await evictBackups(ctx.target, keep, KEEP_BACKUPS);
+    return { state: "unstable", reason: "fold:unstable", passes };
+  }
+  async function takeBackup(ctx) {
+    const { target, hash, now } = ctx;
+    const stamped = now();
+    const body = await currentBody(target);
+    const checksum = hash(body);
+    const baseId = `pre-fold-${checksum.slice(0, 16)}`;
+    let id = null;
+    let existing = null;
+    for (let n = 1; n <= 9 && id === null; n += 1) {
+      const candidate = n === 1 ? baseId : `${baseId}-${n}`;
+      const row = await target.get("meta", BACKUP_PREFIX + candidate);
+      if (!row) {
+        id = candidate;
+        continue;
+      }
+      const was = parseBackup(row);
+      if (was && was.checksum === checksum && hash(was.body) === was.checksum && backupPinned(hash, was)) {
+        id = candidate;
+        existing = row;
+      }
+    }
+    if (id === null) fail("fold:backup-exists", "every backup id for this content is taken by a different backup; backups are never rewritten");
+    const key = BACKUP_PREFIX + id;
+    if (!existing) {
+      const at = stamped;
+      await target.transaction((tx) => tx.insert("meta", { key, value: canonicalJson({ kind: "pre-fold", at, checksum, body, pin: pinOf(hash, "pre-fold", at, checksum) }) }));
+    }
+    await target.flush();
+    const back = parseBackup(await target.get("meta", key));
+    if (!back || back.checksum !== checksum || hash(back.body) !== checksum || !backupPinned(hash, back)) fail("fold:backup-unreadable", `backup ${id} did not read back`);
+    await target.transaction(async (tx) => {
+      await tx.put("meta", { key: LAST_BACKUP_KEY, value: canonicalJson({ id, at: now(), kind: "pre-fold", checksum }) });
+    });
+    await target.flush();
+    return { id, checksum, pin: back.pin };
+  }
+  async function checkRollbackRaw(target, backupId, hash) {
+    if (typeof hash !== "function") fail("fold:setup", "checkRollback needs the hash, to check the fold backup's pinned kind and time");
+    const backup = await readJson(target, BACKUP_PREFIX + backupId);
+    if (!backup) return { ok: false, reason: RR.noSuchBackup };
+    const markerRow = await target.get("meta", STEPS_MARKER_KEY);
+    if (markerRow) {
+      let at = null;
+      try {
+        at = JSON.parse(markerRow.value).at;
+      } catch {
+        at = null;
+      }
+      const times = (await target.all("meta")).filter((r) => typeof r.key === "string" && r.key.startsWith(BACKUP_PREFIX)).map((r) => parseBackup(r)).filter(Boolean).map((b) => b.at).filter(Number.isFinite);
+      const floor = times.length ? Math.min(...times) : Infinity;
+      if (!Number.isFinite(at) || at < floor || !Number.isFinite(backup.at) || backup.at <= at) return { ok: false, reason: RR.stepsSince };
+    }
+    const started = await readJson(target, FOLD_KEYS.started);
+    if (!started) return { ok: true };
+    if (backupPinned(hash, backup)) return { ok: true };
+    if (backup.at <= started.at) {
+      const own = await readJson(target, FOLD_KEYS.complete) || await readJson(target, FOLD_KEYS.manifest);
+      const last = await readJson(target, LAST_BACKUP_KEY);
+      return { ok: false, reason: RR.predatesFold, offer: own && own.backupId ? own.backupId : last && last.kind === "pre-fold" ? last.id : null };
+    }
+    return { ok: true };
+  }
+  var readJsonSafe = async (target, key) => {
+    try {
+      const row = await target.get("meta", key);
+      return row ? JSON.parse(row.value) : null;
+    } catch {
+      return null;
+    }
+  };
+  async function listBackupsRaw(input) {
+    const { target, hash } = input;
+    const started = await readJsonSafe(target, FOLD_KEYS.started);
+    const manifest = await readJsonSafe(target, FOLD_KEYS.manifest);
+    const complete = await readJsonSafe(target, FOLD_KEYS.complete);
+    const cleaned = await readJsonSafe(target, FOLD_KEYS.cleaned);
+    const fold = complete || cleaned ? "done" : started && manifest ? "running" : "none";
+    const own = complete || manifest;
+    const rows = (await target.all("meta")).filter((r) => typeof r.key === "string" && r.key.startsWith(BACKUP_PREFIX));
+    const backups = [];
+    for (const row of rows) {
+      const id = row.key.slice(BACKUP_PREFIX.length);
+      const v = parseBackup(row);
+      const item = { id, kind: null, at: null, state: "damaged", reason: DR.unreadable, restorable: false, counts: { snapshots: 0, restoreLog: 0 }, bytes: typeof row.value === "string" ? row.value.length : JSON.stringify(row.value === void 0 ? null : row.value).length };
+      if (v) {
+        item.kind = typeof v.kind === "string" ? v.kind : null;
+        item.at = typeof v.at === "number" ? v.at : null;
+        let reason = null;
+        if (hash(v.body) !== v.checksum) reason = DR.checksum;
+        else if (own && own.backupId === id && manifest && (v.checksum !== manifest.backupChecksum || v.pin !== manifest.backupPin)) reason = DR.manifest;
+        else if (v.kind === "pre-fold" && !backupPinned(hash, v)) reason = DR.pin;
+        else if (own && own.backupId === id && v.kind !== "pre-fold") reason = DR.pin;
+        if (!reason) {
+          try {
+            const body = JSON.parse(v.body);
+            item.counts = { snapshots: Array.isArray(body.snapshots) ? body.snapshots.length : 0, restoreLog: Array.isArray(body.restoreLog) ? body.restoreLog.length : 0 };
+            item.state = "ok";
+            item.reason = null;
+          } catch {
+            item.reason = DR.unreadable;
+          }
+        } else item.reason = reason;
+      }
+      if (item.state === "ok") {
+        if (fold === "running") {
+          item.why = RR.foldRunning;
+        } else {
+          const c = (
+            /** @type {any} */
+            await checkRollbackRaw(target, id, hash)
+          );
+          if (c.ok) item.restorable = true;
+          else {
+            item.why = c.reason;
+            if ("offer" in c) item.offer = c.offer;
+          }
+        }
+      }
+      backups.push(item);
+    }
+    backups.sort((a, b) => (b.at || 0) - (a.at || 0) || (a.id < b.id ? -1 : 1));
+    const ownId = own && own.backupId;
+    const offered = fold === "done" && ownId ? backups.find((b) => b.id === ownId) : null;
+    return { fold, own: ownId || null, backups, rollback: offered && offered.restorable ? { id: offered.id, offered: true } : null };
+  }
+
+  // packages/snapshots/kv-adapter.js
+  var PREFIX = "snapshot:";
+  var readOnly = () => Object.assign(new Error("the step store is read-only in this window"), { code: "read-only" });
+  function keyStoreStepAdapter(input) {
+    const { target, hash } = input;
+    const now = typeof input.now === "function" ? input.now : () => Date.now();
+    const canWrite = typeof input.canWrite === "function" ? input.canWrite : () => false;
+    if (!target || typeof hash !== "function") throw new Error("keyStoreStepAdapter needs a target and a hash");
+    const guard = () => {
+      if (canWrite() !== true) throw readOnly();
+    };
+    const unmap = {
+      blobs: (r) => ({ id: r.key.slice(PREFIX.length), sha256: r.sha256, text: r.text, bytes: r.size }),
+      snapshots: (r) => {
+        const rec = JSON.parse(r.files);
+        rec.entries = (rec.entries || []).map((e) => {
+          const c = { ...e };
+          delete c.blobKey;
+          return c;
+        });
+        return rec;
+      },
+      journal: (r) => JSON.parse(r.record),
+      meta: (r) => ({ id: r.key.slice(PREFIX.length), ...JSON.parse(r.value) })
+    };
+    const table = { blobs: "artifacts", snapshots: "snapshots", journal: "restoreLog", meta: "meta" };
+    const pkOf2 = (store, key) => store === "blobs" || store === "meta" ? PREFIX + key : key;
+    const mine = (store, row) => store === "blobs" || store === "meta" ? typeof row.key === "string" && row.key.startsWith(PREFIX) : true;
+    return {
+      async get(store, key) {
+        const r = await target.get(table[store], pkOf2(store, key));
+        return r && mine(store, r) ? unmap[store](r) : null;
+      },
+      async all(store) {
+        return (await target.all(table[store])).filter((r) => mine(store, r)).map(unmap[store]);
+      },
+      async put(store, rec) {
+        guard();
+        const m = mapRecord(hash, store, rec);
+        await target.transaction(async (tx) => {
+          const isNewStep = store === "snapshots" && rec.kind === "step" && !await tx.get("snapshots", m.pk);
+          await tx.put(m.table, m.row);
+          if (isNewStep && !await tx.get("meta", STEPS_MARKER_KEY)) {
+            await tx.put("meta", { key: STEPS_MARKER_KEY, value: canonicalJson({ stepId: rec.id, at: now() }) });
+          }
+        });
+        return rec.id;
+      },
+      async del(store, key) {
+        guard();
+        await target.transaction((tx) => tx.delete(table[store], pkOf2(store, key)));
+      },
+      close() {
+      }
+    };
   }
 
   // packages/snapshots/store.js
@@ -5831,6 +6762,8 @@ ${body}
     ensureIds,
     messageId,
     reasonKey,
+    idbFoldSource,
+    keyStoreStepAdapter,
     LIMITS,
     REFUSED,
     STORE_NAMES,

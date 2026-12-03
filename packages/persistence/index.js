@@ -413,6 +413,8 @@ export async function openDatabase(options = {}) {
     const handle = {
       mode: 'read-only',
       reason: lock.reason,
+      // The launcher refuses to move anything without a real browser lock; it reads this off the handle, never guesses it.
+      lockMechanism: lock.mechanism,
       stateAr: state.ar,
       stateEn: state.en,
       hintAr: state.hintAr,
