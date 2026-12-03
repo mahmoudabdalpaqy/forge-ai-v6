@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { migrate } from '../../packages/persistence/migrate.js';
 import { memoryKeyStore } from '../../packages/persistence/key-store.js';
-import { runFold, abortFold, checkRollback, mapRecord, canonicalJson, recordChecksum, storeChecksum, FOLD_KEYS } from '../../packages/persistence/snapshot-fold.js';
+import { listBackups, restoreBackup, runFold, abortFold, checkRollback, mapRecord, canonicalJson, recordChecksum, storeChecksum, FOLD_KEYS } from '../../packages/persistence/snapshot-fold.js';
 import { memoryTarget, sqlTarget, keyStoreTarget, memorySource } from '../../packages/persistence/snapshot-fold-targets.js';
 
 const hash = (t) => createHash('sha256').update(t, 'utf8').digest('hex');
@@ -1027,3 +1027,118 @@ test('keystore target: a throw inside a transaction writes nothing, a duplicate 
   await assert.rejects(gone.transaction((tx) => tx.put('meta', { key: 'z', value: '1' })), (e) => e && e.name === 'KeyStoreError');
   await assert.rejects(gone.all('meta'), (e) => e && e.name === 'KeyStoreError');
 });
+
+// ---------- P8 slice 7: the backups a person can see, and the restore behind the button ----------
+// A restore happens after the fold, so its clock is later than the fold's.
+const later = () => { let t = 50000; return () => { t += 1; return t; }; };
+for (const [tname, make] of TARGETS) {
+  const T = (name, fn) => test(`${tname}: backups: ${name}`, fn);
+  const folded = async () => { const r = await rig(make); const res = await r.go(); assert.equal(res.state, 'done'); return { ...r, res }; };
+  const rowOf = async (target, id) => JSON.parse((await target.get('meta', `backup:${id}`)).value);
+  const damage = async (target, id, edit) => { const v = await rowOf(target, id); edit(v); await target.transaction((tx) => tx.put('meta', { key: `backup:${id}`, value: JSON.stringify(v) })); };
+
+  T('nothing to show: no backups, no rollback, nothing offered', async () => {
+    const target = make();
+    const v = await listBackups({ target, hash });
+    assert.deepEqual({ n: v.backups.length, rollback: v.rollback, fold: v.fold }, { n: 0, rollback: null, fold: 'none' });
+  });
+
+  T('after a fold: the fold backup is healthy, restorable, and offered as the rollback; counts come from its body', async () => {
+    const { target, res } = await folded();
+    const v = await listBackups({ target, hash });
+    assert.equal(v.fold, 'done');
+    assert.equal(v.backups.length, 1);
+    const b = v.backups[0];
+    assert.deepEqual({ id: b.id, state: b.state, restorable: b.restorable, kind: b.kind, snapshots: b.counts.snapshots, restoreLog: b.counts.restoreLog }, { id: res.backupId, state: 'ok', restorable: true, kind: 'pre-fold', snapshots: 2, restoreLog: 1 });
+    assert.deepEqual(v.rollback, { id: res.backupId, offered: true });
+  });
+
+  T('a damaged backup is listed as damaged with a reason, is NOT restorable, and the rollback is NOT offered: body edited, unreadable, pin forged, checksum edited, not JSON', async () => {
+    const edits = {
+      body: (v) => { v.body = v.body.replace('step-1', 'step-9'); },
+      checksum: (v) => { v.checksum = 'f'.repeat(64); },
+      pin: (v) => { v.pin = 'a'.repeat(64); },
+      kind: (v) => { v.kind = 'user'; },
+    };
+    for (const [name, edit] of Object.entries(edits)) {
+      const { target, res } = await folded();
+      await damage(target, res.backupId, edit);
+      const v = await listBackups({ target, hash });
+      assert.equal(v.backups[0].state, 'damaged', name);
+      assert.equal(v.backups[0].restorable, false, name);
+      assert.ok(typeof v.backups[0].reason === 'string' && v.backups[0].reason, `${name}: a reason is given`);
+      assert.equal(v.rollback, null, `${name}: nothing is offered that cannot be honoured`);
+      const r = await restoreBackup({ target, hash, id: res.backupId, lock, now: later() });
+      assert.equal(r.state, 'refused', name); assert.equal(r.reason, 'backup-damaged', name);
+    }
+    const { target, res } = await folded();
+    await target.transaction((tx) => tx.put('meta', { key: `backup:${res.backupId}`, value: 'not json {' }));
+    const v = await listBackups({ target, hash });
+    assert.equal(v.backups[0].state, 'damaged'); assert.equal(v.rollback, null);
+    assert.equal((await restoreBackup({ target, hash, id: res.backupId, lock, now: later() })).reason, 'backup-damaged');
+  });
+
+  T('a restore puts the backup rows back, drops what the fold target gained since, and keeps a safety copy that can undo it', async () => {
+    const { target, res } = await folded();
+    const before = (await target.all('snapshots')).length;
+    await target.transaction(async (tx) => { await tx.insert('snapshots', { step_id: 'step-3', created_at: 3333, files: '{}', bytes: 0 }); await tx.insert('restoreLog', { id: 'x:1', step_id: 'step-3', at: 3, record: '{}' }); });
+    const r = await restoreBackup({ target, hash, id: res.backupId, lock, now: later() });
+    assert.equal(r.state, 'restored');
+    assert.equal((await target.all('snapshots')).length, before);
+    assert.equal(await target.get('snapshots', 'step-3'), null, 'the later step is gone from the live rows');
+    assert.equal(await target.get('restoreLog', 'x:1'), null);
+    assert.ok(r.safetyId && r.safetyId !== res.backupId, 'a safety copy of what was replaced was taken first');
+    const v = await listBackups({ target, hash });
+    const safety = v.backups.find((b) => b.id === r.safetyId);
+    assert.ok(safety && safety.state === 'ok' && safety.restorable, 'the safety copy is healthy and restorable');
+    assert.equal(safety.counts.snapshots, 3, 'it holds the step that was replaced');
+    const undo = await restoreBackup({ target, hash, id: r.safetyId, lock, now: later() });
+    assert.equal(undo.state, 'restored');
+    assert.ok(await target.get('snapshots', 'step-3'), 'undoing the restore brings the later step back');
+  });
+
+  T('a restore is all or nothing: a failed write leaves every live row as it was; only the writer may restore', async () => {
+    const { target, res } = await folded();
+    const live = JSON.stringify(await target.all('snapshots'));
+    const bad = { ...target, transaction: async (fn) => { let n = 0; return target.transaction(async (tx) => fn({ ...tx, put: async (...a) => { n += 1; if (n === 2) throw new Error('disk'); return tx.put(...a); }, insert: async (...a) => { n += 1; if (n === 2) throw new Error('disk'); return tx.insert(...a); } })); } };
+    await assert.rejects(restoreBackup({ target: bad, hash, id: res.backupId, lock, now: later() }), /disk/);
+    assert.equal(JSON.stringify(await target.all('snapshots')), live, 'unchanged');
+    assert.equal((await restoreBackup({ target, hash, id: res.backupId, lock: { mode: 'read-only' }, now: later() })).reason, 'not-the-writer');
+    assert.equal((await restoreBackup({ target, hash, id: 'nope', lock, now: later() })).reason, 'no-such-backup');
+  });
+
+  T('while a fold is running nothing is offered and a restore is refused: the fold owns the rows', async () => {
+    const r = await rig(make);
+    await r.go({ hook: async (n) => { if (n === 'after-seal') throw new Error('stop'); } }).catch(() => {});
+    const v = await listBackups({ target: r.target, hash });
+    assert.equal(v.fold, 'running');
+    assert.equal(v.rollback, null);
+    assert.ok(v.backups.length === 1 && v.backups.every((b) => !b.restorable && b.why === 'fold-running'));
+    assert.equal((await restoreBackup({ target: r.target, hash, id: v.backups[0].id, lock, now: later() })).reason, 'fold-running');
+  });
+
+  T('a pre-fold row nobody pinned is damaged, and the fold backup swapped for a different, self-consistent one is damaged too (the manifest names the one it made)', async () => {
+    const { target, res } = await folded();
+    const body = canonicalJson({ kind: 'pre-fold', snapshots: [], restoreLog: [], artifacts: [] });
+    const checksum = hash(body);
+    await target.transaction((tx) => tx.insert('meta', { key: 'backup:pf-2', value: JSON.stringify({ kind: 'pre-fold', at: 20000, checksum, body, pin: 'b'.repeat(64) }) }));
+    let v = await listBackups({ target, hash });
+    const pf = v.backups.find((b) => b.id === 'pf-2');
+    assert.equal(pf.state, 'damaged'); assert.equal(pf.reason, 'pin'); assert.equal(pf.restorable, false);
+    const swapped = { kind: 'pre-fold', at: 20001, checksum, body, pin: hash(`pre-fold|20001|${checksum}`) };
+    await target.transaction((tx) => tx.put('meta', { key: `backup:${res.backupId}`, value: JSON.stringify(swapped) }));
+    v = await listBackups({ target, hash });
+    const own = v.backups.find((b) => b.id === res.backupId);
+    assert.equal(own.state, 'damaged'); assert.equal(own.reason, 'manifest'); assert.equal(v.rollback, null);
+  });
+
+  T('a backup older than the fold start is listed but not restorable, and names the fold backup as the offer', async () => {
+    const { target, res } = await folded();
+    const old = { kind: 'user', at: 5, checksum: hash('{}'), body: '{}' };
+    await target.transaction((tx) => tx.insert('meta', { key: 'backup:old-1', value: JSON.stringify(old) }));
+    const v = await listBackups({ target, hash });
+    const o = v.backups.find((b) => b.id === 'old-1');
+    assert.equal(o.state, 'ok'); assert.equal(o.restorable, false); assert.equal(o.why, 'rollback-predates-fold'); assert.equal(o.offer, res.backupId);
+    assert.equal((await restoreBackup({ target, hash, id: 'old-1', lock, now: later() })).reason, 'rollback-predates-fold');
+  });
+}

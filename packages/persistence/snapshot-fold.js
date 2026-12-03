@@ -457,14 +457,19 @@ async function abortOnce(input, now) {
  * The fold's pre-delete backup: the snapshot and restore-log rows as the new database holds them, write-once. The id comes from the
  * body, so a different body is a different backup and an identical retry finds the same one.
  */
-async function takeBackup(ctx) {
-  const { target, hash, now } = ctx;
+/** The body a backup holds: the snapshot and restore-log rows and the snapshot artifacts as the target has them now, sorted by key. */
+async function currentBody(target) {
   // Sorted by key: row order is the engine's business (a replaced row moves in SQLite), and the same data must give the same backup.
   const byKey = (k) => (a, b) => (a[k] < b[k] ? -1 : a[k] > b[k] ? 1 : 0);
   const snapshots = (await target.all('snapshots')).map((r) => ({ ...r })).sort(byKey('step_id'));
   const restoreLog = (await target.all('restoreLog')).map((r) => ({ ...r })).sort(byKey('id'));
   const artifacts = (await target.all('artifacts')).filter((r) => r.key.startsWith(SNAPSHOT_PREFIX)).map((r) => ({ key: r.key, sha256: r.sha256, size: r.size, text: r.text })).sort(byKey('key'));
-  const body = canonicalJson({ kind: 'pre-fold', snapshots, restoreLog, artifacts });
+  return canonicalJson({ kind: 'pre-fold', snapshots, restoreLog, artifacts });
+}
+
+async function takeBackup(ctx) {
+  const { target, hash, now } = ctx;
+  const body = await currentBody(target);
   const checksum = hash(body);
   const baseId = `pre-fold-${checksum.slice(0, 16)}`;
   // Write-once: an existing backup with the same body is this one (an identical retry). An existing backup with a different body
@@ -516,4 +521,97 @@ export async function checkRollback(target, backupId, hash) {
     return { ok: false, reason: 'rollback-predates-fold', offer: own && own.backupId ? own.backupId : last && last.kind === 'pre-fold' ? last.id : null };
   }
   return { ok: true };
+}
+
+// ---------- the backups a person can see, and the restore behind the button ----------
+
+const readJsonSafe = async (target, key) => { try { const row = await target.get('meta', key); return row ? JSON.parse(row.value) : null; } catch { return null; } };
+
+/**
+ * Every backup row, read-only, with whether it can be trusted and whether a restore of it would be honoured RIGHT NOW. The panel
+ * draws this and nothing else: a backup is `restorable` only when `restoreBackup` would accept it, so a button never fails when
+ * pressed for a reason this call could have named.
+ * @returns {Promise<{fold:'none'|'running'|'done', backups:any[], rollback:{id:string, offered:true}|null}>}
+ */
+export async function listBackups(input) {
+  const { target, hash } = input;
+  const started = await readJsonSafe(target, FOLD_KEYS.started);
+  const manifest = await readJsonSafe(target, FOLD_KEYS.manifest);
+  const complete = await readJsonSafe(target, FOLD_KEYS.complete);
+  const cleaned = await readJsonSafe(target, FOLD_KEYS.cleaned);
+  const fold = complete || cleaned ? 'done' : started && manifest ? 'running' : 'none';
+  const own = complete || manifest;
+  const rows = (await target.all('meta')).filter((r) => typeof r.key === 'string' && r.key.startsWith(BACKUP_PREFIX));
+  const backups = [];
+  for (const row of rows) {
+    const id = row.key.slice(BACKUP_PREFIX.length);
+    const v = parseBackup(row);
+    const item = { id, kind: null, at: null, state: 'damaged', reason: 'unreadable', restorable: false, counts: { snapshots: 0, restoreLog: 0 } };
+    if (v) {
+      item.kind = typeof v.kind === 'string' ? v.kind : null;
+      item.at = typeof v.at === 'number' ? v.at : null;
+      let reason = null;
+      if (hash(v.body) !== v.checksum) reason = 'checksum';
+      else if (own && own.backupId === id && manifest && (v.checksum !== manifest.backupChecksum || v.pin !== manifest.backupPin)) reason = 'manifest';
+      else if (v.kind === 'pre-fold' && !backupPinned(hash, v)) reason = 'pin';
+      else if (own && own.backupId === id && v.kind !== 'pre-fold') reason = 'pin';
+      if (!reason) {
+        try { const body = JSON.parse(v.body); item.counts = { snapshots: Array.isArray(body.snapshots) ? body.snapshots.length : 0, restoreLog: Array.isArray(body.restoreLog) ? body.restoreLog.length : 0 }; item.state = 'ok'; item.reason = null; } catch { item.reason = 'unreadable'; }
+      } else item.reason = reason;
+    }
+    if (item.state === 'ok') {
+      if (fold === 'running') { item.why = 'fold-running'; } else {
+        const c = await checkRollback(target, id, hash);
+        if (c.ok) item.restorable = true; else { item.why = c.reason; if ('offer' in c) item.offer = c.offer; }
+      }
+    }
+    backups.push(item);
+  }
+  backups.sort((a, b) => (b.at || 0) - (a.at || 0) || (a.id < b.id ? -1 : 1));
+  const ownId = own && own.backupId;
+  const offered = fold === 'done' && ownId ? backups.find((b) => b.id === ownId) : null;
+  return { fold, backups, rollback: offered && offered.restorable ? { id: offered.id, offered: true } : null };
+}
+
+/**
+ * Put a backup's rows back. Everything is decided before anything is written: the lock, the fold, the backup's own check and the
+ * rollback rule. A safety copy of what is about to be replaced is written first (so the restore can be undone with the same
+ * call), then the live snapshot, restore-log and snapshot-artifact rows are replaced in ONE transaction: all of it or none of it.
+ * What the new database gained since the backup is not in the backup and is gone from the live rows (it stays in the safety copy).
+ */
+export async function restoreBackup(input) {
+  const { target, hash, id } = input;
+  const now = input.now || (() => Date.now());
+  if (!input.lock || input.lock.mode !== 'read-write') return { state: 'refused', reason: 'not-the-writer' };
+  if (RUNNING.has(target)) fail('fold:already-running', 'a fold, an abort or a restore is already running on this database');
+  RUNNING.add(target);
+  try {
+    const view = await listBackups({ target, hash });
+    const item = view.backups.find((b) => b.id === id);
+    if (!item) return { state: 'refused', reason: 'no-such-backup' };
+    if (view.fold === 'running') return { state: 'refused', reason: 'fold-running' };
+    if (item.state !== 'ok') return { state: 'refused', reason: 'backup-damaged', detail: item.reason };
+    if (!item.restorable) return { state: 'refused', reason: item.why || 'not-restorable', offer: item.offer || null };
+    const v = parseBackup(await target.get('meta', BACKUP_PREFIX + id));
+    const body = JSON.parse(v.body);
+    // The safety copy: what is about to be replaced, written once under the name its own content gives.
+    const live = await currentBody(target);
+    const liveSum = hash(live);
+    const safetyId = `before-restore-${liveSum.slice(0, 16)}`;
+    if (!(await target.get('meta', BACKUP_PREFIX + safetyId))) {
+      await target.transaction((tx) => tx.insert('meta', { key: BACKUP_PREFIX + safetyId, value: canonicalJson({ kind: 'before-restore', at: now(), checksum: liveSum, body: live }) }));
+    }
+    await target.flush();
+    const at = typeof v.at === 'number' ? v.at : now();
+    await target.transaction(async (tx) => {
+      for (const r of await target.all('snapshots')) await tx.delete('snapshots', pkOf('snapshots', r));
+      for (const r of await target.all('restoreLog')) await tx.delete('restoreLog', pkOf('restoreLog', r));
+      for (const r of await target.all('artifacts')) if (r.key.startsWith(SNAPSHOT_PREFIX)) await tx.delete('artifacts', r.key);
+      for (const r of body.snapshots || []) await tx.insert('snapshots', r);
+      for (const r of body.restoreLog || []) await tx.insert('restoreLog', r);
+      for (const r of body.artifacts || []) await tx.insert('artifacts', { ...r, created_at: at });
+    });
+    await target.flush();
+    return { state: 'restored', id, safetyId, counts: item.counts };
+  } finally { RUNNING.delete(target); }
 }
