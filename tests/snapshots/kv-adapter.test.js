@@ -133,3 +133,49 @@ test('A+D6 end to end: the stored marker has a readable at and stepId, and a bac
   assert.equal(ok.state, 'restored', JSON.stringify(ok));
   assert.ok(await target.get('meta', STEPS_MARKER_KEY)); void FOLD_KEYS;
 });
+
+// ---- kill tests (a), restore half, and (b) after each point ----
+test('kill (a) restore: a crash after each single write of an undo, then the same undo rerun: no doubled messages, unique orders, every row has its blobs, the marker iff a row', async () => {
+  const setup = async (wrapDb) => {
+    const { target, adapter } = mk();
+    const db = wrapDb ? wrapDb(adapter) : adapter;
+    const st = createSnapshotStore({ db, sha256: hash, now: (() => { let t = 1000; return () => (t += 1); })() });
+    const hist = [{ id: 'm1', role: 'user', content: 'build' }, { id: 'm2', role: 'assistant', content: 'done' }];
+    await createSnapshotStore({ db: adapter, sha256: hash, now: () => 1000 }).capture({ stepId: 'st', files: { 'a.js': 'v1' }, boundary: { messageId: 'm2' } });
+    hist.push({ id: 'm3', role: 'assistant', content: 'out' }, { id: 'm4', role: 'user', content: 'blue' }, { id: 'm5', role: 'assistant', content: 'out2' });
+    const snaps = [];
+    const cut = await createSnapshotStore({ db: adapter, sha256: hash, now: () => 2000 }).restore({ stepId: 'st', scope: 'conversation', conversation: { hist, snaps } });
+    assert.equal(cut.ok, true);
+    return { target, adapter, st, hist, snaps };
+  };
+  // count the writes of an undo that never dies
+  const base = await setup(); const counter = dying(base.adapter, 1e9); const counted = createSnapshotStore({ db: counter.db, sha256: hash, now: () => 3000 });
+  const done = await counted.restore({ stepId: 'before-restore:st', scope: 'conversation', conversation: { hist: base.hist, snaps: base.snaps } });
+  assert.equal(done.ok, true);
+  const total = counter.log().length;
+  assert.ok(total >= 3, `the undo writes: ${counter.log().join(' ')}`);
+  for (let n = 1; n <= total; n += 1) {
+    const s = await setup(); const d = dying(s.adapter, n);
+    const dyingStore = createSnapshotStore({ db: d.db, sha256: hash, now: () => 3000 });
+    await assert.rejects(dyingStore.restore({ stepId: 'before-restore:st', scope: 'conversation', conversation: { hist: s.hist, snaps: s.snaps } }), /killed at write/, `write ${n}`);
+    // rerun the same undo against the same (already changed) transcript, on the reopened store
+    const again = createSnapshotStore({ db: s.adapter, sha256: hash, now: () => 4000 });
+    const rr = await again.restore({ stepId: 'before-restore:st', scope: 'conversation', conversation: { hist: s.hist, snaps: s.snaps } }).catch((e) => ({ threw: String(e.message) })); void rr;
+    const ids = s.hist.map((m) => m.id);
+    assert.equal(new Set(ids).size, ids.length, `write ${n}: doubled messages ${ids}`);
+    assert.deepEqual(ids, ['m1', 'm2', 'm3', 'm4', 'm5'], `write ${n}`);
+    // (b) after the crash and the rerun
+    const rows = await s.adapter.all('snapshots'); const blobs = new Set((await s.adapter.all('blobs')).map((b) => b.id));
+    const orders = rows.map((r) => r.order); assert.equal(new Set(orders).size, orders.length, `write ${n}: orders ${orders}`);
+    for (const r of rows) for (const e of r.entries) if (e.status === 'captured') assert.ok(blobs.has(e.sha256), `write ${n}: row ${r.id} lost blob ${e.sha256}`);
+    assert.equal(await hasMarker(s.target), rows.length > 0, `write ${n}: marker iff a row`);
+  }
+});
+
+test('kill (c) node half: a crash between the blob puts and the row leaves no marker and no row; the classifier half (state 16 not 19) waits for the decider and is NOT covered here', async () => {
+  for (const n of [1, 2]) {
+    const { target, adapter } = mk(); const d = dying(adapter, n);
+    await assert.rejects(createSnapshotStore({ db: d.db, sha256: hash }).capture({ stepId: 'k', files: { 'a.js': '1', 'b.js': '2' } }), /killed/);
+    assert.equal(await hasMarker(target), false); assert.equal((await adapter.all('snapshots')).length, 0);
+  }
+});
