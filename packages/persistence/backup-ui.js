@@ -89,7 +89,8 @@ export function renderBackupPanel(options) {
     item.appendChild(button(t('shell.backup.restore'), can, { 'data-backup-restore': b.id }, () => options.onRestore && options.onRestore(b.id)));
     if (!can) {
       const why = !canWrite && b.restorable ? 'not-the-writer' : (b.why || 'not-restorable');
-      item.appendChild(line('backup-item-reason', t(`shell.backup.blocked.${why}`)));
+      // The same lookup the refused card uses: a reason with no blocked-line falls to its refused-line, then to the plain one. Never a throw.
+      item.appendChild(line('backup-item-reason', tryT(t, `shell.backup.blocked.${why}`) || tryT(t, `shell.backup.refused.${why}`) || t('shell.backup.blocked.not-restorable')));
     }
   }
   if (view.fold === 'done') {

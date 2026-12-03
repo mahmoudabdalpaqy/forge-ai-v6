@@ -2884,7 +2884,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       item.appendChild(button(t("shell.backup.restore"), can, { "data-backup-restore": b.id }, () => options.onRestore && options.onRestore(b.id)));
       if (!can) {
         const why = !canWrite && b.restorable ? "not-the-writer" : b.why || "not-restorable";
-        item.appendChild(line("backup-item-reason", t(`shell.backup.blocked.${why}`)));
+        item.appendChild(line("backup-item-reason", tryT(t, `shell.backup.blocked.${why}`) || tryT(t, `shell.backup.refused.${why}`) || t("shell.backup.blocked.not-restorable")));
       }
     }
     if (view.fold === "done") {

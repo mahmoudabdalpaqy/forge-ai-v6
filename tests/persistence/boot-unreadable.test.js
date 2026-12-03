@@ -8,9 +8,10 @@ import { SHELL_STRINGS } from '../../packages/tool-runtime/shell.js';
 
 const SRC = readFileSync('core/forge-persistence-boot.js', 'utf8');
 
+const FIVE = ['forge.cfg', 'forge.files', 'forge.brains.registry', 'forge.brains.registry.checksums', 'forge.v6.planning'];
 function run({ materialise, lang = 'ar', setFails = false, setLies = false }) {
   const events = [];
-  const held = new Map([['forge.files', '{"a.js":"1"}'], ['forge.hist', '[]']]);
+  const held = new Map([['forge.files', '{"a.js":"1"}'], ['forge.hist', '[]'], ['forge.cfg', 'c'], ['forge.brains.registry', 'r'], ['forge.brains.registry.checksums', 'rc'], ['forge.v6.planning', 'plan']]);
   const store = {
     available: true,
     get: async (k) => (held.has(k) ? held.get(k) : null),
@@ -34,8 +35,8 @@ function run({ materialise, lang = 'ar', setFails = false, setLies = false }) {
       openDatabase: () => new Promise(() => {}),
       openKeyStore: async () => store,
       IMPORT_MARKER_KEY: 'm',
-      readMarker: () => ({ checksums: {}, at: 5 }),
-      parseMarker: (t) => ({ checksums: {}, at: 5 }),
+      readMarker: () => ({ checksums: Object.fromEntries(FIVE.map((k) => [k, 'x'])), at: 5 }),
+      parseMarker: (t) => ({ checksums: Object.fromEntries(FIVE.map((k) => [k, 'x'])), at: 5 }),
       sweepStage: async () => ({ swept: 0, reason: null }),
       verifyStore: async () => ({ ok: true }),
       copyTime: () => 't',
@@ -79,14 +80,15 @@ for (const lang of ['ar', 'en']) {
     const { log, els } = run({ materialise: async () => ({ materialised: false, reason: 'store-mismatch', keys: [], at: null }), lang });
     await settle();
     const aside = [...log.held.keys()].filter((k) => k.startsWith('forge.unreadable.'));
-    assert.equal(aside.length, 2, 'one key per existing work key: ' + aside.join());
+    for (const k of FIVE) assert.equal(log.held.get('forge.unreadable.' + k), log.held.get(k), `${k} is set aside, byte for byte`);
+    assert.ok(aside.length >= 6, 'every key the marker names, plus the work keys: ' + aside.join());
     assert.equal(log.held.get(aside.find((k) => k.includes('forge.files'))), '{"a.js":"1"}', 'the very bytes, not a summary');
     assert.equal(log.held.get('forge.files'), '{"a.js":"1"}', 'the original is left where it was');
     const firstSet = log.events.findIndex((e) => e.startsWith('set:forge.unreadable.'));
     assert.ok(firstSet >= 0);
     for (const later of ['gate', 'mirror']) { const i = log.events.indexOf(later); assert.ok(i === -1 || i > firstSet, `${later} came before the copy was set aside: ${log.events}`); }
     assert.equal(els.restored.spans['shell.restored.hint'].textContent, SHELL_STRINGS[lang]['shell.restored.unreadable.hint']);
-    assert.ok(/unreadable|غير مقروءة/.test(els.restored.spans['shell.restored.hint'].textContent), 'the banner says where it is, in words (the key name is storage-layer jargon the shell-strings test keeps off the screen)');
+    assert.equal(/unreadable copy|غير مقروءة|forge\./.test(els.restored.spans['shell.restored.hint'].textContent), false, 'no label and no location: nothing in the product can reach it');
   });
   test(`boot (${lang}): when the copy cannot be set aside the banner does NOT promise it is kept`, async () => {
     const { els } = run({ materialise: async () => ({ materialised: false, reason: 'store-mismatch', keys: [], at: null }), lang, setFails: true });

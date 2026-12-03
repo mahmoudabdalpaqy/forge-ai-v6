@@ -239,10 +239,12 @@
 
   // The bytes of every work key the store holds are copied under forge.unreadable.<key> (a different name when one is already there with other
   // content), and read back. True only when every key the store has was set aside and verified; the banner promises nothing otherwise.
-  function setAsideUnreadable(store) {
+  function setAsideUnreadable(store, named) {
     try {
       if (!store || store.available !== true || typeof store.get !== 'function' || typeof store.set !== 'function') return Promise.resolve(false);
+      // Every key the marker names (that is what the saved copy IS), plus the three work keys the app mirrors.
       var keys = ['forge.files', 'forge.hist', 'forge.mem'];
+      (named || []).forEach(function (k) { if (typeof k === 'string' && keys.indexOf(k) < 0 && k.indexOf('forge.unreadable.') !== 0) keys.push(k); });
       var aside = function (k) {
         return Promise.resolve(store.get(k)).then(function (text) {
           if (text === null || text === undefined) return true; // nothing there to lose
@@ -259,6 +261,7 @@
   }
 
   function materialiseProject(P, store) {
+    var markerKeys = [];
     try {
       if (!P || typeof P.materialise !== 'function') return Promise.resolve(null);
       var marker = typeof P.readMarker === 'function' ? P.readMarker(g.localStorage) : null;
@@ -266,6 +269,7 @@
       var found = marker ? Promise.resolve(marker) : Promise.resolve(store && store.available === true ? store.get(P.IMPORT_MARKER_KEY) : null).then(function (text) { return typeof P.parseMarker === 'function' ? P.parseMarker(text) : null; });
       return found.then(function (m) {
         if (!m) return null;
+        try { markerKeys = Object.keys(m.checksums || {}); } catch (e) { markerKeys = []; }
         // A saved copy was found. A read that throws is the same answer to the person as one that fails: it could not be opened.
         try { return Promise.resolve(P.materialise({ storage: g.localStorage, store: store, marker: m, appCopy: readAppCopy })).catch(function () { return { materialised: false, reason: 'store-read-failed', keys: [], at: null }; }); } catch (e) { return { materialised: false, reason: 'store-read-failed', keys: [], at: null }; }
       }).then(function (result) {
@@ -280,7 +284,7 @@
           /** @type {any} */ (g).ForgeSavedCopyUnreadable = true;
           // Set aside BEFORE the pending mirror is flushed or the gate opens: the first save of an empty project writes forge.files, forge.hist
           // and forge.mem into the store unconditionally, and this copy may be the only trace of his work that a later version can read.
-          return setAsideUnreadable(store).then(function (kept) { /** @type {any} */ (g).ForgeSavedCopyKept = kept; return result; });
+          return setAsideUnreadable(store, markerKeys).then(function (kept) { /** @type {any} */ (g).ForgeSavedCopyKept = kept; return result; });
         }
         if (!result || result.materialised !== true) return result;
         // The app read its project before the copy came back, so what is on the screen is the empty one. The page opens again once,

@@ -208,3 +208,16 @@ test('BACKUP_REASONS is enforced at runtime: an unknown key throws; a ternary or
   for (const r of [...Object.values(BACKUP_REASONS.refused), ...Object.values(BACKUP_REASONS.damaged)]) assert.doesNotThrow(() => assertBackupReasons({ state: 'refused', reason: r }, 'x'));
   assert.doesNotThrow(() => assertBackupReasons({ state: 'restored', reason: undefined }, 'x'));
 });
+
+// Every reason in the table, as the `why` of a listed backup, must draw a real sentence in both languages, never throw and never show a key.
+test('the listing draws a sentence for EVERY refused reason in the table (no throw, no raw key)', () => {
+  for (const lang of ['ar', 'en']) {
+    for (const why of Object.values(BACKUP_REASONS.refused)) {
+      let n;
+      assert.doesNotThrow(() => { n = draw({ fold: 'done', own: 'b2', backups: [ok('x', { restorable: false, why })], rollback: null }, { lang }); }, `${lang} ${why} throws in the drawer`);
+      const shown = texts(n).filter((s) => /^shell\./.test(s) || s.includes('is not a key'));
+      assert.deepEqual(shown, [], `${lang} ${why}: a key reached the screen`);
+      assert.ok(texts(n).length >= 3, `${lang} ${why}: a reason line is drawn`);
+    }
+  }
+});
