@@ -1,7 +1,7 @@
 // Runs the reviewer's close probe (p26-close.playwright.mjs) and FAILS unless every write during close() was refused with 'closed', no
 // accepted write was lost, and a flush that fails at close made close() throw. Exit 1 otherwise.
 import { spawnSync } from 'node:child_process';
-const r = spawnSync('node', ['tests/browser/p26-close.playwright.mjs'], { encoding: 'utf8', timeout: 100000 });
+const r = spawnSync(process.execPath, ['tests/browser/p26-close.playwright.mjs'], { encoding: 'utf8', timeout: 100000 });
 const out = r.stdout + r.stderr; const bad = [];
 const s1 = /S1 calls: (\{.*\})/.exec(out); const s1r = /S1 rows after reload: (\[.*?\])/.exec(out); const s4 = /S4 failed flush at close: (\{.*\})/.exec(out);
 if (!s1 || !s4 || !s1r) bad.push('probe output missing');

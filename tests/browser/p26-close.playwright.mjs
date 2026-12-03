@@ -29,7 +29,9 @@ try {
   chromium = pw.chromium;
   for (const p of ['/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser']) if (fs.existsSync(p)) { executablePath = p; break; }
 } catch { /* no browser library */ }
-if (!chromium || !executablePath) {
+if (chromium && !executablePath) { try { executablePath = chromium.executablePath(); } catch { /* registry browser not installed */ } }
+const FORGE_CHANNEL = process.env.FORGE_BROWSER_CHANNEL || null;
+if (!chromium || (!executablePath && !FORGE_CHANNEL)) {
   console.log('DB_CLOSE_BROWSER: PENDING (no browser library or no chrome binary in this environment)');
   process.exit(2);
 }
@@ -53,7 +55,7 @@ const readRows = async (page) => { await page.reload({ waitUntil: 'load' }); awa
 const fresh = async (page, name) => { await page.goto(srv.origin + HARNESS + '?' + name, { waitUntil: 'load' }); await page.waitForFunction(() => window.__ready || window.__error, null, { timeout: 20000 }); await page.evaluate(() => { window.__db.exec('DROP TABLE IF EXISTS probe'); window.__db.exec('CREATE TABLE probe (id TEXT PRIMARY KEY, v TEXT)'); }); await page.evaluate(async () => { await window.__db.flush(); }); };
 try {
   srv = await serve(ROOT);
-  browser = await chromium.launch({ headless: true, executablePath, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+  browser = await chromium.launch(FORGE_CHANNEL ? { headless: true, channel: FORGE_CHANNEL, args: ['--no-sandbox', '--disable-dev-shm-usage'] } : { headless: true, executablePath, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
   const ctx = await browser.newContext(); const page = await ctx.newPage();
   const errs = []; page.on('pageerror', (e) => errs.push(String(e && e.message))); page.on('console', (m) => { if (m.type() === 'error') errs.push('console: ' + m.text()); });
   // S1: writes that arrive WHILE close() is flushing
