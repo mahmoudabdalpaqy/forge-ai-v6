@@ -560,4 +560,4 @@ async function openWritable(name, { flushMs, writeTrigger, lock }) {
   };
   return handle;
 }
-export { runFold, checkRollback, mapRecord, canonicalJson, recordChecksum, storeChecksum, FoldError, FOLD_STORES, FOLD_KEYS, SNAPSHOT_PREFIX } from './snapshot-fold.js';
+export { runFold, abortFold, checkRollback, mapRecord, canonicalJson, recordChecksum, storeChecksum, FoldError, FOLD_STORES, FOLD_KEYS, SNAPSHOT_PREFIX } from './snapshot-fold.js';

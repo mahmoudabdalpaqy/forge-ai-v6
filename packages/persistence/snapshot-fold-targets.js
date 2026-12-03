@@ -52,7 +52,7 @@ export function memoryTarget(initial) {
 
 const G = /** @type {any} */ (globalThis);
 const enc = new G.TextEncoder();
-const dec = new G.TextDecoder();
+const dec = new G.TextDecoder('utf-8', { ignoreBOM: true });
 export function sqlTarget(driver, options) {
   const opts = options || {};
   const bind = (t, row) => COLUMNS[t].cols.map((c) => {
@@ -115,6 +115,7 @@ export function memorySource(stores) {
     async probe() { return state.connections > 0 ? 'blocked' : 'ok'; },
     async isSealed() { return state.sealed; },
     async writeSeal() { state.sealed = true; },
+    async clearSeal() { state.sealed = false; },
     async deleteDatabase() {
       state.deleteCalls += 1;
       if (state.deleted) return 'absent';

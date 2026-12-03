@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { migrate } from '../../packages/persistence/migrate.js';
-import { runFold, checkRollback, mapRecord, canonicalJson, recordChecksum, storeChecksum, FOLD_KEYS } from '../../packages/persistence/snapshot-fold.js';
+import { runFold, abortFold, checkRollback, mapRecord, canonicalJson, recordChecksum, storeChecksum, FOLD_KEYS } from '../../packages/persistence/snapshot-fold.js';
 import { memoryTarget, sqlTarget, memorySource } from '../../packages/persistence/snapshot-fold-targets.js';
 
 const hash = (t) => createHash('sha256').update(t, 'utf8').digest('hex');
@@ -113,7 +113,7 @@ for (const [tname, make] of TARGETS) {
       if (n === 'after-delete') { assert.ok(await r.target.get('meta', FOLD_KEYS.complete)); assert.equal(await r.target.get('meta', FOLD_KEYS.cleaned), null); }
     } });
     assert.equal(res.state, 'done'); assert.equal(res.note, 'deleted');
-    assert.deepEqual(log.filter((n) => !n.startsWith('after-store')), ['after-copy', 'after-cutover', 'after-seal', 'after-verify', 'after-backup', 'after-complete', 'after-delete']);
+    assert.deepEqual(log.filter((n) => !n.startsWith('after-store')), ['after-copy', 'after-verify', 'after-backup', 'after-manifest', 'after-cutover', 'after-seal', 'after-complete', 'after-delete']);
     assert.equal(r.source.state.deleted, true);
     await assertTargetMatches(r.target, fixture());
     const keys = await metaKeys(r.target);
@@ -138,7 +138,7 @@ for (const [tname, make] of TARGETS) {
     assert.deepEqual([res.state, res.reason], ['refused', 'source-missing']);
   });
 
-  const WINDOWS = ['after-store:blobs', 'after-store:snapshots', 'after-store:journal', 'after-store:meta', 'after-copy', 'after-cutover', 'after-seal', 'after-verify', 'after-backup', 'after-complete', 'after-delete'];
+  const WINDOWS = ['after-store:blobs', 'after-store:snapshots', 'after-store:journal', 'after-store:meta', 'after-copy', 'after-verify', 'after-backup', 'after-manifest', 'after-cutover', 'after-seal', 'after-complete', 'after-delete'];
   for (const w of WINDOWS) {
     T(`a crash at ${w} resumes and finishes`, async () => {
       const r = await rig(make);
@@ -177,31 +177,226 @@ for (const [tname, make] of TARGETS) {
     await assertTargetMatches(r.target, want);
   });
 
-  T('a write from a window that never saw the seal is caught by the verification, and fold.complete waits for a pass that finds nothing', async () => {
+
+  T('F1: work a consumer writes into the new database from the cutover on is never touched by the fold: it survives the fold, a crash and a restart', async () => {
     const r = await rig(make);
-    const late = { id: 'step-9', stepId: 'step-9', at: 9, order: 9, entries: [], written: null, deleted: null, created: null, kind: 'step', boundary: null, conversation: null, status: 'complete' };
-    let completeSeenAtVerifyStart = 'unset';
-    const res = await r.go({ hook: async (n) => {
-      if (n === 'after-seal') { r.source.forceWrite('snapshots', late); completeSeenAtVerifyStart = await r.target.get('meta', FOLD_KEYS.complete); }
-    } });
-    assert.equal(completeSeenAtVerifyStart, null);
-    assert.equal(res.state, 'done');
-    const want = fixture(); want.snapshots.push(late);
-    await assertTargetMatches(r.target, want);
+    const NEW = 'written after cutover';
+    const cutover = async () => {
+      await r.target.transaction(async (tx) => {
+        await tx.put('snapshots', { step_id: 'step-NEW', created_at: 99999, files: '{}', bytes: 0 });
+        await tx.put('restoreLog', { id: 'restore-NEW', step_id: 'step-NEW', at: 99999, record: '{}' });
+        await tx.put('artifacts', { key: 'snapshot:' + hash(NEW), sha256: hash(NEW), text: NEW, size: 20, created_at: 5 });
+      });
+    };
+    let late = 0;
+    const res = await r.go({ cutover, hook: async (n) => {
+      if (n === 'after-seal') await r.target.transaction((tx) => tx.put('snapshots', { step_id: 'step-LATE', created_at: 99998, files: '{}', bytes: 0 }));
+      if (n === 'after-complete' && !late) { late = 1; await r.target.transaction((tx) => tx.put('restoreLog', { id: 'restore-LATE', step_id: 'step-NEW', at: 99998, record: '{}' })); throw new Error('crash@after-complete'); }
+    } }).catch((e) => e);
+    assert.match(String(res.message), /crash@after-complete/);
+    const again = await r.go({ cutover });
+    assert.equal(again.state, 'done');
+    for (const [t, k] of [['snapshots', 'step-NEW'], ['restoreLog', 'restore-NEW'], ['artifacts', 'snapshot:' + hash(NEW)], ['snapshots', 'step-LATE'], ['restoreLog', 'restore-LATE']]) assert.ok(await r.target.get(t, k), `${t} ${k} survived`);
+    for (const k of ['step-1', 'step-2']) assert.ok(await r.target.get('snapshots', k), 'the folded rows are still there');
   });
 
-  T('a source that keeps changing never completes and never deletes: unstable', async () => {
+  T('F1c: a folded row the new code changed or removed after the cutover is not repaired or restored by the fold', async () => {
     const r = await rig(make);
-    let n = 0;
+    const cutover = async () => {
+      await r.target.transaction(async (tx) => {
+        await tx.put('snapshots', { step_id: 'step-1', created_at: 1111, files: '{"changed":"by the new code"}', bytes: 1 });
+        await tx.delete('snapshots', 'step-2');
+        await tx.delete('restoreLog', 'step-1:1500');
+      });
+    };
+    assert.equal((await r.go({ cutover })).state, 'done');
+    assert.equal((await r.target.get('snapshots', 'step-1')).files, '{"changed":"by the new code"}');
+    assert.equal(await r.target.get('snapshots', 'step-2'), null);
+    assert.equal(await r.target.get('restoreLog', 'step-1:1500'), null);
+    assert.equal(r.source.state.deleted, true);
+  });
+
+  T('F3: a write that reaches the old database after the manifest was captured is not silently dropped: the old database is kept, nothing completes, and the keys are named', async () => {
+    const w = { id: 'step-LATE', stepId: 'step-LATE', at: 3333, order: 3, entries: [], written: null, deleted: null, created: null, kind: 'step', boundary: null, conversation: null, status: 'complete' };
+    for (const point of ['after-manifest', 'after-cutover', 'after-seal']) {
+      const r = await rig(make);
+      let did = false;
+      const res = await r.go({ hook: async (n) => { if (n === point && !did) { did = true; r.source.forceWrite('snapshots', w); } } });
+      assert.deepEqual([res.state, res.reason, res.stores], ['refused', 'old-database-changed-after-manifest', ['snapshots']], point);
+      assert.equal(r.source.state.deleteCalls, 0, point);
+      assert.equal(await r.target.get('meta', FOLD_KEYS.complete), null, point);
+    }
+    // and one that lands after fold.complete still stops the delete
+    const r = await rig(make);
+    const res = await r.go({ hook: async (n) => { if (n === 'after-complete') r.source.forceWrite('snapshots', w); } });
+    assert.deepEqual([res.state, res.reason], ['refused', 'old-database-changed-after-manifest']);
+    assert.equal(r.source.state.deleteCalls, 0);
+  });
+
+  T('F4: a source that keeps changing before the cutover ends as unstable with nothing sealed, nothing cut over, no manifest, no backup; a rerun can still succeed', async () => {
+    const r = await rig(make);
+    let n = 0; let drift = true;
     const real = r.source.readStore.bind(r.source);
-    r.source.readStore = async (name) => { if (r.source.state.sealed && name === 'snapshots') { n += 1; r.source.forceWrite('snapshots', { id: `drift-${n}`, stepId: `drift-${n}`, at: n, order: 10 + n, entries: [], written: null, deleted: null, created: null, kind: 'step', boundary: null, conversation: null, status: 'complete' }); } return real(name); };
+    r.source.readStore = async (name) => { if (drift && name === 'snapshots') { n += 1; r.source.forceWrite('snapshots', { id: `drift-${n}`, stepId: `drift-${n}`, at: n, order: 10 + n, entries: [], written: null, deleted: null, created: null, kind: 'step', boundary: null, conversation: null, status: 'complete' }); } return real(name); };
     const res = await r.go();
     assert.deepEqual([res.state, res.reason], ['unstable', 'fold:unstable']);
-    assert.equal(await r.target.get('meta', FOLD_KEYS.complete), null);
+    assert.equal(r.source.state.sealed, false); assert.equal(r.calls.cutover, 0);
+    const keys = await metaKeys(r.target);
+    assert.ok(!keys.includes('fold:manifest') && !keys.some((k) => k.startsWith('backup:')) && !keys.includes('fold:complete'));
     assert.equal(r.source.state.deleteCalls, 0);
-    assert.ok(!(await metaKeys(r.target)).some((k) => k.startsWith('backup:')), 'no backup before the proof');
+    drift = false;
+    assert.equal((await r.go()).state, 'done');
   });
 
+  T('F4b: a consumer writing into the new database while the fold runs before the cutover does not make it unstable, and its rows stay', async () => {
+    const r = await rig(make);
+    let k = 0;
+    const res = await r.go({ hook: async (n) => { if (n.startsWith('after-store:')) { k += 1; await r.target.transaction((tx) => tx.put('restoreLog', { id: `live-${k}`, step_id: 'x', at: 1, record: '{}' })); } } });
+    assert.equal(res.state, 'done');
+    assert.ok(await r.target.get('restoreLog', 'live-1'));
+    assert.ok(await r.target.get('restoreLog', `live-${k}`));
+  });
+
+  T('F7: the backup id follows the body: a different target gives a different id, an identical retry is tolerated, and a conflicting backup stops the fold BEFORE the seal', async () => {
+    const a = await rig(make); const resA = await a.go();
+    const b = await rig(make);
+    await b.target.transaction((tx) => tx.put('snapshots', { step_id: 'pre', created_at: 1, files: '{}', bytes: 0 }));
+    const resB = await b.go();
+    assert.notEqual(resA.backupId, resB.backupId);
+    assert.ok(await b.target.get('snapshots', 'pre'), 'a row the fold did not write is left alone');
+    const c = await rig(make);
+    const tampered = '{"kind":"pre-fold","at":1,"checksum":"different","body":"x"}';
+    await c.target.transaction((tx) => tx.put('meta', { key: `backup:${resA.backupId}`, value: tampered }));
+    const resC = await c.go();
+    assert.equal(resC.state, 'done', 'a conflicting backup under the same id does not strand the fold');
+    assert.equal(resC.backupId, `${resA.backupId}-2`);
+    assert.equal((await c.target.get('meta', `backup:${resA.backupId}`)).value, tampered, 'the existing backup is never rewritten');
+    const d = await rig(make);
+    await assert.rejects(d.go({ hook: crashAt('after-backup') }), /crash@after-backup/);
+    assert.equal((await d.go()).state, 'done', 'an identical retry is fine');
+  });
+
+  T('F9: text that starts with a byte order mark converges and completes', async () => {
+    const f = fixture(); const text = '\ufeffa\r\nb';
+    f.blobs.push({ id: hash(text), sha256: hash(text), text, bytes: Buffer.byteLength(text) });
+    const r = await rig(make, { stores: f });
+    const res = await r.go();
+    assert.equal(res.state, 'done');
+    assert.equal((await r.target.get('artifacts', 'snapshot:' + hash(text))).text, text);
+  });
+
+  T('F5: two folds started at once: one runs, the other fails as fold:already-running; the slot is free again afterwards, also after a crash', async () => {
+    const r = await rig(make);
+    const out = await Promise.allSettled([r.go(), r.go()]);
+    const states = out.map((o) => (o.status === 'fulfilled' ? o.value.state : o.reason.code));
+    assert.deepEqual(states.slice().sort(), ['done', 'fold:already-running']);
+    assert.equal(r.calls.cutover, 1);
+    const c = await rig(make);
+    await assert.rejects(c.go({ hook: crashAt('after-seal') }), /crash@after-seal/);
+    assert.equal((await c.go()).state, 'done', 'a crashed run does not hold the slot');
+  });
+
+  T('a migration record that is not JSON is a typed error of ours, and nothing is touched', async () => {
+    const r = await rig(make, { migration: null });
+    await r.target.transaction((tx) => tx.put('meta', { key: 'migration', value: 'complete' }));
+    await assert.rejects(r.go(), (e) => e.name === 'FoldError' && e.code === 'fold:bad-migration-record');
+    assert.equal(r.source.state.reads, 0); assert.equal(r.source.state.sealed, false);
+  });
+
+  T('F1d: after a crash that comes after the manifest, a resume uses the manifest: edits and removals the consumers made in the new database are not repaired', async () => {
+    for (const point of ['after-cutover', 'after-seal']) {
+      const r = await rig(make);
+      await assert.rejects(r.go({ hook: crashAt(point) }), new RegExp(`crash@${point}`));
+      await r.target.transaction(async (tx) => {
+        await tx.put('snapshots', { step_id: 'step-1', created_at: 1111, files: '{"edited":"by the new code"}', bytes: 1 });
+        await tx.delete('snapshots', 'step-2');
+        await tx.put('restoreLog', { id: 'restore-NEW', step_id: 'step-1', at: 7, record: '{}' });
+      });
+      assert.equal((await r.go()).state, 'done', point);
+      assert.equal((await r.target.get('snapshots', 'step-1')).files, '{"edited":"by the new code"}', point);
+      assert.equal(await r.target.get('snapshots', 'step-2'), null, point);
+      assert.ok(await r.target.get('restoreLog', 'restore-NEW'), point);
+    }
+  });
+
+  T('resume details: the manifest names a backup that must still exist; fold.complete is written once and keeps its time; an identical backup retry reuses the id', async () => {
+    const a = await rig(make);
+    await assert.rejects(a.go({ hook: crashAt('after-manifest') }), /crash@after-manifest/);
+    const m = JSON.parse((await a.target.get('meta', FOLD_KEYS.manifest)).value);
+    await a.target.transaction((tx) => tx.delete('meta', `backup:${m.backupId}`));
+    await assert.rejects(a.go(), (e) => e.code === 'fold:backup-missing');
+    assert.equal(a.source.state.sealed, false);
+    const b = await rig(make);
+    await assert.rejects(b.go({ hook: crashAt('after-complete') }), /crash@after-complete/);
+    const at = (await b.target.get('meta', FOLD_KEYS.complete)).value;
+    assert.equal((await b.go()).state, 'done');
+    assert.equal((await b.target.get('meta', FOLD_KEYS.complete)).value, at, 'complete was not rewritten by the resume');
+    const c = await rig(make);
+    await assert.rejects(c.go({ hook: crashAt('after-backup') }), /crash@after-backup/);
+    const once = (await metaKeys(c.target)).filter((k) => k.startsWith('backup:'));
+    const res = await c.go();
+    const twice = (await metaKeys(c.target)).filter((k) => k.startsWith('backup:'));
+    assert.deepEqual(twice, once, 'no second backup');
+    assert.equal(`backup:${res.backupId}`, once[0]);
+  });
+
+  T('abort leaves no manifest and no per-store records, writes the aborted marker, and the next run clears the marker and reads the old database afresh', async () => {
+    const r = await rig(make);
+    await assert.rejects(r.go({ hook: crashAt('after-manifest') }), /crash@after-manifest/);
+    assert.equal((await abortFold({ source: r.source, target: r.target, lock })).state, 'aborted');
+    const keys = await metaKeys(r.target);
+    assert.ok(!keys.includes('fold:manifest') && !keys.some((k) => k.startsWith('fold:store:')));
+    assert.ok(keys.includes('fold:aborted'));
+    const late = { id: 'step-9', stepId: 'step-9', at: 9, order: 9, entries: [], written: null, deleted: null, created: null, kind: 'step', boundary: null, conversation: null, status: 'complete' };
+    r.source.forceWrite('snapshots', late);
+    assert.equal((await r.go()).state, 'done', 'the change made while aborted is carried by the next fold');
+    assert.ok(await r.target.get('snapshots', 'step-9'));
+    assert.ok(!(await metaKeys(r.target)).includes('fold:aborted'));
+  });
+
+  T('backup rows are sorted, so the same data gives the same backup whatever order the engine returns rows in', async () => {
+    const mk = async (order) => {
+      const r = await rig(make);
+      await r.target.transaction(async (tx) => { for (const id of order) await tx.put('snapshots', { step_id: id, created_at: 1, files: '{}', bytes: 0 }); });
+      return (await r.go()).backupId;
+    };
+    assert.equal(await mk(['pre-b', 'pre-a', 'pre-c']), await mk(['pre-c', 'pre-a', 'pre-b']));
+  });
+
+  T('abort: before the cutover it leaves the old database as it was and the fold can run again; it releases the lock; it deletes nothing', async () => {
+    const r = await rig(make);
+    await assert.rejects(r.go({ hook: crashAt('after-backup') }), /crash@after-backup/);
+    let released = 0;
+    const res = await abortFold({ source: r.source, target: r.target, lock: { mode: 'read-write', release: () => { released += 1; } } });
+    assert.deepEqual([res.state, res.wasSealed], ['aborted', false]);
+    assert.equal(released, 1);
+    assert.equal(r.source.state.sealed, false); assert.equal(r.source.state.deleteCalls, 0); assert.equal(r.source.state.deleted, false);
+    assert.equal(await r.target.get('meta', FOLD_KEYS.manifest), null);
+    assert.equal((await r.go()).state, 'done');
+  });
+
+  T('abort: after the seal it needs the caller to switch the consumers back, clears the seal, and says the new database keeps what it gained', async () => {
+    const r = await rig(make);
+    await assert.rejects(r.go({ hook: crashAt('after-seal') }), /crash@after-seal/);
+    const refused = await abortFold({ source: r.source, target: r.target, lock });
+    assert.deepEqual([refused.state, refused.reason], ['refused', 'uncutover-needed']);
+    assert.equal(r.source.state.sealed, true);
+    let back = 0;
+    const res = await abortFold({ source: r.source, target: r.target, lock, uncutover: async () => { back += 1; } });
+    assert.deepEqual([res.state, res.wasSealed], ['aborted', true]);
+    assert.equal(back, 1); assert.equal(r.source.state.sealed, false); assert.equal(r.source.state.deleteCalls, 0);
+    assert.match(res.note, /new database keeps/);
+  });
+
+  T('abort is refused once the fold is complete or cleaned, and for a window that does not hold the lock', async () => {
+    const r = await rig(make);
+    await assert.rejects(r.go({ hook: crashAt('after-complete') }), /crash@after-complete/);
+    assert.deepEqual((await abortFold({ source: r.source, target: r.target, lock })).reason, 'fold-complete');
+    assert.equal(r.source.state.deleteCalls, 0);
+    assert.equal((await abortFold({ source: r.source, target: r.target, lock: { mode: 'read-only' } })).reason, 'not-the-writer');
+    assert.equal((await r.go()).state, 'done');
+    assert.equal((await abortFold({ source: r.source, target: r.target, lock })).reason, 'fold-complete');
+  });
   T('a seal that was not recorded stops the fold before it completes or deletes', async () => {
     const r = await rig(make);
     r.source.writeSeal = async () => {};
@@ -268,21 +463,11 @@ for (const [tname, make] of TARGETS) {
     assert.deepEqual([res.state, res.reason], ['blocked', 'close-other-window']);
     assert.equal(await r.target.get('meta', FOLD_KEYS.cleaned), null);
     assert.equal(r.source.state.deleted, false);
+    const stillOpen = await r.go();
+    assert.deepEqual([stillOpen.state, stillOpen.reason], ['blocked', 'close-other-window'], 'a rerun while the connection is open says so again, it does not start over');
     close();
     const done = await r.go();
     assert.deepEqual([done.state, done.note], ['done', 'deleted']);
-    await assertTargetMatches(r.target, fixture());
-  });
-
-  T('after fold.complete the delete is still preceded by a fresh proof: a damaged destination is repaired first, not trusted', async () => {
-    const r = await rig(make);
-    let close = () => {};
-    await r.go({ hook: (n) => { if (n === 'after-complete') close = r.source.connect(); } });
-    // fold.complete is recorded, the old database is still there; now the destination is damaged
-    await r.target.transaction((tx) => tx.put('snapshots', { step_id: 'step-1', created_at: 1111, files: '{"tampered":true}', bytes: 0 }));
-    close();
-    const res = await r.go();
-    assert.equal(res.state, 'done');
     await assertTargetMatches(r.target, fixture());
   });
 
@@ -348,17 +533,26 @@ for (const [tname, make] of TARGETS) {
     assert.deepEqual([last.id, last.kind], [res.backupId, 'pre-fold']);
   });
 
-  T('backups are write-once: an existing backup with the same id and different content stops the fold before complete and before the delete', async () => {
+  T('backups are write-once: a conflicting backup under the same id is left as it is and the fold writes its own under the next suffix', async () => {
     const r = await rig(make);
     const first = await r.go();
-    assert.equal(first.state, 'done');
-    // same stores, a fresh target that already holds a conflicting backup of the same id
     const r2 = await rig(make);
-    await r2.target.transaction((tx) => tx.put('meta', { key: `backup:${first.backupId}`, value: '{"kind":"pre-fold","at":1,"checksum":"different","body":"x"}' }));
-    await assert.rejects(r2.go(), (e) => e.code === 'fold:backup-exists');
-    assert.equal(await r2.target.get('meta', FOLD_KEYS.complete), null);
-    assert.equal(r2.source.state.deleteCalls, 0);
-    assert.equal(JSON.parse((await r2.target.get('meta', `backup:${first.backupId}`)).value).checksum, 'different', 'the old backup is untouched');
+    const tampered = '{"kind":"pre-fold","at":1,"checksum":"different","body":"x"}';
+    await r2.target.transaction((tx) => tx.put('meta', { key: `backup:${first.backupId}`, value: tampered }));
+    const second = await r2.go();
+    assert.equal(second.state, 'done');
+    assert.notEqual(second.backupId, first.backupId);
+    assert.equal((await r2.target.get('meta', `backup:${first.backupId}`)).value, tampered);
+    const last = JSON.parse((await r2.target.get('meta', 'lastBackup')).value);
+    assert.equal(last.id, second.backupId);
+    // every suffix taken: the fold stops before the seal
+    const r3 = await rig(make);
+    await r3.target.transaction(async (tx) => {
+      await tx.put('meta', { key: `backup:${first.backupId}`, value: tampered });
+      for (let n = 2; n <= 9; n += 1) await tx.put('meta', { key: `backup:${first.backupId}-${n}`, value: tampered });
+    });
+    await assert.rejects(r3.go(), (e) => e.code === 'fold:backup-exists');
+    assert.equal(r3.source.state.sealed, false);
   });
 
   T('a backup that cannot be written stops the fold: not completed, not deleted', async () => {
