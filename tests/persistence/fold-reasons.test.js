@@ -31,8 +31,23 @@ test('convention check only (the guard above is the proof): every quoted reason 
   for (const l of lits) assert.ok(l in FOLD_REASONS, `${l} is returned but not in FOLD_REASONS`);
 });
 
-test('convention check only: runFold and abortFold are the guarded wrappers (no behaviour can show an unwired guard while every reachable reason is in the table)', () => {
+test('guarded(raw, name) is the guard by construction: a fake raw with a bad reason throws, a table reason and a plain done pass through unchanged', async () => {
+  const { guarded } = await import('../../packages/persistence/snapshot-fold.js');
+  await assert.rejects(guarded(async () => ({ state: 'refused', reason: 'made-up' }), 'fake')({}), /not in FOLD_REASONS/);
+  await assert.rejects(guarded(async () => ({ state: 'blocked', reason: 'cutover-failed' }), 'fake')({}), /not in FOLD_REASONS/);
+  const seen = []; const ok = { state: 'refused', reason: 'old-gone' };
+  assert.equal(await guarded(async (i) => { seen.push(i); return ok; }, 'fake')('in'), ok);
+  assert.deepEqual(seen, ['in']);
+});
+
+test('the three exports are built by guarded(): the source has no other way to export runFold, abortFold or resetFold (convention check; the factory test above is the proof)', () => {
   const src = fs.readFileSync(new URL('../../packages/persistence/snapshot-fold.js', import.meta.url), 'utf8');
-  assert.match(src, /export async function runFold\(input\) \{ return assertFoldReasons\(await runFoldRaw\(input\), 'runFold'\); \}/);
-  assert.match(src, /export async function abortFold\(input\) \{ return assertFoldReasons\(await abortFoldRaw\(input\), 'abortFold'\); \}/);
+  for (const [n, raw] of [['runFold', 'runFoldRaw'], ['abortFold', 'abortFoldRaw'], ['resetFold', 'resetFoldRaw']]) assert.match(src, new RegExp(`export const ${n} = guarded\\(${raw}, '${n}'\\);`));
+});
+
+test('the reverse: every shell.fold.reason.* key belongs to a code in FOLD_REASONS', () => {
+  const src = fs.readFileSync(new URL('../../packages/tool-runtime/shell.js', import.meta.url), 'utf8');
+  const keys = [...new Set([...src.matchAll(/'shell\.fold\.reason\.([a-z-]+)'/g)].map((m) => m[1]))];
+  assert.ok(keys.length >= 15, `found ${keys.length}`);
+  for (const k of keys) assert.ok(k in FOLD_REASONS, `${k} has a sentence but is not a reason`);
 });

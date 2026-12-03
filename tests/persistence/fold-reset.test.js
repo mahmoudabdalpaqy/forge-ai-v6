@@ -42,10 +42,13 @@ async function rig(make) {
   const reset = (mode, extra = {}) => resetFold({ source, target, hash, lock, now: clock(), mode, clearHint: async () => { calls.hint += 1; }, refold: (pass) => fold(pass), ...extra });
   return { target, source, calls, fold, reset };
 }
-const addPostSwitchStep = (target) => target.transaction(async (tx) => {
-  await tx.put('snapshots', { step_id: 'post-1', created_at: 5, files: '{"entries":[]}', bytes: 0 });
-  await tx.put('meta', { key: STEPS_MARKER_KEY, value: JSON.stringify({ step: 'post-1' }) });
+// `markerAt` null writes the older marker with no time (refuses every backup); a number is the moment the first post-move step was saved.
+const addPostSwitchStep = (target, markerAt = null, blob = null) => target.transaction(async (tx) => {
+  const files = blob ? JSON.stringify({ entries: [{ path: 'a.js', sha256: blob, blobKey: 'snapshot:' + blob, bytes: 13, status: 'captured' }] }) : '{"entries":[]}';
+  await tx.put('snapshots', { step_id: 'post-1', created_at: 5, files, bytes: 0 });
+  await tx.put('meta', { key: STEPS_MARKER_KEY, value: JSON.stringify(markerAt == null ? { step: 'post-1' } : { stepId: 'post-1', at: markerAt }) });
 });
+const later = () => { let t = 50000; return () => { t += 1; return t; }; };
 
 for (const [tname, make] of TARGETS) {
   const T = (name, fn) => test(`${tname}: ${name}`, fn);
@@ -219,6 +222,84 @@ for (const [tname, make] of TARGETS) {
     assert.equal(again.state, 'reset');
     await walk();
     assert.ok(await r.target.get('snapshots', 'post-1'), 'his post-switch step is never removed by any of this');
+  });
+
+  T('R7 by time (A): a backup taken before the marker is refused; the reset\'s backup, taken after it, restores; restoring keeps the marker and the step', async () => {
+    const r = await rig(make);
+    await r.fold();
+    await addPostSwitchStep(r.target, 20000, hA);
+    const res = await r.reset('fresh', { now: later() });
+    assert.equal(res.state, 'reset');
+    const view = await listBackups({ target: r.target, hash });
+    const before = view.backups.filter((b) => b.at <= 20000); const after = view.backups.filter((b) => b.at > 20000);
+    assert.ok(before.length >= 1 && after.length >= 1, 'one backup on each side of the marker');
+    for (const b of before) { assert.equal(b.restorable, false); const x = await restoreBackup({ target: r.target, hash, id: b.id, lock, now: later() }); assert.deepEqual([x.state, x.reason], ['refused', 'steps-written-since-move']); }
+    for (const b of after) assert.equal(b.restorable, true, `${b.id} holds the post-switch step and is offered`);
+    const pick = after[0];
+    const ok = await restoreBackup({ target: r.target, hash, id: pick.id, lock, now: later() });
+    assert.equal(ok.state, 'restored', JSON.stringify(ok));
+    assert.equal(await has(r.target, STEPS_MARKER_KEY), true, 'restoring keeps the marker');
+    assert.ok(await r.target.get('snapshots', 'post-1'), 'and his step');
+  });
+  T('R7 by time: a backup taken in the SAME millisecond as the marker is refused (the safe side)', async () => {
+    const r = await rig(make);
+    await r.fold();
+    const view0 = await listBackups({ target: r.target, hash });
+    await addPostSwitchStep(r.target, view0.backups[0].at);
+    const view = await listBackups({ target: r.target, hash });
+    assert.equal(view.backups[0].restorable, false);
+  });
+  T('B: fresh reset never deletes a blob a live post-switch step still uses; a refused refold leaves his rows intact', async () => {
+    const r = await rig(make);
+    await r.fold();
+    await addPostSwitchStep(r.target, 20000, hA);
+    const blobs = async () => (await r.target.all('artifacts')).filter((a) => a.key === 'snapshot:' + hA).length;
+    assert.equal(await blobs(), 1);
+    const refused = await r.reset('fresh', { now: later(), refold: async () => ({ state: 'refused', reason: 'open-connection' }) });
+    assert.equal(refused.reason, 'open-connection');
+    assert.equal(await blobs(), 1, 'the blob is still there after a refused refold');
+    assert.ok(await r.target.get('snapshots', 'post-1'));
+    const done = await r.reset('fresh', { now: later() });
+    assert.equal(done.state, 'reset');
+    assert.equal(await blobs(), 1, 'and after the refold finishes');
+    assert.ok(await r.target.get('snapshots', 'post-1'));
+  });
+
+  T('D: a fold-written row changed after the fold is in a backup before a fresh reset deletes anything; an unchanged store reuses the same backup', async () => {
+    const r = await rig(make);
+    await r.fold();
+    const row = await r.target.get('snapshots', 'step-1');
+    await r.target.transaction((tx) => tx.put('snapshots', { ...row, bytes: 999999 }));
+    const res = await r.reset('fresh', { now: later() });
+    assert.equal(res.state, 'reset');
+    const b = (await listBackups({ target: r.target, hash })).backups.find((x) => x.id === res.backupId);
+    assert.ok(b && b.state === 'ok' && b.counts.snapshots >= 1);
+    const raw = JSON.parse((await r.target.get('meta', 'backup:' + res.backupId)).value).body;
+    assert.match(raw, /999999/, 'the changed row is in the backup the reset relies on');
+  });
+
+  T('C: the reset pass is one-shot and dies with the reset; a second reset during the refold is refused by the hold the reset keeps', async () => {
+    const r = await rig(make);
+    await r.fold();
+    let saved = null; let inner = null;
+    const res = await r.reset('fresh', { refold: async (pass) => {
+      saved = pass;
+      inner = await r.reset('fresh').then((x) => x, (e) => ({ threw: e.code || e.message }));
+      return r.fold(pass);
+    } });
+    assert.equal(res.state, 'reset');
+    assert.match(String(inner.threw), /already-running/, 'the hold stays across the refold');
+    // a saved copy opens nothing later, even with a reset row written by hand
+    await r.target.transaction((tx) => tx.put('meta', { key: FOLD_KEYS.reset, value: JSON.stringify({ mode: 'fresh', at: 1, backupId: null }) }));
+    const late = await r.fold(saved);
+    assert.deepEqual([late.state, late.reason], ['refused', 'reset-in-progress']);
+  });
+  T('C: the pass works once: a second runFold with the same live pass is refused', async () => {
+    const r = await rig(make);
+    await r.fold();
+    let second = null;
+    await r.reset('fresh', { refold: async (pass) => { const a = await r.fold(pass); second = await r.fold(pass).then((x) => x, (e) => ({ state: 'refused', reason: e.code || String(e.message) })); return a; } });
+    assert.match(String(second.reason), /already-running/, JSON.stringify(second));
   });
 
   T('the restore refusal sentences admit the limit: they do not say "now" or promise a later path', () => {

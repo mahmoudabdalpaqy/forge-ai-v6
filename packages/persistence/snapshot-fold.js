@@ -41,6 +41,10 @@ export const BACKUP_PREFIX = 'backup:';
 export const STEPS_MARKER_KEY = 'steps:first-after-move';
 /** Private pass: only resetFold hands it out, so a fold started by anything else while a reset is open is refused. */
 const RESET_PASS = Symbol('forge.reset-pass');
+// A reset's pass is a grant, not a bearer token: it names ONE token the running reset registered for its target, it works once, and it
+// dies when the reset ends. A saved copy of it opens nothing later, and a second use while the refold runs is refused.
+const RESET_GRANTS = new WeakMap();
+const takeGrant = (target, input) => { const t = input && input[RESET_PASS]; if (t && RESET_GRANTS.get(target) === t) { RESET_GRANTS.delete(target); return true; } return false; };
 export const LAST_BACKUP_KEY = 'lastBackup';
 const MAX_VERIFY_PASSES = 5;
 
@@ -117,8 +121,10 @@ export function assertFoldReasons(out, where) {
   }
   return out;
 }
-export async function runFold(input) { return assertFoldReasons(await runFoldRaw(input), 'runFold'); }
-export async function abortFold(input) { return assertFoldReasons(await abortFoldRaw(input), 'abortFold'); }
+/** The one way an export carries the reasons guard: every result of `raw` passes assertFoldReasons before a caller sees it. */
+export const guarded = (raw, name) => async (input) => assertFoldReasons(await raw(input), name);
+export const runFold = guarded(runFoldRaw, 'runFold');
+export const abortFold = guarded(abortFoldRaw, 'abortFold');
 
 /** JSON with keys sorted at every depth, so two writers of the same data produce the same string. */
 export function canonicalJson(v) {
@@ -300,6 +306,8 @@ async function runFoldRaw(input) {
   const { source, target, hash } = input;
   if (!source || !target || typeof hash !== 'function') fail('fold:setup', 'runFold needs a source, a target and a hash');
   if (typeof input.cutover !== 'function') return { state: 'refused', reason: 'no-cutover' };
+  // The reset holds RUNNING for its whole length, refold included; its one-shot grant lets that refold in without releasing the hold.
+  if (takeGrant(target, input)) return runFoldOnce({ ...input, [RESET_PASS]: true });
   if (RUNNING.has(source) || RUNNING.has(target)) fail('fold:already-running', 'a fold is already running on this database');
   RUNNING.add(source); RUNNING.add(target);
   try { return await runFoldOnce(input); } finally { RUNNING.delete(source); RUNNING.delete(target); }
@@ -315,7 +323,7 @@ async function runFoldOnce(input) {
   if (!input.lock || input.lock.mode !== 'read-write') return { state: 'refused', reason: 'not-the-writer' };
 
   // An open reset owns the fold rows: nothing else starts a fold until it has finished (resetFold passes RESET_PASS to its own refold).
-  if (!input[RESET_PASS] && await readJson(target, FOLD_KEYS.reset)) return { state: 'refused', reason: 'reset-in-progress' };
+  if (input[RESET_PASS] !== true && await readJson(target, FOLD_KEYS.reset)) return { state: 'refused', reason: 'reset-in-progress' };
 
   const cleaned = await readJson(target, FOLD_KEYS.cleaned);
   // A run that asks to keep cannot be satisfied once an earlier fold has deleted the old store: say so, never report it as kept.
@@ -572,9 +580,10 @@ async function abortOnce(input, now) {
  *  2. write fold:aborted so nothing reads the new store as chosen
  *  3. delete fold:complete
  *  4. clear the seal on the old store (only after complete is gone: the old store is never writable while the new one is chosen)
- *  5. delete fold:cutover and fold:cutover-started and the manifest; fresh also deletes ONLY the rows the fold wrote (its own per-store
- *     records), their records and fold:started. Never a whole table, never fold:keep, never the steps marker: a post-switch step row
- *     is not one the fold wrote, so it stays live, and the marker that says so stays with it (R7 keeps refusing a restore)
+ *  5. delete fold:cutover and fold:cutover-started and the manifest; fresh also deletes fold:started and NO table row: blobs are shared
+ *     by content, so a row the fold wrote can be the one a later step uses; the refold's sync reconciles the fold's rows. A post-switch
+ *     recordStep that rewrote a fold-copied row in place is reset by the refold (it is in the record's key list); the fresh sentence says so.
+ *     Never fold:keep, never the steps marker
  *  6. the caller's clearHint (the "switched" hint), so nobody is sent to the old store before it is writable
  *  7. fresh only: refold(pass), the caller's new fold; the reset ends only if it returns done
  *  8. delete fold:reset
@@ -586,7 +595,7 @@ async function resetFoldRaw(input) {
   if (!input.lock || input.lock.mode !== 'read-write') return { state: 'refused', reason: 'not-the-writer' };
   if (RUNNING.has(source) || RUNNING.has(target)) fail('fold:already-running', 'a fold, an abort or a reset is already running on this database');
   RUNNING.add(source); RUNNING.add(target);
-  try { return await resetOnce(input); } finally { RUNNING.delete(source); RUNNING.delete(target); }
+  try { return await resetOnce(input); } finally { RESET_GRANTS.delete(target); RUNNING.delete(source); RUNNING.delete(target); }
 }
 
 async function resetOnce(input) {
@@ -607,13 +616,12 @@ async function resetOnce(input) {
     const marker = await target.get('meta', STEPS_MARKER_KEY);
     if (mode === 'rollback' && marker) return { state: 'refused', reason: 'steps-written-since-move' };
     if (mode === 'fresh') {
-      // D14: the backup the reset relies on must hold the live rows as they are NOW when a post-switch step exists; otherwise the
-      // fold's own backup is enough while it is still listed intact. Read back through the same listing the panel draws.
-      const own = await readJson(target, FOLD_KEYS.complete) || await readJson(target, FOLD_KEYS.manifest);
+      // The backup the reset relies on is always one that holds the live rows as they are NOW (see below). Read back through the panel listing.
       const listed = async (id) => { const v = await listBackupsRaw({ target, hash }); const b = v.backups.find((x) => x.id === id); return !!b && b.state === 'ok'; };
       try {
-        if (!marker && own && own.backupId && await listed(own.backupId)) backupId = own.backupId;
-        else {
+        // The fold's own backup is reused only when its body equals what is about to be deleted: takeBackup is content-addressed, so it
+        // hands back that very backup then and writes a new one otherwise.
+        {
           const b = await takeBackup(ctx);
           if (!(await listed(b.id))) return { state: 'refused', reason: 'reset-backup-failed' };
           backupId = b.id;
@@ -643,16 +651,9 @@ async function resetOnce(input) {
     await tx.delete('meta', FOLD_KEYS.manifest);
     await tx.delete('meta', FOLD_KEYS.cutover);
     await tx.delete('meta', FOLD_KEYS.cutoverStarted);
-    if (mode === 'fresh') {
-      for (const store of FOLD_STORES) {
-        const table = TABLE_OF[store];
-        const progress = await readJson(target, FOLD_KEYS.store(store));
-        const keys = progress && Array.isArray(progress.keys) ? progress.keys : [];
-        for (const pk of keys) await tx.delete(table, pk);
-        await tx.delete('meta', FOLD_KEYS.store(store));
-      }
-      await tx.delete('meta', FOLD_KEYS.started);
-    }
+    // Fresh deletes NO table row: blobs are shared by content, so a blob the fold wrote can be the one a later step still uses. The
+    // refold's own sync reconciles the fold's rows against the source using the per-store records, which stay.
+    if (mode === 'fresh') await tx.delete('meta', FOLD_KEYS.started);
   });
   await target.flush();
   await point('after-reset-rows');
@@ -661,10 +662,9 @@ async function resetOnce(input) {
   await point('after-reset-hint');
 
   if (mode === 'fresh') {
-    // The refold is a runFold, which takes the running guard itself: this reset hands the guard over for its length and takes it back.
-    RUNNING.delete(source); RUNNING.delete(target);
-    let res;
-    try { res = await input.refold({ [RESET_PASS]: true }); } finally { RUNNING.add(source); RUNNING.add(target); }
+    // The reset keeps the running guard across the refold; the refold gets a one-shot grant instead of the hold.
+    const token = {}; RESET_GRANTS.set(target, token);
+    const res = await input.refold({ [RESET_PASS]: token });
     await point('after-reset-refold');
     if (!res || res.state !== 'done') return res && typeof res === 'object' ? res : { state: 'refused', reason: 'reset-in-progress' };
   }
@@ -673,7 +673,7 @@ async function resetOnce(input) {
   await target.flush();
   return { state: 'reset', mode, backupId };
 }
-export async function resetFold(input) { return assertFoldReasons(await resetFoldRaw(input), 'resetFold'); }
+export const resetFold = guarded(resetFoldRaw, 'resetFold');
 
 /**
  * The fold's pre-delete backup: the snapshot and restore-log rows as the new database holds them, write-once. The id comes from the
@@ -733,7 +733,14 @@ async function checkRollbackRaw(target, backupId, hash) {
   if (!backup) return { ok: false, reason: RR.noSuchBackup };
   // R7 (D6): once a step has been saved after the move, no backup is restorable: it would drop that step silently. The marker is a
   // row written in the same transaction as that step, so its presence means a step really was saved.
-  if (await target.get('meta', STEPS_MARKER_KEY)) return { ok: false, reason: RR.stepsSince };
+  // The marker records WHEN it was written: only a backup taken at or before that moment lacks the step, so only those are refused. The
+  // same millisecond counts as before (the safe side). A marker with no readable time refuses everything, as before.
+  const markerRow = await target.get('meta', STEPS_MARKER_KEY);
+  if (markerRow) {
+    let at = null;
+    try { at = JSON.parse(markerRow.value).at; } catch { at = null; }
+    if (!Number.isFinite(at) || !Number.isFinite(backup.at) || backup.at <= at) return { ok: false, reason: RR.stepsSince };
+  }
   const started = await readJson(target, FOLD_KEYS.started);
   if (!started) return { ok: true };
   // The fold's own backup is the one a rollback is offered; it is taken after the fold started and is always allowed, but only

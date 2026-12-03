@@ -2193,6 +2193,15 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
   var BACKUP_PREFIX = "backup:";
   var STEPS_MARKER_KEY = "steps:first-after-move";
   var RESET_PASS = /* @__PURE__ */ Symbol("forge.reset-pass");
+  var RESET_GRANTS = /* @__PURE__ */ new WeakMap();
+  var takeGrant = (target, input) => {
+    const t = input && input[RESET_PASS];
+    if (t && RESET_GRANTS.get(target) === t) {
+      RESET_GRANTS.delete(target);
+      return true;
+    }
+    return false;
+  };
   var LAST_BACKUP_KEY = "lastBackup";
   var MAX_VERIFY_PASSES = 5;
   var FoldError = class extends Error {
@@ -2273,12 +2282,9 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     }
     return out;
   }
-  async function runFold(input) {
-    return assertFoldReasons(await runFoldRaw(input), "runFold");
-  }
-  async function abortFold(input) {
-    return assertFoldReasons(await abortFoldRaw(input), "abortFold");
-  }
+  var guarded = (raw, name) => async (input) => assertFoldReasons(await raw(input), name);
+  var runFold = guarded(runFoldRaw, "runFold");
+  var abortFold = guarded(abortFoldRaw, "abortFold");
   function canonicalJson(v) {
     if (v === void 0) return "null";
     if (v === null || typeof v !== "object") {
@@ -2414,6 +2420,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     const { source, target, hash } = input;
     if (!source || !target || typeof hash !== "function") fail("fold:setup", "runFold needs a source, a target and a hash");
     if (typeof input.cutover !== "function") return { state: "refused", reason: "no-cutover" };
+    if (takeGrant(target, input)) return runFoldOnce({ ...input, [RESET_PASS]: true });
     if (RUNNING.has(source) || RUNNING.has(target)) fail("fold:already-running", "a fold is already running on this database");
     RUNNING.add(source);
     RUNNING.add(target);
@@ -2431,7 +2438,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       if (input.hook) await input.hook(n);
     } };
     if (!input.lock || input.lock.mode !== "read-write") return { state: "refused", reason: "not-the-writer" };
-    if (!input[RESET_PASS] && await readJson(target, FOLD_KEYS.reset)) return { state: "refused", reason: "reset-in-progress" };
+    if (input[RESET_PASS] !== true && await readJson(target, FOLD_KEYS.reset)) return { state: "refused", reason: "reset-in-progress" };
     const cleaned = await readJson(target, FOLD_KEYS.cleaned);
     if (cleaned) return input.keepOld === true ? { state: "refused", reason: "old-already-deleted" } : { state: "done", note: "already-cleaned" };
     if (input.keepOld === true && !await readJson(target, FOLD_KEYS.keep)) {
@@ -2620,6 +2627,90 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     if (typeof input.lock.release === "function") input.lock.release();
     return { state: "aborted", wasSealed, note: wasSealed ? "the old database is unsealed and unchanged; the new database keeps whatever it gained since the cutover, and that is not in the old one" : "the old database was never sealed and is unchanged; the new database keeps the rows already copied" };
   }
+  async function resetFoldRaw(input) {
+    const { source, target } = input;
+    if (!source || !target || typeof input.hash !== "function") fail("fold:setup", "resetFold needs a source, a target and a hash");
+    if (!input.lock || input.lock.mode !== "read-write") return { state: "refused", reason: "not-the-writer" };
+    if (RUNNING.has(source) || RUNNING.has(target)) fail("fold:already-running", "a fold, an abort or a reset is already running on this database");
+    RUNNING.add(source);
+    RUNNING.add(target);
+    try {
+      return await resetOnce(input);
+    } finally {
+      RESET_GRANTS.delete(target);
+      RUNNING.delete(source);
+      RUNNING.delete(target);
+    }
+  }
+  async function resetOnce(input) {
+    const { source, target, hash } = input;
+    const now = input.now || (() => Date.now());
+    const ctx = { source, target, hash, now };
+    const point = async (n) => {
+      if (input.hook) await input.hook(n);
+    };
+    let row = await readJson(target, FOLD_KEYS.reset);
+    const mode = row ? row.mode : input.mode;
+    if (mode !== "rollback" && mode !== "fresh") fail("fold:setup", "resetFold needs mode rollback or fresh");
+    if (mode === "fresh" && typeof input.refold !== "function") fail("fold:setup", "a fresh reset needs the refold callback");
+    if (await readJson(target, FOLD_KEYS.cleaned)) return { state: "refused", reason: "old-gone" };
+    let backupId = row ? row.backupId || null : null;
+    if (!row) {
+      const folded = await readJson(target, FOLD_KEYS.complete) || await readJson(target, FOLD_KEYS.manifest) || await readJson(target, FOLD_KEYS.cutover) || await readJson(target, FOLD_KEYS.started);
+      if (!folded) return { state: "reset", mode, note: "nothing-to-reset" };
+      const marker = await target.get("meta", STEPS_MARKER_KEY);
+      if (mode === "rollback" && marker) return { state: "refused", reason: "steps-written-since-move" };
+      if (mode === "fresh") {
+        const listed = async (id) => {
+          const v = await listBackupsRaw({ target, hash });
+          const b = v.backups.find((x) => x.id === id);
+          return !!b && b.state === "ok";
+        };
+        try {
+          {
+            const b = await takeBackup(ctx);
+            if (!await listed(b.id)) return { state: "refused", reason: "reset-backup-failed" };
+            backupId = b.id;
+          }
+        } catch (e) {
+          if (e instanceof FoldError || e && /refused|storage|write/i.test(String(e.message))) return { state: "refused", reason: "reset-backup-failed" };
+          return { state: "refused", reason: "reset-backup-failed" };
+        }
+      }
+      await target.transaction((tx) => tx.put("meta", { key: FOLD_KEYS.reset, value: canonicalJson({ mode, at: now(), backupId }) }));
+      await target.flush();
+    }
+    await point("after-reset-row");
+    await target.transaction((tx) => tx.put("meta", { key: FOLD_KEYS.aborted, value: canonicalJson({ at: now(), phase: "reset", mode }) }));
+    await target.flush();
+    await point("after-reset-aborted");
+    await target.transaction((tx) => tx.delete("meta", FOLD_KEYS.complete));
+    await target.flush();
+    await point("after-reset-complete-deleted");
+    if (await source.exists() && await source.isSealed()) await source.clearSeal();
+    await point("after-reset-unsealed");
+    await target.transaction(async (tx) => {
+      await tx.delete("meta", FOLD_KEYS.manifest);
+      await tx.delete("meta", FOLD_KEYS.cutover);
+      await tx.delete("meta", FOLD_KEYS.cutoverStarted);
+      if (mode === "fresh") await tx.delete("meta", FOLD_KEYS.started);
+    });
+    await target.flush();
+    await point("after-reset-rows");
+    if (typeof input.clearHint === "function") await input.clearHint();
+    await point("after-reset-hint");
+    if (mode === "fresh") {
+      const token = {};
+      RESET_GRANTS.set(target, token);
+      const res = await input.refold({ [RESET_PASS]: token });
+      await point("after-reset-refold");
+      if (!res || res.state !== "done") return res && typeof res === "object" ? res : { state: "refused", reason: "reset-in-progress" };
+    }
+    await target.transaction((tx) => tx.delete("meta", FOLD_KEYS.reset));
+    await target.flush();
+    return { state: "reset", mode, backupId };
+  }
+  var resetFold = guarded(resetFoldRaw, "resetFold");
   async function currentBody(target) {
     const byKey = (k) => (a, b) => a[k] < b[k] ? -1 : a[k] > b[k] ? 1 : 0;
     const snapshots = (await target.all("snapshots")).map((r) => ({ ...r })).sort(byKey("step_id"));
@@ -2666,7 +2757,16 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     if (typeof hash !== "function") fail("fold:setup", "checkRollback needs the hash, to check the fold backup's pinned kind and time");
     const backup = await readJson(target, BACKUP_PREFIX + backupId);
     if (!backup) return { ok: false, reason: RR.noSuchBackup };
-    if (await target.get("meta", STEPS_MARKER_KEY)) return { ok: false, reason: RR.stepsSince };
+    const markerRow = await target.get("meta", STEPS_MARKER_KEY);
+    if (markerRow) {
+      let at = null;
+      try {
+        at = JSON.parse(markerRow.value).at;
+      } catch {
+        at = null;
+      }
+      if (!Number.isFinite(at) || !Number.isFinite(backup.at) || backup.at <= at) return { ok: false, reason: RR.stepsSince };
+    }
     const started = await readJson(target, FOLD_KEYS.started);
     if (!started) return { ok: true };
     if (backupPinned(hash, backup)) return { ok: true };
