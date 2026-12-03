@@ -173,3 +173,47 @@ for (const [code, key] of [['moved', 'snap.moved'], ['sealed', 'snap.refused.sea
     assert.ok(lines.join(' ').includes(MESSAGES.ar[key]), `${key}: ${lines.join(' | ')}`);
   });
 }
+
+// One test per call site of tellFailure, each breaking ONLY the path that site watches, so a site that goes back to swallowing fails alone.
+async function outcomeText(env) {
+  const outcome = env.shell.walk(env.shell.body, (n) => n.attrs && n.attrs['data-snap-outcome'] !== undefined);
+  const lines = [];
+  const w = (n) => { if (n.textContent) lines.push(n.textContent); for (const c of n.children || []) w(c); };
+  if (outcome) w(outcome);
+  return { outcome, text: lines.join(' ') };
+}
+const boomWith = (code) => async () => { throw Object.assign(new Error('x'), { code }); };
+
+test('snapshots mount: call site 1, begin(): a step that cannot START is said', async () => {
+  const env = await mountPage();
+  // The pre-step copy is what begin() records; break the one write it needs, nothing else.
+  env.db.put = boomWith('sealed'); env.db.all = boomWith('sealed');
+  env.Forge.state.snaps.push({ 'app.js': 'v1' });
+  await tick(); await tick();
+  const r = await outcomeText(env);
+  assert.ok(r.outcome && r.text.includes(MESSAGES.ar['snap.refused.sealedBegin']), `begin: ${r.text}`);
+});
+
+test('snapshots mount: call site 2, end(): a step that cannot be FINISHED at save is said', async () => {
+  const env = await mountPage();
+  env.Forge.state.snaps.push({ 'app.js': 'v1' });
+  await tick();
+  assert.equal((await outcomeText(env)).outcome, null, 'nothing was said while begin worked');
+  env.db.put = boomWith('moved');
+  env.sandbox.save();
+  await tick(); await tick();
+  const r = await outcomeText(env);
+  assert.ok(r.outcome && r.text.includes(MESSAGES.ar['snap.moved']), `end: ${r.text}`);
+});
+
+test('snapshots mount: call site 3, the refresh that reads the step back: a listing that fails is said', async () => {
+  const env = await mountPage();
+  env.Forge.state.snaps.push({ 'app.js': 'v1' });
+  env.files['app.js'] = 'v2';
+  await tick();
+  env.db.all = boomWith('moved'); // the listing only: end() records the step fine, so the refresh is the one that fails
+  env.sandbox.save();
+  await tick(); await tick();
+  const r = await outcomeText(env);
+  assert.ok(r.outcome && r.text.includes(MESSAGES.ar['snap.moved']), `refresh: ${r.text}`);
+});

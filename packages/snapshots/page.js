@@ -192,8 +192,10 @@ export function createPageSnapshots(input) {
     for (const path of Object.keys(step.before)) if (!Object.prototype.hasOwnProperty.call(now, path)) deleted.push(path);
     try {
       await i.store.recordStep({ stepId: step.stepId, written, deleted, created });
-    } catch {
-      // A step that cannot be recorded cannot be restored safely: leaving it unrecorded means every path is refused as
+    } catch (e) {
+      // A store that is sealed or moved is said, not swallowed: at save time the person must hear that this step has no record.
+      if (e && (e.code === 'sealed' || e.code === 'moved')) throw e;
+      // Any other failure: a step that cannot be recorded cannot be restored safely: leaving it unrecorded means every path is refused as
       // changed, which is the honest outcome. Nothing is thrown into the caller's save.
     }
     return { stepId: step.stepId, written: written.map((w) => w.path), deleted, created };

@@ -32,6 +32,7 @@ var ForgeV6Persistence = (() => {
     MANIFEST_COUNTER_KEY: () => MANIFEST_COUNTER_KEY,
     MANIFEST_PREFIX: () => MANIFEST_PREFIX,
     PersistenceError: () => PersistenceError,
+    REFUSAL_REASONS: () => REFUSAL_REASONS,
     RunRecordError: () => RunRecordError,
     SNAPSHOT_PREFIX: () => SNAPSHOT_PREFIX,
     STAGE_PREFIX: () => STAGE_PREFIX,
@@ -61,6 +62,7 @@ var ForgeV6Persistence = (() => {
     readImage: () => readImage,
     readMarker: () => readMarker,
     recordChecksum: () => recordChecksum,
+    refusalOf: () => refusalOf,
     renderBackupPanel: () => renderBackupPanel,
     renderCopyStatus: () => renderCopyStatus,
     restoreBackup: () => restoreBackup,
@@ -2667,7 +2669,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       if (!await target.get("meta", BACKUP_PREFIX + safetyId)) {
         try {
           await target.transaction((tx) => tx.insert("meta", { key: BACKUP_PREFIX + safetyId, value: canonicalJson({ kind: "before-restore", at: now(), checksum: liveSum, body: live }) }));
-        } catch (e) {
+        } catch {
           return { state: "refused", reason: "write-failed" };
         }
       }
@@ -2761,6 +2763,20 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
   }
 
   // packages/persistence/backup-ui.js
+  var REFUSAL_REASONS = ["not-the-writer", "no-such-backup", "fold-running", "backup-damaged", "not-restorable", "rollback-predates-fold", "write-failed", "already-running", "source-missing"];
+  function refusalOf(err2) {
+    if (err2 && err2.code === "fold:already-running") return "already-running";
+    if (err2 && err2.reason === "write-failed") return "write-failed";
+    return "failed";
+  }
+  function tryT(t, key) {
+    try {
+      const v = t(key);
+      return typeof v === "string" && v !== key ? v : null;
+    } catch {
+      return null;
+    }
+  }
   var num = (lang, n) => Number(n).toLocaleString(lang === "ar" ? "ar-EG" : "en-US", { maximumFractionDigits: 1, useGrouping: false });
   function sizeText(t, lang, bytes) {
     if (bytes >= 1048576) return `${num(lang, bytes / 1048576)} ${t("shell.backup.unit.mb")}`;
@@ -2768,6 +2784,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     return `${num(lang, bytes)} ${t("shell.backup.unit.b")}`;
   }
   function stepsLine(t, lang, n) {
+    if (n === 0) return t("shell.backup.steps.zero");
     const form = lang === "ar" ? n === 1 ? "one" : n === 2 ? "two" : n >= 3 && n <= 10 ? "few" : "many" : n === 1 ? "one" : "few";
     return t(`shell.backup.steps.${form}`, { n: num(lang, n) });
   }
@@ -2859,7 +2876,8 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     }
     const result = options.result;
     if (result) {
-      const text = result.state === "restored" ? t("shell.backup.done") : t("shell.backup.refused", { why: t(`shell.backup.refused.${result.reason}`) === `shell.backup.refused.${result.reason}` ? t(`shell.backup.blocked.${result.reason}`) : t(`shell.backup.refused.${result.reason}`) });
+      const own = tryT(t, `shell.backup.refused.${result.reason}`) || tryT(t, `shell.backup.blocked.${result.reason}`);
+      const text = result.state === "restored" ? t("shell.backup.done") : t("shell.backup.refused", { why: own || t("shell.backup.refused.failed") });
       node.appendChild(line(`backup-result ${result.state === "restored" ? "backup-good" : "backup-bad"}`, text, "backup-result"));
     }
     box.appendChild(node);

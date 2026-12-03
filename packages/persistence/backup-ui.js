@@ -6,6 +6,16 @@
 // while the page layout stays as it is (the page is left-to-right by standing decision).
 import { copyTime } from './copy-status-ui.js';
 
+/** Every reason a restore can hand the panel. A new reason in the restore code fails tests/persistence/backup-ui.test.js until it is here and has a sentence. */
+export const REFUSAL_REASONS = ['not-the-writer', 'no-such-backup', 'fold-running', 'backup-damaged', 'not-restorable', 'rollback-predates-fold', 'write-failed', 'already-running', 'source-missing'];
+/** What a thrown restore means to a person: told apart where the cause is known, plain failure otherwise. @param {any} err */
+export function refusalOf(err) {
+  if (err && err.code === 'fold:already-running') return 'already-running';
+  if (err && err.reason === 'write-failed') return 'write-failed';
+  return 'failed';
+}
+/** A key that may not exist is a missing sentence, never a throw in the middle of drawing. */
+function tryT(t, key) { try { const v = t(key); return typeof v === 'string' && v !== key ? v : null; } catch { return null; } }
 /** One numeral system per language in this panel: Arabic-Indic digits in Arabic, Western in English. @param {string} lang @param {number} n */
 const num = (lang, n) => Number(n).toLocaleString(lang === 'ar' ? 'ar-EG' : 'en-US', { maximumFractionDigits: 1, useGrouping: false });
 /** @param {(k: string) => string} t @param {string} lang @param {number} bytes */
@@ -16,6 +26,7 @@ function sizeText(t, lang, bytes) {
 }
 /** @param {string} lang @param {number} n */
 function stepsLine(t, lang, n) {
+  if (n === 0) return t('shell.backup.steps.zero');
   const form = lang === 'ar' ? (n === 1 ? 'one' : n === 2 ? 'two' : n >= 3 && n <= 10 ? 'few' : 'many') : (n === 1 ? 'one' : 'few');
   return t(`shell.backup.steps.${form}`, { n: num(lang, n) });
 }
@@ -108,8 +119,8 @@ export function renderBackupPanel(options) {
   }
   const result = options.result;
   if (result) {
-    const text = result.state === 'restored' ? t('shell.backup.done')
-      : t('shell.backup.refused', { why: t(`shell.backup.refused.${result.reason}`) === `shell.backup.refused.${result.reason}` ? t(`shell.backup.blocked.${result.reason}`) : t(`shell.backup.refused.${result.reason}`) });
+    const own = tryT(t, `shell.backup.refused.${result.reason}`) || tryT(t, `shell.backup.blocked.${result.reason}`);
+    const text = result.state === 'restored' ? t('shell.backup.done') : t('shell.backup.refused', { why: own || t('shell.backup.refused.failed') });
     node.appendChild(line(`backup-result ${result.state === 'restored' ? 'backup-good' : 'backup-bad'}`, text, 'backup-result'));
   }
   box.appendChild(node);

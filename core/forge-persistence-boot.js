@@ -157,7 +157,7 @@
 
   // The backups of the step history, in Settings. It draws what the model says and offers only what the model says it can honour: a
   // restore runs through the same call the tests run, as the writer, and a second window (read-only) gets the reason instead of a button.
-  // NOT REACHABLE FROM THE PRODUCT, ON PURPOSE. This panel lists and restores the backups of a step-history fold, and nothing in the
+  // NOT REGISTERED, ON PURPOSE (it was, in 7d0c558, and drew "your steps came back" over a restore that does not touch what Steps reads). This panel lists and restores the backups of a step-history fold, and nothing in the
   // product runs that fold: the Steps feature (packages/snapshots/page.js and core/forge-tools-ui.js) reads and writes only the IndexedDB
   // store `forge-snapshots`, never the key store this panel restores into. A launcher wired to this panel alone would move the history
   // into the key store, delete `forge-snapshots`, and leave his Steps list empty with no way back through this panel. Any launcher must
@@ -192,7 +192,7 @@
           if (backupState.busy) return;
           backupState.busy = true; backupState.result = null;
           draw();
-          job().then(function (r) { backupState.result = r; }, function () { backupState.result = { state: 'refused', reason: 'not-restorable' }; }).then(function () { backupState.busy = false; draw(); });
+          job().then(function (r) { backupState.result = r; }, function (e) { backupState.result = { state: 'refused', reason: P.refusalOf ? P.refusalOf(e) : 'failed' }; }).then(function () { backupState.busy = false; draw(); });
         };
         draw();
       });
@@ -374,7 +374,8 @@
     mountImport(P, gate);
     // Settings gets a status line and no switch: the project is read from one place and the saved copy sits behind it.
     registerCopyPanel(P);
-    registerBackupPanel(P);
+    // registerBackupPanel(P) is deliberately NOT called: see the comment above registerBackupPanel. Do not register it until the snapshot
+    // store reads the key store, and ship the launcher in the same commit as that switch.
     var note = readNote();
     // The banner is for the open that restored the project. The note stays for Settings (the source line) and for the reload guard, but
     // it marks itself shown, so a later reload in the same tab never says a restore happened when it did not.

@@ -604,7 +604,7 @@ export async function restoreBackup(input) {
       // The safety copy is the first write. When the store refuses it, nothing of the live history has been touched yet, and the
       // honest answer is "the write failed", not "the backup is not restorable".
       try { await target.transaction((tx) => tx.insert('meta', { key: BACKUP_PREFIX + safetyId, value: canonicalJson({ kind: 'before-restore', at: now(), checksum: liveSum, body: live }) })); }
-      catch (e) { return { state: 'refused', reason: 'write-failed' }; }
+      catch { return { state: 'refused', reason: 'write-failed' }; }
     }
     await target.flush();
     const at = typeof v.at === 'number' ? v.at : now();

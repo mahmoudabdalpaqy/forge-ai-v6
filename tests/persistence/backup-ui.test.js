@@ -148,3 +148,46 @@ test('in Arabic every number the panel prints is Arabic-Indic, in one card and a
   for (const line of t) assert.equal(/[0-9]/.test(line.replace(/\d{1,2}:\d{2}/g, '')), false, `a Western digit in an Arabic line: ${line}`);
   assert.ok(texts(draw(view, { lang: 'en' })).some((x) => x.includes('5 steps')));
 });
+
+import { REFUSAL_REASONS, refusalOf } from '../../packages/persistence/backup-ui.js';
+import { readFileSync } from 'node:fs';
+
+test('every reason a restore can hand the panel has its own sentence in both languages, and none throws', () => {
+  assert.ok(REFUSAL_REASONS.length >= 8);
+  for (const lang of ['ar', 'en']) {
+    const generic = shellT(lang, 'shell.backup.refused', { why: shellT(lang, 'shell.backup.refused.failed') });
+    for (const reason of REFUSAL_REASONS) {
+      const n = draw({ fold: 'none', own: null, backups: [], rollback: null }, { lang, result: { state: 'refused', reason } });
+      const line = walk(n).find((x) => x.id === 'backup-result');
+      assert.ok(line && line.textContent.length > 10, `${lang}/${reason}: a sentence is drawn`);
+      assert.notEqual(line.textContent, generic, `${lang}/${reason}: it has its own sentence, not the unexpected-failure one`);
+    }
+    const unknown = draw({ fold: 'none', own: null, backups: [], rollback: null }, { lang, result: { state: 'refused', reason: 'a-reason-nobody-wrote' } });
+    assert.equal(walk(unknown).find((x) => x.id === 'backup-result').textContent, generic, 'an unknown reason falls to the plain failure sentence instead of throwing');
+  }
+});
+
+test('every reason literal the restore code can return is in REFUSAL_REASONS (a new reason cannot ship without a sentence)', () => {
+  const src = readFileSync('packages/persistence/snapshot-fold.js', 'utf8');
+  const fn = (name) => { const a = src.indexOf(`export async function ${name}`); return src.slice(a, src.indexOf('\n}\n', a)); };
+  const part = fn('checkRollback') + fn('restoreBackup');
+  const found = new Set([...part.matchAll(/reason: '([a-z-]+)'/g)].map((m) => m[1]));
+  for (const r of found) assert.ok(REFUSAL_REASONS.includes(r), `${r} has no sentence`);
+  assert.ok(found.size >= 5, 'the scan found the reasons');
+});
+
+test('a thrown restore is told apart: already running, a refused write, anything else', () => {
+  assert.equal(refusalOf({ code: 'fold:already-running' }), 'already-running');
+  assert.equal(refusalOf({ name: 'KeyStoreError', reason: 'write-failed' }), 'write-failed');
+  assert.equal(refusalOf(new Error('x')), 'failed');
+  assert.equal(refusalOf(null), 'failed');
+});
+
+test('a zero-step backup says so in words, in Arabic and English', () => {
+  for (const lang of ['ar', 'en']) {
+    const n = draw({ fold: 'none', own: null, backups: [ok('b1', { counts: { snapshots: 0, restoreLog: 0 } })], rollback: null }, { lang });
+    const meta = walk(n).find((x) => x.className === 'backup-item-meta').textContent;
+    assert.ok(meta.includes(shellT(lang, 'shell.backup.steps.zero')), meta);
+    assert.equal(meta.split(' - ').pop(), shellT(lang, 'shell.backup.steps.zero'), 'the count part is the word, with no digit');
+  }
+});
