@@ -1,5 +1,9 @@
 # P8 slice 5: journal, artifacts, manifests (what is built, what is not)
 
+**What this slice is for, in one sentence:** it is a careful record keeper that is not connected to the app yet, so it protects nothing a user can touch.
+
+**Status: closed at bb403cd** with the named residuals below. The closing gate found nothing that loses or corrupts data on a path a caller takes in normal use with a store that answers; what remains is inside recovery or needs a failing store.
+
 Built: `packages/persistence/run-record.js`, tested by `tests/persistence/run-record.test.js` (47 tests; memory key store, real sha256, real hash chain).
 
 - Journal: `packages/planning/journal.js` over the key store. Appends are visible at once and written through in order; one failed write is a named state that refuses further appends. A second journal on the same store object and key is refused until the first is closed.
@@ -30,11 +34,17 @@ A deadline can give up waiting for a store call, but it cannot take the call bac
 - Opening the journal on a suspect store refuses (`store-suspect`) instead of repairing a torn tail, because the repair is a write.
 - Said plainly, as the app must say it when this is wired: if a store call never answers, the disk has stopped responding, nothing more can be written until the page is reloaded, and the app must show that as a visible error. There is no exit from inside the page, and none is invented here. This is not shown anywhere yet because nothing calls this module.
 
-## Known residuals inside the suspect-and-reconcile machinery
-- Reads are not blocked while suspect: `list()` and `get()` read the index and bytes as they are, which after a stall can disagree until reconcile has run.
-- The journal alone cannot clear the suspicion; only an artifacts handle's reconcile does. A journal-only caller after a journal write timeout has to reload.
+## Known residuals (slice closed with these named)
+- Altered bytes are dropped from the index and reported by reconcile but never deleted. They stay in the store and count against nothing. A leak, not a loss.
+- A store call that never answers leaves the call in flight forever; a page reload is the only exit. The app must show that as a visible error when wired.
+- A journal-only caller after a journal write timeout has to reload: only an artifacts handle's reconcile clears suspicion.
+- Pinning an already-pinned artifact records `artifact-pinned` twice. Harmless: two records for one pin.
+- When wired, boot has to call reconcile. Nothing calls it today.
+- Only tested on the memory key store. It is not protected on a real browser database until that has been run once.
+- A store with no name is refused (`store-unnamed`), so any future caller must give one.
+- Reads are not blocked while suspect: `list()` and `get()` can disagree until reconcile has run.
 - `reconcileAll` has no cap on pages; it stops on the first error.
-- The index entries reconcile keeps are trusted as they were (their size and order); only the bytes are re-verified.
+- Index entries reconcile keeps are trusted as they were (size and order); only the bytes are re-verified.
 - Several refusal layers overlap on purpose; mutating one alone is not caught.
 
 ## Where this departs from the accepted design, in plain terms
