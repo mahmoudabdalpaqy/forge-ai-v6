@@ -14,6 +14,8 @@ export const STEP_STATES = Object.freeze({
   6: { name: 'sealed-interrupted', store: 'none', sentence: 'shell.steps.state.6', action: 'continue' },
   7: { name: 'moved', store: 'new', sentence: 'shell.steps.state.7', action: null },
   8: { name: 'moved-old-removal-pending', store: 'new', sentence: 'shell.steps.state.8', action: null },
+  // State 9 (complete AND aborted) cannot be produced by the engine: abortFold refuses a complete fold and every reset crash point has reset=true.
+  // Only a corrupt or hand-edited store produces it; it is kept so that case fails closed (no store, reset offered), not because a flow reaches it.
   9: { name: 'complete-and-aborted', store: 'none', sentence: 'shell.steps.state.9', action: 'reset' },
   10: { name: 'moved-back', store: 'old', sentence: 'shell.steps.state.10', action: null },
   11: { name: 'new-store-unavailable', store: 'none', sentence: 'shell.steps.state.11', action: null },
@@ -30,10 +32,17 @@ export const STEP_STATES = Object.freeze({
 export const STEP_VARIANTS = Object.freeze({
   'cutover-unsure': { state: 4, store: 'none', sentence: 'shell.steps.state.4.unsure', action: 'reset' },
   'resume-failed': { state: 5, store: 'none', sentence: 'shell.steps.state.5.held', action: 'continue' },
+  // An abort that did not finish (it crashed, or un-doing the switch failed): the old copy may still be closed. Not 'moved back'.
+  'abort-unfinished': { state: 17, store: 'none', sentence: 'shell.steps.state.17.unfinished', action: 'finish-abort' },
+  // D1: the key store could not be opened, nothing says the person ever switched and the old copy is not closed: the old store keeps
+  // saving. A closed old copy or the hint that steps are in the new place both keep it at none.
+  'unswitched': { state: 11, store: 'old', sentence: 'shell.steps.state.11.unswitched', action: null },
+  // D5: the old copy is closed and no fold row says why. Not state 1 with the old store: a closed store refuses every write.
+  'sealed-unrecorded': { state: 1, store: 'none', sentence: 'shell.steps.state.1.sealed', action: null },
   'hint': { state: 11, store: 'none', sentence: 'shell.steps.state.11.hint', action: null },
 });
 
-const FLAGS = ['started', 'cutoverStarted', 'cutover', 'manifest', 'complete', 'aborted', 'reset', 'sealed', 'runningHere', 'runningElsewhere', 'hint', 'marker', 'markerChanged', 'resumeFailed', 'oldRemovalPending', 'oldChanged'];
+const FLAGS = ['started', 'cutoverStarted', 'cutover', 'manifest', 'complete', 'aborted', 'reset', 'sealed', 'runningHere', 'runningElsewhere', 'hint', 'marker', 'markerChanged', 'resumeFailed', 'oldRemovalPending', 'oldChanged', 'abortUnfinished'];
 const bad = (m) => { throw Object.assign(new TypeError(`step-store decider: ${m}`), { code: 'steps:bad-facts' }); };
 
 /**
@@ -55,7 +64,7 @@ export function decideStepStore(f) {
     return { state, name: s.name, store: v ? v.store : s.store, sentence: v ? v.sentence : s.sentence, action: v ? v.action : s.action, variant, ...extra };
   };
   // 1. the key store cannot be opened: no store, never the old one by default. The hint only changes the sentence.
-  if (f.keyStore === 'unavailable') return pick(11, f.hint ? 'hint' : null);
+  if (f.keyStore === 'unavailable') return pick(11, f.hint ? 'hint' : f.sealed ? null : 'unswitched');
   // 2. a reset that was started and not finished owns every fold row.
   if (f.reset) return pick(15);
   // 3. complete and aborted together cannot both be true.
@@ -73,6 +82,7 @@ export function decideStepStore(f) {
   if (f.runningHere) return pick(2);
   if (f.runningElsewhere) return pick(3);
   // 5. the person undid it: aborted and not complete.
+  if (f.aborted && (f.abortUnfinished || f.sealed)) return pick(17, 'abort-unfinished');
   if (f.aborted) return pick(f.abortedBy === 'user' ? 17 : 10);
   // 6. a fold that stopped part-way, by how far it got.
   // The old copy changed after the cutover was recorded: the engine refuses every retry from here (D13), so continue/resume would be a
@@ -81,5 +91,5 @@ export function decideStepStore(f) {
   if (f.cutover) return f.sealed ? pick(6) : f.resumeFailed ? pick(5, 'resume-failed') : pick(5);
   if (f.cutoverStarted) return pick(4, 'cutover-unsure');
   if (f.started || f.manifest) return pick(4);
-  return pick(1);
+  return f.sealed ? pick(1, 'sealed-unrecorded') : pick(1);
 }

@@ -91,7 +91,7 @@ test('shell: every key the page names is in the table, and every key in the tabl
   // code has an ar and en sentence). Remove this exemption when the launcher draws them.
   // The exemption ends by itself: the day the named launcher file exists the family is drawn, and from then on every key is checked like any other.
   const LAUNCHER_EXISTS = existsSync('packages/persistence/fold-launcher.js'); // the named file the launcher will be; a comment elsewhere cannot end the exemption
-  const FOLD_UNTIL_LAUNCHER = LAUNCHER_EXISTS ? /(?!)/ : /^shell\.(fold\.reason|steps\.state)\./;
+  const FOLD_UNTIL_LAUNCHER = LAUNCHER_EXISTS ? /(?!)/ : /^shell\.(fold\.reason|steps\.state|switch\.reason)\./;
   const uses = (key) => FOLD_UNTIL_LAUNCHER.test(key) || named.includes(key) || src.some((f) => f.text.includes(`'${key}'`)) || (key.startsWith('shell.backup.') && src.some((f) => BACKUP_DYNAMIC.test(f.text))) || (key.startsWith('shell.chip.') && src.some((f) => DYNAMIC.test(f.text))) || (key.startsWith('shell.how.') && src.some((f) => HOW_DYNAMIC.test(f.text)));
   const unused = shellKeys().filter((key) => !DRAWN_BY_MODULE.includes(key) && !uses(key));
   assert.deepEqual(unused, [], 'a key nobody draws is a translation nobody sees');

@@ -894,6 +894,13 @@ async function restoreBackupRaw(input) {
 export const STEPS_ACK_KEY = 'steps:acknowledged';
 
 /** The old copy's steps that were never brought across: source snapshot ids the fold's own per-store record does not list. */
+async function broughtStepsUnchanged({ source, hash, ids, manifest }) {
+  const skip = new Set(ids);
+  const mapped = (await source.readStore('snapshots')).filter((r) => !(r && skip.has(r.id))).map((r) => mapRecord(hash, 'snapshots', r));
+  const sum = storeChecksum(hash, mapped.map((m) => recordChecksum(hash, m.pk, m.json, m.blob)));
+  return sum === manifest.snapshots;
+}
+
 async function oldOnlyIds(target, source) {
   if (!source || !(await source.exists())) return [];
   if (typeof source.isEmptied === 'function' && await source.isEmptied()) return [];
@@ -946,8 +953,12 @@ async function keyStoreIntegrity(target, hash, complete, hasMarker) {
 export async function readStepFacts(input) {
   const { target, source, hash } = input;
   const keyStore = input.keyStore === 'ok' ? 'ok' : 'unavailable';
-  const f = { keyStore, integrity: 'ok', takeover: 'ok', abortedBy: null, oldOnlySteps: 0, started: false, cutoverStarted: false, cutover: false, manifest: false, complete: false, aborted: false, reset: false, sealed: false, runningHere: false, runningElsewhere: false, hint: input.hint === true, marker: false, markerChanged: false, resumeFailed: input.resumeFailed === true, oldRemovalPending: false, oldChanged: false };
-  if (keyStore !== 'ok') return f;
+  const f = { keyStore, integrity: 'ok', takeover: 'ok', abortedBy: null, oldOnlySteps: 0, started: false, cutoverStarted: false, cutover: false, manifest: false, complete: false, aborted: false, reset: false, sealed: false, runningHere: false, runningElsewhere: false, hint: input.hint === true, marker: false, markerChanged: false, resumeFailed: input.resumeFailed === true, oldRemovalPending: false, oldChanged: false, abortUnfinished: false };
+  if (keyStore !== 'ok') {
+    // The old copy is a separate database: whether it is closed is still readable, and a closed one is never written.
+    try { f.sealed = !!source && await source.exists() && await source.isSealed(); } catch { f.sealed = false; }
+    return f;
+  }
   if (!target || typeof hash !== 'function') fail('fold:setup', 'readStepFacts needs a target and a hash');
   const row = (k) => readJsonSafe(target, k);
   const [started, cutoverStarted, cutover, manifest, complete, aborted, reset, cleaned, keep] = await Promise.all([FOLD_KEYS.started, FOLD_KEYS.cutoverStarted, FOLD_KEYS.cutover, FOLD_KEYS.manifest, FOLD_KEYS.complete, FOLD_KEYS.aborted, FOLD_KEYS.reset, FOLD_KEYS.cleaned, FOLD_KEYS.keep].map(row));
@@ -955,6 +966,7 @@ export async function readStepFacts(input) {
   const here = !!source && (RUNNING.has(source) || RUNNING.has(target));
   f.runningHere = here;
   f.runningElsewhere = !here && input.lockElsewhere === true && !!(started || cutoverStarted || cutover || manifest) && !complete;
+  f.abortUnfinished = !!aborted && aborted.phase !== 'done' && aborted.phase !== 'reset';
   f.abortedBy = aborted ? (aborted.phase === 'reset' ? 'reset' : 'user') : null;
   const markerRow = await target.get('meta', STEPS_MARKER_KEY);
   f.marker = !!markerRow;
@@ -975,9 +987,14 @@ export async function readStepFacts(input) {
         // BOTH places: state 19, not a failed takeover. The acknowledged list (D15) is not counted again until the old copy changes.
         // Any other change to the old copy (or any change with no step after the move) is a failed takeover: state 16.
         const ids = f.marker ? await oldOnlyIds(target, source) : [];
-        if (ids.length > 0) {
+        // The change is "only steps" if the snapshot rows the fold BROUGHT are exactly as the manifest saw them. A brought step edited or
+        // removed in the old copy is a change to the move itself, never counted as a new step.
+        const keptUnchanged = ids.length > 0 && await broughtStepsUnchanged({ source, hash, ids, manifest: complete.manifest || {} });
+        if (ids.length > 0 && keptUnchanged) {
           const ack = await readJsonSafe(target, STEPS_ACK_KEY);
-          f.oldOnlySteps = ack && ack.sum === hash(ids.join('\n')) ? 0 : ids.length;
+          const sum = hash(ids.join('\n'));
+          f.oldOnlySteps = ack && ack.sum === sum ? 0 : ids.length;
+          Object.defineProperty(f, 'oldOnlySum', { value: sum, enumerable: false });
         } else f.takeover = 'failed';
       }
     }
@@ -989,6 +1006,8 @@ export async function readStepFacts(input) {
 export async function acknowledgeOldSteps(input) {
   const { target, source, hash } = input;
   const ids = await oldOnlyIds(target, source);
+  // The person acknowledges the list they were SHOWN. If the old copy gained or lost a step since, nothing is recorded: they are shown the new list.
+  if (typeof input.seenSum !== 'string' || input.seenSum !== hash(ids.join('\n'))) return { acknowledged: 0, refused: 'changed' };
   await target.transaction((tx) => tx.put('meta', { key: STEPS_ACK_KEY, value: canonicalJson({ sum: hash(ids.join('\n')), n: ids.length }) }));
   await target.flush();
   return { acknowledged: ids.length };

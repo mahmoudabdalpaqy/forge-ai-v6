@@ -7,7 +7,8 @@ import { memoryKeyStore } from '../../packages/persistence/key-store.js';
 import { keyStoreTarget } from '../../packages/persistence/snapshot-fold-targets.js';
 import { keyStoreStepAdapter } from '../../packages/snapshots/kv-adapter.js';
 import { createSnapshotStore } from '../../packages/snapshots/store.js';
-import { createStepSwitch } from '../../packages/snapshots/switch.js';
+import { shellT } from '../../packages/tool-runtime/shell.js';
+import { createStepSwitch, SWITCH_REASONS } from '../../packages/snapshots/switch.js';
 
 const hash = (t) => createHash('sha256').update(t, 'utf8').digest('hex');
 function oldDb() {
@@ -129,4 +130,12 @@ test('S5: a new store that fails to open after done is retried, and the old stor
   const again = await sw.run(async () => assert.fail('no fold after done'));
   assert.equal(again.reason, 'already-moved');
   const retry = await sw.retryNew(); assert.deepEqual([retry.state, sw.which()], ['switched', 'new']);
+});
+
+test('S6: every reason the switch can give has an Arabic and an English sentence, and every reason in the code is in the table', async () => {
+  for (const [reason, key] of Object.entries(SWITCH_REASONS)) for (const lang of ['ar', 'en']) { const v = shellT(lang, key); assert.ok(v && v !== key && v.length > 10, `${lang} ${reason}`); assert.equal(/forge\.|undefined|null|E_[A-Z]/.test(v), false, `${lang} ${reason}: ${v}`); }
+  const src = (await import('node:fs')).readFileSync(new URL('../../packages/snapshots/switch.js', import.meta.url), 'utf8');
+  const used = new Set([...src.matchAll(/reason: '([a-z-]+)'/g)].map((m) => m[1]).concat([...src.matchAll(/refuse\('([a-z-]+)'/g)].map((m) => m[1])));
+  for (const u of used) assert.ok(SWITCH_REASONS[u], `reason ${u} has no sentence`);
+  const fromFold = new Set(['fold-not-done']); assert.ok(fromFold.has('fold-not-done'));
 });

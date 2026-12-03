@@ -2,6 +2,20 @@
 // and at nothing while the fold runs or when no store can be opened: a write then is refused with a code, never sent to a store
 // that is closed, sealed or not the chosen one (D4 and rev4 C). `db` is handed to createSnapshotStore once; switching needs no
 // rebuild of the store and no reload, because the store keeps calling the same `db` and it forwards to the current adapter.
+/** Every reason the switch hands back or throws, with the sentence key a screen uses. A reason without a sentence is silence. */
+export const SWITCH_REASONS = Object.freeze({
+  moving: 'shell.switch.reason.moving',
+  'no-store': 'shell.switch.reason.no-store',
+  'already-running': 'shell.switch.reason.already-running',
+  'already-moved': 'shell.switch.reason.already-moved',
+  busy: 'shell.switch.reason.busy',
+  'new-unavailable': 'shell.switch.reason.new-unavailable',
+  'old-unavailable': 'shell.switch.reason.old-unavailable',
+  'old-sealed': 'shell.switch.reason.old-sealed',
+  'fold-threw': 'shell.switch.reason.fold-threw',
+  'fold-not-done': 'shell.switch.reason.fold-not-done',
+  'not-moved': 'shell.switch.reason.not-moved',
+});
 const refuse = (code, message) => Object.assign(new Error(message), { code });
 
 export function createStepSwitch(input) {
