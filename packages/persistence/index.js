@@ -30,7 +30,7 @@ export { planImport } from './import-v5.js';
 export { runImport, sweepStage, STAGE_PREFIX } from './import-run.js';
 export { verifyStore, readMarker, parseMarker, writeMarker, markerPayload, projectIsGone, IMPORT_MARKER_KEY } from './read-source.js';
 export { openKeyStore, memoryKeyStore, KeyStoreError } from './key-store.js';
-export { openStoredJournal, openArtifacts, openManifests, RunRecordError, JOURNAL_KEY, ARTIFACT_PREFIX, ARTIFACT_INDEX_KEY, MANIFEST_PREFIX } from './run-record.js';
+export { openStoredJournal, openArtifacts, openManifests, RunRecordError, MANIFEST_COUNTER_KEY, JOURNAL_KEY, ARTIFACT_PREFIX, ARTIFACT_INDEX_KEY, MANIFEST_PREFIX } from './run-record.js';
 
 const IDB_NAME = 'forge-p8';
 const IDB_STORE = 'images';
