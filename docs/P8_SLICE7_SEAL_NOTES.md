@@ -82,3 +82,9 @@ Found by test: `closeStep` swallowed `recordStep` sealed/moved (fixed); `capture
 - **Empty catches read in the five files not opened before:** forge-storage.js:250 notice callback (benign, a courtesy); :425 and :432 clipboard copy failures (NOT benign for a copy button: a failed copy says nothing; not a store path, not fixed); persistence/index.js:97 abort best effort (benign), :124 chunk delete (a leak, not wrong data), :449 listener throws (benign), :548 rollback already done (benign), :556 flush failure on close "reported through flushFailure" (I did not verify that claim); import-run.js:23 staging names removed best effort (benign, and sweepStage now returns a reason); key-store.js:141, :178, :194, :213 abort/close "already over" (benign); idb-fold-source.js:66, :73, :75, :76 abort of a transaction already finishing (benign; the refusal reasons are returned around them, and fold-kv runs 8, 10, 12 observe them).
 - **Size bound (cap deferred until the panel is re-registered):** one before-restore copy holds at most the step store's own ceiling, `LIMITS.totalBytes` = 24 MiB of blobs plus rows (2 MiB per file, 8 MiB per step), times the number of distinct states restored from.
 - **Observed, not pinned as good:** the app's snapshot adapter opening a database after a keepUnknown fold (only the unknown store left) fails with an error that has NO code, so the page falls to `snap.storeFailed`, not `snap.moved`.
+
+## Part 5e
+- One BACKUP_REASONS table feeds listBackups, checkRollback, restoreBackup and the sentence test.
+- An unreadable saved copy at boot (read failed, not text, mismatch, or a throw) is said in the restored banner whatever the app copy holds (shell.restored.unreadable).
+- A failing MAIN restore write is refused as write-failed (it used to throw); live rows unchanged, safety copy kept.
+- sweepStage reason is read at boot and warned on the console.
