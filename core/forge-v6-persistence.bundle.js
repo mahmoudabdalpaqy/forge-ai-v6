@@ -21,9 +21,14 @@ var ForgeV6Persistence = (() => {
   // packages/persistence/index.js
   var index_exports = {};
   __export(index_exports, {
+    ARTIFACT_INDEX_KEY: () => ARTIFACT_INDEX_KEY,
+    ARTIFACT_PREFIX: () => ARTIFACT_PREFIX,
     IMPORT_MARKER_KEY: () => IMPORT_MARKER_KEY,
+    JOURNAL_KEY: () => JOURNAL_KEY,
     KeyStoreError: () => KeyStoreError,
+    MANIFEST_PREFIX: () => MANIFEST_PREFIX,
     PersistenceError: () => PersistenceError,
+    RunRecordError: () => RunRecordError,
     STAGE_PREFIX: () => STAGE_PREFIX,
     chunkKey: () => chunkKey,
     copyTime: () => copyTime,
@@ -31,9 +36,12 @@ var ForgeV6Persistence = (() => {
     materialise: () => materialise,
     memoryKeyStore: () => memoryKeyStore,
     mountImportEntry: () => mountImportEntry,
+    openArtifacts: () => openArtifacts,
     openDatabase: () => openDatabase,
     openImportGate: () => openImportGate,
     openKeyStore: () => openKeyStore,
+    openManifests: () => openManifests,
+    openStoredJournal: () => openStoredJournal,
     parseMarker: () => parseMarker,
     planImport: () => planImport,
     probeStorage: () => probeStorage,
@@ -1485,6 +1493,289 @@ var ForgeV6Persistence = (() => {
     return store;
   }
   var KEY_STORE_NAMES = Object.freeze({ DB_NAME, STORE, DB_VERSION });
+
+  // packages/planning/journal.js
+  var GENESIS = "0".repeat(64);
+  var unsafe = (path, why) => new ForgeError(ERROR_CODES.CONTRACT_INVALID, `journal data is not JSON-safe: ${why} at ${path}`, { details: { path } });
+  function canonical(v) {
+    const seen = /* @__PURE__ */ new Set();
+    const enc = (x, path) => {
+      if (x === null) return "null";
+      switch (typeof x) {
+        case "string":
+          return JSON.stringify(x);
+        case "boolean":
+          return x ? "true" : "false";
+        case "number":
+          if (!Number.isFinite(x)) throw unsafe(path, "non-finite number");
+          return JSON.stringify(x === 0 ? 0 : x);
+        case "undefined":
+          return "null";
+        case "bigint":
+          throw unsafe(path, "BigInt");
+        case "function":
+          throw unsafe(path, "function");
+        case "symbol":
+          throw unsafe(path, "symbol");
+        default:
+          break;
+      }
+      const obj = (
+        /** @type {any} */
+        x
+      );
+      const tag = Object.prototype.toString.call(obj);
+      if (tag !== "[object Object]" && tag !== "[object Array]") throw unsafe(path, tag.slice(8, -1));
+      if (Object.getOwnPropertySymbols(obj).length) throw unsafe(path, "symbol key");
+      if (seen.has(obj)) throw unsafe(path, "circular reference");
+      seen.add(obj);
+      try {
+        if (Array.isArray(obj)) return `[${obj.map((e, i) => enc(e, `${path}[${i}]`)).join(",")}]`;
+        return `{${Object.keys(obj).filter((k) => obj[k] !== void 0).sort().map((k) => `${JSON.stringify(k)}:${enc(obj[k], `${path}.${k}`)}`).join(",")}}`;
+      } finally {
+        seen.delete(obj);
+      }
+    };
+    return enc(v, "$");
+  }
+  function createJournal({ storage, hash }) {
+    if (!storage || typeof storage.append !== "function" || typeof storage.readAll !== "function") throw new ForgeError(ERROR_CODES.CONTRACT_INVALID, "journal: storage with append() and readAll() required", {});
+    if (typeof hash !== "function") throw new ForgeError(ERROR_CODES.CONTRACT_INVALID, "journal: hash function required", {});
+    const readLines = () => {
+      const raw = storage.readAll();
+      const lines = Array.isArray(raw) ? raw.map((l) => String(l)) : [];
+      let blankTail = 0;
+      while (lines.length && lines[lines.length - 1].trim() === "") {
+        lines.pop();
+        blankTail += 1;
+      }
+      return { lines, blankTail };
+    };
+    const makeRecord = (seq2, type, data, prev) => ({ seq: seq2, type, data, prevHash: prev, hash: hash(`${prev}
+${canonical({ seq: seq2, type, data })}`) });
+    function verifyLines(lines) {
+      const records2 = [];
+      let prev = GENESIS;
+      let repaired = 0;
+      const fail = (seq2, reason) => ({ ok: false, records: records2, count: records2.length, tornTail: false, repaired, error: { seq: seq2, reason } });
+      let i = 0;
+      while (i < lines.length) {
+        let rec = null;
+        try {
+          rec = JSON.parse(lines[i]);
+        } catch {
+          rec = null;
+        }
+        if (!rec || typeof rec !== "object" || Array.isArray(rec)) {
+          let j = i;
+          let next = null;
+          while (j < lines.length) {
+            try {
+              next = JSON.parse(lines[j]);
+            } catch {
+              next = null;
+            }
+            if (next && typeof next === "object" && !Array.isArray(next)) break;
+            j += 1;
+          }
+          if (j === lines.length) return { ok: true, records: records2, count: records2.length, tornTail: true, repaired, error: null };
+          if (next.type === "tail-repair" && next.seq === records2.length + 1 && next.prevHash === prev && next.data && next.data.tornAt === next.seq) {
+            repaired += j - i;
+            i = j;
+            continue;
+          }
+          return fail(records2.length + 1, "unparseable line");
+        }
+        if (rec.seq !== records2.length + 1) return fail(records2.length + 1, `sequence gap (found ${String(rec.seq)})`);
+        if (rec.prevHash !== prev) return fail(rec.seq, "prevHash mismatch");
+        let expected;
+        try {
+          expected = hash(`${prev}
+${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
+        } catch (e) {
+          return fail(rec.seq, `record data is not JSON-safe (${String(
+            /** @type {any} */
+            e.message || e
+          )})`);
+        }
+        if (expected !== rec.hash) return fail(rec.seq, "hash mismatch (record altered)");
+        records2.push(rec);
+        prev = rec.hash;
+        i += 1;
+      }
+      return { ok: true, records: records2, count: records2.length, tornTail: false, repaired, error: null };
+    }
+    const firstRead = readLines();
+    const initial = verifyLines(firstRead.lines);
+    if (!initial.ok) throw new ForgeError(ERROR_CODES.CONFLICT, `journal is corrupt at seq ${initial.error?.seq}: ${initial.error?.reason}`, { details: initial.error });
+    let records = initial.records;
+    let seq = records.length;
+    let prevHash = records.length ? records[records.length - 1].hash : GENESIS;
+    let repairedTails = 0;
+    if (initial.tornTail || firstRead.blankTail > 0) {
+      if (typeof storage.rewrite === "function") {
+        storage.rewrite(records.map((r) => JSON.stringify(r)));
+      } else {
+        const repair = makeRecord(seq + 1, "tail-repair", { tornAt: seq + 1 }, prevHash);
+        storage.append(JSON.stringify(repair));
+        records = [...records, repair];
+        seq += 1;
+        prevHash = repair.hash;
+      }
+      repairedTails += 1;
+    }
+    return {
+      verify: () => verifyLines(readLines().lines),
+      /** How many torn tails this journal repaired (one on open, plus any seen later). */
+      repairedTails: () => repairedTails,
+      /** @param {string} type @param {unknown} data */
+      append(type, data) {
+        const rec = makeRecord(seq + 1, type, data, prevHash);
+        storage.append(JSON.stringify(rec));
+        seq = rec.seq;
+        prevHash = rec.hash;
+        records = [...records, rec];
+        return rec;
+      },
+      records: () => verifyLines(readLines().lines).records
+    };
+  }
+
+  // packages/persistence/run-record.js
+  var JOURNAL_KEY = "forge.v6.journal";
+  var ARTIFACT_PREFIX = "forge.v6.artifact.";
+  var ARTIFACT_INDEX_KEY = "forge.v6.artifacts.index";
+  var MANIFEST_PREFIX = "forge.v6.manifest.";
+  var RunRecordError = class extends Error {
+    /** @param {string} reason @param {string} [detail] */
+    constructor(reason, detail = "") {
+      super(`run record: ${reason}${detail ? ` (${detail})` : ""}`);
+      this.name = "RunRecordError";
+      this.reason = reason;
+    }
+  };
+  async function openStoredJournal({ store, hash, key = JOURNAL_KEY }) {
+    const raw = await store.get(key);
+    const lines = raw ? String(raw).split("\n") : [];
+    let queue = Promise.resolve();
+    let failure = null;
+    const persist = () => {
+      queue = queue.then(() => store.set(key, lines.join("\n"))).catch((e) => {
+        failure = failure || e;
+      });
+    };
+    const storage = {
+      append(line) {
+        if (failure) throw new RunRecordError("write-failed", String(failure && failure.reason || failure));
+        lines.push(line);
+        persist();
+      },
+      readAll: () => lines.slice(),
+      rewrite(next) {
+        lines.length = 0;
+        lines.push(...next);
+        persist();
+      }
+    };
+    const journal = createJournal({ storage, hash });
+    return { journal, flush: async () => {
+      await queue;
+      if (failure) throw new RunRecordError("write-failed", String(failure.reason || failure));
+    }, failed: () => failure };
+  }
+  function openArtifacts({ store, hash, journal, capBytes = 5e6 }) {
+    const size = (t) => new TextEncoder().encode(t).length;
+    const readIndex = async () => {
+      const r = await store.get(ARTIFACT_INDEX_KEY);
+      try {
+        return r ? JSON.parse(r) : {};
+      } catch {
+        throw new RunRecordError("index-unreadable");
+      }
+    };
+    return {
+      /** Store text under its sha256. Same bytes, same name, one copy. @param {string} text @param {{ pin?: boolean }} [opts] */
+      async put(text, opts = {}) {
+        if (typeof text !== "string") throw new RunRecordError("text-only");
+        const sha = hash(text);
+        const bytes = size(text);
+        if (bytes > capBytes) throw new RunRecordError("over-cap", `${bytes} > ${capBytes}`);
+        const index = await readIndex();
+        if (!index[sha]) {
+          await store.set(ARTIFACT_PREFIX + sha, text);
+          if (await store.get(ARTIFACT_PREFIX + sha) !== text) throw new RunRecordError("write-not-verified", sha);
+          index[sha] = { bytes, n: Object.keys(index).length ? Math.max(...Object.values(index).map((e) => e.n)) + 1 : 1, pinned: !!opts.pin };
+        } else if (opts.pin) index[sha].pinned = true;
+        let total = Object.values(index).reduce((a, e) => a + e.bytes, 0);
+        const order = Object.entries(index).filter(([s, e]) => !e.pinned && s !== sha).sort((a, b) => a[1].n - b[1].n);
+        for (const [s, e] of order) {
+          if (total <= capBytes) break;
+          journal.append("artifact-evicted", { sha256: s, bytes: e.bytes });
+          await store.remove(ARTIFACT_PREFIX + s);
+          delete index[s];
+          total -= e.bytes;
+        }
+        if (total > capBytes) throw new RunRecordError("pinned-over-cap");
+        await store.set(ARTIFACT_INDEX_KEY, JSON.stringify(index));
+        return sha;
+      },
+      /** @param {string} sha @returns {Promise<string|null>} null when absent; throws when the bytes no longer match their name */
+      async get(sha) {
+        const t = await store.get(ARTIFACT_PREFIX + sha);
+        if (t === null) return null;
+        if (hash(t) !== sha) throw new RunRecordError("artifact-altered", sha);
+        return t;
+      },
+      list: async () => Object.keys(await readIndex())
+    };
+  }
+  function openManifests({ store, hash, journal }) {
+    const body = (m) => JSON.stringify({ seq: m.seq, headHash: m.headHash, artifacts: m.artifacts, schemaVersion: m.schemaVersion, n: m.n });
+    return {
+      /** Name the journal sequence AND head hash, the artifacts the run needs, and the schema version.
+       *  @param {{ artifacts?: string[], schemaVersion: number }} spec */
+      async write({ artifacts = [], schemaVersion }) {
+        const recs = journal.records();
+        if (!recs.length) throw new RunRecordError("empty-journal");
+        const head = recs[recs.length - 1];
+        const n = (await store.keys()).filter((k) => k.startsWith(MANIFEST_PREFIX)).length + 1;
+        const m = { seq: head.seq, headHash: head.hash, artifacts: [...artifacts].sort(), schemaVersion, n };
+        const full = { ...m, hash: hash(body(m)) };
+        await store.set(MANIFEST_PREFIX + n, JSON.stringify(full));
+        return full;
+      },
+      /** Compare a stored manifest with the journal and the artifacts as they are now. Never throws on a bad manifest.
+       *  @param {number} n @param {{ get: (s: string) => Promise<string|null> }} arts */
+      async check(n, arts) {
+        const raw = await store.get(MANIFEST_PREFIX + n);
+        if (raw === null) return { ok: false, problems: ["manifest-missing"], artifacts: {} };
+        let m;
+        try {
+          m = JSON.parse(raw);
+        } catch {
+          return { ok: false, problems: ["manifest-unreadable"], artifacts: {} };
+        }
+        const problems = [];
+        if (m.hash !== hash(body(m))) problems.push("manifest-altered");
+        const ver = journal.verify();
+        if (!ver.ok) problems.push("journal-corrupt");
+        const at = ver.records[m.seq - 1];
+        if (!at) problems.push("journal-shorter-than-manifest");
+        else if (at.hash !== m.headHash) problems.push("journal-head-differs");
+        const evicted = new Set(ver.records.filter((r) => r.type === "artifact-evicted").map((r) => r.data.sha256));
+        const status = {};
+        for (const sha of m.artifacts || []) {
+          try {
+            status[sha] = await arts.get(sha) !== null ? "present" : evicted.has(sha) ? "evicted" : "missing";
+          } catch {
+            status[sha] = "altered";
+          }
+          if (status[sha] === "missing" || status[sha] === "altered") problems.push(`artifact-${status[sha]}`);
+        }
+        return { ok: problems.length === 0, problems, artifacts: status, evictedNote: Object.values(status).includes("evicted") };
+      }
+    };
+  }
 
   // packages/persistence/index.js
   var G = (
