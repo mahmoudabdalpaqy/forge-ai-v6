@@ -20,7 +20,9 @@ function run({ dbPromise, keyStore, lang = 'ar' } = {}) {
   const panels = {};
   const captured = {};
   const kv = keyStore || { available: true, get: async () => null, set: async () => {}, keys: async () => [], apply: async () => {} };
-  const oldAdapter = { closed: false, async get() { return null; }, async put() {}, async del() {}, async all() { return []; }, async sealed() { return false; }, close() { this.closed = true; } };
+  // The REAL snapshot adapter is frozen (Object.freeze in packages/snapshots/idb.js): the wiring must not try to mutate it.
+  const oldAdapter = Object.freeze({ async get() { return null; }, async put() {}, async del() {}, async all() { return []; }, async sealed() { return false; }, close() { oldAdapterClosed = true; } });
+  let oldAdapterClosed = false;
   const stubLauncher = { db: { kind: 'switch-db' }, view: async () => ({}), act: async () => ({}), open: async () => { captured.opened = (captured.opened || 0) + 1; return { state: 1 }; }, store: () => 'old' };
   const win = {
     setTimeout: (f, ms) => (ms > 2000 ? 0 : setTimeout(f, ms)),
@@ -59,7 +61,7 @@ function run({ dbPromise, keyStore, lang = 'ar' } = {}) {
   };
   win.window = win;
   vm.runInNewContext(SRC, win);
-  return { win, panels, captured, ls, stubLauncher, oldAdapter };
+  return { win, panels, captured, ls, stubLauncher, oldAdapter, oldAdapterClosed: () => oldAdapterClosed };
 }
 
 test('boot: the launcher is created once the database handle and the key store both exist, with the real deps', async () => {
@@ -69,7 +71,8 @@ test('boot: the launcher is created once the database handle and the key store b
   assert.equal(await win.ForgeStepsLauncherReady, stubLauncher, 'the readiness promise settles with it');
   const i = captured.input;
   assert.ok(i, 'createFoldLauncher was called');
-  assert.equal(i.initial, oldAdapter, 'the old snapshot adapter is the switch initial');
+  assert.equal(typeof i.initial.close, 'function', 'the switch initial is closable');
+  assert.equal(i.initial.get, oldAdapter.get, 'the initial wraps the old adapter the page opened');
   assert.equal(i.lockMechanism, 'navigator.locks', 'the mechanism comes from the database handle');
   assert.equal(i.lockElsewhere, false);
   assert.equal(i.canWrite(), true, 'a read-write handle can write');

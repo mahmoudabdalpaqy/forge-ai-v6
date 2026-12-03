@@ -211,12 +211,13 @@
       // Every old adapter this page opens is tracked, so the fold's probe can be told honestly whether THIS page holds one open.
       // The switch closes its adapter before a fold runs, and the close is seen here.
       var oldOpenCount = 0;
+      // The real adapter is FROZEN (Object.freeze in packages/snapshots/idb.js): the close is wrapped in a copy, never assigned on it.
       var track = function (a) {
         oldOpenCount += 1;
         var closed = false;
-        var close0 = a.close;
-        a.close = function () { if (!closed) { closed = true; oldOpenCount -= 1; } return close0.call(a); };
-        return a;
+        var wrapped = Object.assign({}, a);
+        wrapped.close = function () { if (!closed) { closed = true; oldOpenCount -= 1; } return a.close(); };
+        return wrapped;
       };
       var openOld = function () {
         return S.openSnapshotDb().then(function (a) {
