@@ -64,10 +64,28 @@ try {
   const before = await panelState(B);
   check('B before: panel shows state 1 with the start button', before && before.state === '1' && before.buttons.includes('start'), JSON.stringify(before));
 
+  // C is a third window on the same pre-move state: its FIRST sealed contact will be a restore, not a save.
+  const C = await context.newPage();
+  await C.goto(origin + '/index.html');
+  await C.waitForFunction('!!window.ForgeStepsLauncher', null, { timeout: 30000 });
+  await C.waitForFunction(() => { const h = document.getElementById('forge-fold-host'); return !!(h && h.getAttribute('data-state') === '1'); }, null, { timeout: 30000 });
+  await C.waitForFunction('!!(window.Forge && window.Forge.snapshots && window.Forge.snapshots.ready && window.Forge.snapshots.ready())', null, { timeout: 30000 });
+
+  // Order proof: record every fold-host state change with the store the window holds AT THAT MOMENT. No draw may name the new
+  // place (state 7) while the window still holds the old store.
+  const watchDraws = (page) => page.evaluate(() => {
+    window.__draws = [];
+    const h = document.getElementById('forge-fold-host');
+    if (!h) return false;
+    new MutationObserver(() => { window.__draws.push({ state: h.getAttribute('data-state'), store: window.ForgeStepsLauncher.store() }); }).observe(h, { attributes: true, attributeFilter: ['data-state'] });
+    return true;
+  });
+
   const moved = await A.evaluate(async () => { const r = await window.ForgeStepsLauncher.act('start'); return { ok: r.ok, state: r.view && r.view.state }; });
   check('A: the move completes in the other window', moved.ok === true && moved.state === 7, JSON.stringify(moved));
 
   // B keeps working, unaware: its next step through the app's own save path is refused sealed.
+  await watchDraws(B);
   await B.evaluate(async () => {
     const F = window.Forge;
     F.state.snaps.push(JSON.parse(JSON.stringify(F.state.getFiles() || {})));
@@ -120,6 +138,29 @@ try {
     await new Promise((r) => setTimeout(r, 300));
   }
   check('B: after the refusal the switch ADOPTS the new store (no reload, no press)', adopted === 'new', `store=${adopted}`);
+
+  const drawsB = await B.evaluate(() => window.__draws || []);
+  check('B: NO draw ever named the new place while B still held the old store', drawsB.every((d) => d.state !== '7' || d.store === 'new'), JSON.stringify(drawsB));
+
+  // C's first sealed contact is a RESTORE through the app path: refused sealed, and the adoption happens AT that refusal -
+  // the restore's own promise resolves after it, so no later step is needed.
+  await watchDraws(C);
+  const restoreOut = await C.evaluate(async () => {
+    const r = await window.Forge.snapshots.restore('files');
+    return { tone: r && r.tone, why: r && r.refused && r.refused[0] && r.refused[0].why, storeAfter: window.ForgeStepsLauncher.store() };
+  });
+  check('C: the restore through the app path is REFUSED sealed (result, not a throw)', restoreOut && restoreOut.tone === 'refused' && restoreOut.why === 'sealed', JSON.stringify(restoreOut));
+  check('C: the restore refusal ADOPTS the new store AT THAT MOMENT (not one step later)', restoreOut && restoreOut.storeAfter === 'new', JSON.stringify(restoreOut));
+  let cState = null;
+  deadline = Date.now() + 20000;
+  while (Date.now() < deadline) {
+    cState = await panelState(C);
+    if (cState && cState.state === '7') break;
+    await new Promise((r) => setTimeout(r, 400));
+  }
+  check('C: the panel shows state 7 after the restore refusal, no reload', !!cState && cState.state === '7', JSON.stringify(cState));
+  const drawsC = await C.evaluate(() => window.__draws || []);
+  check('C: NO draw ever named the new place while C still held the old store', drawsC.every((d) => d.state !== '7' || d.store === 'new'), JSON.stringify(drawsC));
 
   // A's work is done and A is closed: the single-writer lock passes to B (the lock is the design - one window writes). Only then
   // can B's next step LAND; the check below proves the adoption was real, not a label: a save through the app path persists.

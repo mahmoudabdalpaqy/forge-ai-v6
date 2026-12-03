@@ -295,23 +295,40 @@
     snapState.tone = 'refused'; snapState.undo = false;
   }
 
-  // A refusal because the store moved away (sealed or moved) means the facts already say where the steps live now. After the
-  // refusal is said and drawn, this window runs the SAME open() it runs at boot: when the move is complete, open() adopts the
-  // new store (a read of the finished move, allowed on heartbeat too) and the NEXT step is saved instead of refused. While a
-  // move is still running elsewhere the decider says so and open() adopts nothing. The panel is redrawn either way.
-  function readoptAfterRefusal(err) {
-    tellFailure(err);
-    redraw();
+  // A refusal because the store moved away (sealed or moved) means the facts already say where the steps live now. Adopt FIRST -
+  // the same open() the boot runs (a read of the finished move, allowed on heartbeat too) - and only then say and draw: a panel
+  // drawn before the adoption would name the new place while this window still holds the sealed old store, a state that is not
+  // true. While a move is still running elsewhere the decider says so and open() adopts nothing.
+  function adoptAfter(err) {
     var code = err && err.code;
     if (code !== 'sealed' && code !== 'moved') return null;
     var L = root.ForgeStepsLauncher;
     if (!L || typeof L.open !== 'function') return null;
-    try { return Promise.resolve(L.open()).then(function () { redraw(); }, function () {}); } catch (e) { return null; }
+    try { return Promise.resolve(L.open()).then(function () {}, function () {}); } catch (e) { return null; }
+  }
+
+  function readoptAfterRefusal(err) {
+    var p = adoptAfter(err);
+    if (p) return p.then(function () { tellFailure(err); redraw(); }, function () { tellFailure(err); redraw(); });
+    tellFailure(err);
+    redraw();
+    return null;
+  }
+
+  // A restore refused by the store comes back as a RESULT (never a throw), so the sealed one is told apart by its refusal entry.
+  function refusedSealed(out) {
+    return !!(out && out.tone === 'refused' && out.refused && out.refused.some(function (r) { return r && r.why === 'sealed'; }));
   }
 
   function refreshSnapshots() {
     if (!snapState.page) return Promise.resolve(null);
-    return snapState.page.current().then(function (step) { snapState.step = step; return step; }, function (err) { tellFailure(err); return null; });
+    // A list that fails sealed is the same news as a refused save: adopt first, then say it - the caller's redraw follows.
+    return snapState.page.current().then(function (step) { snapState.step = step; return step; }, function (err) {
+      var p = adoptAfter(err);
+      if (p) return p.then(function () { tellFailure(err); return null; }, function () { tellFailure(err); return null; });
+      tellFailure(err);
+      return null;
+    });
   }
 
   function redraw() {
@@ -324,6 +341,7 @@
     if (!snapState.page || snapState.busy) return Promise.resolve(null);
     snapState.busy = true;
     var last = null;
+    var adopt = null;
     return snapState.page.restore(scope).then(function (out) {
       last = out;
       snapState.outcome = out && out.lines ? out.lines : [];
@@ -331,28 +349,34 @@
       // still be drawn as a refusal.
       snapState.tone = out && out.tone ? out.tone : (out && out.ok === true ? 'ok' : 'refused');
       snapState.undo = !!(out && out.undoable === true);
+      // A restore refused sealed is this window's first news of the move: adopt at THAT refusal, not one step later.
+      if (refusedSealed(out)) adopt = { code: 'sealed' };
       return refreshSnapshots();
-    }, function () {
+    }, function (err) {
       snapState.outcome = [say()('snap.failed')];
       snapState.tone = 'refused';
       snapState.undo = false;
-    }).then(function () { snapState.busy = false; redraw(); return last; });
+      adopt = err;
+    }).then(function () { return adoptAfter(adopt) || null; }).then(function () { snapState.busy = false; redraw(); return last; });
   }
 
   function runUndo() {
     if (!snapState.page || snapState.busy) return Promise.resolve(null);
     snapState.busy = true;
     var last = null;
+    var adopt = null;
     return snapState.page.undo().then(function (out) {
       last = out;
       snapState.outcome = out && out.lines ? out.lines : [];
       snapState.tone = out && out.tone ? out.tone : (out && out.ok === true ? 'ok' : 'refused');
       snapState.undo = false;
+      if (refusedSealed(out)) adopt = { code: 'sealed' };
       return refreshSnapshots();
-    }, function () {
+    }, function (err) {
       snapState.outcome = [say()('snap.failed')];
       snapState.tone = 'refused';
-    }).then(function () { snapState.busy = false; redraw(); return last; });
+      adopt = err;
+    }).then(function () { return adoptAfter(adopt) || null; }).then(function () { snapState.busy = false; redraw(); return last; });
   }
 
   // The step boundary is V5's own: it takes a whole-project undo copy immediately before it applies a build's files, and saves
