@@ -2604,7 +2604,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     for (const row of rows) {
       const id = row.key.slice(BACKUP_PREFIX.length);
       const v = parseBackup(row);
-      const item = { id, kind: null, at: null, state: "damaged", reason: "unreadable", restorable: false, counts: { snapshots: 0, restoreLog: 0 } };
+      const item = { id, kind: null, at: null, state: "damaged", reason: "unreadable", restorable: false, counts: { snapshots: 0, restoreLog: 0 }, bytes: typeof row.value === "string" ? row.value.length : JSON.stringify(row.value === void 0 ? null : row.value).length };
       if (v) {
         item.kind = typeof v.kind === "string" ? v.kind : null;
         item.at = typeof v.at === "number" ? v.at : null;
@@ -2665,7 +2665,11 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       const liveSum = hash(live);
       const safetyId = `before-restore-${liveSum.slice(0, 16)}`;
       if (!await target.get("meta", BACKUP_PREFIX + safetyId)) {
-        await target.transaction((tx) => tx.insert("meta", { key: BACKUP_PREFIX + safetyId, value: canonicalJson({ kind: "before-restore", at: now(), checksum: liveSum, body: live }) }));
+        try {
+          await target.transaction((tx) => tx.insert("meta", { key: BACKUP_PREFIX + safetyId, value: canonicalJson({ kind: "before-restore", at: now(), checksum: liveSum, body: live }) }));
+        } catch (e) {
+          return { state: "refused", reason: "write-failed" };
+        }
       }
       await target.flush();
       const at = typeof v.at === "number" ? v.at : now();
@@ -2757,9 +2761,15 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
   }
 
   // packages/persistence/backup-ui.js
+  var num = (lang, n) => Number(n).toLocaleString(lang === "ar" ? "ar-EG" : "en-US", { maximumFractionDigits: 1, useGrouping: false });
+  function sizeText(t, lang, bytes) {
+    if (bytes >= 1048576) return `${num(lang, bytes / 1048576)} ${t("shell.backup.unit.mb")}`;
+    if (bytes >= 1024) return `${num(lang, bytes / 1024)} ${t("shell.backup.unit.kb")}`;
+    return `${num(lang, bytes)} ${t("shell.backup.unit.b")}`;
+  }
   function stepsLine(t, lang, n) {
     const form = lang === "ar" ? n === 1 ? "one" : n === 2 ? "two" : n >= 3 && n <= 10 ? "few" : "many" : n === 1 ? "one" : "few";
-    return t(`shell.backup.steps.${form}`, { n });
+    return t(`shell.backup.steps.${form}`, { n: num(lang, n) });
   }
   var KINDS = { "pre-fold": "shell.backup.kind.preFold", "before-restore": "shell.backup.kind.beforeRestore" };
   function renderBackupPanel(options) {
@@ -2791,6 +2801,10 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       return el2;
     };
     node.appendChild(line("backup-title", t("shell.backup.title")));
+    if (view.backups.length) {
+      const total = view.backups.reduce((sum, b) => sum + (typeof b.bytes === "number" ? b.bytes : 0), 0);
+      node.appendChild(line("backup-total", t("shell.backup.total", { n: num(lang, view.backups.length), size: sizeText(t, lang, total) })));
+    }
     if (view.fold === "running") node.appendChild(line("backup-note", t("shell.backup.blocked.fold-running"), "backup-running"));
     if (!view.backups.length) node.appendChild(line("backup-line", t("shell.backup.empty"), "backup-empty"));
     for (const b of view.backups) {

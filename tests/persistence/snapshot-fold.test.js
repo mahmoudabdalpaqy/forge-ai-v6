@@ -1037,6 +1037,18 @@ for (const [tname, make] of TARGETS) {
   const rowOf = async (target, id) => JSON.parse((await target.get('meta', `backup:${id}`)).value);
   const damage = async (target, id, edit) => { const v = await rowOf(target, id); edit(v); await target.transaction((tx) => tx.put('meta', { key: `backup:${id}`, value: JSON.stringify(v) })); };
 
+  T('every listed backup says how many bytes its stored record takes, damaged ones too', async () => {
+    const { target, res } = await folded();
+    const row = (await target.all('meta')).find((r) => r.key === `backup:${res.backupId}`);
+    const raw = typeof row.value === 'string' ? row.value : JSON.stringify(row.value);
+    const v = await listBackups({ target, hash });
+    assert.equal(v.backups[0].bytes, raw.length);
+    assert.ok(v.backups[0].bytes > 0);
+    await target.transaction((tx) => tx.put('meta', { key: 'backup:junk', value: 'not json {' }));
+    const w = await listBackups({ target, hash });
+    assert.equal(w.backups.find((b) => b.id === 'junk').bytes, 10);
+  });
+
   T('nothing to show: no backups, no rollback, nothing offered', async () => {
     const target = make();
     const v = await listBackups({ target, hash });
@@ -1180,4 +1192,27 @@ test('an unknown store in the old database: refused as unknown-store (not "chang
   assert.deepEqual({ state: second.state, note: second.note }, { state: 'done', note: 'kept-unknown-stores' });
   assert.deepEqual(calls.map((c) => c.keepUnknown), [false, true], 'the choice reaches the source only when it is made');
   assert.ok(await r.target.get('meta', 'fold:cleaned'), 'cleaned is written');
+});
+
+// A restore whose safety copy cannot be written (the store refused the write: a full disk looks exactly like this from here) must say
+// that, change nothing, and not call the backup broken. The key store cannot tell a full disk from any other refused write, so the
+// reason is the write, not the disk.
+test('keystore target: a restore whose safety copy cannot be written is refused as write-failed, touches nothing, and the backup stays restorable', async () => {
+  const kv = memoryKeyStore();
+  const target = keyStoreTarget(kv);
+  await markMigrated(target);
+  const source = memorySource(fixture());
+  const res = await runFold({ source, target, hash, lock, cutover: async () => {}, now: clock() });
+  assert.equal(res.state, 'done');
+  const snap = async () => JSON.stringify({ s: await target.all('snapshots'), l: await target.all('restoreLog'), a: await target.all('artifacts'), m: (await target.all('meta')).map((r) => r.key).sort() });
+  const before = await snap();
+  kv.failApply(1);
+  const r = await restoreBackup({ target, hash, id: res.backupId, lock, now: later() });
+  assert.equal(r.state, 'refused'); assert.equal(r.reason, 'write-failed');
+  assert.equal(kv.armed(), 0, 'the armed failure was consumed by the safety write, not left for a later call');
+  assert.equal(await snap(), before, 'nothing changed: no safety copy, no live row touched');
+  const v = await listBackups({ target, hash });
+  assert.equal(v.backups[0].restorable, true, 'the backup is still healthy and restorable');
+  const again = await restoreBackup({ target, hash, id: res.backupId, lock, now: later() });
+  assert.equal(again.state, 'restored', 'and the same restore works once the store accepts writes');
 });

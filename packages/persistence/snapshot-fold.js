@@ -548,7 +548,7 @@ export async function listBackups(input) {
   for (const row of rows) {
     const id = row.key.slice(BACKUP_PREFIX.length);
     const v = parseBackup(row);
-    const item = { id, kind: null, at: null, state: 'damaged', reason: 'unreadable', restorable: false, counts: { snapshots: 0, restoreLog: 0 } };
+    const item = { id, kind: null, at: null, state: 'damaged', reason: 'unreadable', restorable: false, counts: { snapshots: 0, restoreLog: 0 }, bytes: typeof row.value === 'string' ? row.value.length : JSON.stringify(row.value === undefined ? null : row.value).length };
     if (v) {
       item.kind = typeof v.kind === 'string' ? v.kind : null;
       item.at = typeof v.at === 'number' ? v.at : null;
@@ -601,7 +601,10 @@ export async function restoreBackup(input) {
     const liveSum = hash(live);
     const safetyId = `before-restore-${liveSum.slice(0, 16)}`;
     if (!(await target.get('meta', BACKUP_PREFIX + safetyId))) {
-      await target.transaction((tx) => tx.insert('meta', { key: BACKUP_PREFIX + safetyId, value: canonicalJson({ kind: 'before-restore', at: now(), checksum: liveSum, body: live }) }));
+      // The safety copy is the first write. When the store refuses it, nothing of the live history has been touched yet, and the
+      // honest answer is "the write failed", not "the backup is not restorable".
+      try { await target.transaction((tx) => tx.insert('meta', { key: BACKUP_PREFIX + safetyId, value: canonicalJson({ kind: 'before-restore', at: now(), checksum: liveSum, body: live }) })); }
+      catch (e) { return { state: 'refused', reason: 'write-failed' }; }
     }
     await target.flush();
     const at = typeof v.at === 'number' ? v.at : now();

@@ -6,10 +6,18 @@
 // while the page layout stays as it is (the page is left-to-right by standing decision).
 import { copyTime } from './copy-status-ui.js';
 
+/** One numeral system per language in this panel: Arabic-Indic digits in Arabic, Western in English. @param {string} lang @param {number} n */
+const num = (lang, n) => Number(n).toLocaleString(lang === 'ar' ? 'ar-EG' : 'en-US', { maximumFractionDigits: 1, useGrouping: false });
+/** @param {(k: string) => string} t @param {string} lang @param {number} bytes */
+function sizeText(t, lang, bytes) {
+  if (bytes >= 1048576) return `${num(lang, bytes / 1048576)} ${t('shell.backup.unit.mb')}`;
+  if (bytes >= 1024) return `${num(lang, bytes / 1024)} ${t('shell.backup.unit.kb')}`;
+  return `${num(lang, bytes)} ${t('shell.backup.unit.b')}`;
+}
 /** @param {string} lang @param {number} n */
 function stepsLine(t, lang, n) {
   const form = lang === 'ar' ? (n === 1 ? 'one' : n === 2 ? 'two' : n >= 3 && n <= 10 ? 'few' : 'many') : (n === 1 ? 'one' : 'few');
-  return t(`shell.backup.steps.${form}`, { n });
+  return t(`shell.backup.steps.${form}`, { n: num(lang, n) });
 }
 const KINDS = { 'pre-fold': 'shell.backup.kind.preFold', 'before-restore': 'shell.backup.kind.beforeRestore' };
 
@@ -44,6 +52,10 @@ export function renderBackupPanel(options) {
     return el;
   };
   node.appendChild(line('backup-title', t('shell.backup.title')));
+  if (view.backups.length) {
+    const total = view.backups.reduce((sum, b) => sum + (typeof b.bytes === 'number' ? b.bytes : 0), 0);
+    node.appendChild(line('backup-total', t('shell.backup.total', { n: num(lang, view.backups.length), size: sizeText(t, lang, total) })));
+  }
   if (view.fold === 'running') node.appendChild(line('backup-note', t('shell.backup.blocked.fold-running'), 'backup-running'));
   if (!view.backups.length) node.appendChild(line('backup-line', t('shell.backup.empty'), 'backup-empty'));
   for (const b of view.backups) {

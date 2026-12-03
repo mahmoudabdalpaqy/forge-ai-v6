@@ -157,6 +157,11 @@
 
   // The backups of the step history, in Settings. It draws what the model says and offers only what the model says it can honour: a
   // restore runs through the same call the tests run, as the writer, and a second window (read-only) gets the reason instead of a button.
+  // NOT REACHABLE FROM THE PRODUCT, ON PURPOSE. This panel lists and restores the backups of a step-history fold, and nothing in the
+  // product runs that fold: the Steps feature (packages/snapshots/page.js and core/forge-tools-ui.js) reads and writes only the IndexedDB
+  // store `forge-snapshots`, never the key store this panel restores into. A launcher wired to this panel alone would move the history
+  // into the key store, delete `forge-snapshots`, and leave his Steps list empty with no way back through this panel. Any launcher must
+  // ship in the SAME commit as the switch that makes the snapshot store read the key store after a done fold. See docs/P8_SLICE7_SEAL_NOTES.md Part 5.
   var backupState = { result: null, busy: false };
   function registerBackupPanel(P) {
     try {

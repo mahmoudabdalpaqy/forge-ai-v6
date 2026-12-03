@@ -126,3 +126,25 @@ test('a damaged backup never states a step count (it could not be read, so "0 st
     assert.equal(meta.includes(shellT(lang, 'shell.backup.steps.many', { n: 0 })), false, meta);
   }
 });
+
+test('the header says how many backups there are and how much room they take: one line, no control; not drawn when there are none', () => {
+  const two = { fold: 'none', own: null, backups: [ok('b1', { bytes: 1048576 }), ok('b2', { bytes: 2097152, kind: 'before-restore' })], rollback: null };
+  const ar = draw(two, { lang: 'ar' });
+  const line = walk(ar).find((x) => x.className === 'backup-total');
+  assert.ok(line, 'a total line exists');
+  assert.equal(line.textContent, shellT('ar', 'shell.backup.total', { n: '٢', size: `٣ ${shellT('ar', 'shell.backup.unit.mb')}` }));
+  assert.equal(line.attrs.dir, 'auto');
+  const en = draw(two, { lang: 'en' });
+  assert.equal(walk(en).find((x) => x.className === 'backup-total').textContent, shellT('en', 'shell.backup.total', { n: '2', size: `3 ${shellT('en', 'shell.backup.unit.mb')}` }));
+  const none = draw({ fold: 'none', own: null, backups: [], rollback: null });
+  assert.equal(walk(none).some((x) => x.className === 'backup-total'), false);
+});
+
+test('in Arabic every number the panel prints is Arabic-Indic, in one card and across cards; English keeps Western digits', () => {
+  const view = { fold: 'none', own: null, backups: [ok('b1', { bytes: 5000, counts: { snapshots: 5, restoreLog: 0 } }), ok('b2', { bytes: 9000, counts: { snapshots: 25, restoreLog: 0 } })], rollback: null };
+  const t = texts(draw(view, { lang: 'ar' }));
+  assert.ok(t.some((x) => x.includes('٥ خطوات')), t.join(' | '));
+  assert.ok(t.some((x) => x.includes('٢٥ خطوة')), t.join(' | '));
+  for (const line of t) assert.equal(/[0-9]/.test(line.replace(/\d{1,2}:\d{2}/g, '')), false, `a Western digit in an Arabic line: ${line}`);
+  assert.ok(texts(draw(view, { lang: 'en' })).some((x) => x.includes('5 steps')));
+});
