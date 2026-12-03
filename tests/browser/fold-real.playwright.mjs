@@ -63,7 +63,7 @@ try {
     await P.close();
     const C = await tab();
     const res = await C.evaluate(([n, k]) => window.__fold(n, k, null), [name, key]);
-    check('run2: the resume refuses and names the store', res.state === 'refused' && res.reason === 'old-database-changed-after-manifest' && res.stores.includes('journal'), JSON.stringify(res).slice(0, 140));
+    check('run2: the resume refuses and names the store', res.state === 'refused' && res.reason === 'old-changed-after-cutover' && res.stores.includes('journal'), JSON.stringify(res).slice(0, 140));
     const st = await C.evaluate((n) => window.__state(n), name);
     check('run2: the old database is kept whole (not emptied, not deleted)', st.exists === true && st.stores.length === 4, JSON.stringify(st));
     await C.close(); await B.close();
@@ -103,7 +103,7 @@ try {
     const [name, key] = await fresh('inside');
     const C = await tab();
     const res = await C.evaluate(([n, k]) => window.__fold(n, k, 'write-before-delete'), [name, key]);
-    check('run5: a write landing after the last look and before the delete is caught inside the delete', res.state === 'refused' && res.reason === 'old-database-changed-after-manifest' && res.stores.includes('journal'), JSON.stringify(res).slice(0, 140));
+    check('run5: a write landing after the last look and before the delete is caught inside the delete', res.state === 'refused' && res.reason === 'old-changed-after-cutover' && res.stores.includes('journal'), JSON.stringify(res).slice(0, 140));
     const st = await C.evaluate((n) => window.__state(n), name);
     check('run5: the old database is kept whole, with the late write in it', st.exists === true && st.stores.length === 4, JSON.stringify(st));
     await C.close();

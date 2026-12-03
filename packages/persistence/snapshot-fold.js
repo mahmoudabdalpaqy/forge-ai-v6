@@ -33,9 +33,14 @@ export const FOLD_KEYS = Object.freeze({
   complete: 'fold:complete',
   cleaned: 'fold:cleaned',
   keep: 'fold:keep',
+  reset: 'fold:reset',
   store: (name) => `fold:store:${name}`,
 });
 export const BACKUP_PREFIX = 'backup:';
+/** Written in the same key-store transaction as the first step saved after the move: "a step was actually saved" is exact (D6). */
+export const STEPS_MARKER_KEY = 'steps:first-after-move';
+/** Private pass: only resetFold hands it out, so a fold started by anything else while a reset is open is refused. */
+const RESET_PASS = Symbol('forge.reset-pass');
 export const LAST_BACKUP_KEY = 'lastBackup';
 const MAX_VERIFY_PASSES = 5;
 
@@ -49,7 +54,7 @@ export class FoldError extends Error {
  * this table has no sentence. A new reason therefore cannot reach the screen without words.
  */
 export const BACKUP_REASONS = Object.freeze({
-  refused: Object.freeze({notWriter: 'not-the-writer', noSuchBackup: 'no-such-backup', foldRunning: 'fold-running', backupDamaged: 'backup-damaged', notRestorable: 'not-restorable', predatesFold: 'rollback-predates-fold', writeFailed: 'write-failed', alreadyRunning: 'already-running', sourceMissing: 'source-missing'}),
+  refused: Object.freeze({notWriter: 'not-the-writer', noSuchBackup: 'no-such-backup', foldRunning: 'fold-running', backupDamaged: 'backup-damaged', notRestorable: 'not-restorable', predatesFold: 'rollback-predates-fold', writeFailed: 'write-failed', alreadyRunning: 'already-running', sourceMissing: 'source-missing', stepsSince: 'steps-written-since-move'}),
   damaged: Object.freeze({unreadable: 'unreadable', checksum: 'checksum', manifest: 'manifest', pin: 'pin'}),
 });
 // A key that is not in the table is a thrown error where it is written (a typo cannot become `undefined` and fall to a generic sentence)...
@@ -93,6 +98,11 @@ export const FOLD_REASONS = Object.freeze({
   'cutover-unsure': 'refused',
   'seal-missing': 'refused',
   'old-already-deleted': 'refused',
+  'old-changed-after-cutover': 'refused',
+  'reset-in-progress': 'refused',
+  'steps-written-since-move': 'refused',
+  'reset-backup-failed': 'refused',
+  'old-gone': 'refused',
   'fold-complete': 'refused',
   'uncutover-needed': 'refused',
   'close-other-window': 'blocked',
@@ -304,6 +314,9 @@ async function runFoldOnce(input) {
   // Same instance lock as migration: only the one read-write tab folds.
   if (!input.lock || input.lock.mode !== 'read-write') return { state: 'refused', reason: 'not-the-writer' };
 
+  // An open reset owns the fold rows: nothing else starts a fold until it has finished (resetFold passes RESET_PASS to its own refold).
+  if (!input[RESET_PASS] && await readJson(target, FOLD_KEYS.reset)) return { state: 'refused', reason: 'reset-in-progress' };
+
   const cleaned = await readJson(target, FOLD_KEYS.cleaned);
   // A run that asks to keep cannot be satisfied once an earlier fold has deleted the old store: say so, never report it as kept.
   if (cleaned) return input.keepOld === true ? { state: 'refused', reason: 'old-already-deleted' } : { state: 'done', note: 'already-cleaned' };
@@ -419,7 +432,8 @@ async function runFoldOnce(input) {
 
   // 5. detect only: did the old database change after the manifest? The target is not read, compared or touched here.
   const changed = emptied ? [] : await storesChangedSince(ctx, manifest);
-  if (changed.length) return { state: 'refused', reason: 'old-database-changed-after-manifest', stores: changed };
+  // D13: from here the consumers were moved and the store is sealed, so a retry cannot fix this: only the reset can.
+  if (changed.length) return { state: 'refused', reason: 'old-changed-after-cutover', stores: changed };
 
   // 6. complete, only now, and only with the backup the manifest names still intact
   const bad = await manifestProblems(ctx, manifest, true);
@@ -433,7 +447,7 @@ async function runFoldOnce(input) {
 
   // 7. delete the old database, after one more look at it and at the backup. An absent one is a success. A blocked one is a named state.
   const again = emptied ? [] : await storesChangedSince(ctx, manifest);
-  if (again.length) return { state: 'refused', reason: 'old-database-changed-after-manifest', stores: again };
+  if (again.length) return { state: 'refused', reason: 'old-changed-after-cutover', stores: again };
   const bad2 = await manifestProblems(ctx, manifest, true);
   if (bad2.length) fail('fold:backup-invalid', `the backup the manifest names changed before the delete (${bad2.join(', ')}); nothing was deleted`);
   await ctx.point('before-delete');
@@ -443,7 +457,7 @@ async function runFoldOnce(input) {
   const deleted = await deleteOld(ctx, { verify: (all) => changedFromRecords(hash, manifest, all), keepUnknown: input.keepUnknown === true });
   if (deleted === 'kept-old') return { state: 'done', note: 'kept-old', backupId: manifest.backupId, checksums: manifest.stores, passes };
   if (deleted && typeof deleted === 'object' && Array.isArray(deleted.unknown)) return { state: 'refused', reason: 'unknown-store', stores: deleted.unknown };
-  if (deleted && typeof deleted === 'object' && deleted.changed) return { state: 'refused', reason: 'old-database-changed-after-manifest', stores: deleted.changed };
+  if (deleted && typeof deleted === 'object' && deleted.changed) return { state: 'refused', reason: 'old-changed-after-cutover', stores: deleted.changed };
   if (deleted === 'blocked') return { state: 'blocked', reason: 'close-other-window', backupId: manifest.backupId };
   await ctx.point('after-delete');
   const note = deleted === 'absent' ? 'old-database-was-absent' : deleted === 'kept-unknown' ? 'kept-unknown-stores' : 'deleted';
@@ -517,6 +531,7 @@ async function abortFoldRaw(input) {
 async function abortOnce(input, now) {
   const { source, target } = input;
   if (!input.lock || input.lock.mode !== 'read-write') return { state: 'refused', reason: 'not-the-writer' };
+  if (await readJson(target, FOLD_KEYS.reset)) return { state: 'refused', reason: 'reset-in-progress' };
   if (await readJson(target, FOLD_KEYS.complete) || await readJson(target, FOLD_KEYS.cleaned)) return { state: 'refused', reason: 'fold-complete' };
   if (!(await source.exists())) return { state: 'refused', reason: 'source-missing' };
   // The cutover marker, not the seal, says whether the consumers were moved: a crash between the callback and the seal leaves a marker and no seal.
@@ -545,6 +560,120 @@ async function abortOnce(input, now) {
   if (typeof input.lock.release === 'function') input.lock.release();
   return { state: 'aborted', wasSealed, note: wasSealed ? 'the old database is unsealed and unchanged; the new database keeps whatever it gained since the cutover, and that is not in the old one' : 'the old database was never sealed and is unchanged; the new database keeps the rows already copied' };
 }
+
+// ---------- the reset: one resumable operation behind both "go back" and "start again" ----------
+
+/**
+ * Rollback (mode 'rollback') and a fresh fold (mode 'fresh') are the same seven ordered, idempotent steps, each durable, so a crash
+ * resumes by calling this again. The row `fold:reset` records the mode: on resume the recorded mode wins.
+ *  0. before anything is written: rollback is refused if a post-switch step exists (R7); fresh takes a NEW backup when one does (D14)
+ *     and is refused, changing nothing, if that backup cannot be taken and read back through the listing
+ *  1. write fold:reset {mode, backupId}: from here no fold may start except this reset's own (reset-in-progress)
+ *  2. write fold:aborted so nothing reads the new store as chosen
+ *  3. delete fold:complete
+ *  4. clear the seal on the old store (only after complete is gone: the old store is never writable while the new one is chosen)
+ *  5. delete fold:cutover and fold:cutover-started and the manifest; fresh also deletes ONLY the rows the fold wrote (its own per-store
+ *     records), their records and fold:started. Never a whole table, never fold:keep, never the steps marker: a post-switch step row
+ *     is not one the fold wrote, so it stays live, and the marker that says so stays with it (R7 keeps refusing a restore)
+ *  6. the caller's clearHint (the "switched" hint), so nobody is sent to the old store before it is writable
+ *  7. fresh only: refold(pass), the caller's new fold; the reset ends only if it returns done
+ *  8. delete fold:reset
+ * @param {any} input {source, target, hash, lock, mode, clearHint?, refold?, now?, hook?}
+ */
+async function resetFoldRaw(input) {
+  const { source, target } = input;
+  if (!source || !target || typeof input.hash !== 'function') fail('fold:setup', 'resetFold needs a source, a target and a hash');
+  if (!input.lock || input.lock.mode !== 'read-write') return { state: 'refused', reason: 'not-the-writer' };
+  if (RUNNING.has(source) || RUNNING.has(target)) fail('fold:already-running', 'a fold, an abort or a reset is already running on this database');
+  RUNNING.add(source); RUNNING.add(target);
+  try { return await resetOnce(input); } finally { RUNNING.delete(source); RUNNING.delete(target); }
+}
+
+async function resetOnce(input) {
+  const { source, target, hash } = input;
+  const now = input.now || (() => Date.now());
+  const ctx = { source, target, hash, now };
+  const point = async (n) => { if (input.hook) await input.hook(n); };
+  let row = await readJson(target, FOLD_KEYS.reset);
+  const mode = row ? row.mode : input.mode;
+  if (mode !== 'rollback' && mode !== 'fresh') fail('fold:setup', 'resetFold needs mode rollback or fresh');
+  if (mode === 'fresh' && typeof input.refold !== 'function') fail('fold:setup', 'a fresh reset needs the refold callback');
+  if (await readJson(target, FOLD_KEYS.cleaned)) return { state: 'refused', reason: 'old-gone' };
+
+  let backupId = row ? row.backupId || null : null;
+  if (!row) {
+    const folded = await readJson(target, FOLD_KEYS.complete) || await readJson(target, FOLD_KEYS.manifest) || await readJson(target, FOLD_KEYS.cutover) || await readJson(target, FOLD_KEYS.started);
+    if (!folded) return { state: 'reset', mode, note: 'nothing-to-reset' };
+    const marker = await target.get('meta', STEPS_MARKER_KEY);
+    if (mode === 'rollback' && marker) return { state: 'refused', reason: 'steps-written-since-move' };
+    if (mode === 'fresh') {
+      // D14: the backup the reset relies on must hold the live rows as they are NOW when a post-switch step exists; otherwise the
+      // fold's own backup is enough while it is still listed intact. Read back through the same listing the panel draws.
+      const own = await readJson(target, FOLD_KEYS.complete) || await readJson(target, FOLD_KEYS.manifest);
+      const listed = async (id) => { const v = await listBackupsRaw({ target, hash }); const b = v.backups.find((x) => x.id === id); return !!b && b.state === 'ok'; };
+      try {
+        if (!marker && own && own.backupId && await listed(own.backupId)) backupId = own.backupId;
+        else {
+          const b = await takeBackup(ctx);
+          if (!(await listed(b.id))) return { state: 'refused', reason: 'reset-backup-failed' };
+          backupId = b.id;
+        }
+      } catch (e) {
+        if (e instanceof FoldError || (e && /refused|storage|write/i.test(String(e.message)))) return { state: 'refused', reason: 'reset-backup-failed' };
+        return { state: 'refused', reason: 'reset-backup-failed' };
+      }
+    }
+    await target.transaction((tx) => tx.put('meta', { key: FOLD_KEYS.reset, value: canonicalJson({ mode, at: now(), backupId }) }));
+    await target.flush();
+  }
+  await point('after-reset-row');
+
+  await target.transaction((tx) => tx.put('meta', { key: FOLD_KEYS.aborted, value: canonicalJson({ at: now(), phase: 'reset', mode }) }));
+  await target.flush();
+  await point('after-reset-aborted');
+
+  await target.transaction((tx) => tx.delete('meta', FOLD_KEYS.complete));
+  await target.flush();
+  await point('after-reset-complete-deleted');
+
+  if (await source.exists() && await source.isSealed()) await source.clearSeal();
+  await point('after-reset-unsealed');
+
+  await target.transaction(async (tx) => {
+    await tx.delete('meta', FOLD_KEYS.manifest);
+    await tx.delete('meta', FOLD_KEYS.cutover);
+    await tx.delete('meta', FOLD_KEYS.cutoverStarted);
+    if (mode === 'fresh') {
+      for (const store of FOLD_STORES) {
+        const table = TABLE_OF[store];
+        const progress = await readJson(target, FOLD_KEYS.store(store));
+        const keys = progress && Array.isArray(progress.keys) ? progress.keys : [];
+        for (const pk of keys) await tx.delete(table, pk);
+        await tx.delete('meta', FOLD_KEYS.store(store));
+      }
+      await tx.delete('meta', FOLD_KEYS.started);
+    }
+  });
+  await target.flush();
+  await point('after-reset-rows');
+
+  if (typeof input.clearHint === 'function') await input.clearHint();
+  await point('after-reset-hint');
+
+  if (mode === 'fresh') {
+    // The refold is a runFold, which takes the running guard itself: this reset hands the guard over for its length and takes it back.
+    RUNNING.delete(source); RUNNING.delete(target);
+    let res;
+    try { res = await input.refold({ [RESET_PASS]: true }); } finally { RUNNING.add(source); RUNNING.add(target); }
+    await point('after-reset-refold');
+    if (!res || res.state !== 'done') return res && typeof res === 'object' ? res : { state: 'refused', reason: 'reset-in-progress' };
+  }
+
+  await target.transaction((tx) => tx.delete('meta', FOLD_KEYS.reset));
+  await target.flush();
+  return { state: 'reset', mode, backupId };
+}
+export async function resetFold(input) { return assertFoldReasons(await resetFoldRaw(input), 'resetFold'); }
 
 /**
  * The fold's pre-delete backup: the snapshot and restore-log rows as the new database holds them, write-once. The id comes from the
@@ -602,6 +731,9 @@ async function checkRollbackRaw(target, backupId, hash) {
   if (typeof hash !== 'function') fail('fold:setup', 'checkRollback needs the hash, to check the fold backup\'s pinned kind and time');
   const backup = await readJson(target, BACKUP_PREFIX + backupId);
   if (!backup) return { ok: false, reason: RR.noSuchBackup };
+  // R7 (D6): once a step has been saved after the move, no backup is restorable: it would drop that step silently. The marker is a
+  // row written in the same transaction as that step, so its presence means a step really was saved.
+  if (await target.get('meta', STEPS_MARKER_KEY)) return { ok: false, reason: RR.stepsSince };
   const started = await readJson(target, FOLD_KEYS.started);
   if (!started) return { ok: true };
   // The fold's own backup is the one a rollback is offered; it is taken after the fold started and is always allowed, but only

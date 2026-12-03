@@ -1,0 +1,224 @@
+// tests/persistence/fold-reset.test.js
+// P9: the one resumable reset (rollback and fresh fold are the same operation, mode differs). Memory, sqlite and keystore targets.
+// Kill points: after each of the seven steps. A reset is resumed by calling it again; until it finishes no fold may run (reset-in-progress).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
+import { migrate } from '../../packages/persistence/migrate.js';
+import { memoryKeyStore } from '../../packages/persistence/key-store.js';
+import { runFold, resetFold, listBackups, restoreBackup, FOLD_KEYS, STEPS_MARKER_KEY } from '../../packages/persistence/snapshot-fold.js';
+import { memoryTarget, sqlTarget, keyStoreTarget, memorySource } from '../../packages/persistence/snapshot-fold-targets.js';
+
+const hash = (t) => createHash('sha256').update(t, 'utf8').digest('hex');
+const textA = 'alpha content';
+const hA = hash(textA);
+const fixture = () => ({
+  blobs: [{ id: hA, sha256: hA, text: textA, bytes: Buffer.byteLength(textA) }],
+  snapshots: [{ id: 'step-1', stepId: 'step-1', at: 1111, order: 1, entries: [{ path: 'a.js', sha256: hA, bytes: 13, status: 'captured' }], written: null, deleted: null, created: null, kind: 'step', boundary: null, conversation: null, status: 'complete' }],
+  journal: [],
+  meta: [{ id: 'usage', bytes: 13, order: 1 }],
+});
+function sqliteDriver() {
+  const db = new DatabaseSync(':memory:');
+  migrate({ raw: db, exec: (sql) => { const st = db.prepare(sql); const cols = st.columns().map((c) => c.name); return [{ columns: cols, values: st.all().map((r) => cols.map((c) => r[c])) }]; } });
+  return { exec: (sql) => db.exec(sql), run: (sql, p) => db.prepare(sql).run(...p), all: (sql, p) => db.prepare(sql).all(...p) };
+}
+const TARGETS = [['memory', () => memoryTarget()], ['sqlite', () => sqlTarget(sqliteDriver())], ['keystore', () => keyStoreTarget(memoryKeyStore())]];
+const clock = () => { let t = 10000; return () => { t += 1; return t; }; };
+const lock = { mode: 'read-write' };
+const KILL_POINTS = ['after-reset-row', 'after-reset-aborted', 'after-reset-complete-deleted', 'after-reset-unsealed', 'after-reset-rows', 'after-reset-hint', 'after-reset-refold'];
+const crashAt = (name) => { let fired = false; return (n) => { if (n === name && !fired) { fired = true; throw new Error(`crash@${name}`); } }; };
+const has = async (target, key) => !!(await target.get('meta', key));
+
+async function rig(make) {
+  const target = make();
+  await target.transaction((tx) => tx.put('meta', { key: 'migration', value: JSON.stringify({ state: 'complete' }) }));
+  const source = memorySource(fixture());
+  const calls = { cutover: 0, hint: 0 };
+  const cutover = async () => { calls.cutover += 1; };
+  const fold = (extra = {}) => runFold({ source, target, hash, lock, cutover, now: clock(), keepOld: true, ...extra });
+  const reset = (mode, extra = {}) => resetFold({ source, target, hash, lock, now: clock(), mode, clearHint: async () => { calls.hint += 1; }, refold: (pass) => fold(pass), ...extra });
+  return { target, source, calls, fold, reset };
+}
+const addPostSwitchStep = (target) => target.transaction(async (tx) => {
+  await tx.put('snapshots', { step_id: 'post-1', created_at: 5, files: '{"entries":[]}', bytes: 0 });
+  await tx.put('meta', { key: STEPS_MARKER_KEY, value: JSON.stringify({ step: 'post-1' }) });
+});
+
+for (const [tname, make] of TARGETS) {
+  const T = (name, fn) => test(`${tname}: ${name}`, fn);
+
+  T('rollback: complete gone, seal off, cutover rows gone, the keep row stays, the reset row is gone, rows kept, hint cleared once', async () => {
+    const r = await rig(make);
+    await r.fold();
+    const res = await r.reset('rollback');
+    assert.equal(res.state, 'reset'); assert.equal(res.mode, 'rollback');
+    assert.equal(await has(r.target, FOLD_KEYS.complete), false);
+    assert.equal(await has(r.target, FOLD_KEYS.cutover), false);
+    assert.equal(await has(r.target, FOLD_KEYS.cutoverStarted), false);
+    assert.equal(await has(r.target, FOLD_KEYS.manifest), false);
+    assert.equal(await has(r.target, FOLD_KEYS.keep), true, 'the keep intent survives the reset');
+    assert.equal(await has(r.target, FOLD_KEYS.reset), false);
+    assert.equal(await has(r.target, FOLD_KEYS.aborted), true);
+    assert.equal(await r.source.isSealed(), false);
+    assert.equal((await r.target.all('snapshots')).length, 1, 'rollback keeps the copied rows');
+    assert.equal(r.calls.hint, 1);
+    assert.equal(r.source.state.deleteCalls, 0);
+  });
+
+  T('fresh: a new fold runs through the reset, the old store is sealed again and never deleted, the result is the same as an uncrashed fold', async () => {
+    const r = await rig(make);
+    await r.fold();
+    const res = await r.reset('fresh');
+    assert.equal(res.state, 'reset'); assert.equal(res.mode, 'fresh');
+    assert.equal(await has(r.target, FOLD_KEYS.complete), true);
+    assert.equal(await r.source.isSealed(), true);
+    assert.equal(await has(r.target, FOLD_KEYS.reset), false);
+    assert.equal((await r.target.all('snapshots')).length, 1);
+    assert.equal(r.source.state.deleteCalls, 0);
+  });
+
+  for (const point of KILL_POINTS) {
+    T(`kill at ${point}: reopen, no fold may run, resuming the reset finishes it`, async () => {
+      const r = await rig(make);
+      await r.fold();
+      await assert.rejects(r.reset('fresh', { hook: crashAt(point) }), new RegExp(`crash@${point}`));
+      assert.equal(await has(r.target, FOLD_KEYS.reset), true, 'the reset row is the durable fact that it was interrupted');
+      const blocked = await r.fold();
+      assert.equal(blocked.state, 'refused'); assert.equal(blocked.reason, 'reset-in-progress');
+      const done = await r.reset('rollback');
+      assert.equal(done.state, 'reset'); assert.equal(done.mode, 'fresh', 'the recorded mode wins over the mode asked on resume');
+      assert.equal(await has(r.target, FOLD_KEYS.reset), false);
+      assert.equal(await has(r.target, FOLD_KEYS.complete), true);
+      assert.equal(await r.source.isSealed(), true);
+      assert.equal(r.source.state.deleteCalls, 0, 'nothing in the interrupted reset deleted the old store');
+    });
+  }
+
+  T('the reviewer case: crash after the complete row is deleted, then a fold called WITHOUT keepOld still does not delete', async () => {
+    const r = await rig(make);
+    await r.fold();
+    await assert.rejects(r.reset('fresh', { hook: crashAt('after-reset-complete-deleted') }), /crash@/);
+    // The reset's own pass, but the caller forgot the option:
+    const res = await r.reset('fresh', { refold: (pass) => runFold({ source: r.source, target: r.target, hash, lock, cutover: async () => {}, now: clock(), ...pass }) });
+    assert.equal(res.state, 'reset');
+    assert.equal(r.source.state.deleteCalls, 0);
+    assert.equal(r.source.state.deleted, false);
+  });
+
+  T('fresh with a post-switch step: a NEW backup holding it is taken and listed BEFORE anything is deleted; the step row (not a fold row) stays live with its marker, so R7 still refuses a restore', async () => {
+    const r = await rig(make);
+    await r.fold();
+    await addPostSwitchStep(r.target);
+    const before = (await listBackups({ target: r.target, hash })).backups.map((b) => b.id);
+    let listedBeforeDelete = null;
+    const res = await r.reset('fresh', { hook: async (n) => {
+      if (n === 'after-reset-row') {
+        const row = JSON.parse((await r.target.get('meta', FOLD_KEYS.reset)).value);
+        const view = await listBackups({ target: r.target, hash });
+        const b = view.backups.find((x) => x.id === row.backupId);
+        listedBeforeDelete = b ? { state: b.state, snaps: b.counts.snapshots, had: before.includes(row.backupId) } : null;
+        assert.equal(await has(r.target, FOLD_KEYS.complete), true, 'nothing deleted yet');
+      }
+    } });
+    assert.equal(res.state, 'reset');
+    assert.deepEqual(listedBeforeDelete, { state: 'ok', snaps: 2, had: false });
+    assert.ok(await r.target.get('snapshots', 'post-1'), 'the reset does not delete a row the fold did not write');
+    assert.equal(await has(r.target, STEPS_MARKER_KEY), true, 'the marker stays: the step it describes is still live');
+    const view = await listBackups({ target: r.target, hash });
+    const nb = view.backups.find((b) => b.id === res.backupId);
+    assert.ok(nb && nb.state === 'ok' && nb.counts.snapshots === 2, JSON.stringify(nb));
+    assert.equal(nb.restorable, false); assert.equal(nb.why, 'steps-written-since-move');
+  });
+
+  T('fresh refuses, changing nothing, when the new backup cannot be taken', async () => {
+    const r = await rig(make);
+    await r.fold();
+    await addPostSwitchStep(r.target);
+    // The store refuses every backup write from here on.
+    const orig = r.target.transaction.bind(r.target);
+    r.target.transaction = async (fn) => { return orig(async (tx) => { const wrapped = { ...tx, insert: async (t, row) => { if (t === 'meta' && String(row.key).startsWith('backup:')) { throw new Error('storage refused'); } return tx.insert(t, row); } }; return fn(wrapped); }); };
+    const res = await r.reset('fresh');
+    assert.equal(res.state, 'refused'); assert.equal(res.reason, 'reset-backup-failed');
+    assert.equal(await has(r.target, FOLD_KEYS.reset), false, 'no reset row: nothing started');
+    assert.equal(await has(r.target, FOLD_KEYS.complete), true);
+    assert.equal(await r.source.isSealed(), true);
+    assert.ok(await r.target.get('snapshots', 'post-1'));
+    assert.equal(await has(r.target, STEPS_MARKER_KEY), true);
+  });
+
+  T('fresh deletes only the rows the fold wrote: rows that predate the fold survive', async () => {
+    const r = await rig(make);
+    await r.target.transaction(async (tx) => {
+      await tx.put('snapshots', { step_id: 'older-1', created_at: 1, files: '{"entries":[]}', bytes: 0 });
+    });
+    await r.fold();
+    assert.ok(await r.target.get('snapshots', 'older-1'));
+    await r.reset('fresh');
+    assert.ok(await r.target.get('snapshots', 'older-1'), 'a row the fold did not write is never cleared');
+    assert.ok(await r.target.get('snapshots', 'step-1'), 'the fold wrote it again from the old store');
+  });
+
+  T('fresh removes a copied row whose source row is gone (kills the mutant where the per-store records delete nothing)', async () => {
+    const r = await rig(make);
+    await r.fold();
+    r.source.forceRemove('snapshots', 'step-1');
+    assert.ok(await r.target.get('snapshots', 'step-1'));
+    const res = await r.reset('fresh');
+    assert.equal(res.state, 'reset');
+    assert.equal(await r.target.get('snapshots', 'step-1'), null, 'the stale copy is deleted by the fold\'s own record of what it wrote');
+  });
+
+  T('rollback is refused once a post-switch step exists, and changes nothing', async () => {
+    const r = await rig(make);
+    await r.fold();
+    await addPostSwitchStep(r.target);
+    const res = await r.reset('rollback');
+    assert.equal(res.state, 'refused'); assert.equal(res.reason, 'steps-written-since-move');
+    assert.equal(await has(r.target, FOLD_KEYS.reset), false);
+    assert.equal(await has(r.target, FOLD_KEYS.complete), true);
+    assert.equal(await r.source.isSealed(), true);
+  });
+
+  T('R7: while a post-switch step exists no backup is restorable, and restoreBackup refuses with the same reason', async () => {
+    const r = await rig(make);
+    await r.fold();
+    const id = (await listBackups({ target: r.target, hash })).backups[0].id;
+    assert.equal((await listBackups({ target: r.target, hash })).backups[0].restorable, true);
+    await addPostSwitchStep(r.target);
+    const view = await listBackups({ target: r.target, hash });
+    assert.equal(view.backups[0].restorable, false);
+    assert.equal(view.backups[0].why, 'steps-written-since-move');
+    const res = await restoreBackup({ target: r.target, hash, id, lock, now: clock() });
+    assert.equal(res.state, 'refused'); assert.equal(res.reason, 'steps-written-since-move');
+  });
+
+  T('after the old store is deleted (cleaned) a reset is refused: there is nothing to go back to', async () => {
+    const r = await rig(make);
+    await r.fold({ keepOld: false });
+    const res = await r.reset('fresh');
+    assert.equal(res.state, 'refused'); assert.equal(res.reason, 'old-gone');
+  });
+
+  T('D13: the old store changed after the cutover and the seal: the run says so with its own reason, and the reset is the way out', async () => {
+    const r = await rig(make);
+    await assert.rejects(r.fold({ hook: crashAt('after-seal') }), /crash@after-seal/);
+    r.source.forceWrite('journal', { id: 'late:1', stepId: 'late', at: 9 });
+    const res = await r.fold();
+    assert.equal(res.state, 'refused'); assert.equal(res.reason, 'old-changed-after-cutover');
+    const again = await r.fold();
+    assert.equal(again.reason, 'old-changed-after-cutover', 'every later run refuses the same way');
+    const out = await r.reset('fresh');
+    assert.equal(out.state, 'reset');
+    assert.equal(await has(r.target, FOLD_KEYS.complete), true);
+  });
+
+  T('a fold before the cutover that finds the old store changed keeps its old reason (a retry is still the answer there)', async () => {
+    const r = await rig(make);
+    await assert.rejects(r.fold({ hook: crashAt('after-manifest') }), /crash@after-manifest/);
+    r.source.forceWrite('journal', { id: 'late:2', stepId: 'late', at: 9 });
+    const res = await r.fold();
+    assert.equal(res.reason, 'old-database-changed-after-manifest');
+  });
+}

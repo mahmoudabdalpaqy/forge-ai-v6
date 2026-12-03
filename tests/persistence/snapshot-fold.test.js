@@ -223,14 +223,15 @@ for (const [tname, make] of TARGETS) {
       const r = await rig(make);
       let did = false;
       const res = await r.go({ hook: async (n) => { if (n === point && !did) { did = true; r.source.forceWrite('snapshots', w); } } });
-      assert.deepEqual([res.state, res.reason, res.stores], ['refused', 'old-database-changed-after-manifest', ['snapshots']], point);
+      // D13 (P9): before the cutover a retry is the answer (old reason); from the cutover on only the reset is (own reason).
+      assert.deepEqual([res.state, res.reason, res.stores], ['refused', point === 'after-manifest' ? 'old-database-changed-after-manifest' : 'old-changed-after-cutover', ['snapshots']], point);
       assert.equal(r.source.state.deleteCalls, 0, point);
       assert.equal(await r.target.get('meta', FOLD_KEYS.complete), null, point);
     }
     // and one that lands after fold.complete still stops the delete
     const r = await rig(make);
     const res = await r.go({ hook: async (n) => { if (n === 'after-complete') r.source.forceWrite('snapshots', w); } });
-    assert.deepEqual([res.state, res.reason], ['refused', 'old-database-changed-after-manifest']);
+    assert.deepEqual([res.state, res.reason], ['refused', 'old-changed-after-cutover']);
     assert.equal(r.source.state.deleteCalls, 0);
   });
 
@@ -520,7 +521,7 @@ for (const [tname, make] of TARGETS) {
     const r = await rig(make);
     r.source.state.beforeDelete = () => r.source.forceWrite('journal', { id: 'last-instant', stepId: 'x', at: 99 });
     const res = await r.go();
-    assert.equal(res.state, 'refused'); assert.equal(res.reason, 'old-database-changed-after-manifest');
+    assert.equal(res.state, 'refused'); assert.equal(res.reason, 'old-changed-after-cutover');
     assert.ok(res.stores.includes('journal'));
     assert.equal(r.source.state.deleted, false, 'the old database is kept');
     assert.equal(r.source.state.emptied, false, 'and not emptied');

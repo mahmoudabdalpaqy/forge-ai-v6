@@ -2187,9 +2187,12 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     complete: "fold:complete",
     cleaned: "fold:cleaned",
     keep: "fold:keep",
+    reset: "fold:reset",
     store: (name) => `fold:store:${name}`
   });
   var BACKUP_PREFIX = "backup:";
+  var STEPS_MARKER_KEY = "steps:first-after-move";
+  var RESET_PASS = /* @__PURE__ */ Symbol("forge.reset-pass");
   var LAST_BACKUP_KEY = "lastBackup";
   var MAX_VERIFY_PASSES = 5;
   var FoldError = class extends Error {
@@ -2201,7 +2204,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     }
   };
   var BACKUP_REASONS = Object.freeze({
-    refused: Object.freeze({ notWriter: "not-the-writer", noSuchBackup: "no-such-backup", foldRunning: "fold-running", backupDamaged: "backup-damaged", notRestorable: "not-restorable", predatesFold: "rollback-predates-fold", writeFailed: "write-failed", alreadyRunning: "already-running", sourceMissing: "source-missing" }),
+    refused: Object.freeze({ notWriter: "not-the-writer", noSuchBackup: "no-such-backup", foldRunning: "fold-running", backupDamaged: "backup-damaged", notRestorable: "not-restorable", predatesFold: "rollback-predates-fold", writeFailed: "write-failed", alreadyRunning: "already-running", sourceMissing: "source-missing", stepsSince: "steps-written-since-move" }),
     damaged: Object.freeze({ unreadable: "unreadable", checksum: "checksum", manifest: "manifest", pin: "pin" })
   });
   var strictReasons = (t, label) => new Proxy(t, { get(o, k) {
@@ -2251,6 +2254,11 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     "cutover-unsure": "refused",
     "seal-missing": "refused",
     "old-already-deleted": "refused",
+    "old-changed-after-cutover": "refused",
+    "reset-in-progress": "refused",
+    "steps-written-since-move": "refused",
+    "reset-backup-failed": "refused",
+    "old-gone": "refused",
     "fold-complete": "refused",
     "uncutover-needed": "refused",
     "close-other-window": "blocked",
@@ -2423,6 +2431,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       if (input.hook) await input.hook(n);
     } };
     if (!input.lock || input.lock.mode !== "read-write") return { state: "refused", reason: "not-the-writer" };
+    if (!input[RESET_PASS] && await readJson(target, FOLD_KEYS.reset)) return { state: "refused", reason: "reset-in-progress" };
     const cleaned = await readJson(target, FOLD_KEYS.cleaned);
     if (cleaned) return input.keepOld === true ? { state: "refused", reason: "old-already-deleted" } : { state: "done", note: "already-cleaned" };
     if (input.keepOld === true && !await readJson(target, FOLD_KEYS.keep)) {
@@ -2506,7 +2515,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     if (!await source.isSealed()) return { state: "refused", reason: "seal-missing" };
     const emptied = !!await readJson(target, FOLD_KEYS.complete) && typeof source.isEmptied === "function" && await source.isEmptied();
     const changed = emptied ? [] : await storesChangedSince(ctx, manifest);
-    if (changed.length) return { state: "refused", reason: "old-database-changed-after-manifest", stores: changed };
+    if (changed.length) return { state: "refused", reason: "old-changed-after-cutover", stores: changed };
     const bad = await manifestProblems(ctx, manifest, true);
     if (bad.length) fail("fold:backup-invalid", `the backup the manifest names is not the one that was verified (${bad.join(", ")}); nothing was completed or deleted`);
     if (!await readJson(target, FOLD_KEYS.complete)) {
@@ -2515,14 +2524,14 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     }
     await ctx.point("after-complete");
     const again = emptied ? [] : await storesChangedSince(ctx, manifest);
-    if (again.length) return { state: "refused", reason: "old-database-changed-after-manifest", stores: again };
+    if (again.length) return { state: "refused", reason: "old-changed-after-cutover", stores: again };
     const bad2 = await manifestProblems(ctx, manifest, true);
     if (bad2.length) fail("fold:backup-invalid", `the backup the manifest names changed before the delete (${bad2.join(", ")}); nothing was deleted`);
     await ctx.point("before-delete");
     const deleted = await deleteOld(ctx, { verify: (all) => changedFromRecords(hash, manifest, all), keepUnknown: input.keepUnknown === true });
     if (deleted === "kept-old") return { state: "done", note: "kept-old", backupId: manifest.backupId, checksums: manifest.stores, passes };
     if (deleted && typeof deleted === "object" && Array.isArray(deleted.unknown)) return { state: "refused", reason: "unknown-store", stores: deleted.unknown };
-    if (deleted && typeof deleted === "object" && deleted.changed) return { state: "refused", reason: "old-database-changed-after-manifest", stores: deleted.changed };
+    if (deleted && typeof deleted === "object" && deleted.changed) return { state: "refused", reason: "old-changed-after-cutover", stores: deleted.changed };
     if (deleted === "blocked") return { state: "blocked", reason: "close-other-window", backupId: manifest.backupId };
     await ctx.point("after-delete");
     const note = deleted === "absent" ? "old-database-was-absent" : deleted === "kept-unknown" ? "kept-unknown-stores" : "deleted";
@@ -2587,6 +2596,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
   async function abortOnce(input, now) {
     const { source, target } = input;
     if (!input.lock || input.lock.mode !== "read-write") return { state: "refused", reason: "not-the-writer" };
+    if (await readJson(target, FOLD_KEYS.reset)) return { state: "refused", reason: "reset-in-progress" };
     if (await readJson(target, FOLD_KEYS.complete) || await readJson(target, FOLD_KEYS.cleaned)) return { state: "refused", reason: "fold-complete" };
     if (!await source.exists()) return { state: "refused", reason: "source-missing" };
     const wasSealed = await source.isSealed() || !!await readJson(target, FOLD_KEYS.cutover) || !!await readJson(target, FOLD_KEYS.cutoverStarted);
@@ -2656,6 +2666,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     if (typeof hash !== "function") fail("fold:setup", "checkRollback needs the hash, to check the fold backup's pinned kind and time");
     const backup = await readJson(target, BACKUP_PREFIX + backupId);
     if (!backup) return { ok: false, reason: RR.noSuchBackup };
+    if (await target.get("meta", STEPS_MARKER_KEY)) return { ok: false, reason: RR.stepsSince };
     const started = await readJson(target, FOLD_KEYS.started);
     if (!started) return { ok: true };
     if (backupPinned(hash, backup)) return { ok: true };
