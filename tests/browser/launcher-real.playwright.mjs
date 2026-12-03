@@ -56,6 +56,32 @@ try {
   });
   check('seed: one step written through the page code', measured > 1000, `${measured} bytes in the old store`);
 
+  // Reload WITHOUT the migration row (the real page today: no flow completes the project-copy migration yet). The panel must
+  // tell the truth and draw NO start button: a button the fold's own precondition would refuse is a lie with a label.
+  await page.goto(origin + '/index.html');
+  await page.waitForFunction('!!window.ForgeStepsLauncher', null, { timeout: 30000 });
+  await page.waitForFunction(() => {
+    const host = document.getElementById('forge-fold-host');
+    return !!(host && host.getAttribute('data-fold-panel') === 'on' && host.getAttribute('data-state') && host.getAttribute('data-state') !== 'none' && host.querySelector('.fold-sentence'));
+  }, null, { timeout: 30000 });
+  const unmigrated = await page.evaluate(() => {
+    const panel = document.getElementById('forge-fold-host');
+    return {
+      sentence: panel.querySelector('.fold-sentence') ? panel.querySelector('.fold-sentence').textContent : null,
+      start: !!panel.querySelector('button.fold-action[data-action="start"]'),
+      anyButton: !!panel.querySelector('button.fold-action'),
+      expected: window.ForgeToolRuntime.shellT('ar', 'shell.steps.state.1.unmigrated'),
+    };
+  });
+  check('unmigrated: the sentence ON SCREEN says the steps are safe and the project copy has not completed', unmigrated.sentence === unmigrated.expected, (unmigrated.sentence || '').slice(0, 80));
+  check('unmigrated: NO start button (and no other action) is drawn without the migration fact', unmigrated.start === false && unmigrated.anyButton === false, `start=${unmigrated.start} any=${unmigrated.anyButton}`);
+
+  // Seed the migration row exactly as the unit fixtures seed it, then reload: state 1 with its button.
+  await page.evaluate(async () => {
+    const t = window.ForgeV6Persistence.keyStoreTarget(window.ForgeKeyStore);
+    await t.transaction((tx) => tx.put('meta', { key: 'migration', value: JSON.stringify({ state: 'complete' }) }));
+    await t.flush();
+  });
   // Reload: boot runs from scratch and must create the launcher itself.
   await page.goto(origin + '/index.html');
   await page.waitForFunction('!!window.ForgeStepsLauncher', null, { timeout: 30000 });

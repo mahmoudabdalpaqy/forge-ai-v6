@@ -39,12 +39,15 @@ export const STEP_VARIANTS = Object.freeze({
   'unswitched': { state: 11, store: 'old', sentence: 'shell.steps.state.11.unswitched', action: null },
   // D5: the old copy is closed and no fold row says why. Not state 1 with the old store: a closed store refuses every write.
   'sealed-unrecorded': { state: 1, store: 'none', sentence: 'shell.steps.state.1.sealed', action: null },
+  // No migration row: the fold's own precondition would refuse the press, so the button is never drawn. The sentence says the
+  // steps are safe where they are and why the move waits - a button the facts already know will refuse is a lie with a label.
+  'unmigrated': { state: 1, store: 'old', sentence: 'shell.steps.state.1.unmigrated', action: null },
   'hint': { state: 11, store: 'none', sentence: 'shell.steps.state.11.hint', action: null },
   // The old copy lost rows after the manifest and before the cutover: the engine refuses every retry (old-lost-rows), so no move is offered.
   'lost-rows': { state: 4, store: 'old', sentence: 'shell.steps.state.4.lost', action: null },
 });
 
-const FLAGS = ['started', 'cutoverStarted', 'cutover', 'manifest', 'complete', 'aborted', 'reset', 'sealed', 'runningHere', 'runningElsewhere', 'hint', 'marker', 'markerChanged', 'resumeFailed', 'oldRemovalPending', 'oldChanged', 'abortUnfinished', 'oldLostRows'];
+const FLAGS = ['started', 'cutoverStarted', 'cutover', 'manifest', 'complete', 'aborted', 'reset', 'sealed', 'runningHere', 'runningElsewhere', 'hint', 'marker', 'markerChanged', 'resumeFailed', 'oldRemovalPending', 'oldChanged', 'abortUnfinished', 'oldLostRows', 'migrated'];
 const bad = (m) => { throw Object.assign(new TypeError(`step-store decider: ${m}`), { code: 'steps:bad-facts' }); };
 
 /**
@@ -94,5 +97,5 @@ export function decideStepStore(f) {
   if (f.cutoverStarted) return pick(4, 'cutover-unsure');
   if (f.manifest && f.oldLostRows) return pick(4, 'lost-rows');
   if (f.started || f.manifest) return pick(4);
-  return f.sealed ? pick(1, 'sealed-unrecorded') : pick(1);
+  return f.sealed ? pick(1, 'sealed-unrecorded') : f.migrated ? pick(1) : pick(1, 'unmigrated');
 }

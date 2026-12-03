@@ -990,7 +990,7 @@ async function keyStoreIntegrity(target, hash, complete, hasMarker) {
 export async function readStepFacts(input) {
   const { target, source, hash } = input;
   const keyStore = input.keyStore === 'ok' ? 'ok' : 'unavailable';
-  const f = { keyStore, integrity: 'ok', takeover: 'ok', abortedBy: null, oldOnlySteps: 0, started: false, cutoverStarted: false, cutover: false, manifest: false, complete: false, aborted: false, reset: false, sealed: false, runningHere: false, runningElsewhere: false, hint: input.hint === true, marker: false, markerChanged: false, resumeFailed: input.resumeFailed === true, oldRemovalPending: false, oldLostRows: false, oldChanged: false, abortUnfinished: false };
+  const f = { keyStore, integrity: 'ok', takeover: 'ok', abortedBy: null, oldOnlySteps: 0, started: false, cutoverStarted: false, cutover: false, manifest: false, complete: false, aborted: false, reset: false, sealed: false, runningHere: false, runningElsewhere: false, hint: input.hint === true, marker: false, markerChanged: false, resumeFailed: input.resumeFailed === true, oldRemovalPending: false, oldLostRows: false, oldChanged: false, abortUnfinished: false, migrated: false };
   if (keyStore !== 'ok') {
     // The old copy is a separate database: whether it is closed is still readable, and a closed one is never written.
     try { f.sealed = !!source && await source.exists() && await source.isSealed(); } catch { f.sealed = false; }
@@ -1000,6 +1000,10 @@ export async function readStepFacts(input) {
   const row = (k) => readJsonSafe(target, k);
   const [started, cutoverStarted, cutover, manifest, complete, aborted, reset, cleaned, keep] = await Promise.all([FOLD_KEYS.started, FOLD_KEYS.cutoverStarted, FOLD_KEYS.cutover, FOLD_KEYS.manifest, FOLD_KEYS.complete, FOLD_KEYS.aborted, FOLD_KEYS.reset, FOLD_KEYS.cleaned, FOLD_KEYS.keep].map(row));
   Object.assign(f, { started: !!started, cutoverStarted: !!cutoverStarted, cutover: !!cutover, manifest: !!manifest, complete: !!complete, aborted: !!aborted, reset: !!reset });
+  // The fold's own precondition, read as a fact so the screen never offers a start the engine would refuse: without the
+  // completed project-copy migration the answer is the unmigrated variant of state 1 - no button, the steps keep saving.
+  const migration = await row(MIGRATION_KEY);
+  f.migrated = !!(migration && migration.state === 'complete');
   const here = !!source && (RUNNING.has(source) || RUNNING.has(target));
   f.runningHere = here;
   f.runningElsewhere = !here && input.lockElsewhere === true && !!(started || cutoverStarted || cutover || manifest) && !complete;

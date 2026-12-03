@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import { STEP_STATES, STEP_VARIANTS, decideStepStore } from '../../packages/persistence/step-store-states.js';
 import { shellT } from '../../packages/tool-runtime/shell.js';
 
-const FLAGS = ['started', 'cutoverStarted', 'cutover', 'manifest', 'complete', 'aborted', 'reset', 'sealed', 'runningHere', 'runningElsewhere', 'hint', 'marker', 'markerChanged', 'resumeFailed', 'oldRemovalPending', 'oldChanged', 'abortUnfinished', 'oldLostRows'];
+const FLAGS = ['started', 'cutoverStarted', 'cutover', 'manifest', 'complete', 'aborted', 'reset', 'sealed', 'runningHere', 'runningElsewhere', 'hint', 'marker', 'markerChanged', 'resumeFailed', 'oldRemovalPending', 'oldChanged', 'abortUnfinished', 'oldLostRows', 'migrated'];
 const base = () => ({ keyStore: 'ok', integrity: 'ok', takeover: 'ok', abortedBy: null, oldOnlySteps: 0, ...Object.fromEntries(FLAGS.map((k) => [k, false])) });
 const f = (o) => ({ ...base(), ...o });
 const sentences = () => [...Object.values(STEP_STATES), ...Object.values(STEP_VARIANTS)].map((s) => s.sentence).filter(Boolean);
@@ -40,7 +40,7 @@ test('a sentence offers a way forward only when the state has an action, and an 
 });
 
 const CASES = [
-  [1, null, f({})], [2, null, f({ runningHere: true, started: true })], [3, null, f({ runningElsewhere: true, started: true })],
+  [1, null, f({ migrated: true })], [1, 'unmigrated', f({})], [2, null, f({ runningHere: true, started: true })], [3, null, f({ runningElsewhere: true, started: true })],
   [4, null, f({ started: true })], [4, 'cutover-unsure', f({ started: true, cutoverStarted: true })],
   [5, null, f({ started: true, cutoverStarted: true, cutover: true })], [5, 'resume-failed', f({ cutover: true, resumeFailed: true })],
   [6, null, f({ cutover: true, sealed: true })], [7, null, f({ complete: true })], [8, null, f({ complete: true, oldRemovalPending: true })],

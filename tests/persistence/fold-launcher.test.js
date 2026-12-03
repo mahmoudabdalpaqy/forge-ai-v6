@@ -44,7 +44,7 @@ test('catch-all: every state and variant in the table, a state the launcher does
   assert.equal(sentenceOf('en', { state: 99, sentence: 'shell.steps.state.99' }), shellT('en', 'shell.steps.state.unknown'));
 });
 test('catch-all, over the decider itself: a spread of fact combinations all give a sentence, and an action only from the known set', () => {
-  const flags = ['started', 'cutoverStarted', 'cutover', 'manifest', 'complete', 'aborted', 'reset', 'sealed', 'runningHere', 'runningElsewhere', 'hint', 'marker', 'markerChanged', 'resumeFailed', 'oldRemovalPending', 'oldChanged', 'abortUnfinished', 'oldLostRows'];
+  const flags = ['started', 'cutoverStarted', 'cutover', 'manifest', 'complete', 'aborted', 'reset', 'sealed', 'runningHere', 'runningElsewhere', 'hint', 'marker', 'markerChanged', 'resumeFailed', 'oldRemovalPending', 'oldChanged', 'abortUnfinished', 'oldLostRows', 'migrated'];
   let seed = 7; const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
   const known = new Set([null, 'continue', 'resume', 'reset', 'resume-reset', 'finish-abort', 'reopen']);
   for (let n = 0; n < 6000; n += 1) {
@@ -310,4 +310,23 @@ test('resume-reset after a completed move, holding the sealed old store (the rea
   assert.equal(out.ok, true, JSON.stringify({ reason: out.reason, sentence: out.sentence }));
   assert.equal(r2.launcher.store(), 'new');
   await r2.launcher.db.put('meta', { key: 'probe', value: '1' });
+});
+
+test('no migration fact: state 1 does NOT draw the start button, the sentence says the steps are safe and why the move waits, and act("start") is refused not-offered', async () => {
+  // The real page today: no flow has completed the project-copy migration, so the row the fold needs is absent.
+  const target = memoryTarget();
+  const source = memorySource(fixture()); let t = 10000; const old = adapter();
+  const launcher = createFoldLauncher({
+    source, target, hash, now: () => ++t, lang: 'en', keyStore: 'ok', initial: old,
+    canWrite: () => true, lockMechanism: 'navigator.locks', isSealed: async () => source.isSealed(),
+    reopenOld: async () => old, buildNew: async () => adapter(),
+    cutover: async () => {}, uncutover: async () => {}, clearHint: async () => {},
+  });
+  const v = await launcher.view();
+  assert.equal(v.state, 1); assert.equal(v.variant, 'unmigrated'); assert.equal(v.store, 'old');
+  assert.equal(v.actions.includes('start'), false, JSON.stringify(v.actions));
+  assert.match(v.sentence, /has not finished|has not completed|not available yet/i);
+  const out = await launcher.act('start');
+  assert.equal(out.ok, false); assert.equal(out.reason, 'not-offered');
+  assert.equal(await target.get('meta', FOLD_KEYS.started), null, 'nothing moved');
 });

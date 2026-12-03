@@ -3008,7 +3008,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
   async function readStepFacts(input) {
     const { target, source, hash } = input;
     const keyStore = input.keyStore === "ok" ? "ok" : "unavailable";
-    const f = { keyStore, integrity: "ok", takeover: "ok", abortedBy: null, oldOnlySteps: 0, started: false, cutoverStarted: false, cutover: false, manifest: false, complete: false, aborted: false, reset: false, sealed: false, runningHere: false, runningElsewhere: false, hint: input.hint === true, marker: false, markerChanged: false, resumeFailed: input.resumeFailed === true, oldRemovalPending: false, oldLostRows: false, oldChanged: false, abortUnfinished: false };
+    const f = { keyStore, integrity: "ok", takeover: "ok", abortedBy: null, oldOnlySteps: 0, started: false, cutoverStarted: false, cutover: false, manifest: false, complete: false, aborted: false, reset: false, sealed: false, runningHere: false, runningElsewhere: false, hint: input.hint === true, marker: false, markerChanged: false, resumeFailed: input.resumeFailed === true, oldRemovalPending: false, oldLostRows: false, oldChanged: false, abortUnfinished: false, migrated: false };
     if (keyStore !== "ok") {
       try {
         f.sealed = !!source && await source.exists() && await source.isSealed();
@@ -3021,6 +3021,8 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     const row = (k) => readJsonSafe(target, k);
     const [started, cutoverStarted, cutover, manifest, complete, aborted, reset, cleaned, keep] = await Promise.all([FOLD_KEYS.started, FOLD_KEYS.cutoverStarted, FOLD_KEYS.cutover, FOLD_KEYS.manifest, FOLD_KEYS.complete, FOLD_KEYS.aborted, FOLD_KEYS.reset, FOLD_KEYS.cleaned, FOLD_KEYS.keep].map(row));
     Object.assign(f, { started: !!started, cutoverStarted: !!cutoverStarted, cutover: !!cutover, manifest: !!manifest, complete: !!complete, aborted: !!aborted, reset: !!reset });
+    const migration = await row(MIGRATION_KEY);
+    f.migrated = !!(migration && migration.state === "complete");
     const here = !!source && (RUNNING.has(source) || RUNNING.has(target));
     f.runningHere = here;
     f.runningElsewhere = !here && input.lockElsewhere === true && !!(started || cutoverStarted || cutover || manifest) && !complete;
@@ -3405,11 +3407,14 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     "unswitched": { state: 11, store: "old", sentence: "shell.steps.state.11.unswitched", action: null },
     // D5: the old copy is closed and no fold row says why. Not state 1 with the old store: a closed store refuses every write.
     "sealed-unrecorded": { state: 1, store: "none", sentence: "shell.steps.state.1.sealed", action: null },
+    // No migration row: the fold's own precondition would refuse the press, so the button is never drawn. The sentence says the
+    // steps are safe where they are and why the move waits - a button the facts already know will refuse is a lie with a label.
+    "unmigrated": { state: 1, store: "old", sentence: "shell.steps.state.1.unmigrated", action: null },
     "hint": { state: 11, store: "none", sentence: "shell.steps.state.11.hint", action: null },
     // The old copy lost rows after the manifest and before the cutover: the engine refuses every retry (old-lost-rows), so no move is offered.
     "lost-rows": { state: 4, store: "old", sentence: "shell.steps.state.4.lost", action: null }
   });
-  var FLAGS = ["started", "cutoverStarted", "cutover", "manifest", "complete", "aborted", "reset", "sealed", "runningHere", "runningElsewhere", "hint", "marker", "markerChanged", "resumeFailed", "oldRemovalPending", "oldChanged", "abortUnfinished", "oldLostRows"];
+  var FLAGS = ["started", "cutoverStarted", "cutover", "manifest", "complete", "aborted", "reset", "sealed", "runningHere", "runningElsewhere", "hint", "marker", "markerChanged", "resumeFailed", "oldRemovalPending", "oldChanged", "abortUnfinished", "oldLostRows", "migrated"];
   var bad = (m) => {
     throw Object.assign(new TypeError(`step-store decider: ${m}`), { code: "steps:bad-facts" });
   };
@@ -3447,7 +3452,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     if (f.cutoverStarted) return pick(4, "cutover-unsure");
     if (f.manifest && f.oldLostRows) return pick(4, "lost-rows");
     if (f.started || f.manifest) return pick(4);
-    return f.sealed ? pick(1, "sealed-unrecorded") : pick(1);
+    return f.sealed ? pick(1, "sealed-unrecorded") : f.migrated ? pick(1) : pick(1, "unmigrated");
   }
 
   // packages/persistence/step-resume.js
@@ -4098,6 +4103,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       "shell.steps.state.unreadable": "\u062A\u0639\u0630\u0651\u0631\u062A \u0642\u0631\u0627\u0621\u0629 \u062D\u0627\u0644\u0629 \u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A\u060C \u0641\u0644\u0645 \u0646\u063A\u064A\u0651\u0631 \u0634\u064A\u0626\u064B\u0627. \u0644\u0627 \u0634\u064A\u0621 \u062A\u0641\u0639\u0644\u0647 \u0647\u0646\u0627.",
       "shell.steps.state.11.unswitched": "\u062A\u0639\u0630\u0651\u0631 \u0641\u062D\u0635 \u0627\u0644\u0645\u0643\u0627\u0646 \u0627\u0644\u062C\u062F\u064A\u062F \u0644\u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u0622\u0646\u060C \u0648\u0644\u0645 \u0646\u062C\u062F \u0645\u0627 \u064A\u062F\u0644\u0651 \u0639\u0644\u0649 \u0623\u0646\u0643 \u0646\u0642\u0644\u062A\u064E\u0647. \u062A\u064F\u062D\u0641\u0638 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u062C\u062F\u064A\u062F\u0629 \u0641\u064A \u0627\u0644\u0645\u0643\u0627\u0646 \u0627\u0644\u0642\u062F\u064A\u0645 \u0643\u0645\u0627 \u0643\u0627\u0646\u062A.",
       "shell.steps.state.1.sealed": "\u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u0642\u062F\u064A\u0645 \u0645\u063A\u0644\u0642 \u0648\u0644\u0627 \u0646\u062C\u062F \u0633\u062C\u0644\u064B\u0651\u0627 \u0644\u0644\u0646\u0642\u0644 \u0627\u0644\u0630\u064A \u0623\u063A\u0644\u0642\u0647\u060C \u0641\u062A\u0648\u0642\u0651\u0641 \u062D\u0641\u0638 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u062C\u062F\u064A\u062F\u0629 \u062D\u062A\u0649 \u0644\u0627 \u0646\u0643\u062A\u0628 \u0641\u064A \u0645\u0643\u0627\u0646 \u062E\u0627\u0637\u0626.",
+      "shell.steps.state.1.unmigrated": "\u062E\u0637\u0648\u0627\u062A\u0643 \u0645\u062D\u0641\u0648\u0638\u0629 \u0641\u064A \u0627\u0644\u0645\u0643\u0627\u0646 \u0627\u0644\u0642\u062F\u064A\u0645 \u0648\u062A\u064F\u062D\u0641\u064E\u0638 \u0641\u064A\u0647. \u0644\u0627 \u064A\u0628\u062F\u0623 \u0627\u0644\u0646\u0642\u0644 \u0628\u0639\u062F: \u0646\u0633\u062E\u0629 \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0644\u0645 \u062A\u0643\u062A\u0645\u0644.",
       "shell.steps.state.11.hint": "\u062E\u0637\u0648\u0627\u062A\u0643 \u0641\u064A \u0627\u0644\u0645\u0643\u0627\u0646 \u0627\u0644\u062C\u062F\u064A\u062F \u0648\u062A\u0639\u0630\u0651\u0631 \u0641\u062A\u062D\u0647 \u0627\u0644\u0622\u0646\u060C \u0641\u0644\u0627 \u0646\u0641\u062A\u062D \u0627\u0644\u0633\u062C\u0644\u0651 \u0627\u0644\u0642\u062F\u064A\u0645 \u0628\u062F\u0644\u064B\u0627 \u0645\u0646\u0647.",
       "shell.steps.state.12": "\u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0641\u064A \u0627\u0644\u0645\u0643\u0627\u0646 \u0627\u0644\u062C\u062F\u064A\u062F \u063A\u064A\u0631 \u0645\u0643\u062A\u0645\u0644\u060C \u0641\u0644\u0627 \u0646\u062E\u062A\u0627\u0631 \u0645\u0643\u0627\u0646\u064B\u0627 \u0644\u0644\u062E\u0637\u0648\u0627\u062A \u0648\u0644\u0627 \u0646\u0641\u062A\u062D \u0627\u0644\u0633\u062C\u0644\u0651 \u0627\u0644\u0642\u062F\u064A\u0645 \u0628\u062F\u0644\u064B\u0627 \u0645\u0646\u0647. \u0644\u0645 \u064A\u064F\u062D\u0630\u0641 \u0634\u064A\u0621.",
       "shell.steps.state.13": "\u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0641\u064A \u0627\u0644\u0645\u0643\u0627\u0646 \u0627\u0644\u062C\u062F\u064A\u062F \u062A\u0627\u0644\u0641\u060C \u0641\u0644\u0627 \u0646\u062E\u062A\u0627\u0631 \u0645\u0643\u0627\u0646\u064B\u0627 \u0644\u0644\u062E\u0637\u0648\u0627\u062A \u0648\u0644\u0627 \u0646\u0641\u062A\u062D \u0627\u0644\u0633\u062C\u0644\u0651 \u0627\u0644\u0642\u062F\u064A\u0645 \u0628\u062F\u0644\u064B\u0627 \u0645\u0646\u0647. \u0644\u0645 \u064A\u064F\u062D\u0630\u0641 \u0634\u064A\u0621.",
@@ -4579,6 +4585,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       "shell.steps.state.unreadable": "The state of the step history could not be read, so nothing was changed. There is nothing to do here.",
       "shell.steps.state.11.unswitched": "The new place for the step history could not be checked now, and nothing shows you moved it. New steps keep saving in the old place as before.",
       "shell.steps.state.1.sealed": "The old step history is closed and we find no record of the move that closed it, so saving new steps is paused rather than writing to the wrong place.",
+      "shell.steps.state.1.unmigrated": "Your steps are safe in the old place and keep saving there. The move has not finished preparing: the project copy has not completed.",
       "shell.steps.state.11.hint": "Your steps are in the new place, which could not be opened now, so we do not open the old history instead.",
       "shell.steps.state.12": "The step history in the new place is not complete, so no place is chosen for steps and the old history is not opened instead. Nothing was deleted.",
       "shell.steps.state.13": "The step history in the new place is damaged, so no place is chosen for steps and the old history is not opened instead. Nothing was deleted.",
