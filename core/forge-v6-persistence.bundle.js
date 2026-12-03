@@ -2829,6 +2829,20 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       if (!can) section.appendChild(line("backup-item-reason", t(!canWrite && view.rollback ? "shell.backup.blocked.not-the-writer" : "shell.backup.rollback.gone")));
       node.appendChild(section);
     }
+    const fr = options.foldRefusal;
+    if (fr && fr.reason === "unknown-store" && Array.isArray(fr.stores) && fr.stores.length) {
+      const section = doc.createElement("div");
+      section.className = "backup-unknown";
+      if (typeof section.setAttribute === "function") section.setAttribute("data-fold-refusal", "unknown-store");
+      const names = fr.stores.map((n) => `\u2068${String(n)}\u2069`).join(lang === "ar" ? "\u060C " : ", ");
+      section.appendChild(line("backup-warning", t("shell.backup.unknown.found", { stores: names })));
+      section.appendChild(line("backup-line", t("shell.backup.unknown.nothing")));
+      section.appendChild(line("backup-line", t("shell.backup.unknown.choice")));
+      const can = canWrite;
+      section.appendChild(button(t("shell.backup.unknown.button"), can, { "data-fold-keep-unknown": "1" }, () => options.onKeepUnknown && options.onKeepUnknown()));
+      if (!can) section.appendChild(line("backup-item-reason", t("shell.backup.blocked.not-the-writer")));
+      node.appendChild(section);
+    }
     const result = options.result;
     if (result) {
       const text = result.state === "restored" ? t("shell.backup.done") : t("shell.backup.refused", { why: t(`shell.backup.refused.${result.reason}`) === `shell.backup.refused.${result.reason}` ? t(`shell.backup.blocked.${result.reason}`) : t(`shell.backup.refused.${result.reason}`) });

@@ -17,7 +17,7 @@ const KINDS = { 'pre-fold': 'shell.backup.kind.preFold', 'before-restore': 'shel
  * @param {{ doc: any, box: any, t: (key: string, params?: any) => string, lang: string,
  *   view: { fold: string, own?: string|null, backups: any[], rollback: any } | null, canWrite?: boolean, busy?: boolean,
  *   result?: { state: 'restored'|'refused', reason?: string } | null,
- *   onRestore?: (id: string) => void, onRollback?: () => void }} options
+ *   onRestore?: (id: string) => void, onRollback?: () => void, foldRefusal?: { reason: string, stores?: string[] } | null, onKeepUnknown?: () => void }} options
  * @returns {any}
  */
 export function renderBackupPanel(options) {
@@ -77,6 +77,21 @@ export function renderBackupPanel(options) {
     const can = !!view.rollback && canWrite;
     section.appendChild(button(t('shell.backup.rollback.button'), can, { 'data-backup-rollback-go': '1' }, () => options.onRollback && options.onRollback()));
     if (!can) section.appendChild(line('backup-item-reason', t(!canWrite && view.rollback ? 'shell.backup.blocked.not-the-writer' : 'shell.backup.rollback.gone')));
+    node.appendChild(section);
+  }
+  const fr = options.foldRefusal;
+  if (fr && fr.reason === 'unknown-store' && Array.isArray(fr.stores) && fr.stores.length) {
+    const section = doc.createElement('div');
+    section.className = 'backup-unknown';
+    if (typeof section.setAttribute === 'function') section.setAttribute('data-fold-refusal', 'unknown-store');
+    // Store names are Latin and come from the database, so each is isolated: they read left to right inside an Arabic sentence.
+    const names = fr.stores.map((n) => `\u2068${String(n)}\u2069`).join(lang === 'ar' ? '، ' : ', ');
+    section.appendChild(line('backup-warning', t('shell.backup.unknown.found', { stores: names })));
+    section.appendChild(line('backup-line', t('shell.backup.unknown.nothing')));
+    section.appendChild(line('backup-line', t('shell.backup.unknown.choice')));
+    const can = canWrite;
+    section.appendChild(button(t('shell.backup.unknown.button'), can, { 'data-fold-keep-unknown': '1' }, () => options.onKeepUnknown && options.onKeepUnknown()));
+    if (!can) section.appendChild(line('backup-item-reason', t('shell.backup.blocked.not-the-writer')));
     node.appendChild(section);
   }
   const result = options.result;

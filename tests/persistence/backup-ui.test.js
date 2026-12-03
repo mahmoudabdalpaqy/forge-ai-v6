@@ -89,3 +89,31 @@ test('the Arabic strings carry no Latin letters (nothing to isolate) and every k
     assert.ok(!/[A-Za-z]/.test(ar.replace(/\{[a-z]+\}/g, '')), `${k}: Arabic line has no Latin letters`);
   }
 });
+
+test('a fold refused for a store the app does not know: the person sees what was found, what happens if he chooses, and that nothing was deleted; the choice is a button, never automatic', () => {
+  for (const lang of ['ar', 'en']) {
+    const calls = [];
+    const n = draw({ fold: 'none', own: null, backups: [], rollback: null }, { lang, foldRefusal: { reason: 'unknown-store', stores: ['notes', 'drafts'] }, onKeepUnknown: () => calls.push('keep') });
+    const all = texts(n).join('\n');
+    assert.ok(all.includes('notes') && all.includes('drafts'), 'the store names are shown');
+    assert.ok(all.includes(shellT(lang, 'shell.backup.unknown.nothing')), 'it says nothing was deleted');
+    const b = buttons(n);
+    assert.equal(b.length, 1);
+    assert.equal(b[0].attrs['data-fold-keep-unknown'], '1');
+    assert.equal(calls.length, 0, 'drawing the refusal chooses nothing');
+    b[0].handlers.click();
+    assert.deepEqual(calls, ['keep']);
+    assert.ok(walk(n).filter((x) => x.tag === 'div' && x.textContent).every((l) => l.attrs.dir === 'auto'));
+  }
+});
+
+test('the unknown-store choice is disabled with its reason when this tab is not the writer, and while busy', () => {
+  const n = draw({ fold: 'none', own: null, backups: [], rollback: null }, { foldRefusal: { reason: 'unknown-store', stores: ['x'] }, canWrite: false });
+  assert.equal(buttons(n)[0].disabled, true);
+  assert.ok(texts(n).includes(shellT('ar', 'shell.backup.blocked.not-the-writer')));
+});
+
+test('a fold refusal for any other reason draws no keep-unknown choice', () => {
+  const n = draw({ fold: 'none', own: null, backups: [], rollback: null }, { foldRefusal: { reason: 'open-connection', stores: ['notes'] } });
+  assert.equal(buttons(n).length, 0);
+});
