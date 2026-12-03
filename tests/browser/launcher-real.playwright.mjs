@@ -28,7 +28,8 @@ const server = http.createServer((req, res) => {
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const origin = `http://127.0.0.1:${server.address().port}`;
 const browser = await chromium.launch({ executablePath, headless: true, args: ['--no-sandbox'] });
-const context = await browser.newContext({ locale: 'ar-EG' });
+const context = await browser.newContext({ locale: 'ar-EG', viewport: { width: 1280, height: 800 } });
+  await context.addInitScript(() => { try { localStorage.setItem('forge.ui.lang', 'ar'); } catch { /* the default is Arabic anyway */ } });
 const results = []; let failed = 0;
 const check = (name, ok, detail) => { results.push(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ' :: ' + detail : ''}`); if (!ok) failed += 1; };
 
@@ -59,15 +60,15 @@ try {
   await page.goto(origin + '/index.html');
   await page.waitForFunction('!!window.ForgeStepsLauncher', null, { timeout: 30000 });
   check('boot: window.ForgeStepsLauncher exists (created by boot, never injected by the probe)', true);
+  // The host element IS the panel root: mountFoldPanel marks it data-fold-panel itself.
   await page.waitForFunction(() => {
     const host = document.getElementById('forge-fold-host');
-    const panel = host && host.querySelector('[data-fold-panel]');
-    return !!(panel && panel.getAttribute('data-state') && panel.getAttribute('data-state') !== 'none' && panel.querySelector('.fold-sentence'));
+    return !!(host && host.getAttribute('data-fold-panel') === 'on' && host.getAttribute('data-state') && host.getAttribute('data-state') !== 'none' && host.querySelector('.fold-sentence'));
   }, null, { timeout: 30000 });
 
   const dom = await page.evaluate(() => {
-    const host = document.getElementById('forge-fold-host');
-    const panel = host.querySelector('[data-fold-panel]');
+    const panel = document.getElementById('forge-fold-host');
+    const host = panel;
     const text = (cls) => { const el = panel.querySelector(cls); return el ? el.textContent : null; };
     const start = panel.querySelector('button.fold-action[data-action="start"]');
     return {
@@ -93,6 +94,11 @@ try {
   const shownMB = m ? Number(m[0]) : null;
   check(`panel: cost figure ${shownMB} MB covers the measured ${measured} bytes x 1.31 x 4 (= ${expectedMB} MB rounded up)`, shownMB === expectedMB, dom.cost || 'no cost line');
 
+  // Open the app's own Tools tab, the way a person does: the panel lives in the t-tools section, hidden until then.
+  // A real click first; if the headless layout leaves the nav button not actionable, the app's own handler is called directly.
+  try { await page.click('#nav button[data-t="tools"]', { timeout: 5000 }); }
+  catch { await page.evaluate(() => document.querySelector('#nav button[data-t="tools"]').click()); }
+  await page.waitForFunction(() => { const t = document.getElementById('t-tools'); return !!t && getComputedStyle(t).display !== 'none'; }, null, { timeout: 10000 });
   await page.screenshot({ path: '/downloads/launcher-real-page-ar.png', fullPage: false });
   const host = await page.$('#forge-fold-host');
   if (host) await host.screenshot({ path: '/downloads/launcher-real-panel-ar.png' });
