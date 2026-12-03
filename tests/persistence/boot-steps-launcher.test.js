@@ -143,3 +143,28 @@ test('boot: the backup panel draws with the real lock - a read-only window gets 
   await tick();
   assert.equal(captured.restore.lock.mode, 'read-only', 'the engine is handed the real lock mode and refuses itself');
 });
+
+test('boot: a read-only window that is granted the lock adopts the finished move AT the grant (view runs and the panel redraws), not only when something later asks', async () => {
+  const gate = deferred();
+  const handle = { ...rwHandle(), mode: 'read-only', whenWritable: gate.promise };
+  const { win, stubLauncher } = run({ dbPromise: Promise.resolve(handle) });
+  let views = 0; let redraws = 0;
+  stubLauncher.view = async () => { views += 1; return {}; };
+  win.Forge.snapshots = { redraw: () => { redraws += 1; } };
+  await tick();
+  const before = views; // the boot's own open() may read once; the grant must add one
+  gate.resolve();
+  await tick();
+  assert.ok(views > before, 'the grant triggered a view() read, which is where adoption of a finished move happens');
+  assert.ok(redraws >= 1, 'and the panel was redrawn over it');
+});
+
+test('boot: a read-only window that is never granted the lock does not read on its own', async () => {
+  const gate = deferred();
+  const handle = { ...rwHandle(), mode: 'read-only', whenWritable: gate.promise };
+  const { win, stubLauncher } = run({ dbPromise: Promise.resolve(handle) });
+  let views = 0; stubLauncher.view = async () => { views += 1; return {}; };
+  win.Forge.snapshots = { redraw() {} };
+  await tick(); await tick();
+  assert.equal(views, 0);
+});

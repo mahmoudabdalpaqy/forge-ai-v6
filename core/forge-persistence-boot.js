@@ -254,6 +254,18 @@
         });
         /** @type {any} */ (g).ForgeStepsLauncher = stepsLauncher;
         settleStepsLauncher(stepsLauncher);
+        // A window that was read-only when another window moved the steps holds the SEALED old store. The new one is adopted inside
+        // view() (adoptFinishedMove), so when the lock is granted - the other window closed or was ended - read once at the grant and
+        // redraw: otherwise its first step is refused as sealed (said, but lost) until something happens to ask.
+        if (db.mode !== 'read-write' && db.whenWritable && typeof db.whenWritable.then === 'function') {
+          db.whenWritable.then(function () {
+            try {
+              return Promise.resolve(stepsLauncher.view()).then(function () {
+                try { var F2 = /** @type {any} */ (g).Forge; if (F2 && F2.snapshots && typeof F2.snapshots.redraw === 'function') F2.snapshots.redraw(); } catch (e) { /* the panel draws on its next redraw */ }
+              }, function () { /* a failed read leaves the refusal path to adopt and say */ });
+            } catch (e) { return null; }
+          }, function () { /* the lock was never granted: nothing to adopt */ });
+        }
         // D8: a move the last page left half-finished is finished here, then the panel is redrawn over the launcher.
         stepsLauncher.open().then(function () {
           try { var F = /** @type {any} */ (g).Forge; if (F && F.snapshots && typeof F.snapshots.redraw === 'function') F.snapshots.redraw(); } catch (e) { /* the panel draws on its next redraw */ }
