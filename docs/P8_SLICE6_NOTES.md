@@ -2,7 +2,19 @@
 
 **What this slice is for, in one sentence:** it is a careful mover that can copy the old snapshot database into the new one and prove the copy, but nothing in the app calls it and the old database is still the one the app uses, so it changes nothing a user can touch.
 
-Built: `packages/persistence/snapshot-fold.js` (the fold, the mapping, the checksum, the rollback check), `packages/persistence/snapshot-fold-targets.js` (a memory target, a SQL target over any driver, and a model of the old database), `tests/persistence/snapshot-fold.test.js` (140 tests, every behaviour run on the memory target and on node:sqlite with the real schema).
+**Row 6 is closed as a module, not as a feature.** The fold copies the old snapshot database into the new one, proves the copy against a manifest, backs it up, and only then deletes the old one, and it can be resumed or aborted at every crash point the tests can reach. Nothing in the app calls it. The old database is never sealed or deleted by anything the user runs. What it is not: it has not run on a real IndexedDB, it has not been killed for real, and the seal that stops a last-instant write is a promise in a model until `packages/snapshots/idb.js` enforces it (first thing in row 7, with a real-browser probe).
+
+Residuals, named:
+- The write that lands inside the old database's own delete can only be stopped by the seal inside `idb.js`.
+- No deadline on any await: a browser that never answers hangs the fold.
+- `cutover` and `uncutover` must both be safe to run twice (a resume can repeat the callback; an abort can repeat `uncutover`). A crash in the window between the callback returning and the marker being written is not visible to abort: it sees no marker and no seal and does not call `uncutover`.
+- The seal is proven only on a model of the old database.
+- Slice 4 must write `meta.migration.state`; nothing does yet.
+- No real IndexedDB, no real kill (a crash is a thrown exception), no paging.
+- Target damage after the cutover is not the fold's business (consumers own the target then).
+
+
+Built: `packages/persistence/snapshot-fold.js` (the fold, the mapping, the checksum, the rollback check), `packages/persistence/snapshot-fold-targets.js` (a memory target, a SQL target over any driver, and a model of the old database), `tests/persistence/snapshot-fold.test.js` (156 tests, every behaviour run on the memory target and on node:sqlite with the real schema).
 
 ## The contract, and what it does in order
 **The fold carries the old database as it stood at the last read before the cutover, and nothing later.** That read is captured as a manifest (a checksum per store) before the cutover callback runs, and written to the target. From then on the manifest, not a fresh read of the old database, says what was supposed to arrive. After the cutover the target belongs to the consumers: the fold never rewrites, repairs or deletes a row in it. (The first version re-read the old database after the cutover and "repaired" the target to match, which deleted the new work of a consumer already writing into the new database and still returned done. Reviewer probe f1; fixed in this round.)
@@ -20,6 +32,7 @@ Order: precondition (migration complete, instance lock, no open connection to th
 - **The cutover marker is the truth, not the seal.** `fold:cutover` is written and flushed after the callback returns. A sealed source without the marker is refused (`sealed-by-someone-else`) before anything is written; a marker with no seal means the seal is written; no marker means the callback runs.
 - **What is compared, and when.** The manifest names the backup's checksum. The backup row must parse, hash to its own checksum and equal the manifest's; this is checked on every resume, before `fold:complete` and again before the delete; after the cutover a failure is the typed `fold:backup-invalid`. The target's own rows are compared with the manifest's per-store checksums ONLY while the cutover marker is absent (a mismatch there deletes the manifest and copies again). This departs from the reviewer's literal "compare the target before complete and before the delete": after the cutover the consumers own the target and may legitimately edit or delete rows, so a comparison there would refuse a healthy fold. Cost: a target row lost or edited after the cutover and before the delete is not caught by the fold.
 - A backup row that is not JSON, is null, an array, a string or has no checksum and body is a taken id: the id walk steps past it (to -9) and never throws raw.
+- **Closing gate additions.** (1) Abort undoes the cutover when the marker exists OR the seal exists. (2) A fresh run compares the fold's own target rows with the manifest right after writing it and before the callback; a mismatch deletes the manifest and copies again (bounded, then `fold:unstable`). (3) The fold backup row carries `pin`, a hash over its kind, time and checksum, and the manifest records the pin; `checkRollback(target, id, hash)` trusts `pre-fold` only with a valid pin, and takes its offer from `fold:complete` or the manifest, never from the `lastBackup` row (which anything may rewrite; the fold still writes it). The pin is not inside the hashed body (that would change backup ids between identical retries). (4) On a resume with no cutover marker the old database is read once before the callback; a stale manifest refuses before any consumer is moved (and the way out is `abortFold`).
 - Residuals unchanged: the write inside `deleteDatabase` needs the seal inside `packages/snapshots/idb.js` (cutover commit, with a real-browser probe); the fold has no deadline anywhere.
 
 ## What this costs, in plain terms (option A, ruled by main)

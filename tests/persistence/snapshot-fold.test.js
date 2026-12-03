@@ -399,6 +399,101 @@ for (const [tname, make] of TARGETS) {
     assert.ok(res.backupId.endsWith('-2'), res.backupId);
   });
 
+  // Row 6 closing gate (reviewer's h1 probes).
+  T('abort undoes the cutover when the marker exists even though no seal was written yet (crash after the callback)', async () => {
+    for (const at of ['after-cutover']) {
+      const r = await rig(make);
+      await assert.rejects(r.go({ hook: crashAt(at) }), new RegExp(`crash@${at}`));
+      assert.ok(await r.target.get('meta', FOLD_KEYS.cutover), 'the marker is there');
+      assert.equal(r.source.state.sealed, false);
+      assert.deepEqual(await abortFold({ source: r.source, target: r.target, lock, now: clock() }), { state: 'refused', reason: 'uncutover-needed' });
+      assert.ok(await r.target.get('meta', FOLD_KEYS.cutover), 'a refusal changes nothing');
+      let unc = 0;
+      const res = await abortFold({ source: r.source, target: r.target, lock, now: clock(), uncutover: async () => { unc += 1; } });
+      assert.equal(unc, 1, 'the consumers are moved back');
+      assert.equal(res.state, 'aborted'); assert.equal(res.wasSealed, true);
+    }
+  });
+
+  T('a crash after the callback and before the marker: abort has nothing to undo only if the callback never returned', async () => {
+    const r = await rig(make);
+    await assert.rejects(r.go({ hook: crashAt('after-callback') }), /crash@after-callback/);
+    assert.equal(await r.target.get('meta', FOLD_KEYS.cutover), null);
+    let unc = 0;
+    const res = await abortFold({ source: r.source, target: r.target, lock, now: clock(), uncutover: async () => { unc += 1; } });
+    assert.equal(res.state, 'aborted'); assert.equal(res.wasSealed, false); assert.equal(unc, 0);
+  });
+
+  T('a copied row lost between the last clean pass and the manifest is caught on a fresh run, before the callback runs', async () => {
+    for (const at of ['after-verify', 'after-backup']) {
+      const r = await rig(make);
+      let done = false;
+      const res = await r.go({ hook: async (n) => { if (n === at && !done) { done = true; await r.target.transaction((tx) => tx.delete('snapshots', 'step-2')); } } });
+      assert.equal(res.state, 'done', at);
+      assert.ok(await r.target.get('snapshots', 'step-2'), `${at}: the lost row was copied again`);
+      assert.equal(r.calls.cutover, 1);
+    }
+  });
+
+  T('a resume whose manifest is already stale refuses BEFORE it calls the cutover callback', async () => {
+    const r = await rig(make);
+    await assert.rejects(r.go({ hook: crashAt('after-manifest') }), /crash@after-manifest/);
+    await r.source.write('snapshots', { id: 'step-N', stepId: 'step-N', at: 5, order: 3, entries: [] });
+    const res = await r.go();
+    assert.equal(res.state, 'refused'); assert.equal(res.reason, 'old-database-changed-after-manifest');
+    assert.equal(r.calls.cutover, 0, 'no consumer was moved on a manifest known to be stale');
+    assert.equal(r.source.state.sealed, false);
+  });
+
+  T('the backup row\'s kind and time are pinned: changing them with the same body stops the fold after the cutover', async () => {
+    for (const edit of [(v) => { v.kind = 'manual'; }, (v) => { v.at = 1; }]) {
+      const r = await rig(make);
+      await assert.rejects(r.go({ hook: crashAt('after-cutover') }), /crash@after-cutover/);
+      const b = (await r.target.all('meta')).find((m) => m.key.startsWith('backup:pre-fold'));
+      const v = JSON.parse(b.value); edit(v);
+      await r.target.transaction((tx) => tx.put('meta', { key: b.key, value: JSON.stringify(v) }));
+      await assert.rejects(r.go(), (e) => e.code === 'fold:backup-invalid');
+      assert.equal(r.source.state.deleted, false);
+    }
+  });
+
+  T('a replaced lastBackup row cannot change the rollback offer, and a re-kinded fold backup is not allowed through', async () => {
+    const r = await rig(make);
+    await r.target.transaction((tx) => tx.put('meta', { key: 'backup:old', value: JSON.stringify({ kind: 'migration', at: 5, checksum: 'c', body: 'b' }) }));
+    const res = await r.go();
+    await r.target.transaction((tx) => tx.put('meta', { key: 'lastBackup', value: '{"id":"zzz","kind":"manual"}' }));
+    assert.deepEqual(await checkRollback(r.target, 'old', hash), { ok: false, reason: 'rollback-predates-fold', offer: res.backupId });
+    const b = await r.target.get('meta', `backup:${res.backupId}`);
+    await r.target.transaction((tx) => tx.put('meta', { key: b.key, value: JSON.stringify({ ...JSON.parse(b.value), kind: 'pre-fold', at: 1, body: 'x' }) }));
+    const bad = await checkRollback(r.target, res.backupId, hash);
+    assert.equal(bad.ok, false);
+  });
+
+  T('a re-pinned backup (valid pin, other time) is still not the one the manifest names', async () => {
+    const r = await rig(make);
+    await assert.rejects(r.go({ hook: crashAt('after-cutover') }), /crash@after-cutover/);
+    const b = (await r.target.all('meta')).find((m) => m.key.startsWith('backup:pre-fold'));
+    const v = JSON.parse(b.value); v.at += 1000; v.pin = hash(`pre-fold|${v.at}|${v.checksum}`);
+    await r.target.transaction((tx) => tx.put('meta', { key: b.key, value: JSON.stringify(v) }));
+    await assert.rejects(r.go(), (e) => e.code === 'fold:backup-invalid');
+    assert.equal(r.source.state.deleted, false);
+  });
+
+  T('an existing backup with the right body and checksum but no pin is not reused: the walk steps past it; a backup that loses its pin on read-back stops the fold', async () => {
+    const r = await rig(make);
+    await assert.rejects(r.go({ hook: crashAt('after-backup') }), /crash@after-backup/);
+    const id = (await metaKeys(r.target)).find((k) => k.startsWith('backup:pre-fold-'));
+    const was = JSON.parse((await r.target.get('meta', id)).value); delete was.pin;
+    await r.target.transaction((tx) => tx.put('meta', { key: id, value: JSON.stringify(was) }));
+    await r.target.transaction((tx) => tx.delete('meta', FOLD_KEYS.manifest));
+    const res = await r.go();
+    assert.equal(res.state, 'done'); assert.ok(res.backupId.endsWith('-2'), res.backupId);
+    const q = await rig(make);
+    const real = q.target.get.bind(q.target);
+    q.target.get = async (t, pk) => { const row = await real(t, pk); return t === 'meta' && pk.startsWith('backup:') && row ? { ...row, value: row.value.replace('"pin":"', '"pix":"') } : row; };
+    await assert.rejects(q.go(), (e) => e.code === 'fold:backup-unreadable');
+  });
+
   T('abort leaves no manifest, keeps the owned-row records, writes the aborted marker, and the next run clears the marker and reads the old database afresh', async () => {
     const r = await rig(make);
     await assert.rejects(r.go({ hook: crashAt('after-manifest') }), /crash@after-manifest/);
@@ -636,21 +731,21 @@ for (const [tname, make] of TARGETS) {
   T('rollback: a backup from before the fold is refused and the fold backup is offered; one taken after, and the fold backup itself, are allowed', async () => {
     const r = await rig(make);
     const body = (at, kind) => JSON.stringify({ kind, at, checksum: 'c', body: 'b' });
-    assert.deepEqual(await checkRollback(r.target, 'nope'), { ok: false, reason: 'no-such-backup' });
+    assert.deepEqual(await checkRollback(r.target, 'nope', hash), { ok: false, reason: 'no-such-backup' });
     await r.target.transaction(async (tx) => {
       await tx.put('meta', { key: 'backup:old', value: body(5, 'migration') });
     });
-    assert.deepEqual(await checkRollback(r.target, 'old'), { ok: true }, 'no fold has started: nothing to refuse');
+    assert.deepEqual(await checkRollback(r.target, 'old', hash), { ok: true }, 'no fold has started: nothing to refuse');
     const res = await r.go();
-    assert.deepEqual(await checkRollback(r.target, 'old'), { ok: false, reason: 'rollback-predates-fold', offer: res.backupId });
+    assert.deepEqual(await checkRollback(r.target, 'old', hash), { ok: false, reason: 'rollback-predates-fold', offer: res.backupId });
     const started = JSON.parse((await r.target.get('meta', FOLD_KEYS.started)).value).at;
     await r.target.transaction(async (tx) => {
       await tx.put('meta', { key: 'backup:tie', value: body(started, 'manual') });
       await tx.put('meta', { key: 'backup:after', value: body(started + 1000, 'manual') });
     });
-    assert.equal((await checkRollback(r.target, 'tie')).reason, 'rollback-predates-fold', 'the same millisecond counts as before');
-    assert.deepEqual(await checkRollback(r.target, 'after'), { ok: true });
-    assert.deepEqual(await checkRollback(r.target, res.backupId), { ok: true });
+    assert.equal((await checkRollback(r.target, 'tie', hash)).reason, 'rollback-predates-fold', 'the same millisecond counts as before');
+    assert.deepEqual(await checkRollback(r.target, 'after', hash), { ok: true });
+    assert.deepEqual(await checkRollback(r.target, res.backupId, hash), { ok: true });
   });
 
   T('a backup that does not read back as written stops the fold (fold:backup-unreadable): not completed, not deleted', async () => {
@@ -665,7 +760,7 @@ for (const [tname, make] of TARGETS) {
   T('the fold backup is allowed for rollback even when the clock gave it the same millisecond as the fold start', async () => {
     const r = await rig(make);
     const res = await r.go({ now: () => 5000 });
-    assert.deepEqual(await checkRollback(r.target, res.backupId), { ok: true });
+    assert.deepEqual(await checkRollback(r.target, res.backupId, hash), { ok: true });
   });
 
   T('a delete that finds the old database already absent is recorded as such, not as a delete this fold did', async () => {

@@ -295,14 +295,25 @@ async function runFoldOnce(input) {
 
     // 3. the manifest: what the old database held at this last read, which backup holds the verified target, and what the
     // target's own rows hashed to. Durable before anything is cut over.
-    manifest = { at: now(), backupId: backup.id, backupChecksum: backup.checksum, stores: last.checksums };
+    manifest = { at: now(), backupId: backup.id, backupChecksum: backup.checksum, backupPin: backup.pin, stores: last.checksums };
     await target.transaction((tx) => tx.put('meta', { key: FOLD_KEYS.manifest, value: canonicalJson(manifest) }));
     await target.flush();
+    // A copied row lost since the last clean pass is caught here, while the old database is still live and nothing is moved.
+    if ((await manifestProblems(ctx, manifest, false)).length) {
+      await target.transaction((tx) => tx.delete('meta', FOLD_KEYS.manifest));
+      await target.flush();
+      const redo = (input._redo || 0) + 1;
+      if (redo >= MAX_VERIFY_PASSES) return { state: 'unstable', reason: 'fold:unstable', passes };
+      return runFoldOnce({ ...input, _redo: redo });
+    }
   }
   await ctx.point('after-manifest');
 
-  // 4. cut over, record that it happened, then seal: the old store is read-only from here
+  // 4. cut over, record that it happened, then seal: the old store is read-only from here.
+  // Before the consumers are moved, look at the old database once more: a manifest known to be stale moves nobody.
   if (!cutDone) {
+    const stale = await storesChangedSince(ctx, manifest);
+    if (stale.length) return { state: 'refused', reason: 'old-database-changed-after-manifest', stores: stale };
     try { await input.cutover(); } catch (e) { return { state: 'refused', reason: 'cutover-failed', note: String(e && e.message) }; }
     await ctx.point('after-callback');
     await target.transaction((tx) => tx.put('meta', { key: FOLD_KEYS.cutover, value: canonicalJson({ at: now() }) }));
@@ -342,6 +353,9 @@ async function runFoldOnce(input) {
 }
 
 /** A backup row as a backup, or null when it is not JSON, not an object, or has no checksum and body. Never throws. */
+const pinOf = (hash, kind, at, checksum) => hash(`${kind}|${at}|${checksum}`);
+/** True when the row's kind and time are the ones the fold pinned with its checksum (checkRollback reads exactly those). */
+function backupPinned(hash, v) { return !!v && v.kind === 'pre-fold' && typeof v.at === 'number' && typeof v.pin === 'string' && v.pin === pinOf(hash, v.kind, v.at, v.checksum); }
 function parseBackup(row) {
   if (!row || typeof row.value !== 'string') return null;
   let v;
@@ -357,7 +371,7 @@ async function manifestProblems(ctx, manifest, afterCutover) {
   const { target, hash } = ctx;
   const out = [];
   const backup = parseBackup(await target.get('meta', BACKUP_PREFIX + manifest.backupId));
-  if (!backup || hash(backup.body) !== backup.checksum || backup.checksum !== manifest.backupChecksum) out.push('backup');
+  if (!backup || hash(backup.body) !== backup.checksum || backup.checksum !== manifest.backupChecksum || !backupPinned(hash, backup) || backup.pin !== manifest.backupPin) out.push('backup');
   if (!afterCutover) {
     for (const store of FOLD_STORES) {
       const table = TABLE_OF[store];
@@ -392,7 +406,8 @@ async function abortOnce(input, now) {
   if (!input.lock || input.lock.mode !== 'read-write') return { state: 'refused', reason: 'not-the-writer' };
   if (await readJson(target, FOLD_KEYS.complete) || await readJson(target, FOLD_KEYS.cleaned)) return { state: 'refused', reason: 'fold-complete' };
   if (!(await source.exists())) return { state: 'refused', reason: 'source-missing' };
-  const wasSealed = await source.isSealed();
+  // The cutover marker, not the seal, says whether the consumers were moved: a crash between the callback and the seal leaves a marker and no seal.
+  const wasSealed = (await source.isSealed()) || !!(await readJson(target, FOLD_KEYS.cutover));
   if (wasSealed && typeof input.uncutover !== 'function') return { state: 'refused', reason: 'uncutover-needed' };
   // Marked first, before the seal or the consumers are touched: a crash from here on leaves a fold that refuses to delete anything
   // until this abort has finished, which is the safe direction.
@@ -403,7 +418,7 @@ async function abortOnce(input, now) {
   }
   if (wasSealed) {
     await input.uncutover();
-    await source.clearSeal();
+    if (await source.isSealed()) await source.clearSeal();
   }
   // The manifest and the cutover marker go; the per-store records (the list of rows that are the fold's own) stay, so the next
   // fold still knows which copied rows to remove if the old database has since lost them.
@@ -442,20 +457,20 @@ async function takeBackup(ctx) {
     if (!row) { id = candidate; continue; }
     // A row that is not a backup at all (not JSON, null, no checksum) is just another taken id: step past it.
     const was = parseBackup(row);
-    if (was && was.checksum === checksum && hash(was.body) === was.checksum) { id = candidate; existing = row; }
+    if (was && was.checksum === checksum && hash(was.body) === was.checksum && backupPinned(hash, was)) { id = candidate; existing = row; }
   }
   if (id === null) fail('fold:backup-exists', 'every backup id for this content is taken by a different backup; backups are never rewritten');
   const key = BACKUP_PREFIX + id;
-  if (!existing) await target.transaction((tx) => tx.insert('meta', { key, value: canonicalJson({ kind: 'pre-fold', at: now(), checksum, body }) }));
+  if (!existing) { const at = now(); await target.transaction((tx) => tx.insert('meta', { key, value: canonicalJson({ kind: 'pre-fold', at, checksum, body, pin: pinOf(hash, 'pre-fold', at, checksum) }) })); }
   await target.flush();
   // Read it back: a backup that cannot be read is not a backup.
   const back = parseBackup(await target.get('meta', key));
-  if (!back || back.checksum !== checksum || hash(back.body) !== checksum) fail('fold:backup-unreadable', `backup ${id} did not read back`);
+  if (!back || back.checksum !== checksum || hash(back.body) !== checksum || !backupPinned(hash, back)) fail('fold:backup-unreadable', `backup ${id} did not read back`);
   await target.transaction(async (tx) => {
     await tx.put('meta', { key: LAST_BACKUP_KEY, value: canonicalJson({ id, at: now(), kind: 'pre-fold', checksum }) });
   });
   await target.flush();
-  return { id, checksum };
+  return { id, checksum, pin: back.pin };
 }
 
 /**
@@ -464,16 +479,20 @@ async function takeBackup(ctx) {
  * A backup taken in the same millisecond as the fold's start counts as BEFORE it: the safe side.
  * @returns {Promise<{ok:true}|{ok:false, reason:'rollback-predates-fold', offer:string|null}|{ok:false, reason:'no-such-backup'}>}
  */
-export async function checkRollback(target, backupId) {
+export async function checkRollback(target, backupId, hash) {
+  if (typeof hash !== 'function') fail('fold:setup', 'checkRollback needs the hash, to check the fold backup\'s pinned kind and time');
   const backup = await readJson(target, BACKUP_PREFIX + backupId);
   if (!backup) return { ok: false, reason: 'no-such-backup' };
   const started = await readJson(target, FOLD_KEYS.started);
   if (!started) return { ok: true };
-  // The fold's own backup is the one a rollback is offered; it is taken after the fold started and is always allowed.
-  if (backup.kind === 'pre-fold') return { ok: true };
+  // The fold's own backup is the one a rollback is offered; it is taken after the fold started and is always allowed, but only
+  // when its kind and time still match the pin made with its checksum. A row that merely says 'pre-fold' is an ordinary row.
+  if (backupPinned(hash, backup)) return { ok: true };
   if (backup.at <= started.at) {
+    // The offer comes from the fold's own records, never from the lastBackup row, which anything may rewrite.
+    const own = await readJson(target, FOLD_KEYS.complete) || await readJson(target, FOLD_KEYS.manifest);
     const last = await readJson(target, LAST_BACKUP_KEY);
-    return { ok: false, reason: 'rollback-predates-fold', offer: last && last.kind === 'pre-fold' ? last.id : null };
+    return { ok: false, reason: 'rollback-predates-fold', offer: own && own.backupId ? own.backupId : last && last.kind === 'pre-fold' ? last.id : null };
   }
   return { ok: true };
 }

@@ -2323,12 +2323,21 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       await ctx.point("after-verify");
       const backup = await takeBackup(ctx);
       await ctx.point("after-backup");
-      manifest = { at: now(), backupId: backup.id, backupChecksum: backup.checksum, stores: last.checksums };
+      manifest = { at: now(), backupId: backup.id, backupChecksum: backup.checksum, backupPin: backup.pin, stores: last.checksums };
       await target.transaction((tx) => tx.put("meta", { key: FOLD_KEYS.manifest, value: canonicalJson(manifest) }));
       await target.flush();
+      if ((await manifestProblems(ctx, manifest, false)).length) {
+        await target.transaction((tx) => tx.delete("meta", FOLD_KEYS.manifest));
+        await target.flush();
+        const redo = (input._redo || 0) + 1;
+        if (redo >= MAX_VERIFY_PASSES) return { state: "unstable", reason: "fold:unstable", passes };
+        return runFoldOnce({ ...input, _redo: redo });
+      }
     }
     await ctx.point("after-manifest");
     if (!cutDone) {
+      const stale = await storesChangedSince(ctx, manifest);
+      if (stale.length) return { state: "refused", reason: "old-database-changed-after-manifest", stores: stale };
       try {
         await input.cutover();
       } catch (e) {
@@ -2364,6 +2373,10 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     await target.flush();
     return { state: "done", note, backupId: manifest.backupId, checksums: manifest.stores, passes };
   }
+  var pinOf = (hash, kind, at, checksum) => hash(`${kind}|${at}|${checksum}`);
+  function backupPinned(hash, v) {
+    return !!v && v.kind === "pre-fold" && typeof v.at === "number" && typeof v.pin === "string" && v.pin === pinOf(hash, v.kind, v.at, v.checksum);
+  }
   function parseBackup(row) {
     if (!row || typeof row.value !== "string") return null;
     let v;
@@ -2378,7 +2391,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     const { target, hash } = ctx;
     const out = [];
     const backup = parseBackup(await target.get("meta", BACKUP_PREFIX + manifest.backupId));
-    if (!backup || hash(backup.body) !== backup.checksum || backup.checksum !== manifest.backupChecksum) out.push("backup");
+    if (!backup || hash(backup.body) !== backup.checksum || backup.checksum !== manifest.backupChecksum || !backupPinned(hash, backup) || backup.pin !== manifest.backupPin) out.push("backup");
     if (!afterCutover) {
       for (const store of FOLD_STORES) {
         const table = TABLE_OF[store];
@@ -2413,7 +2426,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     if (!input.lock || input.lock.mode !== "read-write") return { state: "refused", reason: "not-the-writer" };
     if (await readJson(target, FOLD_KEYS.complete) || await readJson(target, FOLD_KEYS.cleaned)) return { state: "refused", reason: "fold-complete" };
     if (!await source.exists()) return { state: "refused", reason: "source-missing" };
-    const wasSealed = await source.isSealed();
+    const wasSealed = await source.isSealed() || !!await readJson(target, FOLD_KEYS.cutover);
     if (wasSealed && typeof input.uncutover !== "function") return { state: "refused", reason: "uncutover-needed" };
     const marker = await readJson(target, FOLD_KEYS.aborted);
     if (!marker || marker.phase !== "aborting") {
@@ -2422,7 +2435,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     }
     if (wasSealed) {
       await input.uncutover();
-      await source.clearSeal();
+      if (await source.isSealed()) await source.clearSeal();
     }
     await target.transaction(async (tx) => {
       await tx.delete("meta", FOLD_KEYS.manifest);
@@ -2452,32 +2465,37 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
         continue;
       }
       const was = parseBackup(row);
-      if (was && was.checksum === checksum && hash(was.body) === was.checksum) {
+      if (was && was.checksum === checksum && hash(was.body) === was.checksum && backupPinned(hash, was)) {
         id = candidate;
         existing = row;
       }
     }
     if (id === null) fail("fold:backup-exists", "every backup id for this content is taken by a different backup; backups are never rewritten");
     const key = BACKUP_PREFIX + id;
-    if (!existing) await target.transaction((tx) => tx.insert("meta", { key, value: canonicalJson({ kind: "pre-fold", at: now(), checksum, body }) }));
+    if (!existing) {
+      const at = now();
+      await target.transaction((tx) => tx.insert("meta", { key, value: canonicalJson({ kind: "pre-fold", at, checksum, body, pin: pinOf(hash, "pre-fold", at, checksum) }) }));
+    }
     await target.flush();
     const back = parseBackup(await target.get("meta", key));
-    if (!back || back.checksum !== checksum || hash(back.body) !== checksum) fail("fold:backup-unreadable", `backup ${id} did not read back`);
+    if (!back || back.checksum !== checksum || hash(back.body) !== checksum || !backupPinned(hash, back)) fail("fold:backup-unreadable", `backup ${id} did not read back`);
     await target.transaction(async (tx) => {
       await tx.put("meta", { key: LAST_BACKUP_KEY, value: canonicalJson({ id, at: now(), kind: "pre-fold", checksum }) });
     });
     await target.flush();
-    return { id, checksum };
+    return { id, checksum, pin: back.pin };
   }
-  async function checkRollback(target, backupId) {
+  async function checkRollback(target, backupId, hash) {
+    if (typeof hash !== "function") fail("fold:setup", "checkRollback needs the hash, to check the fold backup's pinned kind and time");
     const backup = await readJson(target, BACKUP_PREFIX + backupId);
     if (!backup) return { ok: false, reason: "no-such-backup" };
     const started = await readJson(target, FOLD_KEYS.started);
     if (!started) return { ok: true };
-    if (backup.kind === "pre-fold") return { ok: true };
+    if (backupPinned(hash, backup)) return { ok: true };
     if (backup.at <= started.at) {
+      const own = await readJson(target, FOLD_KEYS.complete) || await readJson(target, FOLD_KEYS.manifest);
       const last = await readJson(target, LAST_BACKUP_KEY);
-      return { ok: false, reason: "rollback-predates-fold", offer: last && last.kind === "pre-fold" ? last.id : null };
+      return { ok: false, reason: "rollback-predates-fold", offer: own && own.backupId ? own.backupId : last && last.kind === "pre-fold" ? last.id : null };
     }
     return { ok: true };
   }
