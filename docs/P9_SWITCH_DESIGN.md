@@ -33,3 +33,67 @@ Facts: the app reads and writes steps only through IndexedDB `forge-snapshots` (
 **Check 3, R4 detection.** The enforceable lock is the persistence instance lock (navigator.locks on name 'forge'; a heartbeat fallback where locks are absent, e.g. some file:// contexts, which I rate weaker). The fold already refuses without it (snapshot-fold.js:267). The key store has no lock of its own. And the step writer (forge-tools-ui.js, page.js) does not consult the lock at all: a read-only second tab can still write steps to the old store. What stops it after a switch is the seal, not the lock. So R4 as a rule about the fold is enforced; as a rule about steps from a second tab it rests on the seal. Not tested in two real tabs yet.
 
 **Check 4, does a reload deliver the current bundle.** Not verified. The page is plain static: no service worker (app.js:225 says so), script tags carry no version or hash (0 of them), so freshness depends on the host's HTTP caching, which the repo does not set and I cannot see. I did not run a stale-cache experiment. No sentence may tell him to reload until one is run against the real host.
+
+# Revision 4 (supersedes revisions 1 to 3 where they differ). No code written.
+
+Received D1 to D7 only. The message said nine rulings; D8 and D9 did not arrive. Not built around.
+
+## The three outranking things
+
+**A. keepOld is recorded in the complete row.** `fold:complete` carries `keepOld: true` and the old database's bumped version. runFold, on any call from any caller, reads that row first and, when keepOld is true, can never reach the delete step: the delete function itself refuses ("old-kept") instead of relying on the caller's option. A rerun after complete returns done. Tests: a rerun, a rerun with keepOld omitted, and a direct call of the delete path all leave the old database in place.
+
+**B. One resumable reset (rollback and fresh fold are the same operation).** Steps, in this order, each idempotent, each written as its own durable row so a crash resumes from the last one:
+1. write `fold:reset` {mode: rollback|fresh}. From here the decider chooses NO store and shows the reset-interrupted sentence (state 14) until step 8.
+2. write `fold:aborted`.
+3. delete `fold:complete`.
+4. clear the seal on the old store.
+5. delete `fold:cutover` and `fold:cutover-started`; for mode fresh also delete `fold:manifest` and the key-store snapshot rows the fold wrote (after a backup of them exists).
+6. delete the localStorage "switched" hint.
+7. (fresh only) the caller starts a new fold.
+8. delete `fold:reset`.
+Order reason: aborted before anything is undone so no session picks the key store; the seal comes off only after complete is gone so the old store is never writable while the key store is still chosen; the hint goes last-but-one so a person is never silently sent to the old store before it is writable. Survivable mid-way: the decider reads `fold:reset` and resumes. Test: kill at each of the seven points, reopen, assert the state sentence and that resuming finishes.
+
+**C. switchTo in the same session.** The launcher closes the page's adapter to run the fold (a version change needs zero connections). On done it calls `snapState.switchTo(keyStoreAdapter)` directly with an adapter built over the key-store target; it does not re-read the marker and does not depend on a reload. The old adapter is closed first and never reopened this session. If the fold fails or is interrupted, switchTo is not called and the old adapter is REOPENED so steps keep saving (today the closed adapter would leave the session without a store). Test: after done, the next step lands in the key store with no reload; after a failed fold, the next step lands in the old store.
+
+## D1: the version bump, and where I disagree
+
+At completion the old database's version is bumped (a version change, which the fold already performs for its delete, with the same blocked handling). An unaware bundle opens at version 1 and gets VersionError; the snapshot adapter already turns that into a store whose calls fail with code 'kept', so it cannot write at all. Cheaper than hashing 24 MiB at open: agreed. The full hash runs only when the seal or the recorded version is not what the fold left.
+
+**Disagreement, with evidence: "rollback reverses the bump" cannot be done.** IndexedDB never lowers a version; opening at a lower version is a VersionError by specification. So rollback keeps the bumped version, and the aware bundle opens the old store with no version argument (it opens whatever exists) after reading the recorded version from the complete or aborted row. Consequence I cannot remove: after any bump, an unaware older bundle is locked out of the old store permanently, rollback or not. After a rollback the steps are in the old store but that bundle shows "stored in a newer place this version cannot read". That sentence is then wrong in the rollback case. Its wording must be true in both ("the step history cannot be opened by this version") and I will change snap.kept accordingly. Whether to accept the permanent lock-out is your ruling.
+
+## D2: seal sentences (two, replacing "being moved until the move finishes")
+- Sealed and done (complete present): "The step history was moved to the new store and this old copy is kept, locked. Steps are saved in the new store." For an aware bundle that reads the sealed old store by mistake.
+- Sealed and interrupted (seal present, complete absent): "A move of the step history was interrupted after this copy was locked. Nothing was lost; start the move again from Settings to finish it."
+
+## D4: the decider
+Opens the key store with a bound (the existing open timeout). On timeout or unavailable it chooses NO store and shows state 11, never the old one. The `forge.steps.switched` localStorage hint (written by the launcher after the first verified save in the key store) means a switched person whose key store is gone gets the "steps are in the new store, which cannot be opened now" sentence, not the frozen old data. The hint is a hint: it never selects a store, it only changes which sentence is shown.
+
+## D5: the writer and the lock
+The step writer (begin, end, restore, undo) asks the instance lock before every write; no handle means not allowed. Boot is fixed: restoreBackup gets the real handle's lock, and `canWrite` becomes `!!db && db.mode === 'read-write'`. Test: with no handle, with a read-only handle, with a read-write handle.
+
+## D6: R7 in the engine
+restoreBackup and checkRollback refuse with reason `steps-written-since-move` when the durable row `steps:first-after-move` exists in the key store. That row is written in the SAME key-store transaction as the first step the writer saves after the move, so "a step actually saved" is exact; a restore's journal and usage rows do not write it. The plain Restore that rewinds the live store is refused on the same terms. Reason added to BACKUP_REASONS with both sentences; the runtime guard covers it.
+
+## D7: the states (every one has an ar and en sentence from one table, and a test enumerates the table against the strings and against the decider)
+1 none: no fold ever, old store, no sentence.
+2 running here: progress line.
+3 running in another tab, before cutover: refused, "another window is moving the step history".
+4 interrupted before cutover (started, no cutover row): old store, "a move was interrupted, continue it".
+5 crash after the cutover callback, before the seal: old store, still writable (this is the dangerous one), "continue the move" and the writer is held until it is continued.
+6 sealed, interrupted: the D2 interrupted sentence.
+7 complete, verified, key store chosen: normal, "steps are in the new store".
+8 complete but the bump did not happen (crash between): key store chosen, bump resumed by the next fold call, sentence minimal.
+9 complete AND aborted both present: no store chosen, reset sentence.
+10 aborted (rollback done): old store, "moved back".
+11 key store unavailable or timed out at open: no store chosen; with the hint, "your steps are in the new store, which cannot be opened now".
+12 key-store rows missing after complete: no store, sentence (not the old store).
+13 key-store rows damaged (checksum fails): no store, sentence.
+14 key-store rows rewound (fewer snapshots than the complete row recorded, or older): no store, sentence.
+15 reset interrupted (`fold:reset` present): no store, "a reset was interrupted, continue it".
+16 takeover check failed (the old store's seal or version is not what the fold left, and its hash differs from the manifest): no switch, sentence; because complete is still present the only action is the reset (B), then a fresh fold.
+17 deliberate abort: described as "moved back by you", never as an interruption.
+18 marker changed while open (R3): the session keeps its store and says a reload is needed. (Freshness of a reload is still unverified, so this sentence says the app must be reopened, not reloaded.)
+Refusals from the reasons table, not states: not-the-writer, another window holds it (R4), steps-written-since-move (R7).
+
+## Still not verified
+Reload freshness (Revision 3 check 4); two real tabs; the version bump under a real second tab holding a connection (it will be blocked, as the fold's delete is; I will test the blocked path first); whether the key-store adapter can give the step writer the same transactional guarantees as one IndexedDB transaction (the first-after-move row must be in the same apply as the step).
