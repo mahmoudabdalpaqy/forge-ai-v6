@@ -399,6 +399,30 @@ for (const [tname, make] of TARGETS) {
     assert.deepEqual(await checkRollback(r.target, res.backupId), { ok: true });
   });
 
+  T('a backup that does not read back as written stops the fold (fold:backup-unreadable): not completed, not deleted', async () => {
+    const r = await rig(make);
+    const real = r.target.get.bind(r.target);
+    r.target.get = async (t, pk) => { const row = await real(t, pk); if (t === 'meta' && pk.startsWith('backup:') && row) return { ...row, value: row.value.replace('"body":"', '"body":"X') }; return row; };
+    await assert.rejects(r.go(), (e) => e.code === 'fold:backup-unreadable');
+    assert.equal(await real('meta', FOLD_KEYS.complete), null);
+    assert.equal(r.source.state.deleteCalls, 0);
+  });
+
+  T('the fold backup is allowed for rollback even when the clock gave it the same millisecond as the fold start', async () => {
+    const r = await rig(make);
+    const res = await r.go({ now: () => 5000 });
+    assert.deepEqual(await checkRollback(r.target, res.backupId), { ok: true });
+  });
+
+  T('a delete that finds the old database already absent is recorded as such, not as a delete this fold did', async () => {
+    const r = await rig(make);
+    const real = r.source.deleteDatabase.bind(r.source);
+    r.source.deleteDatabase = async () => { await real(); return 'absent'; };
+    const res = await r.go();
+    assert.equal(res.note, 'old-database-was-absent');
+    assert.equal(JSON.parse((await r.target.get('meta', FOLD_KEYS.cleaned)).value).note, 'old-database-was-absent');
+  });
+
   T('the integer policy holds at the bind: a timestamp past 2^53 refuses the fold and writes no snapshot', async () => {
     const f = fixture(); f.snapshots[0] = { ...f.snapshots[0], at: 2 ** 53 + 2 };
     const r = await rig(make, { stores: f });

@@ -23,6 +23,9 @@ var ForgeV6Persistence = (() => {
   __export(index_exports, {
     ARTIFACT_INDEX_KEY: () => ARTIFACT_INDEX_KEY,
     ARTIFACT_PREFIX: () => ARTIFACT_PREFIX,
+    FOLD_KEYS: () => FOLD_KEYS,
+    FOLD_STORES: () => FOLD_STORES,
+    FoldError: () => FoldError,
     IMPORT_MARKER_KEY: () => IMPORT_MARKER_KEY,
     JOURNAL_KEY: () => JOURNAL_KEY,
     KeyStoreError: () => KeyStoreError,
@@ -30,9 +33,13 @@ var ForgeV6Persistence = (() => {
     MANIFEST_PREFIX: () => MANIFEST_PREFIX,
     PersistenceError: () => PersistenceError,
     RunRecordError: () => RunRecordError,
+    SNAPSHOT_PREFIX: () => SNAPSHOT_PREFIX,
     STAGE_PREFIX: () => STAGE_PREFIX,
+    canonicalJson: () => canonicalJson,
+    checkRollback: () => checkRollback,
     chunkKey: () => chunkKey,
     copyTime: () => copyTime,
+    mapRecord: () => mapRecord,
     markerPayload: () => markerPayload,
     materialise: () => materialise,
     memoryKeyStore: () => memoryKeyStore,
@@ -49,9 +56,12 @@ var ForgeV6Persistence = (() => {
     projectIsGone: () => projectIsGone,
     readImage: () => readImage,
     readMarker: () => readMarker,
+    recordChecksum: () => recordChecksum,
     renderCopyStatus: () => renderCopyStatus,
+    runFold: () => runFold,
     runImport: () => runImport,
     splitChunks: () => splitChunks,
+    storeChecksum: () => storeChecksum,
     sweepStage: () => sweepStage,
     verifyStore: () => verifyStore,
     webStore: () => webStore,
@@ -911,7 +921,7 @@ var ForgeV6Persistence = (() => {
       checksums[key] = plan.checksums[key];
     }
     const staged = [];
-    const fail = async (reason, key) => {
+    const fail2 = async (reason, key) => {
       await clearStage(store, staged);
       return { ok: false, reason, key, written: 0, keys: [] };
     };
@@ -921,23 +931,23 @@ var ForgeV6Persistence = (() => {
       try {
         await timed(store.set(name, values[key]));
       } catch {
-        return fail("store-write-failed", key);
+        return fail2("store-write-failed", key);
       }
       let back;
       try {
         back = await timed(store.get(name));
       } catch {
-        return fail("store-read-failed", key);
+        return fail2("store-read-failed", key);
       }
-      if (back === null || back === void 0) return fail("store-empty", key);
-      if (typeof back !== "string") return fail("store-not-text", key);
-      if (checksumOf(back) !== checksums[key]) return fail("store-mismatch", key);
+      if (back === null || back === void 0) return fail2("store-empty", key);
+      if (typeof back !== "string") return fail2("store-not-text", key);
+      if (checksumOf(back) !== checksums[key]) return fail2("store-mismatch", key);
     }
     const payload = markerPayload({ keys, checksums, at: now });
     try {
       await timed(store.setMany({ ...values, [IMPORT_MARKER_KEY]: payload }));
     } catch {
-      return fail("commit-failed");
+      return fail2("commit-failed");
     }
     await clearStage(store, staged);
     try {
@@ -1005,7 +1015,7 @@ var ForgeV6Persistence = (() => {
       box.className = bad ? "import-status bad" : "import-status";
       box.setAttribute("role", bad ? "alert" : "status");
     }
-    function takeBackup() {
+    function takeBackup2() {
       const keys = {};
       for (const item of plan && plan.carried || []) {
         try {
@@ -1128,7 +1138,7 @@ var ForgeV6Persistence = (() => {
             el(doc, "input", { id: "import-backup", type: "checkbox", disabled: "disabled", onchange: syncStart }),
             el(doc, "span", { text: t("shell.import.backupTick") })
           ]),
-          el(doc, "button", { id: "import-export", type: "button", class: "import-export", text: t("shell.import.export"), onclick: takeBackup })
+          el(doc, "button", { id: "import-export", type: "button", class: "import-export", text: t("shell.import.export"), onclick: takeBackup2 })
         ]),
         el(doc, "div", { id: "import-status", class: "import-status", role: "status" }),
         el(doc, "div", { class: "import-actions" }, [
@@ -1561,7 +1571,7 @@ ${canonical({ seq: seq2, type, data })}`) });
       const records2 = [];
       let prev = GENESIS;
       let repaired = 0;
-      const fail = (seq2, reason) => ({ ok: false, records: records2, count: records2.length, tornTail: false, repaired, error: { seq: seq2, reason } });
+      const fail2 = (seq2, reason) => ({ ok: false, records: records2, count: records2.length, tornTail: false, repaired, error: { seq: seq2, reason } });
       let i = 0;
       while (i < lines.length) {
         let rec = null;
@@ -1588,21 +1598,21 @@ ${canonical({ seq: seq2, type, data })}`) });
             i = j;
             continue;
           }
-          return fail(records2.length + 1, "unparseable line");
+          return fail2(records2.length + 1, "unparseable line");
         }
-        if (rec.seq !== records2.length + 1) return fail(records2.length + 1, `sequence gap (found ${String(rec.seq)})`);
-        if (rec.prevHash !== prev) return fail(rec.seq, "prevHash mismatch");
+        if (rec.seq !== records2.length + 1) return fail2(records2.length + 1, `sequence gap (found ${String(rec.seq)})`);
+        if (rec.prevHash !== prev) return fail2(rec.seq, "prevHash mismatch");
         let expected;
         try {
           expected = hash(`${prev}
 ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
         } catch (e) {
-          return fail(rec.seq, `record data is not JSON-safe (${String(
+          return fail2(rec.seq, `record data is not JSON-safe (${String(
             /** @type {any} */
             e.message || e
           )})`);
         }
-        if (expected !== rec.hash) return fail(rec.seq, "hash mismatch (record altered)");
+        if (expected !== rec.hash) return fail2(rec.seq, "hash mismatch (record altered)");
         records2.push(rec);
         prev = rec.hash;
         i += 1;
@@ -2075,6 +2085,265 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
         return { ok: problems.length === 0, problems, artifacts: status };
       }
     };
+  }
+
+  // packages/persistence/values.js
+  var MAX_SAFE = Number.MAX_SAFE_INTEGER;
+  function assertBindable(value, what) {
+    if (typeof value === "number" && !Number.isInteger(value)) {
+      const err2 = Object.assign(new Error(`${what}: ${value} is not an integer; an INTEGER column takes integers only`), { code: "integer-not-exact" });
+      throw err2;
+    }
+    if (typeof value === "number" && !Number.isSafeInteger(value)) {
+      const err2 = Object.assign(new Error(`${what}: ${value} is outside the exact integer range (|n| <= 2^53 - 1); store it as TEXT or as a BigInt-safe string`), { code: "integer-not-exact" });
+      throw err2;
+    }
+    if (typeof value === "bigint") {
+      const err2 = Object.assign(new Error(`${what}: a BigInt cannot be bound to this layer; convert it to TEXT at the edge`), { code: "integer-not-exact" });
+      throw err2;
+    }
+    return value;
+  }
+
+  // packages/persistence/snapshot-fold.js
+  var FOLD_STORES = Object.freeze(["blobs", "snapshots", "journal", "meta"]);
+  var SNAPSHOT_PREFIX = "snapshot:";
+  var MIGRATION_KEY = "migration";
+  var FOLD_KEYS = Object.freeze({
+    started: "fold:started",
+    complete: "fold:complete",
+    cleaned: "fold:cleaned",
+    store: (name) => `fold:store:${name}`
+  });
+  var BACKUP_PREFIX = "backup:";
+  var LAST_BACKUP_KEY = "lastBackup";
+  var MAX_VERIFY_PASSES = 5;
+  var FoldError = class extends Error {
+    /** @param {string} code @param {string} message */
+    constructor(code, message) {
+      super(message);
+      this.name = "FoldError";
+      this.code = code;
+    }
+  };
+  var fail = (code, message) => {
+    throw new FoldError(code, message);
+  };
+  function canonicalJson(v) {
+    if (v === void 0) return "null";
+    if (v === null || typeof v !== "object") {
+      if (typeof v === "number" && !Number.isFinite(v)) fail("fold:bad-record", "a non-finite number cannot be checksummed");
+      return JSON.stringify(v);
+    }
+    if (Array.isArray(v)) return `[${v.map(canonicalJson).join(",")}]`;
+    return `{${Object.keys(v).filter((k) => v[k] !== void 0).sort().map((k) => `${JSON.stringify(k)}:${canonicalJson(v[k])}`).join(",")}}`;
+  }
+  function recordChecksum(hash, key, json, blobText) {
+    const part = (s) => `${s.length}:${s}`;
+    return hash(part(key) + part(json) + part(blobText));
+  }
+  function storeChecksum(hash, sums) {
+    return hash(sums.slice().sort().join("\n"));
+  }
+  var safeInt = (v, what) => {
+    if (!Number.isSafeInteger(v) || v < 0) fail("fold:bad-record", `${what} must be a non-negative safe integer`);
+    return assertBindable(v, what);
+  };
+  function mapRecord(hash, store, rec) {
+    if (!rec || typeof rec !== "object" || typeof rec.id !== "string" || !rec.id) fail("fold:bad-record", `a ${store} record has no id`);
+    if (store === "blobs") {
+      if (typeof rec.text !== "string" || typeof rec.sha256 !== "string") fail("fold:bad-record", `blob ${rec.id} has no text or sha256`);
+      if (rec.id !== rec.sha256 || hash(rec.text) !== rec.sha256) fail("fold:corrupt-blob", `blob ${rec.id} does not hash to its own name`);
+      const key = SNAPSHOT_PREFIX + rec.sha256;
+      const size = safeInt(rec.bytes, "blob.bytes");
+      return { table: "artifacts", pk: key, row: { key, sha256: rec.sha256, text: rec.text, size }, json: canonicalJson({ key, sha256: rec.sha256, size }), blob: rec.text };
+    }
+    if (store === "snapshots") {
+      const entries = Array.isArray(rec.entries) ? rec.entries : [];
+      const mapped = entries.map((e) => e && typeof e.sha256 === "string" && e.sha256 ? { ...e, blobKey: SNAPSHOT_PREFIX + e.sha256 } : { ...e });
+      const files = canonicalJson({ ...rec, entries: mapped });
+      let bytes = 0;
+      for (const e of entries) if (e && e.status === "captured" && Number.isSafeInteger(e.bytes)) bytes += e.bytes;
+      const row = { step_id: rec.id, created_at: safeInt(rec.at, "snapshot.at"), files, bytes: safeInt(bytes, "snapshot.bytes") };
+      return { table: "snapshots", pk: rec.id, row, json: canonicalJson(row), blob: "", refs: mapped.filter((e) => e.status === "captured" && e.blobKey).map((e) => ({ key: e.blobKey, sha256: e.sha256 })) };
+    }
+    if (store === "journal") {
+      const row = { id: rec.id, step_id: String(rec.stepId == null ? "" : rec.stepId), at: safeInt(rec.at, "restore.at"), record: canonicalJson(rec) };
+      return { table: "restoreLog", pk: rec.id, row, json: canonicalJson(row), blob: "" };
+    }
+    if (store === "meta") {
+      const { id, ...rest } = rec;
+      const row = { key: SNAPSHOT_PREFIX + id, value: canonicalJson(rest) };
+      return { table: "meta", pk: row.key, row, json: canonicalJson(row), blob: "" };
+    }
+    return fail("fold:bad-store", `unknown store ${store}`);
+  }
+  function targetChecksum(hash, table, row) {
+    if (table === "artifacts") return recordChecksum(hash, row.key, canonicalJson({ key: row.key, sha256: row.sha256, size: row.size }), row.text);
+    const pk = table === "snapshots" ? row.step_id : table === "restoreLog" ? row.id : row.key;
+    const plain = table === "snapshots" ? { step_id: row.step_id, created_at: row.created_at, files: row.files, bytes: row.bytes } : table === "restoreLog" ? { id: row.id, step_id: row.step_id, at: row.at, record: row.record } : { key: row.key, value: row.value };
+    return recordChecksum(hash, pk, canonicalJson(plain), "");
+  }
+  var TABLE_OF = { blobs: "artifacts", snapshots: "snapshots", journal: "restoreLog", meta: "meta" };
+  function owned(table, row) {
+    if (table === "artifacts") return row.key.startsWith(SNAPSHOT_PREFIX);
+    if (table === "meta") return row.key.startsWith(SNAPSHOT_PREFIX);
+    return true;
+  }
+  var pkOf = (table, row) => table === "snapshots" ? row.step_id : table === "restoreLog" ? row.id : row.key;
+  var readJson = async (target, key) => {
+    const row = await target.get("meta", key);
+    if (!row) return null;
+    try {
+      return JSON.parse(row.value);
+    } catch {
+      return fail("fold:bad-record", `meta ${key} is not JSON`);
+    }
+  };
+  async function syncStore(ctx, store) {
+    const { hash, source, target, now } = ctx;
+    const table = TABLE_OF[store];
+    const records = await source.readStore(store);
+    const mapped = records.map((r) => mapRecord(hash, store, r));
+    const seen = /* @__PURE__ */ new Set();
+    for (const m of mapped) {
+      if (seen.has(m.pk)) fail("fold:bad-record", `${store} has two records for ${m.pk}`);
+      seen.add(m.pk);
+    }
+    const wanted = new Map(mapped.map((m) => [m.pk, recordChecksum(hash, m.pk, m.json, m.blob)]));
+    const checksum = storeChecksum(hash, [...wanted.values()]);
+    if (store === "snapshots") {
+      for (const m of mapped) {
+        for (const ref of m.refs || []) {
+          const art = await target.get("artifacts", ref.key);
+          if (!art || art.sha256 !== ref.sha256) fail("fold:missing-blob", `snapshot ${m.pk} names ${ref.key}, which the destination does not hold`);
+        }
+      }
+    }
+    const have = (await target.all(table)).filter((r) => owned(table, r));
+    const haveMap = new Map(have.map((r) => [pkOf(table, r), targetChecksum(hash, table, r)]));
+    const same = haveMap.size === wanted.size && [...wanted].every(([pk, sum]) => haveMap.get(pk) === sum);
+    const progress = await readJson(target, FOLD_KEYS.store(store));
+    if (same && progress && progress.checksum === checksum && progress.copied === records.length) return { changed: false, count: records.length, checksum };
+    await target.transaction(async (tx) => {
+      for (const [pk] of haveMap) if (!wanted.has(pk)) await tx.delete(table, pk);
+      for (const m of mapped) {
+        if (haveMap.get(m.pk) === wanted.get(m.pk)) continue;
+        const row = table === "artifacts" ? { ...m.row, created_at: safeInt(now(), "created_at") } : m.row;
+        await tx.put(table, row);
+      }
+      await tx.put("meta", { key: FOLD_KEYS.store(store), value: canonicalJson({ copied: records.length, verified: true, checksum, at: now() }) });
+    });
+    await target.flush();
+    return { changed: true, count: records.length, checksum };
+  }
+  async function passOverStores(ctx) {
+    const out = {};
+    let changed = false;
+    for (const store of FOLD_STORES) {
+      const r = await syncStore(ctx, store);
+      out[store] = r.checksum;
+      if (r.changed) changed = true;
+      await ctx.point(`after-store:${store}`);
+    }
+    return { changed, checksums: out };
+  }
+  async function runFold(input) {
+    const { source, target, hash } = input;
+    if (!source || !target || typeof hash !== "function") fail("fold:setup", "runFold needs a source, a target and a hash");
+    if (typeof input.cutover !== "function") return { state: "refused", reason: "no-cutover" };
+    const now = input.now || (() => Date.now());
+    const ctx = { source, target, hash, now, point: async (n) => {
+      if (input.hook) await input.hook(n);
+    } };
+    if (!input.lock || input.lock.mode !== "read-write") return { state: "refused", reason: "not-the-writer" };
+    const cleaned = await readJson(target, FOLD_KEYS.cleaned);
+    if (cleaned) return { state: "done", note: "already-cleaned" };
+    const migration = await readJson(target, MIGRATION_KEY);
+    if (!migration || migration.state !== "complete") return { state: "refused", reason: "fold-precondition" };
+    if (!await source.exists()) {
+      if (!await readJson(target, FOLD_KEYS.complete)) return { state: "refused", reason: "source-missing" };
+      await target.transaction((tx) => tx.put("meta", { key: FOLD_KEYS.cleaned, value: canonicalJson({ at: now(), note: "old-database-was-absent" }) }));
+      await target.flush();
+      return { state: "done", note: "old-database-was-absent" };
+    }
+    if (await source.probe() === "blocked") return { state: "refused", reason: "open-connection" };
+    if (!await readJson(target, FOLD_KEYS.started)) {
+      await target.transaction((tx) => tx.put("meta", { key: FOLD_KEYS.started, value: canonicalJson({ at: now() }) }));
+      await target.flush();
+    }
+    await passOverStores(ctx);
+    await ctx.point("after-copy");
+    if (!await source.isSealed()) {
+      try {
+        await input.cutover();
+      } catch (e) {
+        return { state: "refused", reason: "cutover-failed", note: String(e && e.message) };
+      }
+      await ctx.point("after-cutover");
+      await source.writeSeal();
+    }
+    await ctx.point("after-seal");
+    if (!await source.isSealed()) return { state: "refused", reason: "seal-missing" };
+    let passes = 0;
+    let last;
+    for (; ; ) {
+      passes += 1;
+      last = await passOverStores(ctx);
+      if (!last.changed) break;
+      if (passes >= MAX_VERIFY_PASSES) return { state: "unstable", reason: "fold:unstable", passes };
+    }
+    await ctx.point("after-verify");
+    const total = hash(FOLD_STORES.map((s) => `${s}=${last.checksums[s]}`).join("\n"));
+    const backupId = `pre-fold-${total.slice(0, 16)}`;
+    await takeBackup(ctx, backupId, total);
+    await ctx.point("after-backup");
+    await target.transaction((tx) => tx.put("meta", { key: FOLD_KEYS.complete, value: canonicalJson({ at: now(), checksum: total, backupId }) }));
+    await target.flush();
+    await ctx.point("after-complete");
+    const deleted = await source.deleteDatabase();
+    if (deleted === "blocked") return { state: "blocked", reason: "close-other-window", backupId };
+    await ctx.point("after-delete");
+    const note = deleted === "absent" ? "old-database-was-absent" : "deleted";
+    await target.transaction((tx) => tx.put("meta", { key: FOLD_KEYS.cleaned, value: canonicalJson({ at: now(), note }) }));
+    await target.flush();
+    return { state: "done", note, backupId, checksums: last.checksums, passes };
+  }
+  async function takeBackup(ctx, id, total) {
+    const { target, hash, now } = ctx;
+    const key = BACKUP_PREFIX + id;
+    const byKey = (k) => (a, b) => a[k] < b[k] ? -1 : a[k] > b[k] ? 1 : 0;
+    const snapshots = (await target.all("snapshots")).map((r) => ({ ...r })).sort(byKey("step_id"));
+    const restoreLog = (await target.all("restoreLog")).map((r) => ({ ...r })).sort(byKey("id"));
+    const artifacts = (await target.all("artifacts")).filter((r) => r.key.startsWith(SNAPSHOT_PREFIX)).map((r) => ({ key: r.key, sha256: r.sha256, size: r.size, text: r.text })).sort(byKey("key"));
+    const body = canonicalJson({ kind: "pre-fold", foldChecksum: total, snapshots, restoreLog, artifacts });
+    const checksum = hash(body);
+    const existing = await target.get("meta", key);
+    if (existing) {
+      const was = JSON.parse(existing.value);
+      if (was.checksum !== checksum) fail("fold:backup-exists", `backup ${id} exists with different content; backups are never rewritten`);
+    } else {
+      await target.transaction((tx) => tx.insert("meta", { key, value: canonicalJson({ kind: "pre-fold", at: now(), checksum, body }) }));
+    }
+    await target.flush();
+    const back = await target.get("meta", key);
+    if (!back || JSON.parse(back.value).checksum !== hash(JSON.parse(back.value).body)) fail("fold:backup-unreadable", `backup ${id} did not read back`);
+    await target.transaction(async (tx) => {
+      await tx.put("meta", { key: LAST_BACKUP_KEY, value: canonicalJson({ id, at: now(), kind: "pre-fold", checksum }) });
+    });
+    await target.flush();
+  }
+  async function checkRollback(target, backupId) {
+    const backup = await readJson(target, BACKUP_PREFIX + backupId);
+    if (!backup) return { ok: false, reason: "no-such-backup" };
+    const started = await readJson(target, FOLD_KEYS.started);
+    if (!started) return { ok: true };
+    if (backup.kind === "pre-fold") return { ok: true };
+    if (backup.at <= started.at) {
+      const last = await readJson(target, LAST_BACKUP_KEY);
+      return { ok: false, reason: "rollback-predates-fold", offer: last && last.kind === "pre-fold" ? last.id : null };
+    }
+    return { ok: true };
   }
 
   // packages/persistence/index.js

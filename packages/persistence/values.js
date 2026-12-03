@@ -17,18 +17,15 @@ export function assertBindable(value, what) {
   // JS, including the lossy ones (9007199254740993 is already 9007199254740992 before any check sees it), so a round-trip
   // assertion cannot fail and proves nothing. isSafeInteger answers the only question that matters at the bind boundary.
   if (typeof value === 'number' && !Number.isInteger(value)) {
-    const err = new Error(`${what}: ${value} is not an integer; an INTEGER column takes integers only`);
-    /** @type {any} */ (err).code = 'integer-not-exact';
+    const err = Object.assign(new Error(`${what}: ${value} is not an integer; an INTEGER column takes integers only`), { code: 'integer-not-exact' });
     throw err;
   }
   if (typeof value === 'number' && !Number.isSafeInteger(value)) {
-    const err = new Error(`${what}: ${value} is outside the exact integer range (|n| <= 2^53 - 1); store it as TEXT or as a BigInt-safe string`);
-    /** @type {any} */ (err).code = 'integer-not-exact';
+    const err = Object.assign(new Error(`${what}: ${value} is outside the exact integer range (|n| <= 2^53 - 1); store it as TEXT or as a BigInt-safe string`), { code: 'integer-not-exact' });
     throw err;
   }
   if (typeof value === 'bigint') {
-    const err = new Error(`${what}: a BigInt cannot be bound to this layer; convert it to TEXT at the edge`);
-    /** @type {any} */ (err).code = 'integer-not-exact';
+    const err = Object.assign(new Error(`${what}: a BigInt cannot be bound to this layer; convert it to TEXT at the edge`), { code: 'integer-not-exact' });
     throw err;
   }
   return value;
