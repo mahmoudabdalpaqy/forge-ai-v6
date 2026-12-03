@@ -47,7 +47,8 @@ for (const [tname, make] of TARGETS) {
     assert.equal(r.source.state.deleteCalls, 0, 'deleteDatabase was never called');
     assert.equal(r.source.state.deleted, false);
     assert.equal(await r.source.isSealed(), true);
-    assert.equal((await completeRow(r.target)).keepOld, true);
+    assert.equal((await completeRow(r.target)).old, 'keep');
+    assert.ok(await r.target.get('meta', FOLD_KEYS.keep), 'the intent has its own row, which the reset does not delete');
     assert.equal(await r.target.get('meta', FOLD_KEYS.cleaned), null, 'cleaned means the old copy is gone; it is not');
     assert.equal((await listBackups({ target: r.target, hash })).fold, 'done');
   });
@@ -69,13 +70,13 @@ for (const [tname, make] of TARGETS) {
     assert.equal(r.source.state.deleteCalls, 0);
   });
 
-  T('a complete row written without keepOld is upgraded by a run that asks for it, before any delete', async () => {
+  T('a complete row that chose delete is overridden by a later run that asks to keep, before any delete', async () => {
     const r = await rig(make);
     await assert.rejects(r.go({ hook: crashAt('after-complete') }), /crash@after-complete/);
-    assert.equal((await completeRow(r.target)).keepOld, undefined);
+    assert.equal((await completeRow(r.target)).old, 'delete');
     const res = await r.go({ keepOld: true });
     assert.equal(res.note, 'kept-old');
-    assert.equal((await completeRow(r.target)).keepOld, true);
+    assert.ok(await r.target.get('meta', FOLD_KEYS.keep));
     assert.equal(r.source.state.deleteCalls, 0);
   });
 
@@ -84,6 +85,36 @@ for (const [tname, make] of TARGETS) {
     const res = await r.go();
     assert.equal(res.note, 'deleted');
     assert.equal(r.source.state.deleted, true);
-    assert.equal((await completeRow(r.target)).keepOld, undefined);
+    assert.equal((await completeRow(r.target)).old, 'delete');
+  });
+
+  T('the reset deletes the complete row: a rerun called without keepOld still does not delete (the intent is not in that row)', async () => {
+    const r = await rig(make);
+    await r.go({ keepOld: true });
+    // What the reset's step 3 does, and a crash right after it.
+    await r.target.transaction(async (tx) => { await tx.delete('meta', FOLD_KEYS.complete); });
+    assert.equal(await r.target.get('meta', FOLD_KEYS.complete), null);
+    const res = await r.go();
+    assert.equal(res.note, 'kept-old');
+    assert.equal(r.source.state.deleteCalls, 0);
+    assert.equal(r.source.state.deleted, false);
+  });
+
+  T('fail closed: a complete row that records no delete choice never deletes', async () => {
+    const r = await rig(make);
+    await assert.rejects(r.go({ hook: crashAt('after-complete') }), /crash@after-complete/);
+    const row = await completeRow(r.target);
+    delete row.old;
+    await r.target.transaction((tx) => tx.put('meta', { key: FOLD_KEYS.complete, value: JSON.stringify(row) }));
+    const res = await r.go();
+    assert.equal(res.note, 'kept-old');
+    assert.equal(r.source.state.deleteCalls, 0);
+  });
+
+  T('asking to keep a store an earlier fold already deleted is refused, not reported as kept', async () => {
+    const r = await rig(make);
+    await r.go();
+    const res = await r.go({ keepOld: true });
+    assert.equal(res.state, 'refused'); assert.equal(res.reason, 'old-already-deleted');
   });
 }

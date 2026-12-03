@@ -152,7 +152,9 @@ export function createSnapshotStore(input) {
       inflight.set(true);
       try {
       const m = await meta();
-      const order = (m.order || 0) + 1;
+      // The highest order any row already carries counts too: usage is written last, so a crash can leave a row ahead of it.
+      const held = (await db.all('snapshots')) || [];
+      const order = Math.max(m.order || 0, ...held.map((x) => (x && Number.isInteger(x.order) ? x.order : 0))) + 1;
       const at = now();
       const entries = [];
       const dropped = [];

@@ -32,6 +32,7 @@ export const FOLD_KEYS = Object.freeze({
   aborted: 'fold:aborted',
   complete: 'fold:complete',
   cleaned: 'fold:cleaned',
+  keep: 'fold:keep',
   store: (name) => `fold:store:${name}`,
 });
 export const BACKUP_PREFIX = 'backup:';
@@ -267,7 +268,14 @@ async function runFoldOnce(input) {
   if (!input.lock || input.lock.mode !== 'read-write') return { state: 'refused', reason: 'not-the-writer' };
 
   const cleaned = await readJson(target, FOLD_KEYS.cleaned);
-  if (cleaned) return { state: 'done', note: 'already-cleaned' };
+  // A run that asks to keep cannot be satisfied once an earlier fold has deleted the old store: say so, never report it as kept.
+  if (cleaned) return input.keepOld === true ? { state: 'refused', reason: 'old-already-deleted' } : { state: 'done', note: 'already-cleaned' };
+  // The intent to keep has its OWN row, written before anything else and never removed by the reset: the complete row can be
+  // deleted by the reset, and a run called without the option must still find the decision.
+  if (input.keepOld === true && !(await readJson(target, FOLD_KEYS.keep))) {
+    await target.transaction((tx) => tx.put('meta', { key: FOLD_KEYS.keep, value: canonicalJson({ at: now() }) }));
+    await target.flush();
+  }
 
   // Precondition: the migration is complete. A declined or unfinished migration is never folded into.
   const migration = await readJson(target, MIGRATION_KEY, 'fold:bad-migration-record');
@@ -376,15 +384,9 @@ async function runFoldOnce(input) {
   // 6. complete, only now, and only with the backup the manifest names still intact
   const bad = await manifestProblems(ctx, manifest, true);
   if (bad.length) fail('fold:backup-invalid', `the backup the manifest names is not the one that was verified (${bad.join(', ')}); nothing was completed or deleted`);
-  const existingComplete = await readJson(target, FOLD_KEYS.complete);
-  if (!existingComplete) {
-    // keepOld is written INTO the complete row (P9, R1): the delete step reads it back from here, so a later run that is called
-    // without the option still cannot delete the old store.
-    await target.transaction((tx) => tx.put('meta', { key: FOLD_KEYS.complete, value: canonicalJson({ at: now(), manifest: manifest.stores, backupId: manifest.backupId, ...(input.keepOld === true ? { keepOld: true } : {}) }) }));
-    await target.flush();
-  } else if (input.keepOld === true && existingComplete.keepOld !== true) {
-    // Monotonic: a row written without it is upgraded by a run that asks for it, before any delete. It is never cleared.
-    await target.transaction((tx) => tx.put('meta', { key: FOLD_KEYS.complete, value: canonicalJson({ ...existingComplete, keepOld: true }) }));
+  if (!(await readJson(target, FOLD_KEYS.complete))) {
+    // The row records which way the old store goes. deleteOld deletes only when it says 'delete' (fail closed).
+    await target.transaction((tx) => tx.put('meta', { key: FOLD_KEYS.complete, value: canonicalJson({ at: now(), manifest: manifest.stores, backupId: manifest.backupId, old: input.keepOld === true ? 'keep' : 'delete' }) }));
     await target.flush();
   }
   await ctx.point('after-complete');
@@ -411,12 +413,15 @@ async function runFoldOnce(input) {
 }
 
 /**
- * The ONLY place the old database is deleted. It reads keepOld from the complete row in the target and refuses ('kept-old') when it is
- * set, whatever the caller passed: the guard is here, not in the caller, so no path that reaches the delete can skip it.
+ * The ONLY place the old database is deleted. The decision is read from the target (the keep row, then the complete row), never from
+ * the caller's option: the guard is here, not in the caller, so no path that reaches the delete can skip it.
  */
 async function deleteOld(ctx, opts) {
+  // Fail closed: delete only when a keep row is absent AND the complete row says delete was chosen. A missing row, a row without the
+  // choice (written before this existed) or a keep row all leave the old store where it is.
+  if (await readJson(ctx.target, FOLD_KEYS.keep)) return 'kept-old';
   const row = await readJson(ctx.target, FOLD_KEYS.complete);
-  if (row && row.keepOld === true) return 'kept-old';
+  if (!row || row.old !== 'delete') return 'kept-old';
   return ctx.source.deleteDatabase(opts);
 }
 

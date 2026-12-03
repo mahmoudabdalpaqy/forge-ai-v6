@@ -2186,6 +2186,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     aborted: "fold:aborted",
     complete: "fold:complete",
     cleaned: "fold:cleaned",
+    keep: "fold:keep",
     store: (name) => `fold:store:${name}`
   });
   var BACKUP_PREFIX = "backup:";
@@ -2389,7 +2390,11 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     } };
     if (!input.lock || input.lock.mode !== "read-write") return { state: "refused", reason: "not-the-writer" };
     const cleaned = await readJson(target, FOLD_KEYS.cleaned);
-    if (cleaned) return { state: "done", note: "already-cleaned" };
+    if (cleaned) return input.keepOld === true ? { state: "refused", reason: "old-already-deleted" } : { state: "done", note: "already-cleaned" };
+    if (input.keepOld === true && !await readJson(target, FOLD_KEYS.keep)) {
+      await target.transaction((tx) => tx.put("meta", { key: FOLD_KEYS.keep, value: canonicalJson({ at: now() }) }));
+      await target.flush();
+    }
     const migration = await readJson(target, MIGRATION_KEY, "fold:bad-migration-record");
     if (!migration || migration.state !== "complete") return { state: "refused", reason: "fold-precondition" };
     if (!await source.exists()) {
@@ -2469,12 +2474,8 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     if (changed.length) return { state: "refused", reason: "old-database-changed-after-manifest", stores: changed };
     const bad = await manifestProblems(ctx, manifest, true);
     if (bad.length) fail("fold:backup-invalid", `the backup the manifest names is not the one that was verified (${bad.join(", ")}); nothing was completed or deleted`);
-    const existingComplete = await readJson(target, FOLD_KEYS.complete);
-    if (!existingComplete) {
-      await target.transaction((tx) => tx.put("meta", { key: FOLD_KEYS.complete, value: canonicalJson({ at: now(), manifest: manifest.stores, backupId: manifest.backupId, ...input.keepOld === true ? { keepOld: true } : {} }) }));
-      await target.flush();
-    } else if (input.keepOld === true && existingComplete.keepOld !== true) {
-      await target.transaction((tx) => tx.put("meta", { key: FOLD_KEYS.complete, value: canonicalJson({ ...existingComplete, keepOld: true }) }));
+    if (!await readJson(target, FOLD_KEYS.complete)) {
+      await target.transaction((tx) => tx.put("meta", { key: FOLD_KEYS.complete, value: canonicalJson({ at: now(), manifest: manifest.stores, backupId: manifest.backupId, old: input.keepOld === true ? "keep" : "delete" }) }));
       await target.flush();
     }
     await ctx.point("after-complete");
@@ -2495,8 +2496,9 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     return { state: "done", note, backupId: manifest.backupId, checksums: manifest.stores, passes };
   }
   async function deleteOld(ctx, opts) {
+    if (await readJson(ctx.target, FOLD_KEYS.keep)) return "kept-old";
     const row = await readJson(ctx.target, FOLD_KEYS.complete);
-    if (row && row.keepOld === true) return "kept-old";
+    if (!row || row.old !== "delete") return "kept-old";
     return ctx.source.deleteDatabase(opts);
   }
   var pinOf = (hash, kind, at, checksum) => hash(`${kind}|${at}|${checksum}`);

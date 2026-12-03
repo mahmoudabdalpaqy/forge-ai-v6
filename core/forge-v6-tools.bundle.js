@@ -5010,7 +5010,8 @@ ${body}
         inflight.set(true);
         try {
           const m = await meta();
-          const order = (m.order || 0) + 1;
+          const held = await db.all("snapshots") || [];
+          const order = Math.max(m.order || 0, ...held.map((x) => x && Number.isInteger(x.order) ? x.order : 0)) + 1;
           const at = now();
           const entries = [];
           const dropped = [];
