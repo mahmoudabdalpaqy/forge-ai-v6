@@ -12,7 +12,7 @@ const ROOT = path.resolve(import.meta.dirname, '..');
 function walk(dir, out) {
   for (const ent of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {
     if (ent.name === 'node_modules') continue;
-    const rel = path.join(dir, ent.name);
+    const rel = path.posix.join(dir.split(path.sep).join('/'), ent.name);
     if (ent.isDirectory()) walk(rel, out);
     else if (/\.(js|mjs)$/.test(ent.name)) out.push(rel);
   }

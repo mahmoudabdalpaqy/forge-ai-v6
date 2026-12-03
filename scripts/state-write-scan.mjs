@@ -14,7 +14,7 @@ const REF = /Forge(?:\.state|\[\s*['"]state['"]\s*\])(?:\s*\.\s*([A-Za-z_$][\w$]
 
 function walk(target, out = []) {
   const st = statSync(target);
-  if (st.isFile()) { if (target.endsWith('.js')) out.push(target); return out; }
+  if (st.isFile()) { if (target.endsWith('.js')) out.push(target.split(path.sep).join('/')); return out; }
   for (const entry of readdirSync(target)) if (!SKIP_DIRS.has(entry)) walk(path.join(target, entry), out);
   return out;
 }
