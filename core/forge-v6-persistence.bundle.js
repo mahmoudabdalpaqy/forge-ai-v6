@@ -2258,6 +2258,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     "sealed-by-someone-else": "refused",
     "open-connection": "refused",
     "old-database-changed-after-manifest": "refused",
+    "old-lost-rows": "refused",
     "unknown-store": "refused",
     "cutover-failed": "refused",
     "cutover-unsure": "refused",
@@ -2402,6 +2403,17 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     }
     return { changed, checksums: out };
   }
+  async function storesWithLostRows(ctx, names) {
+    const out = [];
+    for (const store of names) {
+      const progress = await readJson(ctx.target, FOLD_KEYS.store(store));
+      const prior = progress && Array.isArray(progress.keys) ? progress.keys : [];
+      if (!prior.length) continue;
+      const now = new Set((await ctx.source.readStore(store)).map((r) => mapRecord(ctx.hash, store, r).pk));
+      if (prior.some((pk) => !now.has(pk))) out.push(store);
+    }
+    return out;
+  }
   async function storesChangedSince(ctx, manifest) {
     const all = {};
     for (const store of FOLD_STORES) all[store] = await ctx.source.readStore(store);
@@ -2482,7 +2494,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
         last = await passOverStores(ctx);
         if (passes === 1) await ctx.point("after-copy");
         if (!last.changed) break;
-        if (passes >= MAX_VERIFY_PASSES) return { state: "unstable", reason: "fold:unstable", passes };
+        if (passes >= MAX_VERIFY_PASSES) return unstableOut(ctx, passes);
       }
       await ctx.point("after-verify");
       const backup = await takeBackup(ctx);
@@ -2494,7 +2506,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
         await target.transaction((tx) => tx.delete("meta", FOLD_KEYS.manifest));
         await target.flush();
         const redo = (input._redo || 0) + 1;
-        if (redo >= MAX_VERIFY_PASSES) return { state: "unstable", reason: "fold:unstable", passes };
+        if (redo >= MAX_VERIFY_PASSES) return unstableOut(ctx, passes);
         return runFoldOnce({ ...input, _redo: redo });
       }
     }
@@ -2504,11 +2516,15 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       const stale = await storesChangedSince(ctx, manifest);
       if (stale.length) {
         const emptiedNow = typeof source.isEmptied === "function" && await source.isEmptied();
+        if (!emptiedNow) {
+          const lost = await storesWithLostRows(ctx, stale);
+          if (lost.length) return { state: "refused", reason: "old-lost-rows", stores: lost };
+        }
         if (emptiedNow || await readJson(target, FOLD_KEYS.cutoverStarted)) return { state: "refused", reason: "old-database-changed-after-manifest", stores: stale };
         await target.transaction((tx) => tx.delete("meta", FOLD_KEYS.manifest));
         await target.flush();
         const redo = (input._redo || 0) + 1;
-        if (redo >= MAX_VERIFY_PASSES) return { state: "unstable", reason: "fold:unstable", passes };
+        if (redo >= MAX_VERIFY_PASSES) return unstableOut(ctx, passes);
         return runFoldOnce({ ...input, _redo: redo });
       }
       if (!await readJson(target, FOLD_KEYS.cutoverStarted)) {
@@ -2741,6 +2757,11 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     });
     await target.flush();
     return candidates.length;
+  }
+  async function unstableOut(ctx, passes) {
+    const own = await readJson(ctx.target, FOLD_KEYS.complete);
+    await evictBackups(ctx.target, [own && own.backupId], KEEP_BACKUPS);
+    return { state: "unstable", reason: "fold:unstable", passes };
   }
   async function takeBackup(ctx) {
     const { target, hash, now } = ctx;

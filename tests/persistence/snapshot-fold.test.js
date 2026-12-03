@@ -468,6 +468,26 @@ for (const [tname, make] of TARGETS) {
     assert.equal(r.calls.cutover, 1, 'the consumers moved once, on the new manifest');
   });
 
+  T('B: rows REMOVED from the old copy before the cutover are refused with their own reason, never folded to done; the cutover is not called', async () => {
+    const r = await rig(make);
+    await assert.rejects(r.go({ hook: crashAt('after-manifest') }), /crash@after-manifest/);
+    await r.source.forceRemove('snapshots', 'step-2');
+    const res = await r.go();
+    assert.equal(res.state, 'refused'); assert.equal(res.reason, 'old-lost-rows'); assert.ok(res.stores.includes('snapshots'));
+    assert.equal(r.calls.cutover, 0, 'nobody was moved');
+    assert.equal(r.source.state.deleted, false);
+    assert.ok(await r.target.get('snapshots', 'step-2'), 'the copied row is still in the target: nothing was dropped');
+  });
+
+  T('B: a row added AND a row removed is the removal that is refused (the safer reading)', async () => {
+    const r = await rig(make);
+    await assert.rejects(r.go({ hook: crashAt('after-manifest') }), /crash@after-manifest/);
+    await r.source.forceRemove('snapshots', 'step-2');
+    await r.source.write('snapshots', { id: 'step-N', stepId: 'step-N', at: 5, order: 3, entries: [] });
+    const res = await r.go();
+    assert.equal(res.reason, 'old-lost-rows');
+  });
+
   T('the backup row\'s kind and time are pinned: changing them with the same body stops the fold after the cutover', async () => {
     for (const edit of [(v) => { v.kind = 'manual'; }, (v) => { v.at = 1; }]) {
       const r = await rig(make);

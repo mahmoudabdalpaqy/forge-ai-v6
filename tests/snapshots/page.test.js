@@ -394,8 +394,12 @@ test('snapshots/page: a capture refused before it wrote anything is said when th
 });
 test('snapshots/page: a capture the store recorded as incomplete does not stop the step from closing', async () => {
   const real = createSnapshotStore({ db: memoryDb() });
-  const store = { ...real, capture: async () => { throw new Error('plain'); }, recordStep: async () => ({}) };
+  const store = { ...real, capture: async () => { throw new Error('plain'); }, recordStep: async () => { recorded += 1; return {}; } };
+  let recorded = 0;
   const p = pageOf({ files: { 'a.js': '1' }, store });
-  await p.page.begin().catch(() => {}); // begin() itself also rejects with the same refusal; the closing must not forget it p.files['a.js'] = '2';
-  await p.page.end();
+  await p.page.begin().catch(() => {}); // begin() itself also rejects with the same refusal; the closing must not forget it
+  p.files['a.js'] = '2';
+  const out = await p.page.end();
+  assert.deepEqual(out.written, ['a.js'], 'the step really changed a file');
+  assert.equal(recorded, 1, 'and the step was recorded');
 });

@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { createFoldLauncher, sentenceOf, sizeText } from '../../packages/persistence/fold-launcher.js';
+import { createFoldLauncher, sentenceOf, sizeText, stepFailureSentence } from '../../packages/persistence/fold-launcher.js';
 import { STEP_STATES, STEP_VARIANTS, decideStepStore } from '../../packages/persistence/step-store-states.js';
 import { SWITCH_REASONS } from '../../packages/snapshots/switch.js';
 import { memoryTarget, memorySource } from '../../packages/persistence/snapshot-fold-targets.js';
@@ -20,7 +20,7 @@ async function rig(over = {}) {
   const source = memorySource(fixture()); const calls = { cutover: 0, uncutover: 0 }; let t = 10000; const old = adapter();
   const deps = {
     source, target, hash, now: () => ++t, lang: 'en', keyStore: 'ok', initial: old,
-    canWrite: () => true, isSealed: async () => source.isSealed(),
+    canWrite: () => true, lockMechanism: 'navigator.locks', isSealed: async () => source.isSealed(),
     reopenOld: async () => { old.closed = false; return old; }, buildNew: async () => adapter(),
     cutover: async () => { calls.cutover += 1; }, uncutover: async () => { calls.uncutover += 1; }, clearHint: async () => {},
     ...over,
@@ -67,7 +67,7 @@ test('view: state 1 draws its sentence, the warning about no restore or rollback
   const ar = await (await rig({ lang: 'ar' })).launcher.view(); assert.match(ar.warning, /الدمج/); assert.match(ar.cost, /ميغابايت/);
 });
 test('refuses to move without a live writer answer or a seal check, and says which; nothing runs', async () => {
-  for (const [over, reason] of [[{ canWrite: undefined }, 'no-writer-check'], [{ canWrite: () => false }, 'no-writer'], [{ isSealed: undefined }, 'no-seal-check'], [{ cutover: undefined }, 'no-cutover']]) {
+  for (const [over, reason] of [[{ canWrite: undefined }, 'no-writer-check'], [{ canWrite: () => false }, 'no-writer'], [{ isSealed: undefined }, 'no-seal-check'], [{ cutover: undefined }, 'no-cutover'], [{ lockMechanism: 'heartbeat' }, 'heartbeat'], [{ lockMechanism: undefined }, 'heartbeat']]) {
     const r = await rig(over); const out = await r.launcher.act('start');
     assert.equal(out.ok, false); assert.equal(out.reason, reason); assert.ok(out.sentence.length > 10);
     assert.equal(r.calls.cutover, 0, reason); assert.equal(await r.target.get('meta', FOLD_KEYS.started), null, reason);
@@ -154,4 +154,40 @@ test('resume-reset: a reset that stopped midway (state 15) is finished by the of
   fail = false;
   const done = await l2.act('resume-reset'); assert.notEqual(done.reason, 'failed', String(done.error));
   assert.notEqual((await l2.view()).state, 15, 'the reset finished');
+});
+
+test('A: a heartbeat lock is not exclusive, so the launcher refuses every move on it, in words that say where to open the app, also at open', async () => {
+  const r = await rig({ lockMechanism: 'heartbeat' });
+  for (const lang of ['ar', 'en']) {
+    const out = await createFoldLauncher({ ...r.deps, lang }).act('start');
+    assert.equal(out.reason, 'heartbeat'); assert.ok(out.sentence.length > 20);
+  }
+  await r.launcher.open();
+  assert.equal(r.calls.cutover, 0); assert.equal(await r.target.get('meta', FOLD_KEYS.started), null);
+  // and a state-5 move (cut over, not finished) is NOT finished by itself on a heartbeat lock
+  const q = await rig({ lockMechanism: 'heartbeat' }); await assert.rejects(q.engine({ hook: crashAt('after-cutover') }), /crash/);
+  assert.equal(q.calls.cutover, 1); await q.launcher.open();
+  assert.equal(await q.target.get('meta', FOLD_KEYS.complete), null, 'nothing was completed at open');
+});
+test('E: a step that cannot be saved while moving, or with no store, is said in its own sentence, and moving says no copy was saved', () => {
+  for (const lang of ['ar', 'en']) {
+    const m = stepFailureSentence(lang, { code: 'moving' }); const n = stepFailureSentence(lang, { code: 'no-store' });
+    assert.notEqual(m, n); assert.ok(m.length > 20 && n.length > 20);
+    assert.notEqual(m, stepFailureSentence(lang, { code: 'sealed' }));
+    assert.ok(stepFailureSentence(lang, new Error('x')).length > 10, 'any other failure still reads');
+    assert.ok(stepFailureSentence(lang, null).length > 10);
+  }
+  assert.match(stepFailureSentence('en', { code: 'moving' }), /no copy of this step was saved/);
+});
+test('F: the view carries the sum as a plain string (a clone keeps it); a view that lost it, or a sum from another list, records nothing', async () => {
+  const r = await rig(); await r.launcher.act('start');
+  await r.target.transaction((tx) => tx.put('meta', { key: 'steps:first-after-move', value: '1' }));
+  r.source.forceWrite('snapshots', { id: 'late', stepId: 'late', at: 9, order: 2, entries: [], kind: 'step', status: 'complete' });
+  const first = createFoldLauncher(r.deps); const v = await first.view(); assert.equal(v.state, 19);
+  for (const copy of [{ ...v, seenSum: undefined }, { seenSum: 'x'.repeat(64) }, {}, JSON.parse(JSON.stringify({ ...v, seenSum: undefined }))]) {
+    const out = await first.act('acknowledge', { seenSum: copy.seenSum });
+    assert.equal(out.ok, false); assert.equal((await first.view()).state, 19, 'nothing was recorded');
+  }
+  assert.equal(typeof JSON.parse(JSON.stringify(v)).seenSum, 'string', 'a plain string survives a clone');
+  assert.equal((await first.act('acknowledge', { seenSum: v.seenSum })).ok, true);
 });

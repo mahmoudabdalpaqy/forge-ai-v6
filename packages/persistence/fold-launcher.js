@@ -9,6 +9,7 @@ import { decideStepStore } from './step-store-states.js';
 import { resumeAtOpen } from './step-resume.js';
 import { createStepSwitch, SWITCH_REASONS } from '../snapshots/switch.js';
 import { shellT } from '../tool-runtime/shell.js';
+import { MESSAGES } from '../tool-runtime/strings.js';
 
 const MB = 1048576;
 /** Measured once: a 24 MiB single blob made a backup 1.31 times its size. The fold keeps at most four backups. An estimate, said as one. */
@@ -37,6 +38,18 @@ export function sentenceOf(lang, d) {
 
 /** Actions the launcher knows how to run, with the decision action they come from. Anything else is not offered. */
 const KNOWN = new Set(['continue', 'resume', 'reset', 'resume-reset', 'finish-abort', 'reopen']);
+
+/**
+ * E: the sentence for a step that could not be saved. The page's own failure map knew sealed, moved and kept; `moving` and `no-store`
+ * (the switch's refusals) have their own sentences, and `moving` says no copy of this step was saved. Anything else still reads.
+ */
+export function stepFailureSentence(lang, err) {
+  const code = err && typeof err === 'object' ? err.code : null;
+  const L = lang === 'en' ? 'en' : 'ar';
+  const own = { sealed: 'snap.refused.sealedBegin', moved: 'snap.moved', kept: 'snap.kept' };
+  if (code === 'moving' || code === 'no-store') return shellT(L, SWITCH_REASONS[code]);
+  return MESSAGES[L][own[code] || 'snap.storeFailed'];
+}
 
 /**
  * @param {any} input source, target, hash, lock-less deps: `canWrite()` (live), `isSealed(adapter)`, `initial` (the old adapter or null),
@@ -118,6 +131,8 @@ export function createFoldLauncher(input) {
       // Everything below can move or close a store: it needs a live writer answer and a seal check, handed in, never guessed.
       if (typeof i.canWrite !== 'function') return { ...refused('no-writer-check'), view: v };
       if (i.canWrite() !== true) return { ...refused('no-writer'), view: v };
+      // A: the heartbeat fallback is not exclusive (three windows can all say yes after one timer stalls). Only a real browser lock moves anything.
+      if (i.lockMechanism !== 'navigator.locks') return { ...refused('heartbeat'), view: v };
       if (typeof i.isSealed !== 'function') return { ...refused('no-seal-check'), view: v };
       if (name === 'start' && typeof i.cutover !== 'function') return { ...refused('no-cutover'), view: v };
       const call = engineCall(name === 'start' ? 'continue' : name);
@@ -136,7 +151,7 @@ export function createFoldLauncher(input) {
   /** At open: finish only what may finish by itself (state 5), remember a failure for the session, then say what is true now. */
   async function open() {
     const facts = await readFacts();
-    if (typeof i.canWrite === 'function' && i.canWrite() === true && typeof i.isSealed === 'function' && typeof i.cutover === 'function') {
+    if (i.lockMechanism === 'navigator.locks' && typeof i.canWrite === 'function' && i.canWrite() === true && typeof i.isSealed === 'function' && typeof i.cutover === 'function') {
       // resumeAtOpen judges the FOLD's result, not the switch's wrapper: 'switched' is a success, anything else a failure to remember.
       const r = await resumeAtOpen({ facts, run: async (o) => { const out = await sw.run(() => runFold({ ...base(), cutover: i.cutover, keepOld: true, ...o })); return out.state === 'switched' ? out.result : { state: 'refused', reason: out.reason || 'fold-not-done' }; } });
       if (r.resumeFailed) resumeFailed = true;

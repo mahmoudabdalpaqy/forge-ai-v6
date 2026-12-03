@@ -399,6 +399,16 @@ for (const [tname, make] of TARGETS) {
     // and once the old store stops changing, the next try finishes
     assert.equal((await r.fold()).state, 'done');
   });
+  T('C: repeated unstable attempts do not pile up backups: the count stays within the bound', async () => {
+    const r = await rig(make); let n = 0;
+    const count = async () => (await r.target.all('meta')).filter((m) => m.key.startsWith('backup:')).length;
+    let worst = 0;
+    for (let k = 0; k < 4; k += 1) {
+      const res = await r.fold({ hook: async (name) => { if (name === 'after-manifest') { n += 1; r.source.forceWrite('snapshots', { id: `s-late-${n}`, stepId: `s-late-${n}`, at: 100 + n, order: 50 + n, entries: [] }); } } });
+      assert.equal(res.state, 'unstable'); worst = Math.max(worst, await count());
+    }
+    assert.ok(worst <= 4, `backups after four unstable attempts: ${worst}`);
+  });
   T('D3: a fold before the cutover that finds the old store changed is retried to the end (the retry the sentence offers works), every time', async () => {
     const r = await rig(make);
     await assert.rejects(r.fold({ hook: crashAt('after-manifest') }), /crash@after-manifest/);

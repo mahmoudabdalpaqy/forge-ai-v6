@@ -97,6 +97,7 @@ export const FOLD_REASONS = Object.freeze({
   'sealed-by-someone-else': 'refused',
   'open-connection': 'refused',
   'old-database-changed-after-manifest': 'refused',
+  'old-lost-rows': 'refused',
   'unknown-store': 'refused',
   'cutover-failed': 'refused',
   'cutover-unsure': 'refused',
@@ -269,6 +270,19 @@ async function passOverStores(ctx) {
   return { changed, checksums: out };
 }
 
+/** Stores among `names` where the old database no longer holds a row the fold had copied (the copy's own progress record names them). */
+async function storesWithLostRows(ctx, names) {
+  const out = [];
+  for (const store of names) {
+    const progress = await readJson(ctx.target, FOLD_KEYS.store(store));
+    const prior = progress && Array.isArray(progress.keys) ? progress.keys : [];
+    if (!prior.length) continue;
+    const now = new Set((await ctx.source.readStore(store)).map((r) => mapRecord(ctx.hash, store, r).pk));
+    if (prior.some((pk) => !now.has(pk))) out.push(store);
+  }
+  return out;
+}
+
 /** The stores whose old-database content is no longer what the manifest captured. Reads the source; compares; changes nothing. */
 async function storesChangedSince(ctx, manifest) {
   const all = {};
@@ -388,7 +402,7 @@ async function runFoldOnce(input) {
       last = await passOverStores(ctx);
       if (passes === 1) await ctx.point('after-copy');
       if (!last.changed) break;
-      if (passes >= MAX_VERIFY_PASSES) return { state: 'unstable', reason: 'fold:unstable', passes };
+      if (passes >= MAX_VERIFY_PASSES) return unstableOut(ctx, passes);
     }
     await ctx.point('after-verify');
 
@@ -406,7 +420,7 @@ async function runFoldOnce(input) {
       await target.transaction((tx) => tx.delete('meta', FOLD_KEYS.manifest));
       await target.flush();
       const redo = (input._redo || 0) + 1;
-      if (redo >= MAX_VERIFY_PASSES) return { state: 'unstable', reason: 'fold:unstable', passes };
+      if (redo >= MAX_VERIFY_PASSES) return unstableOut(ctx, passes);
       return runFoldOnce({ ...input, _redo: redo });
     }
   }
@@ -424,11 +438,17 @@ async function runFoldOnce(input) {
       // there now; a retry then does what the sentence says. Once the callback may have run (cutoverStarted), only the reset recovers.
       // An EMPTIED old database is not a change to carry across: nothing proves the copy, so it stays refused.
       const emptiedNow = typeof source.isEmptied === 'function' && await source.isEmptied();
+      // B: rows ADDED to the old copy are carried across by the rebuild. Rows REMOVED from it are not a change to carry: dropping the
+      // target's matching rows would make the move finish on a history that lost steps. Refused, with its own reason.
+      if (!emptiedNow) {
+        const lost = await storesWithLostRows(ctx, stale);
+        if (lost.length) return { state: 'refused', reason: 'old-lost-rows', stores: lost };
+      }
       if (emptiedNow || await readJson(target, FOLD_KEYS.cutoverStarted)) return { state: 'refused', reason: 'old-database-changed-after-manifest', stores: stale };
       await target.transaction((tx) => tx.delete('meta', FOLD_KEYS.manifest));
       await target.flush();
       const redo = (input._redo || 0) + 1;
-      if (redo >= MAX_VERIFY_PASSES) return { state: 'unstable', reason: 'fold:unstable', passes };
+      if (redo >= MAX_VERIFY_PASSES) return unstableOut(ctx, passes);
       return runFoldOnce({ ...input, _redo: redo });
     }
     // Written BEFORE the callback: from here a person may already have moved the consumers, so abort must undo, never say 'nothing happened'.
@@ -706,6 +726,7 @@ async function currentBody(target) {
 }
 
 const KEEP_BACKUPS = 3;
+
 async function evictBackups(target, protectedIds, keepNewest) {
   const rows = (await target.all('meta')).filter((r) => typeof r.key === 'string' && r.key.startsWith(BACKUP_PREFIX) && r.key !== LAST_BACKUP_KEY);
   const items = rows.map((r) => ({ key: r.key, id: r.key.slice(BACKUP_PREFIX.length), at: (parseBackup(r) || {}).at })).sort((a, b) => (Number.isFinite(b.at) ? b.at : -1) - (Number.isFinite(a.at) ? a.at : -1));
@@ -716,6 +737,13 @@ async function evictBackups(target, protectedIds, keepNewest) {
   await target.flush();
   return candidates.length;
 }
+/** C: an unstable end leaves the rebuild's backups behind; keep only the newest KEEP_BACKUPS so repeated attempts cannot pile them up. */
+async function unstableOut(ctx, passes) {
+  const own = await readJson(ctx.target, FOLD_KEYS.complete);
+  await evictBackups(ctx.target, [own && own.backupId], KEEP_BACKUPS);
+  return { state: 'unstable', reason: 'fold:unstable', passes };
+}
+
 async function takeBackup(ctx) {
   const { target, hash, now } = ctx;
   // Do NOT move this below the read. A step saved between the read and the stamp would get marker.at < backup.at while missing from the
