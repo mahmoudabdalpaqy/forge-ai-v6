@@ -152,6 +152,58 @@ try {
     check('run8: the unknown store\'s record is intact', rec && rec.v === 'other data', JSON.stringify(rec));
     await C.close();
   }
+  // Runs 10-12: the reviewer's "where a real person gets hurt" cases around an unknown store. Observed first, then pinned.
+  const addExtra = (C, n) => C.evaluate((n) => new Promise((res, rej) => { const r = indexedDB.open(n, 2); r.onupgradeneeded = () => { r.result.createObjectStore('extra', { keyPath: 'id' }).put({ id: 'x1', v: 'other data' }); }; r.onsuccess = () => { r.result.close(); res(true); }; r.onerror = () => rej(r.error); }), n);
+  const count = (C, n, store) => C.evaluate(([n, store]) => new Promise((res) => { const r = indexedDB.open(n); r.onsuccess = () => { const q = r.result.transaction(store).objectStore(store).count(); q.onsuccess = () => { r.result.close(); res(q.result); }; }; }), [n, store]);
+  // Run 10: a refused step aborts the version change: nothing is deleted, the version does not move, the four stores keep every record
+  {
+    const [name, key] = await fresh('abort');
+    const C = await tab(); await addExtra(C, name);
+    const before = await C.evaluate((n) => window.__state(n), name);
+    const counts0 = [await count(C, name, 'blobs'), await count(C, name, 'snapshots'), await count(C, name, 'journal')];
+    const res = await C.evaluate(([n, k]) => window.__fold(n, k, null), [name, key]);
+    const after = await C.evaluate((n) => window.__state(n), name);
+    const counts1 = [await count(C, name, 'blobs'), await count(C, name, 'snapshots'), await count(C, name, 'journal')];
+    check('run10: the refusal aborts the version change: same version, all five stores', res.reason === 'unknown-store' && after.version === before.version && after.stores.length === 5, JSON.stringify({ before, after, reason: res.reason }));
+    check('run10: every record of the four stores is still there after the refusal', JSON.stringify(counts0) === JSON.stringify(counts1) && counts0[0] === 2, JSON.stringify([counts0, counts1]));
+    await C.close();
+  }
+  // Run 11: after a keepUnknown fold: the new store has everything, the unknown record is readable, a RERUN is clean, and the app's adapter on that database says moved instead of recreating or hanging
+  {
+    const [name, key] = await fresh('keep');
+    const C = await tab(); await addExtra(C, name);
+    await C.evaluate(([n, k]) => window.__fold(n, k, null), [name, key]);
+    const res = await C.evaluate(([n, k]) => window.__fold(n, k, null, true), [name, key]);
+    const sum = await C.evaluate((k) => window.__targetSummary(k), key);
+    check('run11: keepUnknown fold is done and the new store holds the history', res.state === 'done' && sum && sum.artifacts === 2 && sum.snapshots === 2, JSON.stringify(res).slice(0, 100) + JSON.stringify(sum).slice(0, 120));
+    check('run11: the unknown record is readable in the old database after the fold', (await count(C, name, 'extra')) === 1);
+    const again = await C.evaluate(([n, k]) => window.__fold(n, k, null, true), [name, key]);
+    check('run11: a rerun after the fold is clean (not refused as changed, not an error)', again.state === 'done', JSON.stringify(again).slice(0, 160));
+    const rerunNoKeep = await C.evaluate(([n, k]) => window.__fold(n, k, null), [name, key]);
+    check('run11: a rerun WITHOUT keepUnknown does not trap him: it is done or says unknown-store, never a changed-after-manifest', rerunNoKeep.state === 'done' || rerunNoKeep.reason === 'unknown-store', JSON.stringify(rerunNoKeep).slice(0, 160));
+    const adapter = await C.evaluate((n) => import('/packages/snapshots/idb.js').then(async (m) => { try { const d = await m.openSnapshotDb({ name: n }); try { await d.put('blobs', { id: 'z', sha256: 'z', text: 'z', bytes: 1 }); return 'written'; } catch (e) { return 'put-failed:' + (e && e.code); } finally { d.close(); } } catch (e) { return 'open-failed:' + (e && e.code); } }), name);
+    console.log('   observed: the app adapter on the kept database ->', adapter);
+    // OBSERVED, not pinned as good: the adapter's open on the kept database fails with an error that has NO code. This check only proves it does not hang.
+    check('run11: the app adapter on the kept database does not hang (it fails with an UNTYPED error: see the observed line)', typeof adapter === 'string' && adapter.length > 0, adapter);
+    await C.close();
+  }
+  // Run 12: crash resume with an unknown store still there (isEmptied() cannot be true while it exists)
+  {
+    const [name, key] = await fresh('resume');
+    const P = await tab(); await addExtra(P, name);
+    // park with keepUnknown at the hook before the delete
+    P.evaluate(([n, k]) => window.__fold(n, k, 'before-delete', true), [name, key]).catch(() => 'killed');
+    await P.waitForFunction(() => window.__stopped === 'before-delete', null, { timeout: 15000 });
+    await P.close();
+    const C = await tab();
+    const stMid = await C.evaluate((n) => window.__state(n), name);
+    const resNo = await C.evaluate(([n, k]) => window.__fold(n, k, null), [name, key]);
+    check('run12: after the crash, resuming WITHOUT keepUnknown says unknown-store (he can still choose)', resNo.state === 'refused' && resNo.reason === 'unknown-store', JSON.stringify(resNo).slice(0, 160) + JSON.stringify(stMid));
+    const resYes = await C.evaluate(([n, k]) => window.__fold(n, k, null, true), [name, key]);
+    check('run12: resuming WITH keepUnknown finishes: done', resYes.state === 'done', JSON.stringify(resYes).slice(0, 160));
+    check('run12: the unknown record survived the crash and the resume', (await count(C, name, 'extra')) === 1);
+    await C.close();
+  }
   // Run 5: a raw write lands AFTER the fold's last look and BEFORE the delete (the window a check-then-delete cannot close)
   {
     const [name, key] = await fresh('inside');
