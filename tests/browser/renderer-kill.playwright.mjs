@@ -32,6 +32,8 @@ const browser = await chromium.launch(FORGE_CHANNEL ? { channel: FORGE_CHANNEL, 
 const ENGINE = `${FORGE_CHANNEL || 'chromium'} ${browser.version()}`; console.log('BROWSER ' + ENGINE);
 const context = await browser.newContext({ locale: 'ar-EG', viewport: { width: 1280, height: 800 } });
 await context.addInitScript(() => { try { localStorage.setItem('forge.ui.lang', 'ar'); localStorage.setItem('forge.seen', '1'); } catch { /* no storage */ } });
+import { spawnSync } from 'node:child_process';
+const within = (p, ms, label) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('hard timeout: ' + label)), ms))]);
 let lastStep = 'start'; const step = (m) => { lastStep = m; console.log('STEP ' + new Date().toISOString().slice(11, 19) + ' ' + m); };
 const watchdog = setTimeout(() => { console.log('RENDERER_KILL: FAIL (watchdog: stuck after step "' + lastStep + '")'); process.exit(1); }, Number(process.env.FORGE_KILL_BUDGET_MS || 240000)); watchdog.unref && watchdog.unref();
 const results = []; let failed = 0;
@@ -54,6 +56,9 @@ try {
   });
   await A.goto(origin + '/index.html');
   await A.waitForFunction('!!window.ForgeStepsLauncher', null, { timeout: 30000 });
+  const rendererPids = async () => { try { const info = await within(bcdp.send('SystemInfo.getProcessInfo'), 8000, 'getProcessInfo'); return (info.processInfo || []).filter((x) => x.type === 'renderer').map((x) => x.id); } catch (e) { step('getProcessInfo failed: ' + String(e && e.message).slice(0, 80)); return []; } };
+  const bcdp = await within(browser.newBrowserCDPSession(), 10000, 'browser CDP session');
+  const aPids = await rendererPids(); step('renderer pids before B opens (A is among them): ' + aPids.join(','));
   step('open B'); const B = await context.newPage();
   await B.goto(origin + '/index.html');
   await B.waitForFunction('!!window.ForgeStepsLauncher', null, { timeout: 30000 });
@@ -69,51 +74,46 @@ try {
   // Kill A's renderer - the Task Manager "End task" on the tab: no beforeunload, no release call, the browser must revoke the lock.
   // Page.crash commonly throws "Target page, context or browser has been closed" on success:
   // the renderer is already gone when the ack returns. Judge the kill by the page being dead.
-  const within = (p, ms, label) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('hard timeout: ' + label)), ms))]);
-  step('kill A renderer: open CDP session');
-  let cdp = null;
-  try { cdp = await within(context.newCDPSession(A), 10000, 'newCDPSession'); } catch (e) { step('CDP session failed: ' + String(e && e.message).slice(0, 80)); }
-  step('kill A renderer: send Page.crash');
-  if (cdp) { try { await within(cdp.send('Page.crash'), 5000, 'Page.crash'); } catch (e) { step('Page.crash ack: ' + String(e && e.message).slice(0, 80)); } }
-  step('kill A renderer: probe A is dead');
-  let dead = false;
-  try { await within(A.evaluate(() => 1, null, { timeout: 5000 }), 8000, 'A.evaluate'); } catch { dead = true; }
+  // Which renderer is A's is not exposed, so end the candidates one at a time (oldest first) and stop the moment A is dead.
+  // A candidate that also hosted B would crash B too: that is reported, and the probe says so instead of calling it a pass.
+  step('kill A renderer: end its process like Task Manager End task, one candidate at a time');
+  const ended = []; let dead = false;
+  const aliveNow = async () => { try { await within(A.evaluate(() => 1, null, { timeout: 2500 }), 4000, 'A.evaluate'); return true; } catch { return false; } };
+  for (const pid of aPids.slice().sort((x, y) => x - y)) {
+    if (process.platform === 'win32') { const r = spawnSync('taskkill', ['/F', '/PID', String(pid)], { encoding: 'utf8' }); ended.push(pid + ':taskkill=' + r.status); }
+    else { try { process.kill(pid, 'SIGKILL'); ended.push(pid + ':SIGKILL'); } catch (e) { ended.push(pid + ':' + e.code); } }
+    await new Promise((r) => setTimeout(r, 700));
+    if (!(await aliveNow())) { dead = true; break; }
+  }
+  step('ended: ' + ended.join(' ') + ' | A dead=' + dead);
+  let bAlive = true; try { await within(B.evaluate(() => 1, null, { timeout: 3000 }), 5000, 'B.evaluate'); } catch { bAlive = false; }
+  check('B survived the kill of A (A and B are separate processes)', bAlive === true, 'bAlive=' + bAlive);
   check('A: the renderer is dead (no evaluate answers after the kill)', dead === true, `dead=${dead}`);
 
   // B's queued lock request is granted: a probe write lands, then the app's own save path lands in the key store.
-  step('poll B writable'); let writable = null;
-  let deadline = Date.now() + 40000;
+  // The window that was already open. Nothing is called on its launcher: what a person does is type, and the app's own hooks
+  // (a push on the undo stack begins a step, save() ends it) do the rest. A raw write to the old adapter is only INFORMATION:
+  // the launcher adopts the new store lazily, so an idle window is still on the sealed old one until its first action or redraw.
+  await new Promise((r) => setTimeout(r, 3000));
+  const dbw = () => B.evaluate(async () => { try { await window.ForgeStepsLauncher.db.put('meta', { id: 'probe-info', bytes: 1, order: 9 }); await window.ForgeStepsLauncher.db.del('meta', 'probe-info'); return 'landed'; } catch (e) { return String((e && e.code) || e); } });
+  console.log('INFO raw write on the idle window before any action: ' + await dbw() + ' (sealed = still on the old store; lazy adoption)');
+  const panelText = () => B.evaluate(() => { const e = document.getElementById('forge-tools-panel'); if (!e) return '(no panel)'; const t = e.innerText.replace(/\s+/g, ' '); const k = t.indexOf('الأدوات'); return (k > 0 ? t.slice(0, k) : t.slice(0, 200)).trim(); });
+  step('B real hooks: step 1 (push + save)');
+  const doStep = (n) => B.evaluate(async (n) => { const F = window.Forge; F.state.snaps.push(JSON.parse(JSON.stringify(F.state.getFiles() || {}))); const next = Object.assign({}, F.state.getFiles() || {}); next['probe-after-kill-' + n + '.txt'] = 'خطوة بعد قتل النافذة الكاتبة ' + n + ' ' + Date.now(); F.state.replaceFiles(next); if (typeof window.save === 'function') window.save(); }, n);
+  const rows = () => B.evaluate(async () => { const t = window.ForgeV6Persistence.keyStoreTarget(window.ForgeKeyStore); return (await t.all('snapshots')).length; });
+  console.log('INFO rows before step 1: ' + await rows());
+  await doStep(1); await new Promise((r) => setTimeout(r, 3500)); console.log('INFO rows after step 1: ' + await rows());
+  console.log('INFO panel after step 1: ' + await panelText());
+  step('B real hooks: step 2 (push + save)');
+  await doStep(2);
+  let landed = null; const deadline = Date.now() + 20000;
   while (Date.now() < deadline) {
-    try {
-      writable = await B.evaluate(async () => {
-        try { await window.ForgeStepsLauncher.db.put('meta', { id: 'probe-post-kill', bytes: 1, order: 9 }); await window.ForgeStepsLauncher.db.del('meta', 'probe-post-kill'); return true; } catch (e) { return String((e && e.code) || e); }
-      }, null, { timeout: 5000 });
-    } catch (e) { writable = 'page ' + String(e && e.message).slice(0, 60); }
-    if (writable === true) break;
+    landed = await B.evaluate(async () => { const t = window.ForgeV6Persistence.keyStoreTarget(window.ForgeKeyStore); const row = await t.get('meta', 'steps:first-after-move'); const snaps = await t.all('snapshots'); return { marker: !!row, count: snaps.length }; });
+    if (landed && landed.marker && landed.count >= 3) break;
     await new Promise((r) => setTimeout(r, 500));
   }
-  check('B: the lock passes to the surviving window after the kill (probe write lands)', writable === true, `writable=${writable}`);
-
-  step('B app-path step'); await B.evaluate(async () => {
-    const F = window.Forge;
-    F.state.snaps.push(JSON.parse(JSON.stringify(F.state.getFiles() || {})));
-    const next = Object.assign({}, F.state.getFiles() || {});
-    next['probe-renderer-kill.txt'] = 'خطوة بعد قتل النافذة الكاتبة ' + Date.now();
-    F.state.replaceFiles(next);
-  });
-  let landed = null;
-  deadline = Date.now() + 20000;
-  while (Date.now() < deadline) {
-    landed = await B.evaluate(async () => {
-      const t = window.ForgeV6Persistence.keyStoreTarget(window.ForgeKeyStore);
-      const row = await t.get('meta', 'steps:first-after-move');
-      const snaps = await t.all('snapshots');
-      return { marker: !!row, count: snaps.length };
-    });
-    if (landed && landed.marker) break;
-    await new Promise((r) => setTimeout(r, 500));
-  }
-  check('B: its next step through the app path LANDS in the key store (marker written with the row)', !!landed && landed.marker === true && landed.count > 0, JSON.stringify(landed));
+  console.log('INFO panel after step 2: ' + await panelText());
+  check('B: after the writer process is ended, two steps through the app hooks land in the key store (marker written, seed + 2 rows)', !!landed && landed.marker === true && landed.count >= 3, JSON.stringify(landed));
 } catch (e) {
   check('run without a thrown error', false, String(e && e.message).slice(0, 200));
 }
