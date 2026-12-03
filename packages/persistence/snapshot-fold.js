@@ -915,6 +915,12 @@ async function oldOnlyIds(target, source) {
  * rows are legitimately replaced and evicted, so only what must hold in EVERY state is checked: every snapshot row parses ('damaged'),
  * every blob a row names exists ('missing'), and the order counter is not below a row's order ('rewound'). That last check is weaker
  * than "older than at the fold": nothing records the counter at the fold.
+ *
+ * KNOWN LIMIT (decided 2026-12-03, not fixed on purpose): once a step has been saved after the move (the marker exists), these
+ * checks cannot tell "rows were deleted" from "rows were evicted or replaced as they legitimately are". So with a marker, all the
+ * post-move step rows deleted, the fold-brought step-1 row deleted alone, a deleted usage row, or an unparsable usage row can still
+ * read state 7. Closing it needs the complete row to record the row count and usage.order at the fold; that changes the shape of a
+ * row older code already wrote and half the paths would not know it, so it is a documented limit instead of a late format change.
  */
 async function keyStoreIntegrity(target, hash, complete, hasMarker) {
   if (!hasMarker) {

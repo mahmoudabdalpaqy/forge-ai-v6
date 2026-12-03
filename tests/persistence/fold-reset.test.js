@@ -382,6 +382,23 @@ for (const [tname, make] of TARGETS) {
     assert.equal(await has(r.target, FOLD_KEYS.complete), true);
   });
 
+  T('D3: with cutoverStarted recorded (the callback may have run) a changed old store is still refused, never rebuilt', async () => {
+    const r = await rig(make);
+    await assert.rejects(r.fold({ hook: crashAt('after-callback') }), /crash@after-callback/);
+    await r.target.transaction((tx) => tx.delete('meta', FOLD_KEYS.cutover));
+    r.source.forceWrite('journal', { id: 'late:9', stepId: 'late', at: 9 });
+    const res = await r.fold();
+    assert.deepEqual([res.state, res.reason], ['refused', 'old-database-changed-after-manifest']);
+  });
+  T('D3 bound: an old store that changes on EVERY manifest never lets the rebuild spin: it stops at the cap as unstable, nothing moved, nothing completed', async () => {
+    const r = await rig(make); let n = 0;
+    const res = await r.fold({ hook: async (name) => { if (name === 'after-manifest') { n += 1; r.source.forceWrite('journal', { id: `late:${n}`, stepId: 'late', at: 9 + n }); } } });
+    assert.equal(res.state, 'unstable'); assert.equal(res.reason, 'fold:unstable');
+    assert.ok(n >= 2 && n <= 5, `rebuilt ${n} times, within the cap of 5`);
+    assert.equal(r.calls.cutover, 0); assert.equal(await has(r.target, FOLD_KEYS.complete), false);
+    // and once the old store stops changing, the next try finishes
+    assert.equal((await r.fold()).state, 'done');
+  });
   T('D3: a fold before the cutover that finds the old store changed is retried to the end (the retry the sentence offers works), every time', async () => {
     const r = await rig(make);
     await assert.rejects(r.fold({ hook: crashAt('after-manifest') }), /crash@after-manifest/);

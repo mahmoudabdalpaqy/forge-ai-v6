@@ -127,3 +127,10 @@ New hole this opens, which D1-amended plus R7 produce together: if an unaware bu
 **D15.** State 19's sentence says how many steps are in the old copy and not brought across. It is acknowledged: the acknowledged signature is stored in the key store and the sentence is drawn again only if the old store changes.
 
 **Build order:** (1) signature test on a real adapter: capture, recordStep, restore, undo, eviction at cap; (2) atomicity of steps:first-after-move with the step in one key-store transaction; report both to main before going further; (3) keepOld in the complete row, delete refuses; (4) reset, seven resumable steps; (5) switchTo.
+
+## Known limit: integrity once a step was saved after the move (decided 2026-12-03)
+
+With a marker (a step was saved in the key store after the move), `keyStoreIntegrity` cannot tell deleted rows from rows that were evicted or replaced legitimately. So all post-move step rows deleted, the fold-brought step-1 row deleted alone, a deleted usage row, or an unparsable usage row can still read state 7. It would need the complete row to record the row count and usage.order at the fold. That changes the shape of a row older code already wrote, and not every path would know it, so it is documented here and in the comment on `keyStoreIntegrity`, not fixed.
+
+## D3 loop bound
+Before the cutover an old copy that changed since the manifest makes the engine drop the manifest and build it again. The rebuild is bounded by MAX_VERIFY_PASSES (5): at the cap the run returns `unstable` with nothing moved and nothing completed. An emptied old copy and a run with `cutoverStarted` are still refused, not rebuilt.
