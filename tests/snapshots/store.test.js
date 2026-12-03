@@ -558,3 +558,15 @@ test('snapshots: a step whose writes were never recorded is refused, never repor
   assert.equal(ok.ok, true);
   assert.equal(files['a.js'], 'v1');
 });
+
+test('snapshots: a blob write refused because the store is sealed is thrown as sealed, never recorded as a full quota', async () => {
+  const db = memoryDb();
+  const put = db.put.bind(db);
+  let armed = true;
+  db.put = async (s, v) => { if (armed && s === 'blobs') { armed = false; throw Object.assign(new Error('sealed'), { code: 'sealed' }); } return put(s, v); };
+  const s = createSnapshotStore({ db });
+  await assert.rejects(() => s.capture({ stepId: 'step-1', files: { 'a.js': 'x' } }), (e) => e.code === 'sealed');
+  assert.deepEqual(await s.list(), [], 'nothing was recorded as a copy');
+  const quota = await createSnapshotStore({ db: (() => { const d = memoryDb(); d.state.failPuts = 1; return d; })() }).capture({ stepId: 'step-1', files: { 'a.js': 'x' } });
+  assert.equal(quota.entries[0].reason, 'quota', 'a real quota failure is still recorded as one');
+});

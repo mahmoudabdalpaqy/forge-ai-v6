@@ -51,23 +51,49 @@ export function openSnapshotDb(input) {
     // A refused open (private mode, a blocked upgrade) is not an exception: the caller gets null and the panel says so.
     req.onerror = () => resolve(null);
     req.onblocked = () => resolve(null);
-    req.onsuccess = () => resolve(adapter(req.result));
+    req.onsuccess = () => resolve(adapter(req.result, { factory, name, version }));
   });
 }
 
 /** The store interface, over one open database. */
-function adapter(db) {
+function adapter(first, where) {
+  let db = first;
+  let yielded = false; // the connection was closed because another tab asked for a version change
+  let byCaller = false; // the page closed this adapter itself
+  let reopening = null;
   // A fold that wants to move the database asks every open connection to let go. This one does, at once: a connection that holds on
   // blocks the version change, a blocked change stays queued in the browser, and the next tab to open the database then waits behind it.
-  // After this the adapter's calls reject (the connection is closed); the page opens a new adapter when it needs one.
-  try { db.onversionchange = () => { try { db.close(); } catch { /* already closed */ } }; } catch { /* a fake database without the property */ }
+  const watch = (d) => { try { d.onversionchange = () => { yielded = true; try { d.close(); } catch { /* already closed */ } }; } catch { /* a fake database without the property */ } };
+  watch(db);
+  const moved = () => Object.assign(new Error('the snapshot store was moved or changed in another window'), { code: 'moved' });
+  // After yielding, the next call tries to come back, but only to a database that is still there at the version this adapter opened
+  // (a refused fold leaves it so). A database that was emptied, moved on a version or deleted is NOT reopened here: reopening a deleted
+  // one would create a new empty database and write into it. That call says `moved`, a typed error the page shows in words.
+  const ready = async () => {
+    if (byCaller) throw Object.assign(new Error('the adapter was closed'), { code: 'closed' });
+    if (!yielded) return;
+    if (!reopening) {
+      reopening = (async () => {
+        const f = where && where.factory;
+        if (!f || typeof f.databases !== 'function') throw moved();
+        const listed = (await f.databases()).find((d) => d.name === where.name);
+        if (!listed || listed.version !== where.version) throw moved();
+        const fresh = await new Promise((resolve) => { const r = f.open(where.name, where.version); r.onsuccess = () => resolve(r.result); r.onerror = () => resolve(null); r.onblocked = () => resolve(null); });
+        if (!fresh) throw moved();
+        if (fresh.objectStoreNames && STORE_NAMES.some((s) => !fresh.objectStoreNames.contains(s))) { try { fresh.close(); } catch { /* done */ } throw moved(); }
+        db = fresh; yielded = false; watch(db);
+      })().finally(() => { reopening = null; });
+    }
+    await reopening;
+  };
   /**
    * One transaction, one request, and a promise that settles on the TRANSACTION's outcome - not the request's. A request can
    * succeed and its transaction still abort (a quota failure arrives exactly that way, and so does a commit failure), so
    * resolving on `req.onsuccess` would report a write the browser gave up on and the store would record a complete capture it
    * does not have. The request's result is kept and handed over when the transaction commits.
    */
-  const run = (storeName, mode, request, guarded) => new Promise((resolve, reject) => {
+  const run = async (storeName, mode, request, guarded) => { await ready(); return runOn(storeName, mode, request, guarded); };
+  const runOn = (storeName, mode, request, guarded) => new Promise((resolve, reject) => {
     let tx;
     try {
       tx = guarded && storeName !== 'meta' ? db.transaction([storeName, 'meta'], mode) : db.transaction(storeName, mode);
@@ -141,6 +167,7 @@ function adapter(db) {
     async seal() { await run('meta', 'readwrite', (s) => s.put({ id: SEAL_ID, at: Date.now() })); },
     async unseal() { await run('meta', 'readwrite', (s) => s.delete(SEAL_ID)); },
     close() {
+      byCaller = true;
       try { db.close(); } catch { /* already closed */ }
     },
   });

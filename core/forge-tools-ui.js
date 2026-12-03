@@ -247,9 +247,18 @@
     return d && typeof d.getElementById === 'function' ? d.getElementById('forge-tools-panel') : null;
   }
 
+  // A step that could not be saved or listed is said, never swallowed: the person must know this step has no copy, and why.
+  function tellFailure(err) {
+    var code = err && err.code;
+    if (code === 'sealed') snapState.outcome = [say()('snap.refused.sealedBegin')];
+    else if (code === 'moved') snapState.outcome = [say()('snap.moved')];
+    else return;
+    snapState.tone = 'refused'; snapState.undo = false;
+  }
+
   function refreshSnapshots() {
     if (!snapState.page) return Promise.resolve(null);
-    return snapState.page.current().then(function (step) { snapState.step = step; return step; }, function () { return null; });
+    return snapState.page.current().then(function (step) { snapState.step = step; return step; }, function (err) { tellFailure(err); return null; });
   }
 
   function redraw() {
@@ -308,7 +317,7 @@
           // A restore pushes the transcript it produced back onto V5's undo stack as part of its own work. That is not a new
           // build step: capturing one there would record a step that wrote nothing, and move "the current step" away from the
           // one a person just restored. Only a push outside a restore starts a step.
-          if (!snapState.busy && snapState.page) snapState.page.begin().then(function () { return refreshSnapshots(); }, function () {}).then(redraw, function () {});
+          if (!snapState.busy && snapState.page) snapState.page.begin().then(function () { return refreshSnapshots(); }, tellFailure).then(redraw, function () {});
         } catch (e) { /* a watcher never breaks the call it watches */ }
         return out;
       };
@@ -322,7 +331,7 @@
       var saved = function () {
         var out = save.apply(this, arguments);
         try {
-          if (snapState.page) snapState.page.end().then(function (done) { if (done) return refreshSnapshots(); return null; }, function () {}).then(redraw, function () {});
+          if (snapState.page) snapState.page.end().then(function (done) { if (done) return refreshSnapshots(); return null; }, tellFailure).then(redraw, function () {});
         } catch (e) { /* see above */ }
         return out;
       };

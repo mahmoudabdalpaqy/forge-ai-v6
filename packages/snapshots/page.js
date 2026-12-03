@@ -199,6 +199,13 @@ export function createPageSnapshots(input) {
     return { stepId: step.stepId, written: written.map((w) => w.path), deleted, created };
   }
 
+  /** A restore refused because the store is sealed is a refusal a person can read, with the sentence for it; anything else still throws. */
+  function sealedOrThrow(e, scope) {
+    if (!e || e.code !== 'sealed') throw e;
+    const refused = { ok: false, scope, restored: [], removed: [], refused: [{ path: null, why: 'sealed' }], dropped: null, returned: null };
+    return Object.freeze({ ...refused, tone: 'refused', undoable: false, lines: Object.freeze(snapshotLines(refused, langOf())) });
+  }
+
   const api = {
     /**
      * Start a step: capture the project as it is now, before the step writes anything.
@@ -259,7 +266,8 @@ export function createPageSnapshots(input) {
       const snaps = snapsOf();
       if (hist) ensureIds(hist);
       const conversation = hist && snaps ? { hist, snaps } : undefined;
-      const result = await i.store.restore({ stepId: step.id, scope, files, conversation });
+      let result;
+      try { result = await i.store.restore({ stepId: step.id, scope, files, conversation }); } catch (e) { return sealedOrThrow(e, scope); }
       lastRestore = result && result.before ? { stepId: step.id, before: result.before, scope } : null;
       if (result && result.ok === true && typeof i.onChange === 'function') {
         try { i.onChange({ scope, result }); } catch { /* the restore already happened; a redraw failure must not undo it */ }
@@ -280,7 +288,8 @@ export function createPageSnapshots(input) {
       const snaps = snapsOf();
       if (hist) ensureIds(hist);
       const conversation = hist && snaps ? { hist, snaps } : undefined;
-      const result = await i.store.restore({ stepId: target.before, scope: target.scope, files, conversation });
+      let result;
+      try { result = await i.store.restore({ stepId: target.before, scope: target.scope, files, conversation }); } catch (e) { lastRestore = target; return sealedOrThrow(e, target.scope); }
       if (result && result.ok === true && typeof i.onChange === 'function') {
         try { i.onChange({ scope: target.scope, result, undo: true }); } catch { /* see restore */ }
       }

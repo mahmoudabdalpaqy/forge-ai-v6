@@ -85,10 +85,10 @@ try {
   // Run 4: another tab holds a connection open: blocked, nothing emptied, then finishes after it closes
   {
     const [name, key] = await fresh('block');
-    const B = await tab(); await B.evaluate((n) => window.__hold(n), name);
+    const B = await tab(); await B.evaluate((n) => window.__holdRaw(n), name); // a connection that never lets go (the adapter now yields, so it would not block)
     const C = await tab();
     const res = await C.evaluate(([n, k]) => window.__fold(n, k, null), [name, key]);
-    check('run4: an open connection in another tab gives blocked', res.state === 'blocked', JSON.stringify(res).slice(0, 120));
+    check('run4: a connection that never lets go, in another tab, gives blocked', res.state === 'blocked', JSON.stringify(res).slice(0, 120));
     await B.evaluate(() => window.__release());
     await new Promise((r) => setTimeout(r, 300));
     const st = await C.evaluate((n) => window.__state(n), name);

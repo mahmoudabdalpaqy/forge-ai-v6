@@ -362,11 +362,13 @@ async function runFoldOnce(input) {
   await ctx.point('before-delete');
   // The last look is made INSIDE the delete, atomically with it: a write that lands between the looks above and the delete is seen
   // there, and the source refuses to empty or delete. The source that cannot do this (no `verify` support) keeps the window.
-  const deleted = await source.deleteDatabase({ verify: (all) => changedFromRecords(hash, manifest, all) });
+  // `keepUnknown` is the person's choice, made after an `unknown-store` refusal: delete the fold's own stores, leave the others where they are.
+  const deleted = await source.deleteDatabase({ verify: (all) => changedFromRecords(hash, manifest, all), keepUnknown: input.keepUnknown === true });
+  if (deleted && typeof deleted === 'object' && Array.isArray(deleted.unknown)) return { state: 'refused', reason: 'unknown-store', stores: deleted.unknown };
   if (deleted && typeof deleted === 'object' && deleted.changed) return { state: 'refused', reason: 'old-database-changed-after-manifest', stores: deleted.changed };
   if (deleted === 'blocked') return { state: 'blocked', reason: 'close-other-window', backupId: manifest.backupId };
   await ctx.point('after-delete');
-  const note = deleted === 'absent' ? 'old-database-was-absent' : 'deleted';
+  const note = deleted === 'absent' ? 'old-database-was-absent' : deleted === 'kept-unknown' ? 'kept-unknown-stores' : 'deleted';
   await target.transaction((tx) => tx.put('meta', { key: FOLD_KEYS.cleaned, value: canonicalJson({ at: now(), note }) }));
   await target.flush();
   return { state: 'done', note, backupId: manifest.backupId, checksums: manifest.stores, passes };
@@ -531,7 +533,7 @@ const readJsonSafe = async (target, key) => { try { const row = await target.get
  * Every backup row, read-only, with whether it can be trusted and whether a restore of it would be honoured RIGHT NOW. The panel
  * draws this and nothing else: a backup is `restorable` only when `restoreBackup` would accept it, so a button never fails when
  * pressed for a reason this call could have named.
- * @returns {Promise<{fold:'none'|'running'|'done', backups:any[], rollback:{id:string, offered:true}|null}>}
+ * @returns {Promise<{fold:'none'|'running'|'done', own:string|null, backups:any[], rollback:{id:string, offered:true}|null}>}
  */
 export async function listBackups(input) {
   const { target, hash } = input;
@@ -570,7 +572,7 @@ export async function listBackups(input) {
   backups.sort((a, b) => (b.at || 0) - (a.at || 0) || (a.id < b.id ? -1 : 1));
   const ownId = own && own.backupId;
   const offered = fold === 'done' && ownId ? backups.find((b) => b.id === ownId) : null;
-  return { fold, backups, rollback: offered && offered.restorable ? { id: offered.id, offered: true } : null };
+  return { fold, own: ownId || null, backups, rollback: offered && offered.restorable ? { id: offered.id, offered: true } : null };
 }
 
 /**

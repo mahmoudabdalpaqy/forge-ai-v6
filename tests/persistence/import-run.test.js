@@ -185,6 +185,15 @@ test('a successful run leaves no staging behind and a store without a batch writ
 test('the sweep on open removes every staging key and nothing else', async () => {
   const { sweepStage } = await import('../../packages/persistence/import-run.js');
   const store = memoryKeyStore({ 'forge.cfg': '{}', 'forge.import.stage.forge.cfg': 'x', 'forge.import.stage.forge.files': 'y' });
-  assert.equal(await sweepStage(store), 2);
+  assert.deepEqual(await sweepStage(store), { swept: 2, reason: null });
   assert.deepEqual(await store.keys(), ['forge.cfg']);
+});
+
+test('the sweep says when its listing failed, instead of reporting nothing to sweep', async () => {
+  const { sweepStage } = await import('../../packages/persistence/import-run.js');
+  const store = memoryKeyStore({ 'forge.import.stage.a': 'x' });
+  store.failKeys(1);
+  assert.deepEqual(await sweepStage(store), { swept: 0, reason: 'listing-failed' });
+  assert.deepEqual(await store.keys(), ['forge.import.stage.a'], 'nothing was swept');
+  assert.deepEqual(await sweepStage(store), { swept: 1, reason: null }, 'the next sweep, with a working listing, cleans up');
 });

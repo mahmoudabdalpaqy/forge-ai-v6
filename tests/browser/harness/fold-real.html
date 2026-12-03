@@ -32,7 +32,9 @@
   window.__rawWrite = (name, store, rec) => new Promise((res, rej) => { const r = indexedDB.open(name); r.onsuccess = () => { const d = r.result; const tx = d.transaction(store, 'readwrite'); tx.objectStore(store).put(rec); tx.oncomplete = () => { d.close(); res('landed'); }; tx.onerror = () => rej(tx.error); }; r.onerror = () => rej(r.error); });
   let held = null;
   window.__hold = async (name) => { held = await openSnapshotDb({ name }); return !!held; };
-  window.__release = () => { if (held) held.close(); held = null; };
+  let rawHeld = null;
+  window.__holdRaw = (name) => new Promise((res, rej) => { const r = indexedDB.open(name); r.onsuccess = () => { rawHeld = r.result; res(true); }; r.onerror = () => rej(r.error); });
+  window.__release = () => { if (held) held.close(); held = null; if (rawHeld) rawHeld.close(); rawHeld = null; };
   window.__state = async (name) => {
     const dbs = await indexedDB.databases(); const info = dbs.find((d) => d.name === name);
     if (!info) return { exists: false };

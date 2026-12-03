@@ -183,7 +183,9 @@ export function createSnapshotStore(input) {
           }
           entries.push({ path, sha256: sha, bytes, status: 'captured' });
           snapshotBytes += bytes;
-        } catch {
+        } catch (e) {
+          // A write refused because the store is sealed is not a full quota: say nothing false about why, and stop (the caller tells the person).
+          if (e && /** @type {any} */ (e).code === 'sealed') throw e;
           // A refused write is recorded, never thrown: the capture keeps what it wrote and says what it lost.
           quotaHit = true;
           entries.push({ path, sha256: null, bytes, status: 'not-captured', reason: 'quota' });

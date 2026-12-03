@@ -105,7 +105,20 @@ try {
     const C = await tab();
     const res = await C.evaluate(([n, k]) => window.__fold(n, k, null), [name, key]);
     check('run6: another tab\'s adapter yields to the version change and the fold is done', res.state === 'done', JSON.stringify(res).slice(0, 120));
-    check('run6: that tab\'s adapter now refuses writes instead of hanging', (await Promise.race([B.evaluate(() => window.__heldWrite('journal', { id: 'z', at: 1 })), new Promise((r) => setTimeout(() => r('HUNG'), 3000))])) === 'failed');
+    const afterMove = await Promise.race([B.evaluate(() => window.__heldWrite('journal', { id: 'z', at: 1 })), new Promise((r) => setTimeout(() => r('HUNG'), 3000))]);
+    check('run6: that tab\'s next write says the store moved (typed), it does not hang, and it does not recreate the deleted database', afterMove === 'failed:moved' && (await C.evaluate((n) => window.__state(n), name)).exists === false, String(afterMove));
+    await B.close(); await C.close();
+  }
+  // Run 9: another tab's version change that is aborted (a refused fold leaves exactly this): the first tab comes back by itself
+  {
+    const [name] = await fresh('reopen');
+    const B = await tab(); await B.evaluate((n) => window.__hold(n), name);
+    const C = await tab();
+    const bump = await C.evaluate((n) => window.__bumpAbort(n), name);
+    const w = await Promise.race([B.evaluate(() => window.__heldWrite('journal', { id: 'z', at: 1 })), new Promise((r) => setTimeout(() => r('HUNG'), 3000))]);
+    check('run9: after another tab\'s aborted version change the first tab\'s next write reopens and lands (it does not stay silent)', bump === 'aborted' && w === 'written', `${bump} ${w}`);
+    const w2 = await B.evaluate(() => window.__heldWrite('journal', { id: 'y', at: 2 }));
+    check('run9: and keeps working afterwards', w2 === 'written', String(w2));
     await B.close(); await C.close();
   }
   // Run 7: the fold is not startable while THIS page holds its adapter open: refused before anything is written, then runs once it is closed
@@ -127,9 +140,16 @@ try {
     const C = await tab();
     await C.evaluate((n) => new Promise((res, rej) => { const r = indexedDB.open(n, 2); r.onupgradeneeded = () => { r.result.createObjectStore('extra', { keyPath: 'id' }).put({ id: 'x1', v: 'other data' }); }; r.onsuccess = () => { r.result.close(); res(true); }; r.onerror = () => rej(r.error); }), name);
     const res = await C.evaluate(([n, k]) => window.__fold(n, k, null), [name, key]);
-    check('run8: an unknown store holding a record is refused and named', res.state === 'refused' && res.stores.includes('extra'), JSON.stringify(res).slice(0, 140));
+    check('run8: an unknown store holding a record is refused as unknown-store (not as a change after the manifest) and named', res.state === 'refused' && res.reason === 'unknown-store' && res.stores.includes('extra'), JSON.stringify(res).slice(0, 140));
     const st = await C.evaluate((n) => window.__state(n), name);
     check('run8: the old database is kept with its extra store', st.exists === true && st.stores.includes('extra'), JSON.stringify(st));
+    // The way out: the same fold, rerun with the choice to keep what it does not know. No hand editing of any database.
+    const res2 = await C.evaluate(([n, k]) => window.__fold(n, k, null, true), [name, key]);
+    check('run8: rerun with keepUnknown finishes: done, kept-unknown-stores', res2.state === 'done' && res2.note === 'kept-unknown-stores', JSON.stringify(res2).slice(0, 140));
+    const st2 = await C.evaluate((n) => window.__state(n), name);
+    check('run8: the fold\'s four stores are gone and the unknown store is still there with its record', st2.exists === true && st2.stores.length === 1 && st2.stores[0] === 'extra', JSON.stringify(st2));
+    const rec = await C.evaluate((n) => new Promise((res) => { const r = indexedDB.open(n); r.onsuccess = () => { const q = r.result.transaction('extra').objectStore('extra').get('x1'); q.onsuccess = () => { r.result.close(); res(q.result); }; }; }), name);
+    check('run8: the unknown store\'s record is intact', rec && rec.v === 'other data', JSON.stringify(rec));
     await C.close();
   }
   // Run 5: a raw write lands AFTER the fold's last look and BEFORE the delete (the window a check-then-delete cannot close)

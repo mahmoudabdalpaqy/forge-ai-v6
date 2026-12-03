@@ -317,3 +317,67 @@ test('snapshots/page: a page without a store or a project map is refused at cons
   assert.throws(() => createPageSnapshots({ files: () => ({}) }), /a snapshot store is required/);
   assert.throws(() => createPageSnapshots({ store: { capture: () => null } }), /the project map is required/);
 });
+
+// ---- the sealed store, said to a person ----
+// While the step history is being moved the old store refuses every write with code 'sealed'. Before this, a refused blob write was
+// recorded as "quota" (a wrong reason on screen), and a step that could not start was swallowed with no message at all.
+function sealable() {
+  const db = memoryDb();
+  const state = { sealed: false };
+  const put = db.put.bind(db);
+  db.put = async (s, v) => { if (state.sealed) throw Object.assign(new Error('sealed'), { code: 'sealed' }); return put(s, v); };
+  return { db, state };
+}
+test('snapshots/page: a step that cannot start because the store is sealed says so, and nothing is recorded as a full quota', async () => {
+  const { db, state } = sealable();
+  const store = createSnapshotStore({ db, now: (() => { let n = 1000; return () => (n += 1); })() });
+  const p = pageOf({ store, files: { 'app.js': 'v1' } });
+  await p.page.begin(); await p.page.end();
+  state.sealed = true;
+  p.files['app.js'] = 'v2';
+  await assert.rejects(() => p.page.begin(), (e) => e && e.code === 'sealed');
+  const list = await store.list();
+  assert.ok(list.every((s) => s.status === 'complete'), 'no snapshot was recorded as incomplete for a reason that is not true');
+  assert.ok(!JSON.stringify(list).includes('quota'));
+});
+test('snapshots/page: a restore on a sealed store is a refusal with its own sentence, in both languages, never a raw error', async () => {
+  const { db, state } = sealable();
+  const store = createSnapshotStore({ db, now: (() => { let n = 1000; return () => (n += 1); })() });
+  for (const lang of ['en', 'ar']) {
+    const p = pageOf({ store, files: { 'app.js': 'v1' }, lang });
+    await p.page.begin(); p.files['app.js'] = 'v2'; await p.page.end();
+    state.sealed = true;
+    const out = await p.page.restore('files');
+    state.sealed = false;
+    assert.equal(out.tone, 'refused'); assert.equal(out.ok, false); assert.equal(out.undoable, false);
+    const want = t(lang, 'snap.refused.sealed');
+    assert.ok(want && want !== 'snap.refused.sealed', 'the sentence exists');
+    assert.ok(out.lines.includes(want), `${lang}: the sealed sentence is shown: ${JSON.stringify(out.lines)}`);
+    assert.ok(!out.lines.some((l) => /sealed|Error|code/.test(l) && lang === 'ar'), 'no English or raw text in the Arabic lines');
+    assert.equal(p.files['app.js'], 'v2', 'files unchanged');
+    const undo = await p.page.undo();
+    assert.equal(undo.tone, 'refused');
+  }
+});
+test('snapshots/page: the sentence for a step that was not saved, and for a restore that was refused, are two different true sentences', () => {
+  for (const lang of ['ar', 'en']) {
+    const a = t(lang, 'snap.refused.sealed'); const b = t(lang, 'snap.refused.sealedBegin');
+    assert.ok(a !== 'snap.refused.sealed' && b !== 'snap.refused.sealedBegin' && a !== b);
+  }
+});
+
+test('snapshots/page: an undo that meets a sealed store is a refusal with the sealed sentence, and the undo is still there afterwards', async () => {
+  const { db, state } = sealable();
+  const store = createSnapshotStore({ db, now: (() => { let n = 1000; return () => (n += 1); })() });
+  const p = pageOf({ store, files: { 'app.js': 'v1' }, lang: 'ar' });
+  await p.page.begin(); p.files['app.js'] = 'v2'; await p.page.end();
+  const first = await p.page.restore('files');
+  assert.equal(first.undoable, true, 'a real restore happened and can be undone');
+  state.sealed = true;
+  const undo = await p.page.undo();
+  assert.equal(undo.tone, 'refused');
+  assert.ok(undo.lines.includes(t('ar', 'snap.refused.sealed')));
+  state.sealed = false;
+  const again = await p.page.undo();
+  assert.equal(again.ok, true, 'the undo was kept, so it works once the move is over');
+});

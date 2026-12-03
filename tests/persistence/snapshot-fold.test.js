@@ -1164,3 +1164,20 @@ test('keystore target: a listing that fails while the backup is taken stops the 
   assert.ok(full.length >= 1 && full.every((b) => b.snapshots.length === 2 && b.restoreLog.length === 1), 'every backup holds the 2 snapshots and the restore record');
   assert.equal(arm, false);
 });
+
+// A store the fold does not know, holding data, is refused with its own reason, and the person has a way out that edits nothing by hand.
+test('an unknown store in the old database: refused as unknown-store (not "changed after manifest"), and a rerun that keeps it finishes', async () => {
+  const r = await rig(() => memoryTarget());
+  const calls = [];
+  const real = r.source.deleteDatabase.bind(r.source);
+  r.source.deleteDatabase = async (opts) => { calls.push({ keepUnknown: !!(opts && opts.keepUnknown) }); if (!(opts && opts.keepUnknown)) return { unknown: ['extra'] }; return 'kept-unknown'; };
+  const first = await r.go();
+  assert.deepEqual({ state: first.state, reason: first.reason, stores: first.stores }, { state: 'refused', reason: 'unknown-store', stores: ['extra'] });
+  assert.equal(await r.target.get('meta', 'fold:cleaned'), null, 'not finished');
+  const abort = await abortFold({ source: r.source, target: r.target, lock });
+  assert.equal(abort.reason, 'fold-complete', 'abort is not the way out once the copy is complete');
+  const second = await r.go({ keepUnknown: true });
+  assert.deepEqual({ state: second.state, note: second.note }, { state: 'done', note: 'kept-unknown-stores' });
+  assert.deepEqual(calls.map((c) => c.keepUnknown), [false, true], 'the choice reaches the source only when it is made');
+  assert.ok(await r.target.get('meta', 'fold:cleaned'), 'cleaned is written');
+});

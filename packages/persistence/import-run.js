@@ -25,11 +25,12 @@ const clearStage = async (store, names) => {
 
 /** Remove every staging key. They are never read as a project, so this cannot cost anything; it runs when the page opens. */
 export async function sweepStage(store) {
-  if (!store || store.available !== true) return 0;
+  if (!store || store.available !== true) return { swept: 0, reason: 'store-unavailable' };
   let names = [];
-  try { names = (await timed(store.keys())).filter((k) => typeof k === 'string' && k.startsWith(STAGE_PREFIX)); } catch { return 0; }
+  // A listing that failed is said, not read as "nothing to sweep": staged keys stay behind (harmless, never read as a project) and the caller can tell.
+  try { names = (await timed(store.keys())).filter((k) => typeof k === 'string' && k.startsWith(STAGE_PREFIX)); } catch { return { swept: 0, reason: 'listing-failed' }; }
   await clearStage(store, names);
-  return names.length;
+  return { swept: names.length, reason: null };
 }
 
 /**

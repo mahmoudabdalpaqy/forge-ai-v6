@@ -57,7 +57,7 @@ export function idbFoldSource(input) {
       if (!info) return 'absent';
       const verify = opts && typeof opts.verify === 'function' ? opts.verify : null;
       const step = await new Promise((resolve, reject) => {
-        let cancelled = false; let settled = false; let changed = null; let failure = null;
+        let cancelled = false; let settled = false; let changed = null; let failure = null; let unknownFound = null; let keptUnknown = false;
         const done = (fn) => { if (!settled) { settled = true; fn(); } };
         const req = factory.open(name, info.version + 1);
         req.onblocked = () => { cancelled = true; done(() => resolve('blocked')); };
@@ -70,20 +70,22 @@ export function idbFoldSource(input) {
           const finish = () => {
             // A store the fold does not know holding any record is somebody's data the fold never copied: refuse, never delete it.
             const unknown = names.filter((n) => !FOLD_STORE_NAMES.includes(n) && all[n].length > 0);
-            if (unknown.length) { changed = unknown; try { tx.abort(); } catch { /* done */ } return; }
+            if (unknown.length && !(opts && opts.keepUnknown)) { unknownFound = unknown; try { tx.abort(); } catch { /* done */ } return; }
+            keptUnknown = unknown.length > 0;
             try { changed = verify ? verify(all) : []; } catch (e) { failure = e; try { tx.abort(); } catch { /* done */ } return; }
             if (changed.length) { try { tx.abort(); } catch { /* done */ } return; }
-            for (const n of names) db.deleteObjectStore(n);
+            // The fold's own stores go; a store it does not know, when the person chose to keep it, stays with its data.
+            for (const n of names) if (!keptUnknown || FOLD_STORE_NAMES.includes(n)) db.deleteObjectStore(n);
           };
           for (const n of names) {
             const r = tx.objectStore(n).getAll();
             r.onsuccess = () => { all[n] = n === 'meta' ? r.result.filter((x) => !(x && x.id === SEAL_ID)) : r.result; left -= 1; if (left === 0) finish(); };
           }
         };
-        req.onsuccess = () => { req.result.close(); done(() => resolve('emptied')); };
-        req.onerror = () => done(() => { if (failure) reject(failure); else if (changed && changed.length) resolve({ changed }); else reject(req.error || new Error('version change failed')); });
+        req.onsuccess = () => { req.result.close(); done(() => resolve(keptUnknown ? 'kept-unknown' : 'emptied')); };
+        req.onerror = () => done(() => { if (failure) reject(failure); else if (unknownFound) resolve({ unknown: unknownFound }); else if (changed && changed.length) resolve({ changed }); else reject(req.error || new Error('version change failed')); });
       });
-      if (step === 'blocked' || (step && typeof step === 'object')) return step;
+      if (step === 'blocked' || step === 'kept-unknown' || (step && typeof step === 'object')) return step;
       if (hooks.afterEmpty) await hooks.afterEmpty();
       return new Promise((resolve, reject) => {
         const d = factory.deleteDatabase(name);
