@@ -2114,6 +2114,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     started: "fold:started",
     manifest: "fold:manifest",
     cutover: "fold:cutover",
+    cutoverStarted: "fold:cutover-started",
     aborted: "fold:aborted",
     complete: "fold:complete",
     cleaned: "fold:cleaned",
@@ -2338,6 +2339,10 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     if (!cutDone) {
       const stale = await storesChangedSince(ctx, manifest);
       if (stale.length) return { state: "refused", reason: "old-database-changed-after-manifest", stores: stale };
+      if (!await readJson(target, FOLD_KEYS.cutoverStarted)) {
+        await target.transaction((tx) => tx.put("meta", { key: FOLD_KEYS.cutoverStarted, value: canonicalJson({ at: now() }) }));
+        await target.flush();
+      }
       try {
         await input.cutover();
       } catch (e) {
@@ -2426,7 +2431,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     if (!input.lock || input.lock.mode !== "read-write") return { state: "refused", reason: "not-the-writer" };
     if (await readJson(target, FOLD_KEYS.complete) || await readJson(target, FOLD_KEYS.cleaned)) return { state: "refused", reason: "fold-complete" };
     if (!await source.exists()) return { state: "refused", reason: "source-missing" };
-    const wasSealed = await source.isSealed() || !!await readJson(target, FOLD_KEYS.cutover);
+    const wasSealed = await source.isSealed() || !!await readJson(target, FOLD_KEYS.cutover) || !!await readJson(target, FOLD_KEYS.cutoverStarted);
     if (wasSealed && typeof input.uncutover !== "function") return { state: "refused", reason: "uncutover-needed" };
     const marker = await readJson(target, FOLD_KEYS.aborted);
     if (!marker || marker.phase !== "aborting") {
@@ -2440,6 +2445,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     await target.transaction(async (tx) => {
       await tx.delete("meta", FOLD_KEYS.manifest);
       await tx.delete("meta", FOLD_KEYS.cutover);
+      await tx.delete("meta", FOLD_KEYS.cutoverStarted);
       await tx.put("meta", { key: FOLD_KEYS.aborted, value: canonicalJson({ at: now(), phase: "done", wasSealed }) });
     });
     await target.flush();

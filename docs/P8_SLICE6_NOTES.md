@@ -7,14 +7,14 @@
 Residuals, named:
 - The write that lands inside the old database's own delete can only be stopped by the seal inside `idb.js`.
 - No deadline on any await: a browser that never answers hangs the fold.
-- `cutover` and `uncutover` must both be safe to run twice (a resume can repeat the callback; an abort can repeat `uncutover`). A crash in the window between the callback returning and the marker being written is not visible to abort: it sees no marker and no seal and does not call `uncutover`.
+- `cutover` and `uncutover` must both be safe to run twice (a resume can repeat the callback; an abort can repeat `uncutover`). A `fold:cutover-started` marker is written and flushed BEFORE the callback, so a crash or a throw anywhere from the callback on leaves a marker; abort undoes the cutover when the started marker, the done marker or the seal exists, and never reports that nothing happened after a cutover began. The cost: a callback that throws leaves the started marker, so abort then needs `uncutover` too.
 - The seal is proven only on a model of the old database.
 - Slice 4 must write `meta.migration.state`; nothing does yet.
 - No real IndexedDB, no real kill (a crash is a thrown exception), no paging.
 - Target damage after the cutover is not the fold's business (consumers own the target then).
 
 
-Built: `packages/persistence/snapshot-fold.js` (the fold, the mapping, the checksum, the rollback check), `packages/persistence/snapshot-fold-targets.js` (a memory target, a SQL target over any driver, and a model of the old database), `tests/persistence/snapshot-fold.test.js` (156 tests, every behaviour run on the memory target and on node:sqlite with the real schema).
+Built: `packages/persistence/snapshot-fold.js` (the fold, the mapping, the checksum, the rollback check), `packages/persistence/snapshot-fold-targets.js` (a memory target, a SQL target over any driver, and a model of the old database), `tests/persistence/snapshot-fold.test.js` (160 tests, every behaviour run on the memory target and on node:sqlite with the real schema).
 
 ## The contract, and what it does in order
 **The fold carries the old database as it stood at the last read before the cutover, and nothing later.** That read is captured as a manifest (a checksum per store) before the cutover callback runs, and written to the target. From then on the manifest, not a fresh read of the old database, says what was supposed to arrive. After the cutover the target belongs to the consumers: the fold never rewrites, repairs or deletes a row in it. (The first version re-read the old database after the cutover and "repaired" the target to match, which deleted the new work of a consumer already writing into the new database and still returned done. Reviewer probe f1; fixed in this round.)

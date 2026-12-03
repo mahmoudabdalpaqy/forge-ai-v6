@@ -415,13 +415,33 @@ for (const [tname, make] of TARGETS) {
     }
   });
 
-  T('a crash after the callback and before the marker: abort has nothing to undo only if the callback never returned', async () => {
+  T('a crash after the callback and before the done marker: abort still undoes the cutover (a started marker was written first)', async () => {
     const r = await rig(make);
     await assert.rejects(r.go({ hook: crashAt('after-callback') }), /crash@after-callback/);
-    assert.equal(await r.target.get('meta', FOLD_KEYS.cutover), null);
+    assert.ok(await r.target.get('meta', FOLD_KEYS.cutoverStarted), 'started marker');
+    assert.equal(await r.target.get('meta', FOLD_KEYS.cutover), null, 'no done marker');
+    assert.deepEqual(await abortFold({ source: r.source, target: r.target, lock, now: clock() }), { state: 'refused', reason: 'uncutover-needed' });
     let unc = 0;
     const res = await abortFold({ source: r.source, target: r.target, lock, now: clock(), uncutover: async () => { unc += 1; } });
-    assert.equal(res.state, 'aborted'); assert.equal(res.wasSealed, false); assert.equal(unc, 0);
+    assert.equal(res.state, 'aborted'); assert.equal(res.wasSealed, true); assert.equal(unc, 1);
+    assert.equal(await r.target.get('meta', FOLD_KEYS.cutoverStarted), null, 'both markers cleared');
+  });
+
+  T('a callback that throws leaves the started marker: abort never says nothing happened', async () => {
+    const r = await rig(make, { cutover: async () => { throw new Error('half moved'); } });
+    const res = await r.go();
+    assert.equal(res.reason, 'cutover-failed');
+    assert.ok(await r.target.get('meta', FOLD_KEYS.cutoverStarted));
+    let unc = 0;
+    const ab = await abortFold({ source: r.source, target: r.target, lock, now: clock(), uncutover: async () => { unc += 1; } });
+    assert.equal(ab.state, 'aborted'); assert.equal(unc, 1);
+  });
+
+  T('abort before the cutover started (crash at after-manifest) has nothing to undo and says so', async () => {
+    const r = await rig(make);
+    await assert.rejects(r.go({ hook: crashAt('after-manifest') }), /crash@after-manifest/);
+    const res = await abortFold({ source: r.source, target: r.target, lock, now: clock() });
+    assert.equal(res.state, 'aborted'); assert.equal(res.wasSealed, false);
   });
 
   T('a copied row lost between the last clean pass and the manifest is caught on a fresh run, before the callback runs', async () => {

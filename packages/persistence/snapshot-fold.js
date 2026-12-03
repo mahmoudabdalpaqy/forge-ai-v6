@@ -28,6 +28,7 @@ export const FOLD_KEYS = Object.freeze({
   started: 'fold:started',
   manifest: 'fold:manifest',
   cutover: 'fold:cutover',
+  cutoverStarted: 'fold:cutover-started',
   aborted: 'fold:aborted',
   complete: 'fold:complete',
   cleaned: 'fold:cleaned',
@@ -314,6 +315,11 @@ async function runFoldOnce(input) {
   if (!cutDone) {
     const stale = await storesChangedSince(ctx, manifest);
     if (stale.length) return { state: 'refused', reason: 'old-database-changed-after-manifest', stores: stale };
+    // Written BEFORE the callback: from here a person may already have moved the consumers, so abort must undo, never say 'nothing happened'.
+    if (!(await readJson(target, FOLD_KEYS.cutoverStarted))) {
+      await target.transaction((tx) => tx.put('meta', { key: FOLD_KEYS.cutoverStarted, value: canonicalJson({ at: now() }) }));
+      await target.flush();
+    }
     try { await input.cutover(); } catch (e) { return { state: 'refused', reason: 'cutover-failed', note: String(e && e.message) }; }
     await ctx.point('after-callback');
     await target.transaction((tx) => tx.put('meta', { key: FOLD_KEYS.cutover, value: canonicalJson({ at: now() }) }));
@@ -407,7 +413,7 @@ async function abortOnce(input, now) {
   if (await readJson(target, FOLD_KEYS.complete) || await readJson(target, FOLD_KEYS.cleaned)) return { state: 'refused', reason: 'fold-complete' };
   if (!(await source.exists())) return { state: 'refused', reason: 'source-missing' };
   // The cutover marker, not the seal, says whether the consumers were moved: a crash between the callback and the seal leaves a marker and no seal.
-  const wasSealed = (await source.isSealed()) || !!(await readJson(target, FOLD_KEYS.cutover));
+  const wasSealed = (await source.isSealed()) || !!(await readJson(target, FOLD_KEYS.cutover)) || !!(await readJson(target, FOLD_KEYS.cutoverStarted));
   if (wasSealed && typeof input.uncutover !== 'function') return { state: 'refused', reason: 'uncutover-needed' };
   // Marked first, before the seal or the consumers are touched: a crash from here on leaves a fold that refuses to delete anything
   // until this abort has finished, which is the safe direction.
@@ -425,6 +431,7 @@ async function abortOnce(input, now) {
   await target.transaction(async (tx) => {
     await tx.delete('meta', FOLD_KEYS.manifest);
     await tx.delete('meta', FOLD_KEYS.cutover);
+    await tx.delete('meta', FOLD_KEYS.cutoverStarted);
     await tx.put('meta', { key: FOLD_KEYS.aborted, value: canonicalJson({ at: now(), phase: 'done', wasSealed }) });
   });
   await target.flush();
