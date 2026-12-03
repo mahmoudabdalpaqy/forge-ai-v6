@@ -132,7 +132,23 @@
         lastTone: lastApproval ? lastApproval.tone : 'ok',
       } : null,
     });
+    mountFoldHost(el);
   }
+  // The Steps-move panel. Mounted only over a launcher the page was handed (root.ForgeStepsLauncher); the page builds none itself, so
+  // with no launcher nothing is drawn and no step is ever moved. A panel that throws never takes the page down.
+  function mountFoldHost(el) {
+    var P = root.ForgeV6Persistence;
+    var L = root.ForgeStepsLauncher;
+    if (!P || !L || typeof P.mountFoldPanel !== 'function' || !root.document) return;
+    try {
+      var host = root.document.createElement('div');
+      host.setAttribute('id', 'forge-fold-host');
+      el.appendChild(host);
+      var drawn = P.mountFoldPanel({ doc: root.document, root: host, launcher: L, lang: lang }).draw();
+      if (drawn && typeof drawn.then === 'function') drawn.then(null, function () {});
+    } catch (e) { /* the page keeps its panel */ }
+  }
+
   var drawFixLoop = drawPanel;
 
   /** Redraw the panel; a failed redraw must not lose the answer that caused it. */
@@ -250,6 +266,15 @@
   // A step that could not be saved or listed is said, never swallowed: the person must know this step has no copy, and why.
   function tellFailure(err) {
     var code = err && err.code;
+    // The launcher's own map (moving and no-store have their own sentences; moving says no copy of this step was saved). Absent or
+    // throwing, the three-code map below still says something.
+    var P = root.ForgeV6Persistence;
+    if (P && typeof P.stepFailureSentence === 'function') {
+      try {
+        var own = P.stepFailureSentence(lang(), err);
+        if (typeof own === 'string' && own) { snapState.outcome = [own]; snapState.tone = 'refused'; snapState.undo = false; return; }
+      } catch (e) { /* the map below answers */ }
+    }
     if (code === 'sealed') snapState.outcome = [say()('snap.refused.sealedBegin')];
     else if (code === 'moved') snapState.outcome = [say()('snap.moved')];
     else if (code === 'kept') snapState.outcome = [say()('snap.kept')];

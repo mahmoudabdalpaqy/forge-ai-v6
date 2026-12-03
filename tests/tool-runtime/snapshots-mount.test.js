@@ -73,6 +73,8 @@ async function mountPage(options) {
     Forge,
     ForgeToolRuntime: { renderPanel, TOOL_RECORDS },
     ForgeToolStrings: { readLang: (st) => { const v = st && st.getItem('forge.ui.lang'); return v === 'en' || v === 'ar' ? v : 'ar'; }, t: (lang, key, params) => MESSAGES[lang][key].replace(/\{(\w+)\}/g, (w, n) => String((params || {})[n] ?? w)) },
+    ...(o.persistence ? { ForgeV6Persistence: o.persistence } : {}),
+    ...(o.launcher ? { ForgeStepsLauncher: o.launcher } : {}),
     ForgeSnapshots: { openSnapshotDb: () => Promise.resolve(db), createSnapshotStore, createPageSnapshots, DB_NAME: 'forge-snapshots' },
     document: s.doc,
     localStorage: { getItem: (k) => (k in store.map ? store.map[k] : null), setItem: (k, v) => { store.map[k] = String(v); }, removeItem: (k) => { delete store.map[k]; } },
@@ -256,3 +258,40 @@ for (const code of ['sealed', 'moved', 'quota', undefined]) {
     assert.ok(r.outcome && r.text.includes(MESSAGES.ar[want]), `save: ${r.text}`);
   });
 }
+
+// E (P9 launcher): the page's own failure map knew sealed, moved and kept only, so `moving` and `no-store` (the switch's refusals) read as
+// the generic sentence. With the persistence bundle present the page says each in its own words, and `moving` says no copy was saved.
+import { stepFailureSentence } from '../../packages/persistence/fold-launcher.js';
+for (const code of ['moving', 'no-store', 'sealed', 'moved', 'kept']) {
+  test(`snapshots mount: a step failure with code ${code} reaches the person in its own sentence when the launcher is present`, async () => {
+    const env = await mountPage({ persistence: { stepFailureSentence } });
+    const boom = async () => { throw Object.assign(new Error('x'), { code }); };
+    env.db.put = boom; env.db.all = boom; env.db.get = boom;
+    env.Forge.state.snaps.push({ 'app.js': 'v1' });
+    await tick(); await tick();
+    const r = await outcomeText(env);
+    assert.ok(r.outcome && r.text.includes(stepFailureSentence('ar', { code })), `${code}: ${r.text}`);
+    if (code === 'moving' || code === 'no-store') assert.ok(!r.text.includes(MESSAGES.ar['snap.storeFailed']), `${code} is not the generic sentence`);
+  });
+}
+test('snapshots mount: with a persistence bundle whose sentence function throws, the generic sentence still shows', async () => {
+  const env = await mountPage({ persistence: { stepFailureSentence: () => { throw new Error('boom'); } } });
+  const boom = async () => { throw Object.assign(new Error('x'), { code: 'moving' }); };
+  env.db.put = boom; env.db.all = boom; env.db.get = boom;
+  env.Forge.state.snaps.push({ 'app.js': 'v1' });
+  await tick(); await tick();
+  const r = await outcomeText(env);
+  assert.ok(r.outcome && r.text.length > 10);
+});
+
+test('fold host: the Steps-move panel is mounted over the launcher the page was given, once per draw, and not at all without one', async () => {
+  const mounts = [];
+  const persistence = { mountFoldPanel: (i) => { mounts.push(i.launcher); return { draw: async () => {} }; } };
+  const launcher = { view: async () => ({}), act: async () => ({}) };
+  await mountPage({ persistence, launcher });
+  assert.ok(mounts.length >= 1 && mounts.every((l) => l === launcher), `mounted with the page's launcher (${mounts.length})`);
+  const none = []; await mountPage({ persistence: { mountFoldPanel: (i) => { none.push(1); return { draw: async () => {} }; } } });
+  assert.equal(none.length, 0, 'no launcher given: nothing is mounted and the page is as before');
+  const broken = await mountPage({ persistence: { mountFoldPanel: () => { throw new Error('boom'); } }, launcher });
+  assert.ok(broken.shell, 'a panel that throws does not take the page down');
+});
