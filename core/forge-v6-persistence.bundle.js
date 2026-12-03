@@ -2113,6 +2113,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
   var FOLD_KEYS = Object.freeze({
     started: "fold:started",
     manifest: "fold:manifest",
+    cutover: "fold:cutover",
     aborted: "fold:aborted",
     complete: "fold:complete",
     cleaned: "fold:cleaned",
@@ -2181,12 +2182,13 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     }
     return fail("fold:bad-store", `unknown store ${store}`);
   }
-  function targetChecksum(hash, table, row) {
-    if (table === "artifacts") return recordChecksum(hash, row.key, canonicalJson({ key: row.key, sha256: row.sha256, size: row.size }), row.text);
+  function targetParts(table, row) {
+    if (table === "artifacts") return [row.key, canonicalJson({ key: row.key, sha256: row.sha256, size: row.size }), row.text];
     const pk = table === "snapshots" ? row.step_id : table === "restoreLog" ? row.id : row.key;
     const plain = table === "snapshots" ? { step_id: row.step_id, created_at: row.created_at, files: row.files, bytes: row.bytes } : table === "restoreLog" ? { id: row.id, step_id: row.step_id, at: row.at, record: row.record } : { key: row.key, value: row.value };
-    return recordChecksum(hash, pk, canonicalJson(plain), "");
+    return [pk, canonicalJson(plain), ""];
   }
+  var targetChecksum = (hash, table, row) => recordChecksum(hash, ...targetParts(table, row));
   var TABLE_OF = { blobs: "artifacts", snapshots: "snapshots", journal: "restoreLog", meta: "meta" };
   var pkOf = (table, row) => table === "snapshots" ? row.step_id : table === "restoreLog" ? row.id : row.key;
   var readJson = async (target, key, code = "fold:bad-record") => {
@@ -2288,13 +2290,26 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       await target.flush();
       return { state: "done", note: "old-database-was-absent" };
     }
+    const aborted = await readJson(target, FOLD_KEYS.aborted);
+    if (aborted && aborted.phase === "aborting") return { state: "refused", reason: "abort-in-progress" };
+    let cutDone = !!await readJson(target, FOLD_KEYS.cutover);
+    if (!cutDone && await source.isSealed()) return { state: "refused", reason: "sealed-by-someone-else" };
     let manifest = await readJson(target, FOLD_KEYS.manifest);
+    if (manifest) {
+      const problems = await manifestProblems(ctx, manifest, cutDone);
+      if (problems.length) {
+        if (cutDone) fail("fold:backup-invalid", `the backup the manifest names is not the one that was verified (${problems.join(", ")}); nothing was completed or deleted`);
+        await target.transaction((tx) => tx.delete("meta", FOLD_KEYS.manifest));
+        await target.flush();
+        manifest = null;
+      }
+    }
     if (!manifest && await source.probe() === "blocked") return { state: "refused", reason: "open-connection" };
     if (!await readJson(target, FOLD_KEYS.started)) {
       await target.transaction((tx) => tx.put("meta", { key: FOLD_KEYS.started, value: canonicalJson({ at: now() }) }));
       await target.flush();
     }
-    if (await readJson(target, FOLD_KEYS.aborted)) await target.transaction((tx) => tx.delete("meta", FOLD_KEYS.aborted));
+    if (aborted) await target.transaction((tx) => tx.delete("meta", FOLD_KEYS.aborted));
     let passes = 0;
     if (!manifest) {
       let last;
@@ -2306,28 +2321,32 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
         if (passes >= MAX_VERIFY_PASSES) return { state: "unstable", reason: "fold:unstable", passes };
       }
       await ctx.point("after-verify");
-      const backupId = await takeBackup(ctx);
+      const backup = await takeBackup(ctx);
       await ctx.point("after-backup");
-      manifest = { at: now(), backupId, stores: last.checksums };
+      manifest = { at: now(), backupId: backup.id, backupChecksum: backup.checksum, stores: last.checksums };
       await target.transaction((tx) => tx.put("meta", { key: FOLD_KEYS.manifest, value: canonicalJson(manifest) }));
       await target.flush();
-    } else if (!await target.get("meta", BACKUP_PREFIX + manifest.backupId)) {
-      fail("fold:backup-missing", `the manifest names backup ${manifest.backupId}, which the target does not hold`);
     }
     await ctx.point("after-manifest");
-    if (!await source.isSealed()) {
+    if (!cutDone) {
       try {
         await input.cutover();
       } catch (e) {
         return { state: "refused", reason: "cutover-failed", note: String(e && e.message) };
       }
-      await ctx.point("after-cutover");
-      await source.writeSeal();
+      await ctx.point("after-callback");
+      await target.transaction((tx) => tx.put("meta", { key: FOLD_KEYS.cutover, value: canonicalJson({ at: now() }) }));
+      await target.flush();
+      cutDone = true;
     }
+    await ctx.point("after-cutover");
+    if (!await source.isSealed()) await source.writeSeal();
     await ctx.point("after-seal");
     if (!await source.isSealed()) return { state: "refused", reason: "seal-missing" };
     const changed = await storesChangedSince(ctx, manifest);
     if (changed.length) return { state: "refused", reason: "old-database-changed-after-manifest", stores: changed };
+    const bad = await manifestProblems(ctx, manifest, true);
+    if (bad.length) fail("fold:backup-invalid", `the backup the manifest names is not the one that was verified (${bad.join(", ")}); nothing was completed or deleted`);
     if (!await readJson(target, FOLD_KEYS.complete)) {
       await target.transaction((tx) => tx.put("meta", { key: FOLD_KEYS.complete, value: canonicalJson({ at: now(), manifest: manifest.stores, backupId: manifest.backupId }) }));
       await target.flush();
@@ -2335,6 +2354,8 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     await ctx.point("after-complete");
     const again = await storesChangedSince(ctx, manifest);
     if (again.length) return { state: "refused", reason: "old-database-changed-after-manifest", stores: again };
+    const bad2 = await manifestProblems(ctx, manifest, true);
+    if (bad2.length) fail("fold:backup-invalid", `the backup the manifest names changed before the delete (${bad2.join(", ")}); nothing was deleted`);
     const deleted = await source.deleteDatabase();
     if (deleted === "blocked") return { state: "blocked", reason: "close-other-window", backupId: manifest.backupId };
     await ctx.point("after-delete");
@@ -2343,22 +2364,70 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     await target.flush();
     return { state: "done", note, backupId: manifest.backupId, checksums: manifest.stores, passes };
   }
+  function parseBackup(row) {
+    if (!row || typeof row.value !== "string") return null;
+    let v;
+    try {
+      v = JSON.parse(row.value);
+    } catch {
+      return null;
+    }
+    return v && typeof v === "object" && !Array.isArray(v) && typeof v.checksum === "string" && typeof v.body === "string" ? v : null;
+  }
+  async function manifestProblems(ctx, manifest, afterCutover) {
+    const { target, hash } = ctx;
+    const out = [];
+    const backup = parseBackup(await target.get("meta", BACKUP_PREFIX + manifest.backupId));
+    if (!backup || hash(backup.body) !== backup.checksum || backup.checksum !== manifest.backupChecksum) out.push("backup");
+    if (!afterCutover) {
+      for (const store of FOLD_STORES) {
+        const table = TABLE_OF[store];
+        const progress = await readJson(target, FOLD_KEYS.store(store));
+        const keys = progress && Array.isArray(progress.keys) ? progress.keys : null;
+        if (!keys) {
+          out.push(store);
+          continue;
+        }
+        const rows = new Map((await target.all(table)).map((r) => [pkOf(table, r), r]));
+        const sums = keys.map((k) => rows.has(k) ? recordChecksum(hash, ...targetParts(table, rows.get(k))) : null);
+        if (sums.includes(null) || storeChecksum(hash, sums) !== manifest.stores[store]) out.push(store);
+      }
+    }
+    return out;
+  }
   async function abortFold(input) {
     const { source, target } = input;
     const now = input.now || (() => Date.now());
+    if (RUNNING.has(source) || RUNNING.has(target)) fail("fold:already-running", "a fold or an abort is already running on this database");
+    RUNNING.add(source);
+    RUNNING.add(target);
+    try {
+      return await abortOnce(input, now);
+    } finally {
+      RUNNING.delete(source);
+      RUNNING.delete(target);
+    }
+  }
+  async function abortOnce(input, now) {
+    const { source, target } = input;
     if (!input.lock || input.lock.mode !== "read-write") return { state: "refused", reason: "not-the-writer" };
     if (await readJson(target, FOLD_KEYS.complete) || await readJson(target, FOLD_KEYS.cleaned)) return { state: "refused", reason: "fold-complete" };
     if (!await source.exists()) return { state: "refused", reason: "source-missing" };
     const wasSealed = await source.isSealed();
+    if (wasSealed && typeof input.uncutover !== "function") return { state: "refused", reason: "uncutover-needed" };
+    const marker = await readJson(target, FOLD_KEYS.aborted);
+    if (!marker || marker.phase !== "aborting") {
+      await target.transaction((tx) => tx.put("meta", { key: FOLD_KEYS.aborted, value: canonicalJson({ at: now(), phase: "aborting", wasSealed }) }));
+      await target.flush();
+    }
     if (wasSealed) {
-      if (typeof input.uncutover !== "function") return { state: "refused", reason: "uncutover-needed" };
       await input.uncutover();
       await source.clearSeal();
     }
     await target.transaction(async (tx) => {
       await tx.delete("meta", FOLD_KEYS.manifest);
-      for (const store of FOLD_STORES) await tx.delete("meta", FOLD_KEYS.store(store));
-      await tx.put("meta", { key: FOLD_KEYS.aborted, value: canonicalJson({ at: now(), wasSealed }) });
+      await tx.delete("meta", FOLD_KEYS.cutover);
+      await tx.put("meta", { key: FOLD_KEYS.aborted, value: canonicalJson({ at: now(), phase: "done", wasSealed }) });
     });
     await target.flush();
     if (typeof input.lock.release === "function") input.lock.release();
@@ -2380,22 +2449,25 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       const row = await target.get("meta", BACKUP_PREFIX + candidate);
       if (!row) {
         id = candidate;
-      } else if (JSON.parse(row.value).checksum === checksum) {
+        continue;
+      }
+      const was = parseBackup(row);
+      if (was && was.checksum === checksum && hash(was.body) === was.checksum) {
         id = candidate;
         existing = row;
       }
     }
-    if (id === null) fail("fold:backup-exists", `every backup id for this content is taken by a different backup; backups are never rewritten`);
+    if (id === null) fail("fold:backup-exists", "every backup id for this content is taken by a different backup; backups are never rewritten");
     const key = BACKUP_PREFIX + id;
     if (!existing) await target.transaction((tx) => tx.insert("meta", { key, value: canonicalJson({ kind: "pre-fold", at: now(), checksum, body }) }));
     await target.flush();
-    const back = await target.get("meta", key);
-    if (!back || JSON.parse(back.value).checksum !== hash(JSON.parse(back.value).body)) fail("fold:backup-unreadable", `backup ${id} did not read back`);
+    const back = parseBackup(await target.get("meta", key));
+    if (!back || back.checksum !== checksum || hash(back.body) !== checksum) fail("fold:backup-unreadable", `backup ${id} did not read back`);
     await target.transaction(async (tx) => {
       await tx.put("meta", { key: LAST_BACKUP_KEY, value: canonicalJson({ id, at: now(), kind: "pre-fold", checksum }) });
     });
     await target.flush();
-    return id;
+    return { id, checksum };
   }
   async function checkRollback(target, backupId) {
     const backup = await readJson(target, BACKUP_PREFIX + backupId);

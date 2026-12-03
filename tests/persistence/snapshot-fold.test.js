@@ -113,7 +113,7 @@ for (const [tname, make] of TARGETS) {
       if (n === 'after-delete') { assert.ok(await r.target.get('meta', FOLD_KEYS.complete)); assert.equal(await r.target.get('meta', FOLD_KEYS.cleaned), null); }
     } });
     assert.equal(res.state, 'done'); assert.equal(res.note, 'deleted');
-    assert.deepEqual(log.filter((n) => !n.startsWith('after-store')), ['after-copy', 'after-verify', 'after-backup', 'after-manifest', 'after-cutover', 'after-seal', 'after-complete', 'after-delete']);
+    assert.deepEqual(log.filter((n) => !n.startsWith('after-store')), ['after-copy', 'after-verify', 'after-backup', 'after-manifest', 'after-callback', 'after-cutover', 'after-seal', 'after-complete', 'after-delete']);
     assert.equal(r.source.state.deleted, true);
     await assertTargetMatches(r.target, fixture());
     const keys = await metaKeys(r.target);
@@ -138,7 +138,7 @@ for (const [tname, make] of TARGETS) {
     assert.deepEqual([res.state, res.reason], ['refused', 'source-missing']);
   });
 
-  const WINDOWS = ['after-store:blobs', 'after-store:snapshots', 'after-store:journal', 'after-store:meta', 'after-copy', 'after-verify', 'after-backup', 'after-manifest', 'after-cutover', 'after-seal', 'after-complete', 'after-delete'];
+  const WINDOWS = ['after-store:blobs', 'after-store:snapshots', 'after-store:journal', 'after-store:meta', 'after-copy', 'after-verify', 'after-backup', 'after-manifest', 'after-callback', 'after-cutover', 'after-seal', 'after-complete', 'after-delete'];
   for (const w of WINDOWS) {
     T(`a crash at ${w} resumes and finishes`, async () => {
       const r = await rig(make);
@@ -147,7 +147,7 @@ for (const [tname, make] of TARGETS) {
       assert.equal(res.state, 'done');
       assert.equal(r.source.state.deleted, true);
       await assertTargetMatches(r.target, fixture());
-      assert.equal(r.calls.cutover, w === 'after-cutover' ? 2 : 1, 'the cutover runs once, and again only when the crash came before the seal');
+      assert.equal(r.calls.cutover, w === 'after-callback' ? 2 : 1, 'the callback runs once; again only when the crash came before the cutover-done marker was written');
       assert.ok(await r.target.get('meta', FOLD_KEYS.complete));
       assert.ok(await r.target.get('meta', FOLD_KEYS.cleaned));
     });
@@ -319,13 +319,14 @@ for (const [tname, make] of TARGETS) {
     }
   });
 
-  T('resume details: the manifest names a backup that must still exist; fold.complete is written once and keeps its time; an identical backup retry reuses the id', async () => {
+  T('resume details: a manifest whose backup is gone is not trusted before the cutover; fold.complete is written once and keeps its time; an identical backup retry reuses the id', async () => {
     const a = await rig(make);
     await assert.rejects(a.go({ hook: crashAt('after-manifest') }), /crash@after-manifest/);
     const m = JSON.parse((await a.target.get('meta', FOLD_KEYS.manifest)).value);
     await a.target.transaction((tx) => tx.delete('meta', `backup:${m.backupId}`));
-    await assert.rejects(a.go(), (e) => e.code === 'fold:backup-missing');
-    assert.equal(a.source.state.sealed, false);
+    const redo = await a.go();
+    assert.equal(redo.state, 'done', 'a manifest whose backup is gone is not trusted before the cutover: copy and back up again');
+    assert.ok(await a.target.get('meta', `backup:${redo.backupId}`));
     const b = await rig(make);
     await assert.rejects(b.go({ hook: crashAt('after-complete') }), /crash@after-complete/);
     const at = (await b.target.get('meta', FOLD_KEYS.complete)).value;
@@ -340,13 +341,72 @@ for (const [tname, make] of TARGETS) {
     assert.equal(`backup:${res.backupId}`, once[0]);
   });
 
-  T('abort leaves no manifest and no per-store records, writes the aborted marker, and the next run clears the marker and reads the old database afresh', async () => {
+  // Survivors of the first mutant run, each now killed by a named test.
+  const tamperBackup = async (r, how) => {
+    const m = JSON.parse((await r.target.get('meta', FOLD_KEYS.manifest)).value);
+    const key = `backup:${m.backupId}`;
+    const was = JSON.parse((await r.target.get('meta', key)).value);
+    const value = how === 'body' ? { ...was, body: was.body + ' ' }
+      : how === 'other-valid' ? (() => { const body = '{"kind":"pre-fold"}'; return { ...was, body, checksum: r.hash ? r.hash(body) : 'x'.repeat(64) }; })()
+      : was;
+    await r.target.transaction((tx) => tx.put('meta', { key, value: JSON.stringify(value) }));
+  };
+
+  T('after the cutover a backup whose body no longer hashes to its checksum stops the fold, whichever step finds it', async () => {
+    for (const at of ['after-seal', 'after-complete']) {
+      const r = await rig(make);
+      await assert.rejects(r.go({ hook: async (n) => { if (n === at) await tamperBackup(r, 'body'); } }), (e) => e.code === 'fold:backup-invalid');
+      assert.equal(r.source.state.deleted, false, `${at}: nothing deleted`);
+      assert.equal(await r.target.get('meta', FOLD_KEYS.cleaned), null);
+      if (at === 'after-seal') assert.equal(await r.target.get('meta', FOLD_KEYS.complete), null, 'complete is not written over a damaged backup');
+    }
+  });
+
+  T('a backup that is internally consistent but is not the one the manifest names stops the fold after the cutover', async () => {
+    const r = await rig(make);
+    await assert.rejects(r.go({ hook: crashAt('after-cutover') }), /crash@after-cutover/);
+    const m = JSON.parse((await r.target.get('meta', FOLD_KEYS.manifest)).value);
+    const key = `backup:${m.backupId}`;
+    const body = '{"kind":"pre-fold","other":1}';
+    const { createHash } = await import('node:crypto');
+    const checksum = createHash('sha256').update(body).digest('hex');
+    await r.target.transaction((tx) => tx.put('meta', { key, value: JSON.stringify({ kind: 'pre-fold', at: 1, checksum, body }) }));
+    await assert.rejects(r.go(), (e) => e.code === 'fold:backup-invalid');
+    assert.equal(r.source.state.deleted, false);
+  });
+
+  T('a backup row that is a JSON array or a bare string is typed, not raw, wherever it is read', async () => {
+    for (const junk of ['[]', '"text"', 'null']) {
+      const r = await rig(make);
+      await assert.rejects(r.go({ hook: crashAt('after-manifest') }), /crash@after-manifest/);
+      const m = JSON.parse((await r.target.get('meta', FOLD_KEYS.manifest)).value);
+      await r.target.transaction((tx) => tx.put('meta', { key: `backup:${m.backupId}`, value: junk }));
+      const res = await r.go();
+      assert.equal(res.state, 'done', junk);
+      assert.equal(r.source.state.deleted, true);
+    }
+  });
+
+  T('an existing backup row with the right checksum but a tampered body is not reused: the walk steps past it', async () => {
+    const r = await rig(make);
+    await assert.rejects(r.go({ hook: crashAt('after-backup') }), /crash@after-backup/);
+    const id = (await metaKeys(r.target)).find((k) => k.startsWith('backup:pre-fold-'));
+    const was = JSON.parse((await r.target.get('meta', id)).value);
+    await r.target.transaction((tx) => tx.put('meta', { key: id, value: JSON.stringify({ ...was, body: was.body + ' ' }) }));
+    await r.target.transaction((tx) => tx.delete('meta', FOLD_KEYS.manifest));
+    const res = await r.go();
+    assert.equal(res.state, 'done');
+    assert.ok(res.backupId.endsWith('-2'), res.backupId);
+  });
+
+  T('abort leaves no manifest, keeps the owned-row records, writes the aborted marker, and the next run clears the marker and reads the old database afresh', async () => {
     const r = await rig(make);
     await assert.rejects(r.go({ hook: crashAt('after-manifest') }), /crash@after-manifest/);
     assert.equal((await abortFold({ source: r.source, target: r.target, lock })).state, 'aborted');
     const keys = await metaKeys(r.target);
-    assert.ok(!keys.includes('fold:manifest') && !keys.some((k) => k.startsWith('fold:store:')));
-    assert.ok(keys.includes('fold:aborted'));
+    assert.ok(!keys.includes('fold:manifest') && !keys.includes('fold:cutover'));
+    assert.ok(['blobs', 'snapshots', 'journal', 'meta'].every((n) => keys.includes(`fold:store:${n}`)), 'the list of rows the fold owns survives an abort');
+    assert.equal(JSON.parse((await r.target.get('meta', 'fold:aborted')).value).phase, 'done');
     const late = { id: 'step-9', stepId: 'step-9', at: 9, order: 9, entries: [], written: null, deleted: null, created: null, kind: 'step', boundary: null, conversation: null, status: 'complete' };
     r.source.forceWrite('snapshots', late);
     assert.equal((await r.go()).state, 'done', 'the change made while aborted is carried by the next fold');
@@ -615,6 +675,126 @@ for (const [tname, make] of TARGETS) {
     const res = await r.go();
     assert.equal(res.note, 'old-database-was-absent');
     assert.equal(JSON.parse((await r.target.get('meta', FOLD_KEYS.cleaned)).value).note, 'old-database-was-absent');
+  });
+
+  T('G1: the target loses a copied row after the manifest and before the cutover: the resume does not trust the manifest, it copies again and only then goes on', async () => {
+    const r = await rig(make);
+    await assert.rejects(r.go({ hook: crashAt('after-manifest') }), /crash@after-manifest/);
+    await r.target.transaction(async (tx) => { await tx.delete('snapshots', 'step-2'); await tx.delete('artifacts', `snapshot:${hB}`); });
+    const res = await r.go();
+    assert.equal(res.state, 'done');
+    assert.ok(await r.target.get('snapshots', 'step-2'), 'the row is back');
+    assert.ok(await r.target.get('artifacts', `snapshot:${hB}`));
+    await assertTargetMatches(r.target, fixture());
+  });
+
+  T('G1b: a backup replaced after the manifest is detected: before the cutover a new backup is taken, after it the fold stops and deletes nothing', async () => {
+    const junk = '{"kind":"pre-fold","at":1,"checksum":"x","body":"{}"}';
+    const a = await rig(make);
+    await assert.rejects(a.go({ hook: crashAt('after-manifest') }), /crash@after-manifest/);
+    const m = JSON.parse((await a.target.get('meta', FOLD_KEYS.manifest)).value);
+    await a.target.transaction((tx) => tx.put('meta', { key: `backup:${m.backupId}`, value: junk }));
+    const res = await a.go();
+    assert.equal(res.state, 'done');
+    assert.notEqual(res.backupId, m.backupId, 'a fresh backup, the junk one untouched');
+    assert.equal((await a.target.get('meta', `backup:${m.backupId}`)).value, junk);
+    const b = await rig(make);
+    await assert.rejects(b.go({ hook: crashAt('after-seal') }), /crash@after-seal/);
+    const m2 = JSON.parse((await b.target.get('meta', FOLD_KEYS.manifest)).value);
+    await b.target.transaction((tx) => tx.put('meta', { key: `backup:${m2.backupId}`, value: junk }));
+    await assert.rejects(b.go(), (e) => e.code === 'fold:backup-invalid');
+    assert.equal(b.source.state.deleteCalls, 0);
+    assert.equal(await b.target.get('meta', FOLD_KEYS.complete), null);
+  });
+
+  T('G3b: an old database that is already sealed by someone else is a refusal, not a cutover that was done', async () => {
+    const r = await rig(make);
+    r.source.state.sealed = true;
+    const res = await r.go();
+    assert.deepEqual([res.state, res.reason], ['refused', 'sealed-by-someone-else']);
+    assert.equal(r.calls.cutover, 0); assert.equal(r.source.state.deleteCalls, 0);
+    assert.equal(await r.target.get('meta', FOLD_KEYS.complete), null);
+  });
+
+  T('the cutover-done marker, not the seal, says the cutover happened: a crash between the callback and the marker runs the callback again, one after the marker does not', async () => {
+    const r = await rig(make);
+    await assert.rejects(r.go({ hook: crashAt('after-callback') }), /crash@after-callback/);
+    assert.equal(await r.target.get('meta', 'fold:cutover'), null);
+    assert.equal(r.source.state.sealed, false);
+    await assert.rejects(r.go({ hook: crashAt('after-cutover') }), /crash@after-cutover/);
+    assert.ok(await r.target.get('meta', 'fold:cutover'));
+    assert.equal(r.source.state.sealed, false, 'marker written, seal not yet');
+    assert.equal((await r.go()).state, 'done');
+    assert.equal(r.calls.cutover, 2);
+    assert.equal(r.source.state.deleted, true);
+  });
+
+  T('G3: a crash inside abort, after the consumers were moved back but before the seal was cleared, is resumable in the safe direction: the fold refuses to delete, the abort finishes, and a fresh fold then works', async () => {
+    const r = await rig(make);
+    await assert.rejects(r.go({ hook: crashAt('after-seal') }), /crash@after-seal/);
+    const realClear = r.source.clearSeal;
+    r.source.clearSeal = async () => { throw new Error('crash in abort'); };
+    let back = 0;
+    await assert.rejects(abortFold({ source: r.source, target: r.target, lock, uncutover: async () => { back += 1; } }), /crash in abort/);
+    r.source.clearSeal = realClear;
+    assert.equal(r.source.state.sealed, true);
+    const res = await r.go();
+    assert.deepEqual([res.state, res.reason], ['refused', 'abort-in-progress']);
+    assert.equal(r.source.state.deleteCalls, 0);
+    const done = await abortFold({ source: r.source, target: r.target, lock, uncutover: async () => { back += 1; } });
+    assert.deepEqual([done.state, done.wasSealed], ['aborted', true]);
+    assert.equal(r.source.state.sealed, false);
+    assert.equal(await r.target.get('meta', 'fold:cutover'), null);
+    assert.equal((await r.go()).state, 'done');
+  });
+
+  T('an uncutover that throws leaves the abort marked in progress: nothing is deleted and the fold will not run until the abort is finished', async () => {
+    const r = await rig(make);
+    await assert.rejects(r.go({ hook: crashAt('after-seal') }), /crash@after-seal/);
+    await assert.rejects(abortFold({ source: r.source, target: r.target, lock, uncutover: async () => { throw new Error('uncutover failed'); } }), /uncutover failed/);
+    assert.equal(r.source.state.sealed, true);
+    assert.equal((await r.go()).reason, 'abort-in-progress');
+    assert.equal(r.source.state.deleteCalls, 0);
+  });
+
+  T('G3d: after an abort the rows the fold copied are still known to be its own: a record the old database lost in between is removed from the new one by the next fold', async () => {
+    const r = await rig(make);
+    await assert.rejects(r.go({ hook: crashAt('after-manifest') }), /crash@after-manifest/);
+    assert.equal((await abortFold({ source: r.source, target: r.target, lock })).state, 'aborted');
+    await r.source.remove('snapshots', 'step-2');
+    assert.equal((await r.go()).state, 'done');
+    assert.equal(await r.target.get('snapshots', 'step-2'), null);
+    const want = fixture(); want.snapshots = want.snapshots.filter((x) => x.id !== 'step-2');
+    await assertTargetMatches(r.target, want);
+  });
+
+  T('G3e: abort called while a fold is running on the same source and target is refused with fold:already-running, and the fold is not disturbed', async () => {
+    const r = await rig(make);
+    let seen = null;
+    const res = await r.go({ hook: async (n) => { if (n === 'after-seal' && !seen) seen = await abortFold({ source: r.source, target: r.target, lock, uncutover: async () => {} }).catch((e) => e.code); } });
+    assert.equal(seen, 'fold:already-running');
+    assert.equal(res.state, 'done');
+    assert.equal(r.source.state.deleted, true);
+  });
+
+  T('a fold started while an abort is running on the same source is refused with fold:already-running', async () => {
+    const r = await rig(make);
+    await assert.rejects(r.go({ hook: crashAt('after-seal') }), /crash@after-seal/);
+    let seen = null;
+    await abortFold({ source: r.source, target: r.target, lock, uncutover: async () => { seen = await r.go().catch((e) => e.code); } });
+    assert.equal(seen, 'fold:already-running');
+  });
+
+  T('G4: a backup row at the first id that is not JSON, is null, or is not a backup is stepped past, not thrown on', async () => {
+    const probe = await rig(make); const base = (await probe.go()).backupId;
+    for (const bad of ['garbage', 'null', '[]', '{"kind":"pre-fold"}', '"text"']) {
+      const r = await rig(make);
+      await r.target.transaction((tx) => tx.put('meta', { key: `backup:${base}`, value: bad }));
+      const res = await r.go();
+      assert.equal(res.state, 'done', bad);
+      assert.equal(res.backupId, `${base}-2`, bad);
+      assert.equal((await r.target.get('meta', `backup:${base}`)).value, bad, 'the bad row is left alone');
+    }
   });
 
   T('the integer policy holds at the bind: a timestamp past 2^53 refuses the fold and writes no snapshot', async () => {

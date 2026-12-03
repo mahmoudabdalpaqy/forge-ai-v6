@@ -27,6 +27,7 @@ export const MIGRATION_KEY = 'migration';
 export const FOLD_KEYS = Object.freeze({
   started: 'fold:started',
   manifest: 'fold:manifest',
+  cutover: 'fold:cutover',
   aborted: 'fold:aborted',
   complete: 'fold:complete',
   cleaned: 'fold:cleaned',
@@ -105,14 +106,15 @@ export function mapRecord(hash, store, rec) {
   return fail('fold:bad-store', `unknown store ${store}`);
 }
 
-/** The same checksum, computed from a row already in the target. Shares `recordChecksum` with the source side. */
-function targetChecksum(hash, table, row) {
-  if (table === 'artifacts') return recordChecksum(hash, row.key, canonicalJson({ key: row.key, sha256: row.sha256, size: row.size }), row.text);
+/** The (key, json, blob) a row already in the target is checksummed over. Shares `recordChecksum` with the source side. */
+function targetParts(table, row) {
+  if (table === 'artifacts') return [row.key, canonicalJson({ key: row.key, sha256: row.sha256, size: row.size }), row.text];
   const pk = table === 'snapshots' ? row.step_id : table === 'restoreLog' ? row.id : row.key;
   const plain = table === 'snapshots' ? { step_id: row.step_id, created_at: row.created_at, files: row.files, bytes: row.bytes }
     : table === 'restoreLog' ? { id: row.id, step_id: row.step_id, at: row.at, record: row.record } : { key: row.key, value: row.value };
-  return recordChecksum(hash, pk, canonicalJson(plain), '');
+  return [pk, canonicalJson(plain), ''];
 }
+const targetChecksum = (hash, table, row) => recordChecksum(hash, ...targetParts(table, row));
 
 const TABLE_OF = { blobs: 'artifacts', snapshots: 'snapshots', journal: 'restoreLog', meta: 'meta' };
 const pkOf = (table, row) => (table === 'snapshots' ? row.step_id : table === 'restoreLog' ? row.id : row.key);
@@ -243,7 +245,26 @@ async function runFoldOnce(input) {
     return { state: 'done', note: 'old-database-was-absent' };
   }
 
+  const aborted = await readJson(target, FOLD_KEYS.aborted);
+  if (aborted && aborted.phase === 'aborting') return { state: 'refused', reason: 'abort-in-progress' };
+
+  // The cutover callback RETURNING is what records the cutover (a durable marker), never the presence of a seal. A seal without
+  // the marker is somebody else's: the consumers were not moved, and deleting the old database would strand them.
+  let cutDone = !!(await readJson(target, FOLD_KEYS.cutover));
+  if (!cutDone && await source.isSealed()) return { state: 'refused', reason: 'sealed-by-someone-else' };
+
   let manifest = await readJson(target, FOLD_KEYS.manifest);
+  if (manifest) {
+    const problems = await manifestProblems(ctx, manifest, cutDone);
+    if (problems.length) {
+      // Before the cutover the old database is still the live one and the target rows are the fold's own: copy again.
+      // After it, the consumers own the target and the manifest cannot be compared with it; a damaged backup stops the fold.
+      if (cutDone) fail('fold:backup-invalid', `the backup the manifest names is not the one that was verified (${problems.join(', ')}); nothing was completed or deleted`);
+      await target.transaction((tx) => tx.delete('meta', FOLD_KEYS.manifest));
+      await target.flush();
+      manifest = null;
+    }
+  }
 
   // A fold with any open connection to the old database refuses to start. It can only see this through a blocked upgrade or
   // delete, so it asks the source before it writes a single row. Once the manifest exists the old database is already spoken for.
@@ -253,7 +274,7 @@ async function runFoldOnce(input) {
     await target.transaction((tx) => tx.put('meta', { key: FOLD_KEYS.started, value: canonicalJson({ at: now() }) }));
     await target.flush();
   }
-  if (await readJson(target, FOLD_KEYS.aborted)) await target.transaction((tx) => tx.delete('meta', FOLD_KEYS.aborted));
+  if (aborted) await target.transaction((tx) => tx.delete('meta', FOLD_KEYS.aborted));
 
   let passes = 0;
   if (!manifest) {
@@ -269,24 +290,27 @@ async function runFoldOnce(input) {
     await ctx.point('after-verify');
 
     // 2. the fold's own backup, of exactly what was verified, while the old database is untouched and unsealed
-    const backupId = await takeBackup(ctx);
+    const backup = await takeBackup(ctx);
     await ctx.point('after-backup');
 
-    // 3. the manifest: what the old database held at this last read. Durable before anything is cut over.
-    manifest = { at: now(), backupId, stores: last.checksums };
+    // 3. the manifest: what the old database held at this last read, which backup holds the verified target, and what the
+    // target's own rows hashed to. Durable before anything is cut over.
+    manifest = { at: now(), backupId: backup.id, backupChecksum: backup.checksum, stores: last.checksums };
     await target.transaction((tx) => tx.put('meta', { key: FOLD_KEYS.manifest, value: canonicalJson(manifest) }));
     await target.flush();
-  } else if (!(await target.get('meta', BACKUP_PREFIX + manifest.backupId))) {
-    fail('fold:backup-missing', `the manifest names backup ${manifest.backupId}, which the target does not hold`);
   }
   await ctx.point('after-manifest');
 
-  // 4. cut over and seal: the old store is read-only from here
-  if (!(await source.isSealed())) {
+  // 4. cut over, record that it happened, then seal: the old store is read-only from here
+  if (!cutDone) {
     try { await input.cutover(); } catch (e) { return { state: 'refused', reason: 'cutover-failed', note: String(e && e.message) }; }
-    await ctx.point('after-cutover');
-    await source.writeSeal();
+    await ctx.point('after-callback');
+    await target.transaction((tx) => tx.put('meta', { key: FOLD_KEYS.cutover, value: canonicalJson({ at: now() }) }));
+    await target.flush();
+    cutDone = true;
   }
+  await ctx.point('after-cutover');
+  if (!(await source.isSealed())) await source.writeSeal();
   await ctx.point('after-seal');
   if (!(await source.isSealed())) return { state: 'refused', reason: 'seal-missing' };
 
@@ -294,16 +318,20 @@ async function runFoldOnce(input) {
   const changed = await storesChangedSince(ctx, manifest);
   if (changed.length) return { state: 'refused', reason: 'old-database-changed-after-manifest', stores: changed };
 
-  // 6. complete, only now
+  // 6. complete, only now, and only with the backup the manifest names still intact
+  const bad = await manifestProblems(ctx, manifest, true);
+  if (bad.length) fail('fold:backup-invalid', `the backup the manifest names is not the one that was verified (${bad.join(', ')}); nothing was completed or deleted`);
   if (!(await readJson(target, FOLD_KEYS.complete))) {
     await target.transaction((tx) => tx.put('meta', { key: FOLD_KEYS.complete, value: canonicalJson({ at: now(), manifest: manifest.stores, backupId: manifest.backupId }) }));
     await target.flush();
   }
   await ctx.point('after-complete');
 
-  // 7. delete the old database, after one more look at it. An absent one is a success. A blocked one is a named state.
+  // 7. delete the old database, after one more look at it and at the backup. An absent one is a success. A blocked one is a named state.
   const again = await storesChangedSince(ctx, manifest);
   if (again.length) return { state: 'refused', reason: 'old-database-changed-after-manifest', stores: again };
+  const bad2 = await manifestProblems(ctx, manifest, true);
+  if (bad2.length) fail('fold:backup-invalid', `the backup the manifest names changed before the delete (${bad2.join(', ')}); nothing was deleted`);
   const deleted = await source.deleteDatabase();
   if (deleted === 'blocked') return { state: 'blocked', reason: 'close-other-window', backupId: manifest.backupId };
   await ctx.point('after-delete');
@@ -311,6 +339,37 @@ async function runFoldOnce(input) {
   await target.transaction((tx) => tx.put('meta', { key: FOLD_KEYS.cleaned, value: canonicalJson({ at: now(), note }) }));
   await target.flush();
   return { state: 'done', note, backupId: manifest.backupId, checksums: manifest.stores, passes };
+}
+
+/** A backup row as a backup, or null when it is not JSON, not an object, or has no checksum and body. Never throws. */
+function parseBackup(row) {
+  if (!row || typeof row.value !== 'string') return null;
+  let v;
+  try { v = JSON.parse(row.value); } catch { return null; }
+  return v && typeof v === 'object' && !Array.isArray(v) && typeof v.checksum === 'string' && typeof v.body === 'string' ? v : null;
+}
+
+/**
+ * Read-only: what no longer matches the manifest. The backup must be there, parse, hash to its own checksum and be the checksum the
+ * manifest recorded. Before the cutover only, the fold's own rows in the target must still hash to what the manifest holds.
+ */
+async function manifestProblems(ctx, manifest, afterCutover) {
+  const { target, hash } = ctx;
+  const out = [];
+  const backup = parseBackup(await target.get('meta', BACKUP_PREFIX + manifest.backupId));
+  if (!backup || hash(backup.body) !== backup.checksum || backup.checksum !== manifest.backupChecksum) out.push('backup');
+  if (!afterCutover) {
+    for (const store of FOLD_STORES) {
+      const table = TABLE_OF[store];
+      const progress = await readJson(target, FOLD_KEYS.store(store));
+      const keys = progress && Array.isArray(progress.keys) ? progress.keys : null;
+      if (!keys) { out.push(store); continue; }
+      const rows = new Map((await target.all(table)).map((r) => [pkOf(table, r), r]));
+      const sums = keys.map((k) => (rows.has(k) ? recordChecksum(hash, ...targetParts(table, rows.get(k))) : null));
+      if (sums.includes(null) || storeChecksum(hash, sums) !== manifest.stores[store]) out.push(store);
+    }
+  }
+  return out;
 }
 
 /**
@@ -322,19 +381,36 @@ async function runFoldOnce(input) {
 export async function abortFold(input) {
   const { source, target } = input;
   const now = input.now || (() => Date.now());
+  if (RUNNING.has(source) || RUNNING.has(target)) fail('fold:already-running', 'a fold or an abort is already running on this database');
+  RUNNING.add(source); RUNNING.add(target);
+  try { return await abortOnce(input, now); } finally { RUNNING.delete(source); RUNNING.delete(target); }
+}
+
+/** @param {any} input @param {()=>number} now @returns {Promise<any>} */
+async function abortOnce(input, now) {
+  const { source, target } = input;
   if (!input.lock || input.lock.mode !== 'read-write') return { state: 'refused', reason: 'not-the-writer' };
   if (await readJson(target, FOLD_KEYS.complete) || await readJson(target, FOLD_KEYS.cleaned)) return { state: 'refused', reason: 'fold-complete' };
   if (!(await source.exists())) return { state: 'refused', reason: 'source-missing' };
   const wasSealed = await source.isSealed();
+  if (wasSealed && typeof input.uncutover !== 'function') return { state: 'refused', reason: 'uncutover-needed' };
+  // Marked first, before the seal or the consumers are touched: a crash from here on leaves a fold that refuses to delete anything
+  // until this abort has finished, which is the safe direction.
+  const marker = await readJson(target, FOLD_KEYS.aborted);
+  if (!marker || marker.phase !== 'aborting') {
+    await target.transaction((tx) => tx.put('meta', { key: FOLD_KEYS.aborted, value: canonicalJson({ at: now(), phase: 'aborting', wasSealed }) }));
+    await target.flush();
+  }
   if (wasSealed) {
-    if (typeof input.uncutover !== 'function') return { state: 'refused', reason: 'uncutover-needed' };
     await input.uncutover();
     await source.clearSeal();
   }
+  // The manifest and the cutover marker go; the per-store records (the list of rows that are the fold's own) stay, so the next
+  // fold still knows which copied rows to remove if the old database has since lost them.
   await target.transaction(async (tx) => {
     await tx.delete('meta', FOLD_KEYS.manifest);
-    for (const store of FOLD_STORES) await tx.delete('meta', FOLD_KEYS.store(store));
-    await tx.put('meta', { key: FOLD_KEYS.aborted, value: canonicalJson({ at: now(), wasSealed }) });
+    await tx.delete('meta', FOLD_KEYS.cutover);
+    await tx.put('meta', { key: FOLD_KEYS.aborted, value: canonicalJson({ at: now(), phase: 'done', wasSealed }) });
   });
   await target.flush();
   if (typeof input.lock.release === 'function') input.lock.release();
@@ -363,20 +439,23 @@ async function takeBackup(ctx) {
   for (let n = 1; n <= 9 && id === null; n += 1) {
     const candidate = n === 1 ? baseId : `${baseId}-${n}`;
     const row = await target.get('meta', BACKUP_PREFIX + candidate);
-    if (!row) { id = candidate; } else if (JSON.parse(row.value).checksum === checksum) { id = candidate; existing = row; }
+    if (!row) { id = candidate; continue; }
+    // A row that is not a backup at all (not JSON, null, no checksum) is just another taken id: step past it.
+    const was = parseBackup(row);
+    if (was && was.checksum === checksum && hash(was.body) === was.checksum) { id = candidate; existing = row; }
   }
-  if (id === null) fail('fold:backup-exists', `every backup id for this content is taken by a different backup; backups are never rewritten`);
+  if (id === null) fail('fold:backup-exists', 'every backup id for this content is taken by a different backup; backups are never rewritten');
   const key = BACKUP_PREFIX + id;
   if (!existing) await target.transaction((tx) => tx.insert('meta', { key, value: canonicalJson({ kind: 'pre-fold', at: now(), checksum, body }) }));
   await target.flush();
   // Read it back: a backup that cannot be read is not a backup.
-  const back = await target.get('meta', key);
-  if (!back || JSON.parse(back.value).checksum !== hash(JSON.parse(back.value).body)) fail('fold:backup-unreadable', `backup ${id} did not read back`);
+  const back = parseBackup(await target.get('meta', key));
+  if (!back || back.checksum !== checksum || hash(back.body) !== checksum) fail('fold:backup-unreadable', `backup ${id} did not read back`);
   await target.transaction(async (tx) => {
     await tx.put('meta', { key: LAST_BACKUP_KEY, value: canonicalJson({ id, at: now(), kind: 'pre-fold', checksum }) });
   });
   await target.flush();
-  return id;
+  return { id, checksum };
 }
 
 /**
