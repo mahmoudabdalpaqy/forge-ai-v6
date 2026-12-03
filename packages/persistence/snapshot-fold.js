@@ -376,8 +376,15 @@ async function runFoldOnce(input) {
   // 6. complete, only now, and only with the backup the manifest names still intact
   const bad = await manifestProblems(ctx, manifest, true);
   if (bad.length) fail('fold:backup-invalid', `the backup the manifest names is not the one that was verified (${bad.join(', ')}); nothing was completed or deleted`);
-  if (!(await readJson(target, FOLD_KEYS.complete))) {
-    await target.transaction((tx) => tx.put('meta', { key: FOLD_KEYS.complete, value: canonicalJson({ at: now(), manifest: manifest.stores, backupId: manifest.backupId }) }));
+  const existingComplete = await readJson(target, FOLD_KEYS.complete);
+  if (!existingComplete) {
+    // keepOld is written INTO the complete row (P9, R1): the delete step reads it back from here, so a later run that is called
+    // without the option still cannot delete the old store.
+    await target.transaction((tx) => tx.put('meta', { key: FOLD_KEYS.complete, value: canonicalJson({ at: now(), manifest: manifest.stores, backupId: manifest.backupId, ...(input.keepOld === true ? { keepOld: true } : {}) }) }));
+    await target.flush();
+  } else if (input.keepOld === true && existingComplete.keepOld !== true) {
+    // Monotonic: a row written without it is upgraded by a run that asks for it, before any delete. It is never cleared.
+    await target.transaction((tx) => tx.put('meta', { key: FOLD_KEYS.complete, value: canonicalJson({ ...existingComplete, keepOld: true }) }));
     await target.flush();
   }
   await ctx.point('after-complete');
@@ -391,7 +398,8 @@ async function runFoldOnce(input) {
   // The last look is made INSIDE the delete, atomically with it: a write that lands between the looks above and the delete is seen
   // there, and the source refuses to empty or delete. The source that cannot do this (no `verify` support) keeps the window.
   // `keepUnknown` is the person's choice, made after an `unknown-store` refusal: delete the fold's own stores, leave the others where they are.
-  const deleted = await source.deleteDatabase({ verify: (all) => changedFromRecords(hash, manifest, all), keepUnknown: input.keepUnknown === true });
+  const deleted = await deleteOld(ctx, { verify: (all) => changedFromRecords(hash, manifest, all), keepUnknown: input.keepUnknown === true });
+  if (deleted === 'kept-old') return { state: 'done', note: 'kept-old', backupId: manifest.backupId, checksums: manifest.stores, passes };
   if (deleted && typeof deleted === 'object' && Array.isArray(deleted.unknown)) return { state: 'refused', reason: 'unknown-store', stores: deleted.unknown };
   if (deleted && typeof deleted === 'object' && deleted.changed) return { state: 'refused', reason: 'old-database-changed-after-manifest', stores: deleted.changed };
   if (deleted === 'blocked') return { state: 'blocked', reason: 'close-other-window', backupId: manifest.backupId };
@@ -400,6 +408,16 @@ async function runFoldOnce(input) {
   await target.transaction((tx) => tx.put('meta', { key: FOLD_KEYS.cleaned, value: canonicalJson({ at: now(), note }) }));
   await target.flush();
   return { state: 'done', note, backupId: manifest.backupId, checksums: manifest.stores, passes };
+}
+
+/**
+ * The ONLY place the old database is deleted. It reads keepOld from the complete row in the target and refuses ('kept-old') when it is
+ * set, whatever the caller passed: the guard is here, not in the caller, so no path that reaches the delete can skip it.
+ */
+async function deleteOld(ctx, opts) {
+  const row = await readJson(ctx.target, FOLD_KEYS.complete);
+  if (row && row.keepOld === true) return 'kept-old';
+  return ctx.source.deleteDatabase(opts);
 }
 
 /** A backup row as a backup, or null when it is not JSON, not an object, or has no checksum and body. Never throws. */

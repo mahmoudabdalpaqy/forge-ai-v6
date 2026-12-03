@@ -2469,8 +2469,12 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     if (changed.length) return { state: "refused", reason: "old-database-changed-after-manifest", stores: changed };
     const bad = await manifestProblems(ctx, manifest, true);
     if (bad.length) fail("fold:backup-invalid", `the backup the manifest names is not the one that was verified (${bad.join(", ")}); nothing was completed or deleted`);
-    if (!await readJson(target, FOLD_KEYS.complete)) {
-      await target.transaction((tx) => tx.put("meta", { key: FOLD_KEYS.complete, value: canonicalJson({ at: now(), manifest: manifest.stores, backupId: manifest.backupId }) }));
+    const existingComplete = await readJson(target, FOLD_KEYS.complete);
+    if (!existingComplete) {
+      await target.transaction((tx) => tx.put("meta", { key: FOLD_KEYS.complete, value: canonicalJson({ at: now(), manifest: manifest.stores, backupId: manifest.backupId, ...input.keepOld === true ? { keepOld: true } : {} }) }));
+      await target.flush();
+    } else if (input.keepOld === true && existingComplete.keepOld !== true) {
+      await target.transaction((tx) => tx.put("meta", { key: FOLD_KEYS.complete, value: canonicalJson({ ...existingComplete, keepOld: true }) }));
       await target.flush();
     }
     await ctx.point("after-complete");
@@ -2479,7 +2483,8 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     const bad2 = await manifestProblems(ctx, manifest, true);
     if (bad2.length) fail("fold:backup-invalid", `the backup the manifest names changed before the delete (${bad2.join(", ")}); nothing was deleted`);
     await ctx.point("before-delete");
-    const deleted = await source.deleteDatabase({ verify: (all) => changedFromRecords(hash, manifest, all), keepUnknown: input.keepUnknown === true });
+    const deleted = await deleteOld(ctx, { verify: (all) => changedFromRecords(hash, manifest, all), keepUnknown: input.keepUnknown === true });
+    if (deleted === "kept-old") return { state: "done", note: "kept-old", backupId: manifest.backupId, checksums: manifest.stores, passes };
     if (deleted && typeof deleted === "object" && Array.isArray(deleted.unknown)) return { state: "refused", reason: "unknown-store", stores: deleted.unknown };
     if (deleted && typeof deleted === "object" && deleted.changed) return { state: "refused", reason: "old-database-changed-after-manifest", stores: deleted.changed };
     if (deleted === "blocked") return { state: "blocked", reason: "close-other-window", backupId: manifest.backupId };
@@ -2488,6 +2493,11 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     await target.transaction((tx) => tx.put("meta", { key: FOLD_KEYS.cleaned, value: canonicalJson({ at: now(), note }) }));
     await target.flush();
     return { state: "done", note, backupId: manifest.backupId, checksums: manifest.stores, passes };
+  }
+  async function deleteOld(ctx, opts) {
+    const row = await readJson(ctx.target, FOLD_KEYS.complete);
+    if (row && row.keepOld === true) return "kept-old";
+    return ctx.source.deleteDatabase(opts);
   }
   var pinOf = (hash, kind, at, checksum) => hash(`${kind}|${at}|${checksum}`);
   function backupPinned(hash, v) {
