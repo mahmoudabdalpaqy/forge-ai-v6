@@ -295,6 +295,20 @@
     snapState.tone = 'refused'; snapState.undo = false;
   }
 
+  // A refusal because the store moved away (sealed or moved) means the facts already say where the steps live now. After the
+  // refusal is said and drawn, this window runs the SAME open() it runs at boot: when the move is complete, open() adopts the
+  // new store (a read of the finished move, allowed on heartbeat too) and the NEXT step is saved instead of refused. While a
+  // move is still running elsewhere the decider says so and open() adopts nothing. The panel is redrawn either way.
+  function readoptAfterRefusal(err) {
+    tellFailure(err);
+    redraw();
+    var code = err && err.code;
+    if (code !== 'sealed' && code !== 'moved') return null;
+    var L = root.ForgeStepsLauncher;
+    if (!L || typeof L.open !== 'function') return null;
+    try { return Promise.resolve(L.open()).then(function () { redraw(); }, function () {}); } catch (e) { return null; }
+  }
+
   function refreshSnapshots() {
     if (!snapState.page) return Promise.resolve(null);
     return snapState.page.current().then(function (step) { snapState.step = step; return step; }, function (err) { tellFailure(err); return null; });
@@ -356,7 +370,7 @@
           // A restore pushes the transcript it produced back onto V5's undo stack as part of its own work. That is not a new
           // build step: capturing one there would record a step that wrote nothing, and move "the current step" away from the
           // one a person just restored. Only a push outside a restore starts a step.
-          if (!snapState.busy && snapState.page) snapState.page.begin().then(function () { return refreshSnapshots(); }, tellFailure).then(redraw, function () {});
+          if (!snapState.busy && snapState.page) snapState.page.begin().then(function () { return refreshSnapshots(); }, readoptAfterRefusal).then(redraw, function () {});
         } catch (e) { /* a watcher never breaks the call it watches */ }
         return out;
       };
@@ -370,7 +384,7 @@
       var saved = function () {
         var out = save.apply(this, arguments);
         try {
-          if (snapState.page) snapState.page.end().then(function (done) { if (done) return refreshSnapshots(); return null; }, tellFailure).then(redraw, function () {});
+          if (snapState.page) snapState.page.end().then(function (done) { if (done) return refreshSnapshots(); return null; }, readoptAfterRefusal).then(redraw, function () {});
         } catch (e) { /* see above */ }
         return out;
       };

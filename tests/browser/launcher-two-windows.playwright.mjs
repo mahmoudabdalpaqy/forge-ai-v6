@@ -87,6 +87,8 @@ try {
     await new Promise((r) => setTimeout(r, 400));
   }
   check('B: the sealed refusal is ANNOUNCED on screen (the step has no copy, said in words)', !!refusal, refusal ? refusal[0] : 'no refusal sentence appeared');
+  // A's move has COMPLETED by now: the sentence must be true for during AND after a move, never "is being moved now" alone.
+  check('B: the refusal sentence is true after a FINISHED move (moved-or-moving, not only moving)', !!refusal && /أو يجري نقله/.test(refusal[0]), refusal ? refusal[0] : 'no refusal sentence appeared');
 
   // And the refusal's redraw updates B's panel at that moment: state 7 sentence, no start button, NO reload.
   let after = null;
@@ -107,6 +109,55 @@ try {
     return snaps.some((r) => JSON.stringify(r).includes('probe-two-windows.txt'));
   });
   check('B: the refused step was written NOWHERE (not silently kept in the new store)', orphan === false, `found in new store: ${orphan}`);
+
+  // The refusal path runs the same open() adoption the boot runs: B's switch leaves the sealed old store for the new one the
+  // finished move chose, so B's NEXT step is saved instead of refused.
+  let adopted = null;
+  deadline = Date.now() + 20000;
+  while (Date.now() < deadline) {
+    adopted = await B.evaluate(() => window.ForgeStepsLauncher.store());
+    if (adopted === 'new') break;
+    await new Promise((r) => setTimeout(r, 300));
+  }
+  check('B: after the refusal the switch ADOPTS the new store (no reload, no press)', adopted === 'new', `store=${adopted}`);
+
+  // A's work is done and A is closed: the single-writer lock passes to B (the lock is the design - one window writes). Only then
+  // can B's next step LAND; the check below proves the adoption was real, not a label: a save through the app path persists.
+  await A.close();
+  let writable = null;
+  deadline = Date.now() + 40000;
+  while (Date.now() < deadline) {
+    writable = await B.evaluate(async () => {
+      try { await window.ForgeStepsLauncher.db.put('meta', { id: 'probe-writable', bytes: 1, order: 9 }); await window.ForgeStepsLauncher.db.del('meta', 'probe-writable'); return true; } catch (e) { return String((e && e.code) || e); }
+    });
+    if (writable === true) break;
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  check('B: after A closes, the single-writer lock passes to B (a probe write lands and is removed)', writable === true, `writable=${writable}`);
+
+  await B.evaluate(async () => {
+    const F = window.Forge;
+    F.state.snaps.push(JSON.parse(JSON.stringify(F.state.getFiles() || {})));
+    const next = Object.assign({}, F.state.getFiles() || {});
+    next['probe-two-windows-next.txt'] = 'خطوة بعد التبنّي ' + Date.now();
+    F.state.replaceFiles(next);
+  });
+  let landed = null;
+  deadline = Date.now() + 20000;
+  while (Date.now() < deadline) {
+    landed = await B.evaluate(async () => {
+      const t = window.ForgeV6Persistence.keyStoreTarget(window.ForgeKeyStore);
+      const row = await t.get('meta', 'steps:first-after-move');
+      if (!row) return null;
+      const snaps = await t.all('snapshots');
+      let stepId = null;
+      try { stepId = JSON.parse(row.value).stepId; } catch { stepId = null; }
+      return { stepId, hasStep: !!stepId && snaps.some((r) => (r.key || r.id || r.step_id) === stepId), count: snaps.length };
+    });
+    if (landed) break;
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  check('B: the NEXT step saved through the app path LANDS in the key store (marker + row)', !!landed && landed.hasStep === true, landed ? JSON.stringify(landed) : 'the next step never reached the new store');
 } catch (e) {
   check('run without a thrown error', false, String(e && e.message).slice(0, 200));
 }
