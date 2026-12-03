@@ -877,3 +877,104 @@ async function restoreBackupRaw(input) {
     return { state: 'restored', id, safetyId, counts: item.counts };
   } finally { RUNNING.delete(target); }
 }
+
+// ---------- the facts the decider reads (packages/persistence/step-store-states.js) ----------
+
+export const STEPS_ACK_KEY = 'steps:acknowledged';
+
+/** The old copy's steps that were never brought across: source snapshot ids the fold's own per-store record does not list. */
+async function oldOnlyIds(target, source) {
+  if (!source || !(await source.exists())) return [];
+  if (typeof source.isEmptied === 'function' && await source.isEmptied()) return [];
+  const record = await readJsonSafe(target, FOLD_KEYS.store('snapshots'));
+  const brought = new Set(record && Array.isArray(record.keys) ? record.keys : []);
+  return (await source.readStore('snapshots')).map((r) => r && r.id).filter((id) => typeof id === 'string' && !brought.has(id)).sort();
+}
+
+/**
+ * Integrity of the key-store step history once the move is complete. Before any step was saved after the move the fold's own rows
+ * must still match the checksums the complete row recorded, so a missing row is 'missing' and a changed one 'damaged'. After one,
+ * rows are legitimately replaced and evicted, so only what must hold in EVERY state is checked: every snapshot row parses ('damaged'),
+ * every blob a row names exists ('missing'), and the order counter is not below a row's order ('rewound'). That last check is weaker
+ * than "older than at the fold": nothing records the counter at the fold.
+ */
+async function keyStoreIntegrity(target, hash, complete, hasMarker) {
+  if (!hasMarker) {
+    for (const store of FOLD_STORES) {
+      const table = TABLE_OF[store];
+      const record = await readJsonSafe(target, FOLD_KEYS.store(store));
+      const keys = record && Array.isArray(record.keys) ? record.keys : null;
+      if (!keys) return 'missing';
+      const rows = new Map((await target.all(table)).map((r) => [pkOf(table, r), r]));
+      if (keys.some((k) => !rows.has(k))) return 'missing';
+      const want = complete.manifest && complete.manifest[store];
+      if (storeChecksum(hash, keys.map((k) => recordChecksum(hash, ...targetParts(table, rows.get(k))))) !== want) return 'damaged';
+    }
+    return 'ok';
+  }
+  const blobKeys = new Set((await target.all('artifacts')).map((r) => r.key));
+  let maxOrder = 0;
+  for (const row of await target.all('snapshots')) {
+    let rec; try { rec = JSON.parse(row.files); } catch { return 'damaged'; }
+    if (!rec || typeof rec !== 'object') return 'damaged';
+    for (const e of Array.isArray(rec.entries) ? rec.entries : []) if (e && e.status === 'captured' && !blobKeys.has(e.blobKey)) return 'missing';
+    if (Number.isFinite(rec.order)) maxOrder = Math.max(maxOrder, rec.order);
+  }
+  const usage = await readJsonSafe(target, SNAPSHOT_PREFIX + 'usage');
+  if (usage && Number.isFinite(usage.order) && usage.order < maxOrder) return 'rewound';
+  return 'ok';
+}
+
+/**
+ * Read the facts decideStepStore needs. `keyStore` is the caller's bounded open: 'unavailable' on a timeout or an open error, and then
+ * nothing else is read (the decider chooses no store). `lockElsewhere` is whether another window holds the writer lock;
+ * `markerAtOpen` is the marker row's value when this window opened (undefined on the first read); `resumeFailed` is the caller's
+ * result of the D8 resume. Never writes.
+ * @param {any} input @returns {Promise<any>}
+ */
+export async function readStepFacts(input) {
+  const { target, source, hash } = input;
+  const keyStore = input.keyStore === 'ok' ? 'ok' : 'unavailable';
+  const f = { keyStore, integrity: 'ok', takeover: 'ok', abortedBy: null, oldOnlySteps: 0, started: false, cutoverStarted: false, cutover: false, manifest: false, complete: false, aborted: false, reset: false, sealed: false, runningHere: false, runningElsewhere: false, hint: input.hint === true, marker: false, markerChanged: false, resumeFailed: input.resumeFailed === true, oldRemovalPending: false };
+  if (keyStore !== 'ok') return f;
+  if (!target || typeof hash !== 'function') fail('fold:setup', 'readStepFacts needs a target and a hash');
+  const row = (k) => readJsonSafe(target, k);
+  const [started, cutoverStarted, cutover, manifest, complete, aborted, reset, cleaned, keep] = await Promise.all([FOLD_KEYS.started, FOLD_KEYS.cutoverStarted, FOLD_KEYS.cutover, FOLD_KEYS.manifest, FOLD_KEYS.complete, FOLD_KEYS.aborted, FOLD_KEYS.reset, FOLD_KEYS.cleaned, FOLD_KEYS.keep].map(row));
+  Object.assign(f, { started: !!started, cutoverStarted: !!cutoverStarted, cutover: !!cutover, manifest: !!manifest, complete: !!complete, aborted: !!aborted, reset: !!reset });
+  const here = !!source && (RUNNING.has(source) || RUNNING.has(target));
+  f.runningHere = here;
+  f.runningElsewhere = !here && input.lockElsewhere === true && !!(started || cutoverStarted || cutover || manifest) && !complete;
+  f.abortedBy = aborted ? (aborted.phase === 'reset' ? 'reset' : 'user') : null;
+  const markerRow = await target.get('meta', STEPS_MARKER_KEY);
+  f.marker = !!markerRow;
+  if (input.markerAtOpen !== undefined) f.markerChanged = (markerRow ? markerRow.value : null) !== input.markerAtOpen;
+  const sourceThere = !!source && await source.exists();
+  f.sealed = sourceThere && await source.isSealed();
+  if (complete) {
+    f.integrity = await keyStoreIntegrity(target, hash, complete, f.marker);
+    f.oldRemovalPending = complete.old === 'delete' && !cleaned && !keep && sourceThere;
+    if (sourceThere && !(typeof source.isEmptied === 'function' && await source.isEmptied())) {
+      const changed = await storesChangedSince({ source, target, hash }, { stores: complete.manifest || {} });
+      if (changed.length) {
+        // D10: when the key store also took steps (marker) and the old copy gained steps the fold never brought across, steps exist in
+        // BOTH places: state 19, not a failed takeover. The acknowledged list (D15) is not counted again until the old copy changes.
+        // Any other change to the old copy (or any change with no step after the move) is a failed takeover: state 16.
+        const ids = f.marker ? await oldOnlyIds(target, source) : [];
+        if (ids.length > 0) {
+          const ack = await readJsonSafe(target, STEPS_ACK_KEY);
+          f.oldOnlySteps = ack && ack.sum === hash(ids.join('\n')) ? 0 : ids.length;
+        } else f.takeover = 'failed';
+      }
+    }
+  }
+  return f;
+}
+
+/** The person has seen state 19's sentence: remember the old copy's steps as they are, so it is drawn again only if they change. */
+export async function acknowledgeOldSteps(input) {
+  const { target, source, hash } = input;
+  const ids = await oldOnlyIds(target, source);
+  await target.transaction((tx) => tx.put('meta', { key: STEPS_ACK_KEY, value: canonicalJson({ sum: hash(ids.join('\n')), n: ids.length }) }));
+  await target.flush();
+  return { acknowledged: ids.length };
+}
