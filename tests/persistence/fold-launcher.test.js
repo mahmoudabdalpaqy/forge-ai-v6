@@ -343,3 +343,19 @@ test('open: a HEARTBEAT window reloaded after another window completed the move 
   await r2.launcher.db.put('meta', { key: 'probe', value: '1' });
   assert.deepEqual(puts, [['meta', { key: 'probe', value: '1' }]], 'a write lands in the new store');
 });
+
+test('the backup cost is re-measured after an action: a figure cached before steps grew is never shown', async () => {
+  const r = await rig();
+  const v1 = await r.launcher.view();
+  const m1 = v1.cost.match(/(\d+) MB/); assert.ok(m1, v1.cost);
+  // An abort whose un-doing failed (as the finish-abort test seeds it), then steps keep arriving in the old store.
+  await assert.rejects(r.engine({ hook: crashAt('after-seal') }), /crash/);
+  await assert.rejects(abortFold({ source: r.source, target: r.target, lock: { mode: 'read-write' }, uncutover: async () => { throw new Error('no'); } }), /no/);
+  r.source.forceWrite('snapshots', { id: 'step-big', stepId: 'step-big', at: 10, order: 3, entries: [], written: null, deleted: null, created: null, kind: 'step', boundary: null, conversation: 'x'.repeat(6 * 1024 * 1024), status: 'complete' });
+  const out = await r.launcher.act('finish-abort'); assert.equal(out.ok, true, JSON.stringify(out));
+  const v2 = await r.launcher.view();
+  assert.ok(v2.actions.includes('start'), `state 17 offers start: ${JSON.stringify(v2.actions)}`);
+  assert.ok(v2.cost, `cost shown after finish-abort: state ${v2.state}`);
+  const m2 = v2.cost.match(/(\d+) MB/);
+  assert.notEqual(m2[1], m1[1], `the cost must be re-measured after the action: before=${m1[1]}MB after=${m2[1]}MB`);
+});
