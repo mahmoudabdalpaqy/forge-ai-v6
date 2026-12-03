@@ -759,6 +759,7 @@ var ForgeV6Tools = (() => {
       "snap.unavailable": "\u0627\u0644\u0646\u0633\u062E \u063A\u064A\u0631 \u0645\u062A\u0627\u062D \u0641\u064A \u0647\u0630\u0627 \u0627\u0644\u0645\u062A\u0635\u0641\u062D",
       "snap.refused.noSnapshot": "\u0644\u0627 \u062A\u0648\u062C\u062F \u0646\u0633\u062E\u0629 \u0645\u062D\u0641\u0648\u0638\u0629 \u0644\u0647\u0630\u0647 \u0627\u0644\u062E\u0637\u0648\u0629",
       "snap.refused.sealed": "\u064A\u062C\u0631\u064A \u0627\u0644\u0622\u0646 \u0646\u0642\u0644 \u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0625\u0644\u0649 \u0645\u0643\u0627\u0646 \u062C\u062F\u064A\u062F\u060C \u0641\u0644\u0627 \u064A\u0645\u0643\u0646 \u0625\u0631\u062C\u0627\u0639 \u062E\u0637\u0648\u0629 \u062D\u062A\u0649 \u064A\u0646\u062A\u0647\u064A \u0627\u0644\u0646\u0642\u0644. \u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621.",
+      "snap.storeFailed": "\u062A\u0639\u0630\u0651\u0631 \u062D\u0641\u0638 \u0646\u0633\u062E\u0629 \u0644\u0647\u0630\u0647 \u0627\u0644\u062E\u0637\u0648\u0629. \u0645\u0634\u0631\u0648\u0639\u0643 \u0646\u0641\u0633\u0647 \u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631.",
       "snap.moved": "\u062A\u063A\u064A\u0651\u0631 \u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0641\u064A \u0646\u0627\u0641\u0630\u0629 \u0623\u062E\u0631\u0649\u060C \u0641\u062A\u0648\u0642\u0651\u0641 \u062D\u0641\u0638 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0641\u064A \u0647\u0630\u0647 \u0627\u0644\u0646\u0627\u0641\u0630\u0629. \u0623\u0639\u062F \u0641\u062A\u062D \u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0644\u062A\u0639\u0648\u062F \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u062A\u064F\u062D\u0641\u0638. \u0645\u0634\u0631\u0648\u0639\u0643 \u0646\u0641\u0633\u0647 \u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631.",
       "snap.refused.sealedBegin": "\u064A\u062C\u0631\u064A \u0627\u0644\u0622\u0646 \u0646\u0642\u0644 \u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0625\u0644\u0649 \u0645\u0643\u0627\u0646 \u062C\u062F\u064A\u062F\u060C \u0641\u0644\u0645 \u062A\u064F\u062D\u0641\u0638 \u0646\u0633\u062E\u0629 \u0644\u0647\u0630\u0647 \u0627\u0644\u062E\u0637\u0648\u0629. \u0645\u0634\u0631\u0648\u0639\u0643 \u0646\u0641\u0633\u0647 \u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631.",
       "snap.refused.notCaptured": "\u0647\u0630\u0647 \u0627\u0644\u0646\u0633\u062E\u0629 \u063A\u064A\u0631 \u0643\u0627\u0645\u0644\u0629\u060C \u0648\u0647\u0630\u0627 \u0627\u0644\u0645\u0644\u0641 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F \u0641\u064A\u0647\u0627",
@@ -880,6 +881,7 @@ var ForgeV6Tools = (() => {
       "snap.unavailable": "copies are not available in this browser",
       "snap.refused.noSnapshot": "there is no saved copy for this step",
       "snap.refused.sealed": "The step history is being moved to a new place, so a step cannot be restored until the move finishes. Nothing was changed.",
+      "snap.storeFailed": "A copy for this step could not be saved. Your project itself did not change.",
       "snap.moved": "The step history changed in another window, so this window stopped saving steps. Reopen the app and steps are saved again. Your project itself was not changed.",
       "snap.refused.sealedBegin": "The step history is being moved to a new place, so no copy was saved for this step. Your project itself was not changed.",
       "snap.refused.notCaptured": "this copy is incomplete, so that file is not in it",
@@ -5023,7 +5025,8 @@ ${body}
               snapshotBytes += bytes;
             } catch (e) {
               if (e && /** @type {any} */
-              e.code === "sealed") throw e;
+              (e.code === "sealed" || /** @type {any} */
+              e.code === "moved")) throw e;
               quotaHit = true;
               entries.push({ path, sha256: null, bytes, status: "not-captured", reason: "quota" });
             }
@@ -5415,7 +5418,7 @@ ${body}
       try {
         await i.store.recordStep({ stepId: step.stepId, written, deleted, created });
       } catch (e) {
-        if (e && (e.code === "sealed" || e.code === "moved")) throw e;
+        throw e;
       }
       return { stepId: step.stepId, written: written.map((w) => w.path), deleted, created };
     }
