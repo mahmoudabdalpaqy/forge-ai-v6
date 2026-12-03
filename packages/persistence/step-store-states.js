@@ -39,8 +39,10 @@ export const STEP_VARIANTS = Object.freeze({
   'unswitched': { state: 11, store: 'old', sentence: 'shell.steps.state.11.unswitched', action: null },
   // D5: the old copy is closed and no fold row says why. Not state 1 with the old store: a closed store refuses every write.
   'sealed-unrecorded': { state: 1, store: 'none', sentence: 'shell.steps.state.1.sealed', action: null },
-  // No migration row: the fold's own precondition would refuse the press, so the button is never drawn. The sentence says the
-  // steps are safe where they are and why the move waits - a button the facts already know will refuse is a lie with a label.
+  // No migration row: the fold's own precondition would refuse the press, so the button is never drawn - a button the facts
+  // already know will refuse is a lie with a label. The sentence says only what is true without the row: the steps are safe
+  // where they are and keep saving there. It never names a project copy no wired flow completes; when a real flow completes
+  // that copy, the sentence can name it, as its own piece with its own proof.
   'unmigrated': { state: 1, store: 'old', sentence: 'shell.steps.state.1.unmigrated', action: null },
   'hint': { state: 11, store: 'none', sentence: 'shell.steps.state.11.hint', action: null },
   // The old copy lost rows after the manifest and before the cutover: the engine refuses every retry (old-lost-rows), so no move is offered.

@@ -312,7 +312,7 @@ test('resume-reset after a completed move, holding the sealed old store (the rea
   await r2.launcher.db.put('meta', { key: 'probe', value: '1' });
 });
 
-test('no migration fact: state 1 does NOT draw the start button, the sentence says the steps are safe and why the move waits, and act("start") is refused not-offered', async () => {
+test('no migration fact: state 1 does NOT draw the start button, the sentence says the steps are safe in the old place and keep saving there - and never names a copy no wired flow completes - and act("start") is refused not-offered', async () => {
   // The real page today: no flow has completed the project-copy migration, so the row the fold needs is absent.
   const target = memoryTarget();
   const source = memorySource(fixture()); let t = 10000; const old = adapter();
@@ -325,7 +325,9 @@ test('no migration fact: state 1 does NOT draw the start button, the sentence sa
   const v = await launcher.view();
   assert.equal(v.state, 1); assert.equal(v.variant, 'unmigrated'); assert.equal(v.store, 'old');
   assert.equal(v.actions.includes('start'), false, JSON.stringify(v.actions));
-  assert.match(v.sentence, /has not finished|has not completed|not available yet/i);
+  assert.match(v.sentence, /safe in the old place and keep saving there/i);
+  assert.match(v.sentence, /not available yet in this version/i);
+  assert.doesNotMatch(v.sentence, /copy|completed|preparing|project/i, 'no promise of progress and no named thing the user cannot see');
   const out = await launcher.act('start');
   assert.equal(out.ok, false); assert.equal(out.reason, 'not-offered');
   assert.equal(await target.get('meta', FOLD_KEYS.started), null, 'nothing moved');

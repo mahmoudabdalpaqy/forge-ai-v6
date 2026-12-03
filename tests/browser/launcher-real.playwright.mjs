@@ -73,7 +73,7 @@ try {
       expected: window.ForgeToolRuntime.shellT('ar', 'shell.steps.state.1.unmigrated'),
     };
   });
-  check('unmigrated: the sentence ON SCREEN says the steps are safe and the project copy has not completed', unmigrated.sentence === unmigrated.expected, (unmigrated.sentence || '').slice(0, 80));
+  check('unmigrated: the sentence ON SCREEN says the steps are safe in the old place and keep saving there', unmigrated.sentence === unmigrated.expected, (unmigrated.sentence || '').slice(0, 80));
   check('unmigrated: NO start button (and no other action) is drawn without the migration fact', unmigrated.start === false && unmigrated.anyButton === false, `start=${unmigrated.start} any=${unmigrated.anyButton}`);
 
   // Seed the migration row exactly as the unit fixtures seed it, then reload: state 1 with its button.
