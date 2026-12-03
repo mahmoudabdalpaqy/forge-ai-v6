@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head><meta charset="utf-8"><title>real fold harness</title></head>
+<body>
+<!-- Test harness, not product code: the fold over a real IndexedDB source. The new database is the REAL key store (IndexedDB) through keyStoreTarget; nothing is kept in localStorage but the cutover counter. -->
+<pre id="out">…</pre>
+<script type="module">
+  const { runFold, abortFold } = await import('/packages/persistence/snapshot-fold.js');
+  const { keyStoreTarget } = await import('/packages/persistence/snapshot-fold-targets.js');
+  const { openKeyStore } = await import('/packages/persistence/key-store.js');
+  const { idbFoldSource } = await import('/packages/snapshots/idb-fold-source.js');
+  const { openSnapshotDb } = await import('/packages/snapshots/idb.js');
+  const { sha256 } = await import('/packages/planning-ui/sha256.js');
+  const enc = new TextEncoder();
+  const textA = 'alpha content', textB = 'beta ünï ✓';
+  const hA = sha256(textA), hB = sha256(textB);
+  window.__seed = async (name) => {
+    const db = await openSnapshotDb({ name });
+    await db.put('blobs', { id: hA, sha256: hA, text: textA, bytes: enc.encode(textA).length });
+    await db.put('blobs', { id: hB, sha256: hB, text: textB, bytes: enc.encode(textB).length });
+    await db.put('snapshots', { id: 'step-1', stepId: 'step-1', at: 1111, order: 1, entries: [{ path: 'a.js', sha256: hA, bytes: 13, status: 'captured' }], written: null, deleted: null, created: null, kind: 'step', boundary: null, conversation: null, status: 'complete' });
+    await db.put('snapshots', { id: 'step-2', stepId: 'step-2', at: 2222, order: 2, entries: [{ path: 'b.js', sha256: hB, bytes: 12, status: 'captured' }], written: null, deleted: null, created: null, kind: 'step', boundary: { messageId: 'm1' }, conversation: null, status: 'complete' });
+    await db.put('journal', { id: 'step-1:1500', stepId: 'step-1', at: 1500, scope: 'files', restored: ['a.js'], removed: [], refused: [], dropped: { count: 0, ids: [] }, returned: { count: 0, ids: [] }, before: 'before-restore:step-1' });
+    await db.put('meta', { id: 'usage', bytes: 25, order: 2 });
+    db.close();
+  };
+  // One write through the adapter from this tab, opening and closing its own connection (so it never blocks a delete).
+  window.__tryWrite = async (name, store, rec) => {
+    const db = await openSnapshotDb({ name });
+    try { await db.put(store, rec); return 'written'; } catch (e) { return 'refused:' + (e && e.code); } finally { db.close(); }
+  };
+  window.__rawWrite = (name, store, rec) => new Promise((res, rej) => { const r = indexedDB.open(name); r.onsuccess = () => { const d = r.result; const tx = d.transaction(store, 'readwrite'); tx.objectStore(store).put(rec); tx.oncomplete = () => { d.close(); res('landed'); }; tx.onerror = () => rej(tx.error); }; r.onerror = () => rej(r.error); });
+  let held = null;
+  window.__hold = async (name) => { held = await openSnapshotDb({ name }); return !!held; };
+  window.__release = () => { if (held) held.close(); held = null; };
+  window.__state = async (name) => {
+    const dbs = await indexedDB.databases(); const info = dbs.find((d) => d.name === name);
+    if (!info) return { exists: false };
+    const d = await new Promise((res, rej) => { const r = indexedDB.open(name); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+    const stores = [...d.objectStoreNames]; d.close();
+    return { exists: true, version: info.version, stores };
+  };
+  window.__targetSummary = async (key) => { const kv = await openKeyStore({ name: key }); if (!kv.available) return { unavailable: kv.reason }; const ks = await kv.keys(); kv.close(); const n = (t) => ks.filter((k) => k.startsWith('fold:t:' + t + ':')).length; return { artifacts: n('artifacts'), snapshots: n('snapshots'), restoreLog: n('restoreLog'), meta: ks.filter((k) => k.startsWith('fold:t:meta:fold:')).map((k) => k.slice('fold:t:meta:'.length)).sort() }; };
+  window.__fold = async (name, tkey, stopAt) => {
+    const kv = await openKeyStore({ name: tkey });
+    if (!kv.available) return { state: 'target-unavailable', reason: kv.reason };
+    const target = keyStoreTarget(kv);
+    if (!(await target.get('meta', 'migration'))) await target.transaction((tx) => tx.put('meta', { key: 'migration', value: JSON.stringify({ state: 'complete' }) }));
+    const source = idbFoldSource({ name });
+    const hang = (p) => { window.__stopped = p; return new Promise(() => {}); };
+    if (stopAt === 'after-empty') source.hooks.afterEmpty = () => hang('after-empty');
+    const res = await runFold({ source, target, hash: sha256, lock: { mode: 'read-write' },
+      cutover: async () => { localStorage.setItem('cutoverCalls', String(Number(localStorage.getItem('cutoverCalls') || 0) + 1)); },
+      hook: async (p) => { if (stopAt === 'write-before-delete' && p === 'before-delete') await window.__rawWrite(name, 'journal', { id: 'inside', stepId: 'x', at: 9 }); else if (p === stopAt) await hang(p); } });
+    return res;
+  };
+  window.__ready = true;
+  document.getElementById('out').textContent = 'ready';
+</script>
+</body>
+</html>

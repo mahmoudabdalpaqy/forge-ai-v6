@@ -26,3 +26,13 @@ What this does NOT show, plainly:
 
 ## Next thing after the panel (not done here)
 Something will show the typed `sealed` error to a person: the store's capture and restore throw it while the old database is sealed. The page layer (`packages/snapshots/page.js`, `core/forge-tools-ui.js`) was not probed for what a person sees, and an unhandled rejection is not a message. It needs a plain Fusha line and a probe before any cutover.
+
+## Part 3: the browser target is the key store (3 Dec)
+
+**In the browser the fold moves into the new local store (IndexedDB, the key store). The SQL database is for the desktop build (node:sqlite). The page has no SQL database, and nothing in these notes says it does.** Embedding the SQLite loader is forbidden, so a real SQL target in a browser is not built and not planned.
+
+- `key-store.js` gained one call, `apply({set, remove})`: one IndexedDB transaction, all or nothing. The memory store models a failed apply (`failApply(n)`: nothing written). The unavailable store refuses it.
+- `keyStoreTarget(kv)` (snapshot-fold-targets.js) keeps rows as JSON under `fold:t:<table>:<pk>`. A transaction buffers, reads its own writes, lands with one `apply` only if the callback returns.
+- Cost: one JSON string per row in one object store, no paging, one get per row when a table is read. Not measured on a large snapshot yet; no number claimed.
+- Evidence: fold tests run on memory, sqlite and keystore targets; real Chrome `tests/browser/fold-kv.playwright.mjs` runs the whole fold from the old snapshot database into a real IndexedDB key store.
+- Not done: the browser cannot kill the process at an arbitrary instruction (a closed tab is the kill); a partial apply is not caught by the fold's own sweep (the key-store unit test catches it); Windows is deferred.
