@@ -79,15 +79,20 @@ try {
   step('kill A renderer: end its process like Task Manager End task, one candidate at a time');
   const ended = []; let dead = false;
   const aliveNow = async () => { try { await within(A.evaluate(() => 1, null, { timeout: 2500 }), 4000, 'A.evaluate'); return true; } catch { return false; } };
-  for (const pid of aPids.slice().sort((x, y) => x - y)) {
+  // Run 9 showed pid order and pre-B lists are wrong: a spare renderer that existed before B opened became B's, so ending "A's candidates"
+  // ended B. Find a page's own renderer by CPU: make that page busy for 1.5 s and take the renderer whose CPU time grew most.
+  const cpuOf = async () => { const info = await within(bcdp.send('SystemInfo.getProcessInfo'), 8000, 'getProcessInfo'); const m = new Map(); for (const x of info.processInfo || []) if (x.type === 'renderer') m.set(x.id, x.cpuTime); return m; };
+  const ownPid = async (page) => { const c0 = await cpuOf(); await page.evaluate(() => { const t = Date.now(); let x = 0; while (Date.now() - t < 1500) x += Math.sqrt(x + 1); return x; }); const c1 = await cpuOf(); let best = null; let gain = 0; for (const [id, t1] of c1) { const g = t1 - (c0.get(id) || 0); if (g > gain) { gain = g; best = id; } } return { pid: best, gain }; };
+  const pa = await ownPid(A); const pb = await ownPid(B);
+  step('own renderer by CPU: A=' + pa.pid + ' (+' + pa.gain.toFixed(2) + 's) B=' + pb.pid + ' (+' + pb.gain.toFixed(2) + 's)');
+  const separate = pa.pid !== null && pb.pid !== null && pa.pid !== pb.pid;
+  check('A and B have separate renderer processes (found by CPU time, so the kill can end only A)', separate, JSON.stringify([pa, pb]));
+  if (separate) {
+    const pid = pa.pid;
     if (process.platform === 'win32') { const r = spawnSync('taskkill', ['/F', '/PID', String(pid)], { encoding: 'utf8' }); ended.push(pid + ':taskkill=' + r.status); }
     else { try { process.kill(pid, 'SIGKILL'); ended.push(pid + ':SIGKILL'); } catch (e) { ended.push(pid + ':' + e.code); } }
-    // A process that was just ended can still answer one evaluate before the page notices (run 8: 700 ms was too short, so the next
-    // candidate, B's own renderer, was ended as well). Give each kill up to 6 s to show before the next candidate is touched.
     for (let k = 0; k < 12 && !dead; k += 1) { await new Promise((r) => setTimeout(r, 500)); if (!(await aliveNow())) dead = true; }
-    { let bOk = true; try { await within(B.evaluate(() => 1, null, { timeout: 3000 }), 5000, 'B.evaluate'); } catch { bOk = false; } ended[ended.length - 1] += ' (A dead=' + dead + ', B answers=' + bOk + ')'; }
-    if (dead) break;
-  }
+  } else { console.log('NOT EXERCISED: could not separate A and B renderers; nothing was ended'); }
   step('ended: ' + ended.join(' ') + ' | A dead=' + dead);
   let bAlive = true; try { await within(B.evaluate(() => 1, null, { timeout: 3000 }), 5000, 'B.evaluate'); } catch { bAlive = false; }
   check('B survived the kill of A (A and B are separate processes)', bAlive === true, 'bAlive=' + bAlive);
