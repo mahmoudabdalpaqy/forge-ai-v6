@@ -134,3 +134,7 @@ With a marker (a step was saved in the key store after the move), `keyStoreInteg
 
 ## D3 loop bound
 Before the cutover an old copy that changed since the manifest makes the engine drop the manifest and build it again. The rebuild is bounded by MAX_VERIFY_PASSES (5): at the cap the run returns `unstable` with nothing moved and nothing completed. An emptied old copy and a run with `cutoverStarted` are still refused, not rebuilt.
+
+## Known limit: the acknowledgement covers step ids
+
+The list a person acknowledges in state 19 is summed from the ids of the old-only steps, not from their content. An old-only step edited in place under the same id would be acknowledged as already seen. Step rows are written once, so this is narrow; it is recorded here and next to `acknowledgeOldSteps`, not changed.

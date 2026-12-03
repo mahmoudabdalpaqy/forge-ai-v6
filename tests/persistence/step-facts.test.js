@@ -61,6 +61,19 @@ for (const [tname, make] of TARGETS) {
     r = await rig(); await r.fold(); await assert.rejects(resetFold({ source: r.source, target: r.target, hash, lock, now: later(), mode: 'fresh', clearHint: async () => {}, refold: (p) => r.fold(p), hook: crashAt('after-reset-aborted') }), /crash/); assert.equal((await r.decide()).state, 15);
     r = await rig(); let during = null; await r.fold({ hook: async (n) => { if (n === 'after-manifest' && !during) during = (await r.decide()).state; } }); assert.equal(during, 2);
   });
+  T('3: rows REMOVED from the old copy before the cutover are a fact of their own: the decider offers no action (the engine refuses every retry), the old store stays', async () => {
+    const r = await rig(); await assert.rejects(r.fold({ hook: crashAt('after-manifest') }), /crash/);
+    assert.equal((await r.decide()).action, 'continue', 'before the loss, continue is offered');
+    r.source.forceRemove('snapshots', 'step-1');
+    const d = await r.decide();
+    assert.deepEqual([d.state, d.variant, d.action, d.store], [4, 'lost-rows', null, 'old']);
+    const engine = await r.fold(); assert.equal(engine.reason, 'old-lost-rows', 'and the engine does refuse it');
+    // a row ADDED instead is still a plain continue that the engine accepts
+    const q = await rig(); await assert.rejects(q.fold({ hook: crashAt('after-manifest') }), /crash/);
+    q.source.forceWrite('snapshots', { id: 'step-N', stepId: 'step-N', at: 5, order: 3, entries: [] });
+    const dq = await q.decide(); assert.deepEqual([dq.state, dq.variant, dq.action], [4, null, 'continue']);
+    assert.equal((await q.fold()).state, 'done');
+  });
   T('D1: an unavailable key store keeps the OLD store for a person who never switched (with its own sentence); the hint, or a closed old copy, keeps it at none; another window holding the lock mid-fold decides 3', async () => {
     const r = await rig();
     const un = async (extra) => decideStepStore(await readStepFacts({ source: r.source, target: null, hash, keyStore: 'unavailable', ...extra }));

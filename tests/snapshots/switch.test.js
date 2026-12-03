@@ -139,3 +139,20 @@ test('S6: every reason the switch can give has an Arabic and an English sentence
   for (const u of used) assert.ok(SWITCH_REASONS[u], `reason ${u} has no sentence`);
   const fromFold = new Set(['fold-not-done']); assert.ok(fromFold.has('fold-not-done'));
 });
+
+test('switch: a lock that is not exclusive moves nothing: run and adopt are refused as heartbeat, and the open store is untouched', async () => {
+  let built = 0;
+  const sw = createStepSwitch({ initial: { close() {} }, reopenOld: async () => ({ close() {} }), buildNew: async () => { built += 1; return {}; }, allowMove: () => false });
+  let ran = 0;
+  const out = await sw.run(async () => { ran += 1; return { state: 'done' }; });
+  assert.deepEqual([out.state, out.reason, ran, built, sw.which()], ['refused', 'heartbeat', 0, 0, 'old']);
+  const none = createStepSwitch({ initial: null, reopenOld: async () => ({}), buildNew: async () => { built += 1; return {}; }, allowMove: () => false });
+  assert.equal((await none.adopt('new')).reason, 'heartbeat'); assert.equal(built, 0);
+});
+test('switch: adopt opens the named store only for a session that holds none, never over an open store, and not a sealed old store', async () => {
+  const a = createStepSwitch({ initial: null, reopenOld: async () => ({ close() {} }), buildNew: async () => ({}) });
+  assert.equal((await a.adopt('old')).state, 'switched'); assert.equal(a.which(), 'old');
+  assert.equal((await a.adopt('new')).state, 'refused', 'an open store is never replaced'); assert.equal(a.which(), 'old');
+  const b = createStepSwitch({ initial: null, reopenOld: async () => ({ close() {} }), buildNew: async () => ({}), isSealed: async () => true });
+  const sealed = await b.adopt('old'); assert.deepEqual([sealed.state, sealed.reason, b.which()], ['no-store', 'old-sealed', 'none']);
+});

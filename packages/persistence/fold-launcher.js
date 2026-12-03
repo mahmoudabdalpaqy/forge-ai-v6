@@ -15,6 +15,7 @@ const MB = 1048576;
 /** Measured once: a 24 MiB single blob made a backup 1.31 times its size. The fold keeps at most four backups. An estimate, said as one. */
 export const BACKUP_FACTOR = 1.31;
 export const BACKUPS_KEPT = 4;
+const MOVE_ACTIONS = new Set(['start', 'continue', 'reset', 'resume-reset', 'finish-abort', 'retry-store']);
 
 /** Bytes in the person's units: megabytes under a gigabyte, gigabytes above, rounded UP so the figure is never smaller than the cost. */
 export function sizeText(lang, bytes) {
@@ -58,24 +59,31 @@ export function stepFailureSentence(lang, err) {
 export function createFoldLauncher(input) {
   const i = /** @type {any} */ (input || {});
   const lang = () => (typeof i.lang === 'function' ? i.lang() : i.lang) || 'ar';
-  const sw = createStepSwitch({ initial: i.initial || null, reopenOld: i.reopenOld || (async () => { throw new Error('no reopenOld'); }), buildNew: i.buildNew || (async () => { throw new Error('no buildNew'); }), isSealed: typeof i.isSealed === 'function' ? i.isSealed : undefined });
-  let markerAtOpen; let resumeFailed = false; let lastFacts = null;
+  const sw = createStepSwitch({ initial: i.initial || null, reopenOld: i.reopenOld || (async () => { throw new Error('no reopenOld'); }), buildNew: i.buildNew || (async () => { throw new Error('no buildNew'); }), isSealed: typeof i.isSealed === 'function' ? i.isSealed : undefined, allowMove: () => i.lockMechanism === 'navigator.locks' });
+  let markerAtOpen; let resumeFailed = false; let lastFacts = null; let ownMove = false; let costBytes = null;
   const keyStore = () => (typeof i.keyStore === 'function' ? i.keyStore() : i.keyStore) === 'ok' ? 'ok' : 'unavailable';
   const lockNow = () => ({ mode: typeof i.canWrite === 'function' && i.canWrite() === true ? 'read-write' : 'read-only' });
   const base = () => ({ source: i.source, target: i.target, hash: i.hash, now: i.now, lock: lockNow() });
 
   async function readFacts() {
+    // A window that moved the steps itself is the writer of the first step after the move: the marker that step writes is its own news,
+    // not another window's. Only a window that did NOT move can be told the place changed under it.
+    if (ownMove && keyStore() === 'ok' && typeof i.canWrite === 'function' && i.canWrite() === true) { const row = await i.target.get('meta', 'steps:first-after-move'); markerAtOpen = row ? row.value : null; }
     const facts = await readStepFacts({ target: i.target, source: i.source, hash: i.hash, keyStore: keyStore(), hint: i.hint === true, lockElsewhere: i.lockElsewhere === true, markerAtOpen, resumeFailed });
     if (markerAtOpen === undefined && keyStore() === 'ok') { const row = await i.target.get('meta', 'steps:first-after-move'); markerAtOpen = row ? row.value : null; }
     lastFacts = facts;
     return facts;
   }
 
+  /** UTF-8 bytes of what a backup would hold, read once and kept until an action changes something. */
   async function costText() {
     try {
-      let bytes = 0;
-      for (const store of ['blobs', 'snapshots', 'journal', 'meta']) bytes += JSON.stringify(await i.source.readStore(store)).length;
-      return shellT(lang(), 'shell.launcher.cost', { size: sizeText(lang(), bytes * BACKUP_FACTOR * BACKUPS_KEPT) });
+      if (costBytes === null) {
+        let bytes = 0; const enc = new globalThis.TextEncoder();
+        for (const store of ['blobs', 'snapshots', 'journal', 'meta']) bytes += enc.encode(JSON.stringify(await i.source.readStore(store))).length;
+        costBytes = bytes;
+      }
+      return shellT(lang(), 'shell.launcher.cost', { size: sizeText(lang(), costBytes * BACKUP_FACTOR * BACKUPS_KEPT) });
     } catch { return null; }
   }
 
@@ -91,10 +99,23 @@ export function createFoldLauncher(input) {
     if (offered) actions.push(offered === 'resume' ? 'continue' : offered);
     if ((d.state === 1 && !d.variant) || ((d.state === 10 || d.state === 17) && !d.variant)) actions.push('start');
     if (d.state === 19 && !d.variant) actions.push('acknowledge');
+    const mechOk = i.lockMechanism === 'navigator.locks';
+    let sentence = sentenceOf(lang(), d);
+    // The screen must not say a store is in use while the switch holds none: steps would be refused with no word on screen.
+    if ((d.store === 'old' || d.store === 'new') && sw.which() === 'none') {
+      sentence += ' ' + shellT(lang(), 'shell.launcher.noSave');
+      if (mechOk) actions.push('retry-store');
+    }
+    // A lock that is not exclusive moves nothing, so no button that moves anything is drawn: only the sentence and the way out.
+    if (!mechOk) {
+      const dropped = actions.filter((a) => MOVE_ACTIONS.has(a));
+      for (const a of dropped) actions.splice(actions.indexOf(a), 1);
+      if (dropped.length || d.store === 'old' || d.store === 'new') sentence += ' ' + shellT(lang(), 'shell.launcher.refuse.heartbeat');
+    }
     const moves = actions.some((a) => a === 'start' || a === 'continue' || a === 'reset' || a === 'resume-reset');
     return {
       state: d.state, variant: d.variant, store: d.store, n: d.n || 0,
-      sentence: sentenceOf(lang(), d), actions,
+      sentence, actions,
       labels: Object.fromEntries(actions.map((a) => [a, shellT(lang(), `shell.launcher.action.${a}`)])),
       warning: moves ? shellT(lang(), 'shell.launcher.warning') : null,
       cost: moves ? await costText() : null,
@@ -121,6 +142,7 @@ export function createFoldLauncher(input) {
   async function act(name, opts) {
     try {
       const v = await view();
+      if (MOVE_ACTIONS.has(name) && i.lockMechanism !== 'navigator.locks') return { ...refused('heartbeat'), view: v };
       if (!v.actions.includes(name)) return { ...refused('not-offered'), view: v };
       if (name === 'reopen') return { ok: true, view: await view() };
       if (name === 'acknowledge') {
@@ -135,14 +157,25 @@ export function createFoldLauncher(input) {
       if (i.lockMechanism !== 'navigator.locks') return { ...refused('heartbeat'), view: v };
       if (typeof i.isSealed !== 'function') return { ...refused('no-seal-check'), view: v };
       if (name === 'start' && typeof i.cutover !== 'function') return { ...refused('no-cutover'), view: v };
+      if (name === 'retry-store') {
+        const want = v.store === 'old' || v.store === 'new' ? v.store : null;
+        const got = want ? await sw.adopt(want) : { state: 'refused', reason: 'not-moved' };
+        const after = await view();
+        return { ok: got.state === 'switched', view: after, ...(got.state === 'switched' ? {} : { reason: got.reason, sentence: shellT(lang(), SWITCH_REASONS[got.reason] || 'shell.launcher.refuse.failed') }) };
+      }
+      costBytes = null;
       const call = engineCall(name === 'start' ? 'continue' : name);
       const ran = await sw.run(call);
-      const after = await view();
+      // A reset or an abort that worked is a success of its own kind (the switch only knows 'done'); the store the decider now names is opened when none is.
+      const worked = ran.state === 'switched' || !!(ran.state === 'stayed' && ran.result && (ran.result.state === 'reset' || ran.result.state === 'aborted'));
+      let after = await view();
+      if (worked && sw.which() === 'none' && (after.store === 'old' || after.store === 'new')) { await sw.adopt(after.store); after = await view(); }
+      if (sw.which() === 'new') ownMove = true;
       const why = (ran.result && ran.result.reason) || ran.reason;
       // A refusal is said in the words the engine's reason has. A reason with no sentence still reads: the failure sentence.
       let sentence = null;
-      if (why) { try { sentence = shellT(lang(), SWITCH_REASONS[why] || ('shell.fold.reason.' + why)); } catch { sentence = shellT(lang(), 'shell.launcher.refuse.failed'); } }
-      return { ok: ran.state === 'switched', switched: ran, view: after, ...(sentence ? { reason: why, sentence } : {}), mismatch: after.store !== 'keep' && after.store !== sw.which() };
+      if (why && !worked) { try { sentence = shellT(lang(), SWITCH_REASONS[why] || ('shell.fold.reason.' + why)); } catch { sentence = shellT(lang(), 'shell.launcher.refuse.failed'); } }
+      return { ok: !!worked, switched: ran, view: after, ...(sentence ? { reason: why, sentence } : {}), mismatch: after.store !== 'keep' && after.store !== sw.which() };
     } catch (e) {
       return { ok: false, reason: 'failed', sentence: shellT(lang(), 'shell.launcher.refuse.failed'), error: e instanceof FoldError ? e.code : String(e && e.message), view: await view().catch(() => null) };
     }
@@ -155,9 +188,10 @@ export function createFoldLauncher(input) {
       // resumeAtOpen judges the FOLD's result, not the switch's wrapper: 'switched' is a success, anything else a failure to remember.
       const r = await resumeAtOpen({ facts, run: async (o) => { const out = await sw.run(() => runFold({ ...base(), cutover: i.cutover, keepOld: true, ...o })); return out.state === 'switched' ? out.result : { state: 'refused', reason: out.reason || 'fold-not-done' }; } });
       if (r.resumeFailed) resumeFailed = true;
+      if (sw.which() === 'new') ownMove = true;
     }
     return view();
   }
 
-  return { view, act, open, switch: sw, db: sw.db, reasons: SWITCH_REASONS, facts: () => lastFacts };
+  return { view, act, open, store: () => sw.which(), db: sw.db, reasons: SWITCH_REASONS, facts: () => lastFacts };
 }

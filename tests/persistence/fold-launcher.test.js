@@ -44,7 +44,7 @@ test('catch-all: every state and variant in the table, a state the launcher does
   assert.equal(sentenceOf('en', { state: 99, sentence: 'shell.steps.state.99' }), shellT('en', 'shell.steps.state.unknown'));
 });
 test('catch-all, over the decider itself: a spread of fact combinations all give a sentence, and an action only from the known set', () => {
-  const flags = ['started', 'cutoverStarted', 'cutover', 'manifest', 'complete', 'aborted', 'reset', 'sealed', 'runningHere', 'runningElsewhere', 'hint', 'marker', 'markerChanged', 'resumeFailed', 'oldRemovalPending', 'oldChanged', 'abortUnfinished'];
+  const flags = ['started', 'cutoverStarted', 'cutover', 'manifest', 'complete', 'aborted', 'reset', 'sealed', 'runningHere', 'runningElsewhere', 'hint', 'marker', 'markerChanged', 'resumeFailed', 'oldRemovalPending', 'oldChanged', 'abortUnfinished', 'oldLostRows'];
   let seed = 7; const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
   const known = new Set([null, 'continue', 'resume', 'reset', 'resume-reset', 'finish-abort', 'reopen']);
   for (let n = 0; n < 6000; n += 1) {
@@ -71,12 +71,12 @@ test('refuses to move without a live writer answer or a seal check, and says whi
     const r = await rig(over); const out = await r.launcher.act('start');
     assert.equal(out.ok, false); assert.equal(out.reason, reason); assert.ok(out.sentence.length > 10);
     assert.equal(r.calls.cutover, 0, reason); assert.equal(await r.target.get('meta', FOLD_KEYS.started), null, reason);
-    assert.equal(r.launcher.switch.which(), 'old', 'the old store keeps saving');
+    assert.equal(r.launcher.store(), 'old', 'the old store keeps saving');
   }
 });
 test('start: a real move through the engine and the switch; the view then reads moved', async () => {
   const r = await rig(); const out = await r.launcher.act('start');
-  assert.equal(out.ok, true); assert.equal(r.calls.cutover, 1); assert.equal(r.launcher.switch.which(), 'new');
+  assert.equal(out.ok, true); assert.equal(r.calls.cutover, 1); assert.equal(r.launcher.store(), 'new');
   assert.equal(out.view.state, 7); assert.equal(out.view.warning, null, 'no warning once nothing is left to move');
   const again = await r.launcher.act('start'); assert.equal(again.reason, 'not-offered');
 });
@@ -92,7 +92,7 @@ test('a refusal is said in words: an emptied old copy refuses the move and the p
   await assert.rejects(r.engine({ hook: crashAt('after-manifest') }), /crash/);
   r.source.emptyOut();
   const out = await r.launcher.act('continue');
-  assert.equal(out.ok, false); assert.ok(out.sentence && out.sentence.length > 10, 'the engine reason has a sentence'); assert.equal(r.launcher.switch.which(), 'old');
+  assert.equal(out.ok, false); assert.ok(out.sentence && out.sentence.length > 10, 'the engine reason has a sentence'); assert.equal(r.launcher.store(), 'old');
 });
 test('finish-abort: an abort whose un-doing failed is offered the action that finishes it, and it is carried out', async () => {
   const r = await rig();
@@ -190,4 +190,75 @@ test('F: the view carries the sum as a plain string (a clone keeps it); a view t
   }
   assert.equal(typeof JSON.parse(JSON.stringify(v)).seenSum, 'string', 'a plain string survives a clone');
   assert.equal((await first.act('acknowledge', { seenSum: v.seenSum })).ok, true);
+});
+
+test('1: the screen and the switch agree: finish-abort from a session that began with no store opens the old store the screen names, and the action is ok', async () => {
+  const r = await rig({ initial: null });
+  await assert.rejects(r.engine({ hook: crashAt('after-seal') }), /crash/);
+  await assert.rejects(abortFold({ source: r.source, target: r.target, lock: { mode: 'read-write' }, uncutover: async () => { throw new Error('no'); } }), /no/);
+  assert.equal(r.launcher.store(), 'none');
+  const out = await r.launcher.act('finish-abort');
+  assert.equal(out.ok, true, JSON.stringify([out.reason, out.sentence]));
+  assert.equal(out.view.store, 'old'); assert.equal(r.launcher.store(), 'old', 'the screen says old and the switch holds old');
+  await r.launcher.db.put('meta', { id: 'x' }); // a step saves: no no-store refusal
+  assert.equal(out.mismatch, false);
+});
+test('1: a store the screen names but the switch does not hold has a button and a sentence that says steps are not being saved', async () => {
+  const r = await rig({ initial: null });
+  const v = await r.launcher.view();
+  assert.equal(v.store, 'old'); assert.equal(r.launcher.store(), 'none');
+  assert.ok(v.actions.includes('retry-store')); assert.match(v.sentence, /not open|not being saved/);
+  const out = await r.launcher.act('retry-store'); assert.equal(out.ok, true); assert.equal(r.launcher.store(), 'old');
+  assert.equal((await r.launcher.view()).actions.includes('retry-store'), false);
+});
+test('1: a reset that worked is reported as done, not as a failure with fold-not-done', async () => {
+  const r = await rig(); await r.launcher.act('start');
+  r.source.forceWrite('snapshots', { id: 'late', stepId: 'late', at: 9, order: 2, entries: [], kind: 'step', status: 'complete' });
+  r.source.forceWrite('journal', { id: 'j-late', stepId: 'late', at: 9 });
+  const l = createFoldLauncher({ ...r.deps, initial: null });
+  const v = await l.view();
+  assert.ok(v.actions.includes('reset'), `reset is offered (state ${v.state})`);
+  const out = await l.act('reset'); assert.equal(out.ok, true, JSON.stringify([out.reason, out.sentence])); assert.equal(out.reason, undefined);
+  assert.equal(out.mismatch, false); assert.equal(l.store(), out.view.store === 'keep' ? l.store() : out.view.store);
+});
+test('2: a person who moved in this window and typed the first step is not told the place changed; Check again agrees', async () => {
+  const r = await rig(); await r.launcher.act('start');
+  await r.target.transaction((tx) => tx.put('meta', { key: 'steps:first-after-move', value: '1' }));
+  const v = await r.launcher.view(); assert.notEqual(v.state, 18, 'the app\'s own first step is not an alarm'); assert.equal(v.state, 7);
+  assert.equal((await r.launcher.act('reopen')).view.state, 7);
+});
+test('3: the lost-rows state offers no action the engine would refuse', async () => {
+  const r = await rig(); await assert.rejects(r.engine({ hook: crashAt('after-manifest') }), /crash/);
+  r.source.forceRemove('snapshots', 'step-1');
+  const v = await r.launcher.view(); assert.deepEqual([v.state, v.variant, v.actions], [4, 'lost-rows', []]);
+  assert.ok(v.sentence.length > 20); assert.equal(v.warning, null);
+});
+test('5: the launcher hands out no switch; on a heartbeat lock no button that cannot work is drawn, in any state, and the sentence names the route out', async () => {
+  const r = await rig({ lockMechanism: 'heartbeat' });
+  assert.equal(r.launcher.switch, undefined);
+  for (const crash of [null, 'after-manifest', 'after-cutover', 'after-seal']) {
+    const q = await rig({ lockMechanism: 'heartbeat' }); if (crash) await assert.rejects(q.engine({ hook: crashAt(crash) }), /crash/);
+    const v = await q.launcher.view();
+    for (const move of ['start', 'continue', 'reset', 'resume-reset', 'finish-abort', 'retry-store']) assert.equal(v.actions.includes(move), false, `${crash}: ${move}`);
+    assert.equal(v.warning, null); assert.equal(v.cost, null);
+    assert.match(v.sentence, /https/, `${crash}: names the https route`);
+  }
+});
+test('6: the cost counts UTF-8 bytes, rounded up, and is not read again by a second view', async () => {
+  const text = 'ا'.repeat(600000); // 1.2 MB of bytes, 0.6 M characters
+  const r = await rig(); await r.source.write('blobs', { id: 'big', sha256: 'big', text, bytes: 1200000 });
+  let reads = 0; const real = r.source.readStore.bind(r.source); r.source.readStore = async (n) => { reads += 1; return real(n); };
+  const v = await r.launcher.view();
+  const bytes = ['blobs', 'snapshots', 'journal', 'meta'].reduce((a, n) => a, 0);
+  const want = Math.ceil(new TextEncoder().encode(JSON.stringify(await real('blobs'))).length * 1.31 * 4 / 1048576);
+  const got = Number((v.cost.match(/(\d+(?:\.\d+)?) MB/) || [])[1]);
+  assert.ok(got >= want, `cost ${got} MB must cover ${want} MB of backups (${bytes})`);
+  const after = reads; await r.launcher.view(); assert.equal(reads - after, 0, `a second view does not read the old stores again (${reads - after})`);
+});
+test('retry-store: after done with a failed buildNew the view offers retry and it works once the store opens', async () => {
+  let ok = false; const r = await rig({ buildNew: async () => { if (!ok) throw new Error('no db'); return adapter(); } });
+  const out = await r.launcher.act('start'); assert.equal(out.ok, false);
+  const v = await r.launcher.view(); assert.equal(v.store, 'new'); assert.ok(v.actions.includes('retry-store'));
+  assert.match(v.sentence, /./);
+  ok = true; const again = await r.launcher.act('retry-store'); assert.equal(again.ok, true); assert.equal(r.launcher.store(), 'new');
 });

@@ -409,6 +409,16 @@ for (const [tname, make] of TARGETS) {
     }
     assert.ok(worst <= 4, `backups after four unstable attempts: ${worst}`);
   });
+  T('4: a fresh reset whose refold ends unstable keeps the backup the reset itself took', async () => {
+    const r = await rig(make); assert.equal((await r.fold()).state, 'done');
+    let n = 0;
+    const out = await resetFold({ source: r.source, target: r.target, hash, lock: { mode: 'read-write' }, now: (() => { let t = 90000; return () => ++t; })(), mode: 'fresh', clearHint: async () => {},
+      refold: (p) => r.fold({ ...p, hook: async (name) => { if (name === 'after-manifest') { n += 1; r.source.forceWrite('snapshots', { id: `late-${n}`, stepId: `late-${n}`, at: 100 + n, order: 50 + n, entries: [] }); } } }) }).catch((e) => ({ threw: e }));
+    const row = await r.target.get('meta', FOLD_KEYS.reset);
+    const id = row ? JSON.parse(row.value).backupId : null;
+    assert.ok(id, `the reset row names its backup (${JSON.stringify(out).slice(0, 120)})`);
+    assert.ok(await r.target.get('meta', `backup:${id}`), `the reset's own backup ${id} survived the unstable end`);
+  });
   T('D3: a fold before the cutover that finds the old store changed is retried to the end (the retry the sentence offers works), every time', async () => {
     const r = await rig(make);
     await assert.rejects(r.fold({ hook: crashAt('after-manifest') }), /crash@after-manifest/);

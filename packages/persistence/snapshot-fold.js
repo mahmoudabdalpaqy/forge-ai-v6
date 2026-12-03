@@ -739,8 +739,11 @@ async function evictBackups(target, protectedIds, keepNewest) {
 }
 /** C: an unstable end leaves the rebuild's backups behind; keep only the newest KEEP_BACKUPS so repeated attempts cannot pile them up. */
 async function unstableOut(ctx, passes) {
-  const own = await readJson(ctx.target, FOLD_KEYS.complete);
-  await evictBackups(ctx.target, [own && own.backupId], KEEP_BACKUPS);
+  // Protected: the completed fold's own backup, the one a reset took first (its refold may be the thing that ended unstable) and the one
+  // the manifest names. Everything else is a rebuild copy.
+  const keep = [];
+  for (const k of [FOLD_KEYS.complete, FOLD_KEYS.reset, FOLD_KEYS.manifest]) { const r = await readJson(ctx.target, k); if (r && typeof r.backupId === 'string') keep.push(r.backupId); }
+  await evictBackups(ctx.target, keep, KEEP_BACKUPS);
   return { state: 'unstable', reason: 'fold:unstable', passes };
 }
 
@@ -987,7 +990,7 @@ async function keyStoreIntegrity(target, hash, complete, hasMarker) {
 export async function readStepFacts(input) {
   const { target, source, hash } = input;
   const keyStore = input.keyStore === 'ok' ? 'ok' : 'unavailable';
-  const f = { keyStore, integrity: 'ok', takeover: 'ok', abortedBy: null, oldOnlySteps: 0, started: false, cutoverStarted: false, cutover: false, manifest: false, complete: false, aborted: false, reset: false, sealed: false, runningHere: false, runningElsewhere: false, hint: input.hint === true, marker: false, markerChanged: false, resumeFailed: input.resumeFailed === true, oldRemovalPending: false, oldChanged: false, abortUnfinished: false };
+  const f = { keyStore, integrity: 'ok', takeover: 'ok', abortedBy: null, oldOnlySteps: 0, started: false, cutoverStarted: false, cutover: false, manifest: false, complete: false, aborted: false, reset: false, sealed: false, runningHere: false, runningElsewhere: false, hint: input.hint === true, marker: false, markerChanged: false, resumeFailed: input.resumeFailed === true, oldRemovalPending: false, oldLostRows: false, oldChanged: false, abortUnfinished: false };
   if (keyStore !== 'ok') {
     // The old copy is a separate database: whether it is closed is still readable, and a closed one is never written.
     try { f.sealed = !!source && await source.exists() && await source.isSealed(); } catch { f.sealed = false; }
@@ -1010,6 +1013,12 @@ export async function readStepFacts(input) {
   if (cutover && !complete && sourceThere && manifest && manifest.stores && !(typeof source.isEmptied === 'function' && await source.isEmptied())) {
     // The same look the engine takes (step 5): if the old copy no longer matches the manifest after the cutover, only the reset gets out.
     f.oldChanged = (await storesChangedSince({ source, target, hash }, { stores: manifest.stores })).length > 0;
+  }
+  // 3: before the cutover, rows REMOVED from the old copy since the manifest are refused by the engine on every retry (old-lost-rows): a
+  // fact of its own, so the decider offers no move the engine will refuse. The same look the engine takes.
+  if (!cutover && !complete && manifest && manifest.stores && sourceThere && !(typeof source.isEmptied === 'function' && await source.isEmptied())) {
+    const stale = await storesChangedSince({ source, target, hash }, { stores: manifest.stores });
+    f.oldLostRows = stale.length > 0 && (await storesWithLostRows({ source, target, hash }, stale)).length > 0;
   }
   if (complete) {
     f.integrity = await keyStoreIntegrity(target, hash, complete, f.marker);
@@ -1040,6 +1049,8 @@ export async function readStepFacts(input) {
 export async function acknowledgeOldSteps(input) {
   const { target, source, hash } = input;
   const ids = await oldOnlyIds(target, source);
+  // KNOWN LIMIT: the sum covers old-only step IDS, not their content. An old-only step edited in place under the same id is acknowledged as
+  // already seen. Narrow (a step row is written once), recorded here and in docs/P9_SWITCH_DESIGN.md rather than changed in this design.
   // The person acknowledges the list they were SHOWN. If the old copy gained or lost a step since, nothing is recorded: they are shown the new list.
   if (typeof input.seenSum !== 'string' || input.seenSum !== hash(ids.join('\n'))) return { acknowledged: 0, refused: 'changed' };
   await target.transaction((tx) => tx.put('meta', { key: STEPS_ACK_KEY, value: canonicalJson({ sum: hash(ids.join('\n')), n: ids.length }) }));

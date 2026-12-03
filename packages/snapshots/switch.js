@@ -15,11 +15,13 @@ export const SWITCH_REASONS = Object.freeze({
   'fold-threw': 'shell.switch.reason.fold-threw',
   'fold-not-done': 'shell.switch.reason.fold-not-done',
   'not-moved': 'shell.switch.reason.not-moved',
+  heartbeat: 'shell.launcher.refuse.heartbeat',
 });
 const refuse = (code, message) => Object.assign(new Error(message), { code });
 
 export function createStepSwitch(input) {
   const { initial, reopenOld, buildNew, isSealed } = input;
+  const allowMove = typeof input.allowMove === 'function' ? input.allowMove : () => true;
   const drainMs = Number.isFinite(input.drainMs) ? input.drainMs : 30000;
   if (typeof reopenOld !== 'function' || typeof buildNew !== 'function') throw new Error('createStepSwitch needs reopenOld and buildNew');
   let current = initial || null;
@@ -55,7 +57,29 @@ export function createStepSwitch(input) {
      * done -> the key-store adapter. Anything else, including a throw -> the old adapter REOPENED so steps keep saving.
      * If the old one cannot be reopened, or the new one cannot be built, no store is chosen and writes are refused, never guessed.
      */
+    /**
+     * A session that holds NO store opens the one the decider names, when the fold has already decided it: the old store after an abort
+     * (never a sealed one), the new store after a reset or a failed open. Never replaces a store that is open, and never while moving.
+     */
+    async adopt(name) {
+      if (!allowMove()) return { state: 'refused', reason: 'heartbeat' };
+      if (moving || closing || holds || which !== 'none') return { state: 'refused', reason: 'busy' };
+      moving = true;
+      try {
+        if (name === 'old') {
+          try { current = await reopenOld(); which = 'old'; } catch (e) { current = null; which = 'none'; return { state: 'no-store', reason: 'old-unavailable', error: e }; }
+          if (typeof isSealed === 'function' && await isSealed(current)) { current = null; which = 'none'; return { state: 'no-store', reason: 'old-sealed' }; }
+          return { state: 'switched' };
+        }
+        if (name === 'new') {
+          try { current = await buildNew(); which = 'new'; moved = true; return { state: 'switched' }; } catch (e) { current = null; which = 'none'; return { state: 'no-store', reason: 'new-unavailable', error: e }; }
+        }
+        return { state: 'refused', reason: 'not-moved' };
+      } finally { moving = false; }
+    },
     async run(fold) {
+      // The rule lives here, not in a caller: a lock that is not exclusive moves nothing.
+      if (!allowMove()) return { state: 'refused', reason: 'heartbeat' };
       if (moving || closing) return { state: 'refused', reason: 'already-running' };
       // Only a session on the OLD store can fold: one on the new store has already moved, and one with no store chose none (D4, states 6/15/16).
       if (which === 'new' || moved) return { state: 'refused', reason: 'already-moved' };

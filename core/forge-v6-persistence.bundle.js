@@ -2782,8 +2782,12 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     return candidates.length;
   }
   async function unstableOut(ctx, passes) {
-    const own = await readJson(ctx.target, FOLD_KEYS.complete);
-    await evictBackups(ctx.target, [own && own.backupId], KEEP_BACKUPS);
+    const keep = [];
+    for (const k of [FOLD_KEYS.complete, FOLD_KEYS.reset, FOLD_KEYS.manifest]) {
+      const r = await readJson(ctx.target, k);
+      if (r && typeof r.backupId === "string") keep.push(r.backupId);
+    }
+    await evictBackups(ctx.target, keep, KEEP_BACKUPS);
     return { state: "unstable", reason: "fold:unstable", passes };
   }
   async function takeBackup(ctx) {
@@ -3004,7 +3008,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
   async function readStepFacts(input) {
     const { target, source, hash } = input;
     const keyStore = input.keyStore === "ok" ? "ok" : "unavailable";
-    const f = { keyStore, integrity: "ok", takeover: "ok", abortedBy: null, oldOnlySteps: 0, started: false, cutoverStarted: false, cutover: false, manifest: false, complete: false, aborted: false, reset: false, sealed: false, runningHere: false, runningElsewhere: false, hint: input.hint === true, marker: false, markerChanged: false, resumeFailed: input.resumeFailed === true, oldRemovalPending: false, oldChanged: false, abortUnfinished: false };
+    const f = { keyStore, integrity: "ok", takeover: "ok", abortedBy: null, oldOnlySteps: 0, started: false, cutoverStarted: false, cutover: false, manifest: false, complete: false, aborted: false, reset: false, sealed: false, runningHere: false, runningElsewhere: false, hint: input.hint === true, marker: false, markerChanged: false, resumeFailed: input.resumeFailed === true, oldRemovalPending: false, oldLostRows: false, oldChanged: false, abortUnfinished: false };
     if (keyStore !== "ok") {
       try {
         f.sealed = !!source && await source.exists() && await source.isSealed();
@@ -3029,6 +3033,10 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     f.sealed = sourceThere && await source.isSealed();
     if (cutover && !complete && sourceThere && manifest && manifest.stores && !(typeof source.isEmptied === "function" && await source.isEmptied())) {
       f.oldChanged = (await storesChangedSince({ source, target, hash }, { stores: manifest.stores })).length > 0;
+    }
+    if (!cutover && !complete && manifest && manifest.stores && sourceThere && !(typeof source.isEmptied === "function" && await source.isEmptied())) {
+      const stale = await storesChangedSince({ source, target, hash }, { stores: manifest.stores });
+      f.oldLostRows = stale.length > 0 && (await storesWithLostRows({ source, target, hash }, stale)).length > 0;
     }
     if (complete) {
       f.integrity = await keyStoreIntegrity(target, hash, complete, f.marker);
@@ -3397,9 +3405,11 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     "unswitched": { state: 11, store: "old", sentence: "shell.steps.state.11.unswitched", action: null },
     // D5: the old copy is closed and no fold row says why. Not state 1 with the old store: a closed store refuses every write.
     "sealed-unrecorded": { state: 1, store: "none", sentence: "shell.steps.state.1.sealed", action: null },
-    "hint": { state: 11, store: "none", sentence: "shell.steps.state.11.hint", action: null }
+    "hint": { state: 11, store: "none", sentence: "shell.steps.state.11.hint", action: null },
+    // The old copy lost rows after the manifest and before the cutover: the engine refuses every retry (old-lost-rows), so no move is offered.
+    "lost-rows": { state: 4, store: "old", sentence: "shell.steps.state.4.lost", action: null }
   });
-  var FLAGS = ["started", "cutoverStarted", "cutover", "manifest", "complete", "aborted", "reset", "sealed", "runningHere", "runningElsewhere", "hint", "marker", "markerChanged", "resumeFailed", "oldRemovalPending", "oldChanged", "abortUnfinished"];
+  var FLAGS = ["started", "cutoverStarted", "cutover", "manifest", "complete", "aborted", "reset", "sealed", "runningHere", "runningElsewhere", "hint", "marker", "markerChanged", "resumeFailed", "oldRemovalPending", "oldChanged", "abortUnfinished", "oldLostRows"];
   var bad = (m) => {
     throw Object.assign(new TypeError(`step-store decider: ${m}`), { code: "steps:bad-facts" });
   };
@@ -3435,6 +3445,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     if (f.cutover && f.oldChanged) return pick(16);
     if (f.cutover) return f.sealed ? pick(6) : f.resumeFailed ? pick(5, "resume-failed") : pick(5);
     if (f.cutoverStarted) return pick(4, "cutover-unsure");
+    if (f.manifest && f.oldLostRows) return pick(4, "lost-rows");
     if (f.started || f.manifest) return pick(4);
     return f.sealed ? pick(1, "sealed-unrecorded") : pick(1);
   }
@@ -3467,11 +3478,13 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     "old-sealed": "shell.switch.reason.old-sealed",
     "fold-threw": "shell.switch.reason.fold-threw",
     "fold-not-done": "shell.switch.reason.fold-not-done",
-    "not-moved": "shell.switch.reason.not-moved"
+    "not-moved": "shell.switch.reason.not-moved",
+    heartbeat: "shell.launcher.refuse.heartbeat"
   });
   var refuse = (code, message) => Object.assign(new Error(message), { code });
   function createStepSwitch(input) {
     const { initial, reopenOld, buildNew, isSealed } = input;
+    const allowMove = typeof input.allowMove === "function" ? input.allowMove : () => true;
     const drainMs = Number.isFinite(input.drainMs) ? input.drainMs : 3e4;
     if (typeof reopenOld !== "function" || typeof buildNew !== "function") throw new Error("createStepSwitch needs reopenOld and buildNew");
     let current = initial || null;
@@ -3529,7 +3542,50 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
        * done -> the key-store adapter. Anything else, including a throw -> the old adapter REOPENED so steps keep saving.
        * If the old one cannot be reopened, or the new one cannot be built, no store is chosen and writes are refused, never guessed.
        */
+      /**
+       * A session that holds NO store opens the one the decider names, when the fold has already decided it: the old store after an abort
+       * (never a sealed one), the new store after a reset or a failed open. Never replaces a store that is open, and never while moving.
+       */
+      async adopt(name) {
+        if (!allowMove()) return { state: "refused", reason: "heartbeat" };
+        if (moving || closing || holds || which !== "none") return { state: "refused", reason: "busy" };
+        moving = true;
+        try {
+          if (name === "old") {
+            try {
+              current = await reopenOld();
+              which = "old";
+            } catch (e) {
+              current = null;
+              which = "none";
+              return { state: "no-store", reason: "old-unavailable", error: e };
+            }
+            if (typeof isSealed === "function" && await isSealed(current)) {
+              current = null;
+              which = "none";
+              return { state: "no-store", reason: "old-sealed" };
+            }
+            return { state: "switched" };
+          }
+          if (name === "new") {
+            try {
+              current = await buildNew();
+              which = "new";
+              moved = true;
+              return { state: "switched" };
+            } catch (e) {
+              current = null;
+              which = "none";
+              return { state: "no-store", reason: "new-unavailable", error: e };
+            }
+          }
+          return { state: "refused", reason: "not-moved" };
+        } finally {
+          moving = false;
+        }
+      },
       async run(fold) {
+        if (!allowMove()) return { state: "refused", reason: "heartbeat" };
         if (moving || closing) return { state: "refused", reason: "already-running" };
         if (which === "new" || moved) return { state: "refused", reason: "already-moved" };
         const startedOnOld = which === "old";
@@ -3983,6 +4039,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       "shell.steps.state.2": "\u064A\u062C\u0631\u064A \u0627\u0644\u0622\u0646 \u0646\u0642\u0644 \u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0625\u0644\u0649 \u0627\u0644\u0645\u0643\u0627\u0646 \u0627\u0644\u062C\u062F\u064A\u062F. \u0644\u0627 \u062A\u064F\u063A\u0644\u0642 \u0647\u0630\u0647 \u0627\u0644\u0646\u0627\u0641\u0630\u0629 \u062D\u062A\u0649 \u064A\u0646\u062A\u0647\u064A.",
       "shell.steps.state.3": "\u0646\u0627\u0641\u0630\u0629 \u0623\u062E\u0631\u0649 \u062A\u0646\u0642\u0644 \u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u0622\u0646. \u0627\u0646\u062A\u0638\u0631 \u062D\u062A\u0649 \u062A\u0646\u062A\u0647\u064A \u062B\u0645 \u0623\u0639\u062F \u0641\u062A\u062D \u0627\u0644\u062A\u0637\u0628\u064A\u0642.",
       "shell.steps.state.4": "\u0628\u062F\u0623 \u0646\u0642\u0644 \u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0648\u0644\u0645 \u064A\u0643\u062A\u0645\u0644. \u0633\u062C\u0644\u0651\u0643 \u0627\u0644\u0642\u062F\u064A\u0645 \u0643\u0645\u0627 \u0647\u0648. \u064A\u0645\u0643\u0646\u0643 \u0645\u062A\u0627\u0628\u0639\u0629 \u0627\u0644\u0646\u0642\u0644.",
+      "shell.steps.state.4.lost": "\u0641\u0642\u062F \u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u0642\u062F\u064A\u0645 \u0628\u0639\u0636 \u062E\u0637\u0648\u0627\u062A\u0647 \u0642\u0628\u0644 \u0623\u0646 \u064A\u0643\u062A\u0645\u0644 \u0627\u0644\u0646\u0642\u0644\u060C \u0641\u062A\u0648\u0642\u0651\u0641 \u0627\u0644\u0646\u0642\u0644 \u0648\u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621. \u062A\u0628\u0642\u0649 \u062E\u0637\u0648\u0627\u062A\u0643 \u062A\u064F\u062D\u0641\u0638 \u0641\u064A \u0627\u0644\u0645\u0643\u0627\u0646 \u0627\u0644\u0642\u062F\u064A\u0645\u060C \u0648\u0644\u0627 \u064A\u0645\u0643\u0646 \u0625\u0643\u0645\u0627\u0644 \u0627\u0644\u0646\u0642\u0644 \u0645\u0646 \u0647\u0646\u0627.",
       "shell.steps.state.4.unsure": "\u062A\u0648\u0642\u0651\u0641 \u0627\u0644\u0646\u0642\u0644 \u0639\u0646\u062F \u0644\u062D\u0638\u0629 \u0644\u0627 \u0646\u0639\u0631\u0641 \u0645\u0639\u0647\u0627 \u0625\u0646 \u0643\u0627\u0646 \u0627\u0644\u062A\u062D\u0648\u064A\u0644 \u0642\u062F \u062A\u0645\u0651\u060C \u0641\u0644\u0627 \u0646\u062A\u0627\u0628\u0639\u0647 \u0645\u0646 \u062A\u0644\u0642\u0627\u0621 \u0623\u0646\u0641\u0633\u0646\u0627. \u0627\u0644\u0645\u062A\u0627\u062D \u0647\u0648 \u0625\u0639\u0627\u062F\u0629 \u0627\u0644\u0646\u0642\u0644 \u0645\u0646 \u0627\u0644\u0628\u062F\u0627\u064A\u0629.",
       "shell.steps.state.5": "\u0646\u064F\u0643\u0645\u0644 \u0627\u0644\u0646\u0642\u0644 \u0627\u0644\u0630\u064A \u0628\u062F\u0623\u062A\u064E\u0647.",
       "shell.steps.state.5.held": "\u062A\u0639\u0630\u0651\u0631 \u0625\u0643\u0645\u0627\u0644 \u0627\u0644\u0646\u0642\u0644 \u0627\u0644\u0630\u064A \u0628\u062F\u0623\u062A\u064E\u0647\u060C \u0641\u062A\u0648\u0642\u0651\u0641 \u062D\u0641\u0638 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u062C\u062F\u064A\u062F\u0629 \u0645\u0624\u0642\u062A\u064B\u0627. \u0627\u0636\u063A\u0637 \u0645\u062A\u0627\u0628\u0639\u0629 \u0627\u0644\u0646\u0642\u0644.",
@@ -4015,11 +4072,13 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       "shell.launcher.action.finish-abort": "\u0625\u0643\u0645\u0627\u0644 \u0627\u0644\u0625\u0631\u062C\u0627\u0639",
       "shell.launcher.action.acknowledge": "\u0627\u0637\u0651\u0644\u0639\u062A \u0639\u0644\u0649 \u0627\u0644\u062E\u0637\u0648\u0627\u062A",
       "shell.launcher.action.reopen": "\u0625\u0639\u0627\u062F\u0629 \u0627\u0644\u0641\u062D\u0635",
+      "shell.launcher.action.retry-store": "\u0625\u0639\u0627\u062F\u0629 \u0641\u062A\u062D \u0645\u0643\u0627\u0646 \u062D\u0641\u0638 \u0627\u0644\u062E\u0637\u0648\u0627\u062A",
+      "shell.launcher.noSave": "\u0645\u0643\u0627\u0646 \u062D\u0641\u0638 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u063A\u064A\u0631 \u0645\u0641\u062A\u0648\u062D \u0627\u0644\u0622\u0646\u060C \u0641\u0644\u0627 \u062A\u064F\u062D\u0641\u0638 \u0646\u0633\u062E \u0644\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u062C\u062F\u064A\u062F\u0629 \u0625\u0644\u0649 \u0623\u0646 \u064A\u064F\u0641\u062A\u062D.",
       "shell.launcher.refuse.not-offered": "\u0647\u0630\u0627 \u0627\u0644\u0625\u062C\u0631\u0627\u0621 \u063A\u064A\u0631 \u0645\u062A\u0627\u062D \u0641\u064A \u0627\u0644\u062D\u0627\u0644\u0629 \u0627\u0644\u062D\u0627\u0644\u064A\u0629.",
       "shell.launcher.refuse.no-writer": "\u0647\u0630\u0647 \u0627\u0644\u0646\u0627\u0641\u0630\u0629 \u0644\u064A\u0633\u062A \u0627\u0644\u0646\u0627\u0641\u0630\u0629 \u0627\u0644\u062A\u064A \u062A\u0643\u062A\u0628 \u0627\u0644\u0622\u0646\u060C \u0641\u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621. \u0627\u0633\u062A\u062E\u062F\u0645 \u0627\u0644\u0646\u0627\u0641\u0630\u0629 \u0627\u0644\u0623\u062E\u0631\u0649.",
       "shell.launcher.refuse.no-writer-check": "\u0644\u0627 \u064A\u0645\u0643\u0646 \u0627\u0644\u062A\u0623\u0643\u062F \u0627\u0644\u0622\u0646 \u0645\u0646 \u0623\u0646 \u0647\u0630\u0647 \u0627\u0644\u0646\u0627\u0641\u0630\u0629 \u062A\u0643\u062A\u0628\u060C \u0641\u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621.",
       "shell.launcher.refuse.no-seal-check": "\u0644\u0627 \u064A\u0645\u0643\u0646 \u0627\u0644\u062A\u0623\u0643\u062F \u0645\u0646 \u062D\u0627\u0644\u0629 \u0627\u0644\u0633\u062C\u0644\u0651 \u0627\u0644\u0642\u062F\u064A\u0645\u060C \u0641\u0644\u0645 \u064A\u0628\u062F\u0623 \u0627\u0644\u0646\u0642\u0644 \u0648\u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621.",
-      "shell.launcher.refuse.heartbeat": "\u0647\u0630\u0627 \u0627\u0644\u0645\u062A\u0635\u0641\u062D \u0644\u0627 \u064A\u0648\u0641\u0651\u0631 \u0642\u0641\u0644\u064B\u0627 \u0645\u0648\u062B\u0648\u0642\u064B\u0627 \u0628\u064A\u0646 \u0627\u0644\u0646\u0648\u0627\u0641\u0630\u060C \u0641\u0644\u0627 \u064A\u064F\u0646\u0642\u0644 \u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0647\u0646\u0627 \u062D\u062A\u0649 \u0644\u0627 \u062A\u0643\u062A\u0628 \u0646\u0627\u0641\u0630\u062A\u0627\u0646 \u0645\u0639\u064B\u0627. \u0627\u0641\u062A\u062D \u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0641\u064A \u0645\u062A\u0635\u0641\u062D \u062D\u062F\u064A\u062B (\u0643\u0631\u0648\u0645 \u0623\u0648 \u0625\u064A\u062F\u062C \u0623\u0648 \u0633\u0641\u0627\u0631\u064A \u0623\u0648 \u0641\u0627\u064A\u0631\u0641\u0648\u0643\u0633 \u0628\u0625\u0635\u062F\u0627\u0631 \u062D\u062F\u064A\u062B) \u062B\u0645 \u0623\u0639\u062F \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629. \u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621.",
+      "shell.launcher.refuse.heartbeat": "\u0647\u0630\u0627 \u0627\u0644\u0645\u062A\u0635\u0641\u062D \u0644\u0627 \u064A\u0648\u0641\u0651\u0631 \u0642\u0641\u0644\u064B\u0627 \u0645\u0648\u062B\u0648\u0642\u064B\u0627 \u0628\u064A\u0646 \u0627\u0644\u0646\u0648\u0627\u0641\u0630\u060C \u0641\u0644\u0627 \u064A\u064F\u0646\u0642\u0644 \u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0647\u0646\u0627 \u062D\u062A\u0649 \u0644\u0627 \u062A\u0643\u062A\u0628 \u0646\u0627\u0641\u0630\u062A\u0627\u0646 \u0645\u0639\u064B\u0627. \u0627\u0641\u062A\u062D \u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0639\u0644\u0649 \u0639\u0646\u0648\u0627\u0646\u0647 \u0627\u0644\u0622\u0645\u0646 (https) \u0641\u064A \u0645\u062A\u0635\u0641\u062D \u062D\u062F\u064A\u062B \u062B\u0645 \u0623\u0639\u062F \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629. \u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621.",
       "shell.launcher.refuse.no-cutover": "\u0644\u0627 \u064A\u0645\u0643\u0646 \u0628\u062F\u0621 \u0627\u0644\u0646\u0642\u0644 \u0627\u0644\u0622\u0646\u060C \u0641\u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621.",
       "shell.launcher.refuse.changed": "\u062A\u063A\u064A\u0651\u0631\u062A \u0642\u0627\u0626\u0645\u0629 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0628\u0639\u062F \u0623\u0646 \u0631\u0623\u064A\u062A\u0647\u0627\u060C \u0641\u0644\u0645 \u0646\u0633\u062C\u0651\u0644 \u0634\u064A\u0626\u064B\u0627. \u0631\u0627\u062C\u0639 \u0627\u0644\u0642\u0627\u0626\u0645\u0629 \u0627\u0644\u062C\u062F\u064A\u062F\u0629.",
       "shell.launcher.refuse.failed": "\u062A\u0639\u0630\u0651\u0631 \u062A\u0646\u0641\u064A\u0630 \u0627\u0644\u0625\u062C\u0631\u0627\u0621. \u0644\u0645 \u0646\u062D\u0630\u0641 \u0634\u064A\u0626\u064B\u0627\u060C \u0648\u062A\u064F\u0639\u0631\u0636 \u062D\u0627\u0644\u0629 \u0627\u0644\u0633\u062C\u0644\u0651 \u0643\u0645\u0627 \u0647\u064A \u0627\u0644\u0622\u0646.",
@@ -4459,6 +4518,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       "shell.steps.state.2": "The step history is being moved to the new place. Do not close this window until it finishes.",
       "shell.steps.state.3": "Another window is moving the step history. Wait for it to finish, then reopen the app.",
       "shell.steps.state.4": "A move of the step history started and did not finish. Your old history is as it was. You can continue the move.",
+      "shell.steps.state.4.lost": "The old step history lost some of its steps before the move finished, so the move stopped and nothing changed. Your steps keep saving in the old place, and the move cannot be finished from here.",
       "shell.steps.state.4.unsure": "The move stopped at a point where we cannot tell whether the switch was made, so we do not continue it on our own. What is available is to start the move again from the beginning.",
       "shell.steps.state.5": "Finishing the move you started.",
       "shell.steps.state.5.held": "The move you started could not be finished, so saving new steps is paused. Press continue the move.",
@@ -4491,11 +4551,13 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       "shell.launcher.action.finish-abort": "Finish moving back",
       "shell.launcher.action.acknowledge": "I have seen these steps",
       "shell.launcher.action.reopen": "Check again",
+      "shell.launcher.action.retry-store": "Reopen the place where steps are kept",
+      "shell.launcher.noSave": "The place where steps are kept is not open right now, so new steps are not being saved until it opens.",
       "shell.launcher.refuse.not-offered": "This action is not available in the current state.",
       "shell.launcher.refuse.no-writer": "This window is not the one that writes right now, so nothing changed. Use the other window.",
       "shell.launcher.refuse.no-writer-check": "We cannot confirm now that this window is the writer, so nothing changed.",
       "shell.launcher.refuse.no-seal-check": "We cannot check the state of the old history, so the move did not start and nothing changed.",
-      "shell.launcher.refuse.heartbeat": "This browser does not provide a reliable lock between windows, so the step history is not moved here, to keep two windows from writing at once. Open the app in a current browser (Chrome, Edge, Safari or Firefox, a recent version), then try again. Nothing changed.",
+      "shell.launcher.refuse.heartbeat": "This browser does not provide a reliable lock between windows, so the step history is not moved here, to keep two windows from writing at once. Open the app at its secure (https) address in a current browser, then try again. Nothing changed.",
       "shell.launcher.refuse.no-cutover": "The move cannot start now, so nothing changed.",
       "shell.launcher.refuse.changed": "The list of steps changed after you saw it, so nothing was recorded. Look at the new list.",
       "shell.launcher.refuse.failed": "The action could not be carried out. Nothing was deleted, and the state of the history is shown as it is now.",
@@ -4858,6 +4920,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
   var MB = 1048576;
   var BACKUP_FACTOR = 1.31;
   var BACKUPS_KEPT = 4;
+  var MOVE_ACTIONS = /* @__PURE__ */ new Set(["start", "continue", "reset", "resume-reset", "finish-abort", "retry-store"]);
   function sizeText2(lang, bytes) {
     const n = Number.isFinite(bytes) && bytes > 0 ? bytes : 0;
     if (n >= 1024 * MB) return `${Math.ceil(n / (1024 * MB) * 10) / 10} ${shellT(lang, "shell.launcher.unit.gb")}`;
@@ -4892,14 +4955,20 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       throw new Error("no reopenOld");
     }), buildNew: i.buildNew || (async () => {
       throw new Error("no buildNew");
-    }), isSealed: typeof i.isSealed === "function" ? i.isSealed : void 0 });
+    }), isSealed: typeof i.isSealed === "function" ? i.isSealed : void 0, allowMove: () => i.lockMechanism === "navigator.locks" });
     let markerAtOpen;
     let resumeFailed = false;
     let lastFacts = null;
+    let ownMove = false;
+    let costBytes = null;
     const keyStore = () => (typeof i.keyStore === "function" ? i.keyStore() : i.keyStore) === "ok" ? "ok" : "unavailable";
     const lockNow = () => ({ mode: typeof i.canWrite === "function" && i.canWrite() === true ? "read-write" : "read-only" });
     const base = () => ({ source: i.source, target: i.target, hash: i.hash, now: i.now, lock: lockNow() });
     async function readFacts() {
+      if (ownMove && keyStore() === "ok" && typeof i.canWrite === "function" && i.canWrite() === true) {
+        const row = await i.target.get("meta", "steps:first-after-move");
+        markerAtOpen = row ? row.value : null;
+      }
       const facts = await readStepFacts({ target: i.target, source: i.source, hash: i.hash, keyStore: keyStore(), hint: i.hint === true, lockElsewhere: i.lockElsewhere === true, markerAtOpen, resumeFailed });
       if (markerAtOpen === void 0 && keyStore() === "ok") {
         const row = await i.target.get("meta", "steps:first-after-move");
@@ -4910,9 +4979,13 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     }
     async function costText() {
       try {
-        let bytes = 0;
-        for (const store of ["blobs", "snapshots", "journal", "meta"]) bytes += JSON.stringify(await i.source.readStore(store)).length;
-        return shellT(lang(), "shell.launcher.cost", { size: sizeText2(lang(), bytes * BACKUP_FACTOR * BACKUPS_KEPT) });
+        if (costBytes === null) {
+          let bytes = 0;
+          const enc2 = new globalThis.TextEncoder();
+          for (const store of ["blobs", "snapshots", "journal", "meta"]) bytes += enc2.encode(JSON.stringify(await i.source.readStore(store))).length;
+          costBytes = bytes;
+        }
+        return shellT(lang(), "shell.launcher.cost", { size: sizeText2(lang(), costBytes * BACKUP_FACTOR * BACKUPS_KEPT) });
       } catch {
         return null;
       }
@@ -4931,13 +5004,24 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       if (offered) actions.push(offered === "resume" ? "continue" : offered);
       if (d.state === 1 && !d.variant || (d.state === 10 || d.state === 17) && !d.variant) actions.push("start");
       if (d.state === 19 && !d.variant) actions.push("acknowledge");
+      const mechOk = i.lockMechanism === "navigator.locks";
+      let sentence = sentenceOf(lang(), d);
+      if ((d.store === "old" || d.store === "new") && sw.which() === "none") {
+        sentence += " " + shellT(lang(), "shell.launcher.noSave");
+        if (mechOk) actions.push("retry-store");
+      }
+      if (!mechOk) {
+        const dropped = actions.filter((a) => MOVE_ACTIONS.has(a));
+        for (const a of dropped) actions.splice(actions.indexOf(a), 1);
+        if (dropped.length || d.store === "old" || d.store === "new") sentence += " " + shellT(lang(), "shell.launcher.refuse.heartbeat");
+      }
       const moves = actions.some((a) => a === "start" || a === "continue" || a === "reset" || a === "resume-reset");
       return {
         state: d.state,
         variant: d.variant,
         store: d.store,
         n: d.n || 0,
-        sentence: sentenceOf(lang(), d),
+        sentence,
         actions,
         labels: Object.fromEntries(actions.map((a) => [a, shellT(lang(), `shell.launcher.action.${a}`)])),
         warning: moves ? shellT(lang(), "shell.launcher.warning") : null,
@@ -4968,6 +5052,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     async function act(name, opts) {
       try {
         const v = await view();
+        if (MOVE_ACTIONS.has(name) && i.lockMechanism !== "navigator.locks") return { ...refused("heartbeat"), view: v };
         if (!v.actions.includes(name)) return { ...refused("not-offered"), view: v };
         if (name === "reopen") return { ok: true, view: await view() };
         if (name === "acknowledge") {
@@ -4980,19 +5065,32 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
         if (i.lockMechanism !== "navigator.locks") return { ...refused("heartbeat"), view: v };
         if (typeof i.isSealed !== "function") return { ...refused("no-seal-check"), view: v };
         if (name === "start" && typeof i.cutover !== "function") return { ...refused("no-cutover"), view: v };
+        if (name === "retry-store") {
+          const want = v.store === "old" || v.store === "new" ? v.store : null;
+          const got = want ? await sw.adopt(want) : { state: "refused", reason: "not-moved" };
+          const after2 = await view();
+          return { ok: got.state === "switched", view: after2, ...got.state === "switched" ? {} : { reason: got.reason, sentence: shellT(lang(), SWITCH_REASONS[got.reason] || "shell.launcher.refuse.failed") } };
+        }
+        costBytes = null;
         const call = engineCall(name === "start" ? "continue" : name);
         const ran = await sw.run(call);
-        const after = await view();
+        const worked = ran.state === "switched" || !!(ran.state === "stayed" && ran.result && (ran.result.state === "reset" || ran.result.state === "aborted"));
+        let after = await view();
+        if (worked && sw.which() === "none" && (after.store === "old" || after.store === "new")) {
+          await sw.adopt(after.store);
+          after = await view();
+        }
+        if (sw.which() === "new") ownMove = true;
         const why = ran.result && ran.result.reason || ran.reason;
         let sentence = null;
-        if (why) {
+        if (why && !worked) {
           try {
             sentence = shellT(lang(), SWITCH_REASONS[why] || "shell.fold.reason." + why);
           } catch {
             sentence = shellT(lang(), "shell.launcher.refuse.failed");
           }
         }
-        return { ok: ran.state === "switched", switched: ran, view: after, ...sentence ? { reason: why, sentence } : {}, mismatch: after.store !== "keep" && after.store !== sw.which() };
+        return { ok: !!worked, switched: ran, view: after, ...sentence ? { reason: why, sentence } : {}, mismatch: after.store !== "keep" && after.store !== sw.which() };
       } catch (e) {
         return { ok: false, reason: "failed", sentence: shellT(lang(), "shell.launcher.refuse.failed"), error: e instanceof FoldError ? e.code : String(e && e.message), view: await view().catch(() => null) };
       }
@@ -5005,10 +5103,11 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
           return out.state === "switched" ? out.result : { state: "refused", reason: out.reason || "fold-not-done" };
         } });
         if (r.resumeFailed) resumeFailed = true;
+        if (sw.which() === "new") ownMove = true;
       }
       return view();
     }
-    return { view, act, open, switch: sw, db: sw.db, reasons: SWITCH_REASONS, facts: () => lastFacts };
+    return { view, act, open, store: () => sw.which(), db: sw.db, reasons: SWITCH_REASONS, facts: () => lastFacts };
   }
 
   // packages/persistence/fold-panel.js
