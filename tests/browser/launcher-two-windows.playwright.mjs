@@ -71,6 +71,13 @@ try {
   await C.waitForFunction(() => { const h = document.getElementById('forge-fold-host'); return !!(h && h.getAttribute('data-state') === '1'); }, null, { timeout: 30000 });
   await C.waitForFunction('!!(window.Forge && window.Forge.snapshots && window.Forge.snapshots.ready && window.Forge.snapshots.ready())', null, { timeout: 30000 });
 
+  // D is a fourth window on the same pre-move state: its ONLY contact with the finished move will be a plain redraw.
+  const D = await context.newPage();
+  await D.goto(origin + '/index.html');
+  await D.waitForFunction('!!window.ForgeStepsLauncher', null, { timeout: 30000 });
+  await D.waitForFunction(() => { const h = document.getElementById('forge-fold-host'); return !!(h && h.getAttribute('data-state') === '1'); }, null, { timeout: 30000 });
+  await D.waitForFunction('!!(window.Forge && window.Forge.snapshots && window.Forge.snapshots.ready && window.Forge.snapshots.ready())', null, { timeout: 30000 });
+
   // Order proof: record every fold-host state change with the store the window holds AT THAT MOMENT. No draw may name the new
   // place (state 7) while the window still holds the old store.
   const watchDraws = (page) => page.evaluate(() => {
@@ -161,6 +168,24 @@ try {
   check('C: the panel shows state 7 after the restore refusal, no reload', !!cState && cState.state === '7', JSON.stringify(cState));
   const drawsC = await C.evaluate(() => window.__draws || []);
   check('C: NO draw ever named the new place while C still held the old store', drawsC.every((d) => d.state !== '7' || d.store === 'new'), JSON.stringify(drawsC));
+
+  // D takes no step and restores nothing: it only REDRAWS. The view read behind a draw adopts the finished move first, so the
+  // panel can never say "the steps are in the new place" while the window still holds the old store.
+  const dStoreBefore = await D.evaluate(() => window.ForgeStepsLauncher.store());
+  await watchDraws(D);
+  await D.evaluate(() => window.Forge.snapshots.redraw());
+  let dPanel = null; let dStore = null;
+  deadline = Date.now() + 20000;
+  while (Date.now() < deadline) {
+    dStore = await D.evaluate(() => window.ForgeStepsLauncher.store());
+    dPanel = await panelState(D);
+    if (dStore === 'new' && dPanel && dPanel.state === '7') break;
+    await new Promise((r) => setTimeout(r, 300));
+  }
+  check('D: a window that only REDRAWS still adopts (store old before, new after - no save, no restore)', dStoreBefore === 'old' && dStore === 'new', `before=${dStoreBefore} after=${dStore}`);
+  check('D: the redrawn panel says state 7 only WITH the new store held', !!dPanel && dPanel.state === '7' && dStore === 'new', JSON.stringify(dPanel));
+  const drawsD = await D.evaluate(() => window.__draws || []);
+  check('D: NO draw ever named the new place while D still held the old store', drawsD.every((d) => d.state !== '7' || d.store === 'new'), JSON.stringify(drawsD));
 
   // A's work is done and A is closed: the single-writer lock passes to B (the lock is the design - one window writes). Only then
   // can B's next step LAND; the check below proves the adoption was real, not a label: a save through the app path persists.

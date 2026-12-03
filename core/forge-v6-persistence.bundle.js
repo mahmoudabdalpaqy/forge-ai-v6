@@ -5022,6 +5022,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       } catch (e) {
         return { state: null, variant: null, store: "none", sentence: shellT(lang(), "shell.steps.state.unreadable"), actions: [], warning: null, cost: null, n: 0, error: e instanceof FoldError ? e.code : e && e.code || "unreadable" };
       }
+      await adoptFinishedMove(d);
       const actions = [];
       const offered = d.action && KNOWN.has(d.action) ? d.action : null;
       if (offered) actions.push(offered === "resume" ? "continue" : offered);
@@ -5120,6 +5121,14 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
         return { ok: false, reason: "failed", sentence: shellT(lang(), "shell.launcher.refuse.failed"), error: e instanceof FoldError ? e.code : String(e && e.message), view: await view().catch(() => null) };
       }
     }
+    async function adoptFinishedMove(d) {
+      if (d && d.store === "new" && sw.which() !== "new") {
+        try {
+          await sw.adopt("new");
+        } catch {
+        }
+      }
+    }
     async function open() {
       const facts = await readFacts();
       if (i.lockMechanism === "navigator.locks" && typeof i.canWrite === "function" && i.canWrite() === true && typeof i.isSealed === "function" && typeof i.cutover === "function") {
@@ -5130,13 +5139,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
         if (r.resumeFailed) resumeFailed = true;
         if (sw.which() === "new") ownMove = true;
       }
-      const d = decideStepStore(await readFacts());
-      if (d.store === "new" && sw.which() !== "new") {
-        try {
-          await sw.adopt("new");
-        } catch {
-        }
-      }
+      await adoptFinishedMove(decideStepStore(await readFacts()));
       return view();
     }
     return { view, act, open, store: () => sw.which(), db: sw.db, reasons: SWITCH_REASONS, facts: () => lastFacts };

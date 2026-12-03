@@ -148,7 +148,9 @@
     if (!P || !L || typeof P.mountFoldPanel !== 'function' || !root.document) return;
     try {
       var host = existing || root.document.createElement('div');
-      host.setAttribute('id', 'forge-fold-host');
+      // Only a new host needs its id: re-setting it on the kept host is a no-op that still mutates, and a watcher cannot tell
+      // that mutation from a draw.
+      if (!host.getAttribute || !host.getAttribute('id')) host.setAttribute('id', 'forge-fold-host');
       var draw = host.__foldDraw;
       if (typeof draw !== 'function') {
         draw = P.mountFoldPanel({ doc: root.document, root: host, launcher: L, lang: lang }).draw;
