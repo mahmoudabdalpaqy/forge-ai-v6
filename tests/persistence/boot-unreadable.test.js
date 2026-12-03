@@ -8,10 +8,17 @@ import { SHELL_STRINGS } from '../../packages/tool-runtime/shell.js';
 
 const SRC = readFileSync('core/forge-persistence-boot.js', 'utf8');
 
-function run({ materialise, lang = 'ar' }) {
-  const store = { available: true, get: async () => 'x', keys: async () => [] };
+function run({ materialise, lang = 'ar', setFails = false, setLies = false }) {
+  const events = [];
+  const held = new Map([['forge.files', '{"a.js":"1"}'], ['forge.hist', '[]']]);
+  const store = {
+    available: true,
+    get: async (k) => (held.has(k) ? held.get(k) : null),
+    set: async (k, v) => { if (setFails) throw new Error('refused'); events.push('set:' + k); held.set(k, setLies && k.startsWith('forge.unreadable') ? 'garbled' : String(v)); },
+    keys: async () => Array.from(held.keys()),
+  };
   const els = { restored: { hidden: true, spans: {}, querySelector(s) { const k = /data-i18n="([^"]+)"/.exec(s)[1]; return (this.spans[k] ||= { textContent: '', setAttribute() {} }); } } };
-  const log = { gate: 0 };
+  const log = { gate: 0, events, held };
   const ls = new Map();
   const win = {
     setTimeout: (f, ms) => (ms > 2000 ? 0 : setTimeout(f, ms)),
@@ -20,7 +27,8 @@ function run({ materialise, lang = 'ar' }) {
     document: { readyState: 'complete', getElementById: (id) => els[id] || null, createElement: () => ({ setAttribute() {} }) },
     indexedDB: null, // the app's own copy has no files
     console: { warn() {}, log() {} },
-    ForgeOpenRestoreGate: () => { log.gate++; },
+    ForgeOpenRestoreGate: () => { log.gate++; events.push('gate'); },
+    Forge: { storage: { flushPendingMirror: () => events.push('mirror'), dropPendingMirror: () => events.push('drop') } },
     ForgeToolRuntime: { shellLang: () => lang, shellT: (l, k, p) => (SHELL_STRINGS[l][k] || k).replace(/\{(\w+)\}/g, (_, n) => p[n]) },
     ForgeV6Persistence: {
       openDatabase: () => new Promise(() => {}),
@@ -55,7 +63,7 @@ for (const lang of ['ar', 'en']) {
       const title = els.restored.spans['shell.restored']?.textContent;
       const hint = els.restored.spans['shell.restored.hint']?.textContent;
       assert.equal(title, SHELL_STRINGS[lang]['shell.restored.unreadable']);
-      assert.equal(hint, SHELL_STRINGS[lang]['shell.restored.unreadable.hint']);
+      assert.equal(hint, SHELL_STRINGS[lang]['shell.restored.unreadable.hint'], 'the copy was set aside, so the banner says where');
       assert.ok(title && hint, 'both lines have words');
     });
   }
@@ -64,4 +72,31 @@ test('boot: when the saved copy is simply not newer or in sync, no unreadable se
   const { els } = run({ materialise: async () => ({ materialised: false, reason: 'in-sync', keys: [], at: null }) });
   await settle();
   assert.equal(els.restored.hidden, true);
+});
+
+for (const lang of ['ar', 'en']) {
+  test(`boot (${lang}): the unreadable copy is set aside under another key BEFORE the gate opens or the pending mirror can overwrite it`, async () => {
+    const { log, els } = run({ materialise: async () => ({ materialised: false, reason: 'store-mismatch', keys: [], at: null }), lang });
+    await settle();
+    const aside = [...log.held.keys()].filter((k) => k.startsWith('forge.unreadable.'));
+    assert.equal(aside.length, 2, 'one key per existing work key: ' + aside.join());
+    assert.equal(log.held.get(aside.find((k) => k.includes('forge.files'))), '{"a.js":"1"}', 'the very bytes, not a summary');
+    assert.equal(log.held.get('forge.files'), '{"a.js":"1"}', 'the original is left where it was');
+    const firstSet = log.events.findIndex((e) => e.startsWith('set:forge.unreadable.'));
+    assert.ok(firstSet >= 0);
+    for (const later of ['gate', 'mirror']) { const i = log.events.indexOf(later); assert.ok(i === -1 || i > firstSet, `${later} came before the copy was set aside: ${log.events}`); }
+    assert.equal(els.restored.spans['shell.restored.hint'].textContent, SHELL_STRINGS[lang]['shell.restored.unreadable.hint']);
+    assert.ok(/unreadable|غير مقروءة/.test(els.restored.spans['shell.restored.hint'].textContent), 'the banner says where it is, in words (the key name is storage-layer jargon the shell-strings test keeps off the screen)');
+  });
+  test(`boot (${lang}): when the copy cannot be set aside the banner does NOT promise it is kept`, async () => {
+    const { els } = run({ materialise: async () => ({ materialised: false, reason: 'store-mismatch', keys: [], at: null }), lang, setFails: true });
+    await settle();
+    assert.equal(els.restored.spans['shell.restored.hint'].textContent, SHELL_STRINGS[lang]['shell.restored.unreadable.hint.notkept']);
+  });
+}
+
+test('boot: a set-aside that does not read back the same bytes is NOT promised as kept', async () => {
+  const { els } = run({ materialise: async () => ({ materialised: false, reason: 'store-mismatch', keys: [], at: null }), setLies: true });
+  await settle();
+  assert.equal(els.restored.spans['shell.restored.hint'].textContent, SHELL_STRINGS.ar['shell.restored.unreadable.hint.notkept']);
 });

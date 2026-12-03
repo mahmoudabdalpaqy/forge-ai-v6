@@ -2203,8 +2203,36 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     refused: Object.freeze({ notWriter: "not-the-writer", noSuchBackup: "no-such-backup", foldRunning: "fold-running", backupDamaged: "backup-damaged", notRestorable: "not-restorable", predatesFold: "rollback-predates-fold", writeFailed: "write-failed", alreadyRunning: "already-running", sourceMissing: "source-missing" }),
     damaged: Object.freeze({ unreadable: "unreadable", checksum: "checksum", manifest: "manifest", pin: "pin" })
   });
-  var RR = BACKUP_REASONS.refused;
-  var DR = BACKUP_REASONS.damaged;
+  var strictReasons = (t, label) => new Proxy(t, { get(o, k) {
+    if (typeof k === "string" && !(k in o)) throw new Error(`BACKUP_REASONS.${label}.${k} is not a reason`);
+    return o[k];
+  } });
+  var RR = strictReasons(BACKUP_REASONS.refused, "refused");
+  var DR = strictReasons(BACKUP_REASONS.damaged, "damaged");
+  var ALL_REASONS = /* @__PURE__ */ new Set([...Object.values(BACKUP_REASONS.refused), ...Object.values(BACKUP_REASONS.damaged)]);
+  function assertBackupReasons(out, where) {
+    const bad = [];
+    if (out && typeof out === "object") {
+      if (typeof out.reason === "string" && out.state !== "restored" && !ALL_REASONS.has(out.reason)) bad.push(out.reason);
+      if (Array.isArray(out.backups)) {
+        for (const b of out.backups) if (b && b.restorable === false) {
+          const r = b.state === "damaged" ? b.reason : b.why;
+          if (!ALL_REASONS.has(r)) bad.push(r);
+        }
+      }
+    }
+    if (bad.length) throw new Error(`${where} returned a reason that is not in BACKUP_REASONS: ${bad.map(String).join(", ")}`);
+    return out;
+  }
+  async function checkRollback(...a) {
+    return assertBackupReasons(await checkRollbackRaw(...a), "checkRollback");
+  }
+  async function listBackups(...a) {
+    return assertBackupReasons(await listBackupsRaw(...a), "listBackups");
+  }
+  async function restoreBackup(...a) {
+    return assertBackupReasons(await restoreBackupRaw(...a), "restoreBackup");
+  }
   var fail = (code, message) => {
     throw new FoldError(code, message);
   };
@@ -2577,7 +2605,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     await target.flush();
     return { id, checksum, pin: back.pin };
   }
-  async function checkRollback(target, backupId, hash) {
+  async function checkRollbackRaw(target, backupId, hash) {
     if (typeof hash !== "function") fail("fold:setup", "checkRollback needs the hash, to check the fold backup's pinned kind and time");
     const backup = await readJson(target, BACKUP_PREFIX + backupId);
     if (!backup) return { ok: false, reason: RR.noSuchBackup };
@@ -2599,7 +2627,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       return null;
     }
   };
-  async function listBackups(input) {
+  async function listBackupsRaw(input) {
     const { target, hash } = input;
     const started = await readJsonSafe(target, FOLD_KEYS.started);
     const manifest = await readJsonSafe(target, FOLD_KEYS.manifest);
@@ -2638,7 +2666,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
         } else {
           const c = (
             /** @type {any} */
-            await checkRollback(target, id, hash)
+            await checkRollbackRaw(target, id, hash)
           );
           if (c.ok) item.restorable = true;
           else {
@@ -2654,14 +2682,14 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     const offered = fold === "done" && ownId ? backups.find((b) => b.id === ownId) : null;
     return { fold, own: ownId || null, backups, rollback: offered && offered.restorable ? { id: offered.id, offered: true } : null };
   }
-  async function restoreBackup(input) {
+  async function restoreBackupRaw(input) {
     const { target, hash, id } = input;
     const now = input.now || (() => Date.now());
     if (!input.lock || input.lock.mode !== "read-write") return { state: "refused", reason: RR.notWriter };
     if (RUNNING.has(target)) fail("fold:already-running", "a fold, an abort or a restore is already running on this database");
     RUNNING.add(target);
     try {
-      const view = await listBackups({ target, hash });
+      const view = await listBackupsRaw({ target, hash });
       const item = view.backups.find((b) => b.id === id);
       if (!item) return { state: "refused", reason: RR.noSuchBackup };
       if (view.fold === "running") return { state: "refused", reason: RR.foldRunning };
@@ -3430,6 +3458,8 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     let retryTimer = null;
     let failure = storage === "too-small" ? { code: "storage-too-small", ar: STRINGS.tooSmallAr, en: STRINGS.tooSmallEn, message: "storage refused a write at open" } : null;
     let closed = false;
+    let closing = false;
+    let closePromise = null;
     async function flushNow() {
       if (closed) return;
       if (inTransaction) throw new PersistenceError("flush-in-transaction", "export() cannot run inside an open write transaction");
@@ -3516,13 +3546,14 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
         return backend;
       },
       exec(sql, params) {
-        if (closed) throw new PersistenceError("closed", "the database handle is closed");
+        if (closed || closing) throw new PersistenceError("closed", "the database handle is closed");
         if (failure) throw new PersistenceError(failure.code, `${failure.en} / ${failure.ar}`);
         const out = params === void 0 ? db.exec(sql) : db.exec(sql, params);
         schedule();
         return out;
       },
       transaction(fn) {
+        if (closed || closing) throw new PersistenceError("closed", "the database handle is closed");
         if (failure) throw new PersistenceError(failure.code, `${failure.en} / ${failure.ar}`);
         db.exec("BEGIN");
         inTransaction = true;
@@ -3542,18 +3573,36 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
         }
       },
       flush: flushNow,
-      async close() {
-        if (timer) {
-          clearT(timer);
-          timer = null;
-        }
-        try {
-          await flushNow();
-        } catch {
-        }
-        closed = true;
-        db.close();
-        lock.release();
+      /**
+       * Closing is three states, not two. `closing` is set FIRST and refuses every write with 'closed' for the whole of the last flush: a write
+       * accepted between the export and db.close() was accepted with no error and lost. Then the flush, then `closed`.
+       * A flush that fails at close THROWS to the caller (after the handle is torn down and flushFailure and the listeners have been told):
+       * close() is the last chance for those writes and there is no retry timer on a closed handle, so a caller that awaits close() must be
+       * able to tell it did not land. Throwing, not a status, so an unawaited-result caller cannot mistake silence for success.
+       */
+      close() {
+        if (closePromise) return closePromise;
+        closing = true;
+        closePromise = (async () => {
+          if (timer) {
+            clearT(timer);
+            timer = null;
+          }
+          let lost = null;
+          try {
+            await flushNow();
+          } catch (err2) {
+            lost = err2;
+          }
+          closed = true;
+          try {
+            db.close();
+          } catch {
+          }
+          lock.release();
+          if (lost) throw lost;
+        })();
+        return closePromise;
       }
     };
     return handle;

@@ -51,8 +51,25 @@ export const BACKUP_REASONS = Object.freeze({
   refused: Object.freeze({notWriter: 'not-the-writer', noSuchBackup: 'no-such-backup', foldRunning: 'fold-running', backupDamaged: 'backup-damaged', notRestorable: 'not-restorable', predatesFold: 'rollback-predates-fold', writeFailed: 'write-failed', alreadyRunning: 'already-running', sourceMissing: 'source-missing'}),
   damaged: Object.freeze({unreadable: 'unreadable', checksum: 'checksum', manifest: 'manifest', pin: 'pin'}),
 });
-const RR = BACKUP_REASONS.refused;
-const DR = BACKUP_REASONS.damaged;
+// A key that is not in the table is a thrown error where it is written (a typo cannot become `undefined` and fall to a generic sentence)...
+export const strictReasons = (t, label) => new Proxy(t, { get(o, k) { if (typeof k === 'string' && !(k in o)) throw new Error(`BACKUP_REASONS.${label}.${k} is not a reason`); return o[k]; } });
+const RR = strictReasons(BACKUP_REASONS.refused, 'refused');
+const DR = strictReasons(BACKUP_REASONS.damaged, 'damaged');
+// ...and every reason that actually leaves listBackups, checkRollback or restoreBackup is checked against the table at runtime, whatever
+// expression produced it (a ternary, a computed value, a literal).
+const ALL_REASONS = new Set([...Object.values(BACKUP_REASONS.refused), ...Object.values(BACKUP_REASONS.damaged)]);
+export function assertBackupReasons(out, where) {
+  const bad = [];
+  if (out && typeof out === 'object') {
+    if (typeof out.reason === 'string' && out.state !== 'restored' && !ALL_REASONS.has(out.reason)) bad.push(out.reason);
+    if (Array.isArray(out.backups)) for (const b of out.backups) if (b && b.restorable === false) { const r = b.state === 'damaged' ? b.reason : b.why; if (!ALL_REASONS.has(r)) bad.push(r); }
+  }
+  if (bad.length) throw new Error(`${where} returned a reason that is not in BACKUP_REASONS: ${bad.map(String).join(', ')}`);
+  return out;
+}
+export async function checkRollback(...a) { return assertBackupReasons(await checkRollbackRaw(...a), 'checkRollback'); }
+export async function listBackups(...a) { return assertBackupReasons(await listBackupsRaw(...a), 'listBackups'); }
+export async function restoreBackup(...a) { return assertBackupReasons(await restoreBackupRaw(...a), 'restoreBackup'); }
 const fail = (code, message) => { throw new FoldError(code, message); };
 
 /** JSON with keys sorted at every depth, so two writers of the same data produce the same string. */
@@ -518,7 +535,7 @@ async function takeBackup(ctx) {
  * A backup taken in the same millisecond as the fold's start counts as BEFORE it: the safe side.
  * @returns {Promise<{ok:true}|{ok:false, reason:'rollback-predates-fold', offer:string|null}|{ok:false, reason:'no-such-backup'}>}
  */
-export async function checkRollback(target, backupId, hash) {
+async function checkRollbackRaw(target, backupId, hash) {
   if (typeof hash !== 'function') fail('fold:setup', 'checkRollback needs the hash, to check the fold backup\'s pinned kind and time');
   const backup = await readJson(target, BACKUP_PREFIX + backupId);
   if (!backup) return { ok: false, reason: RR.noSuchBackup };
@@ -546,7 +563,7 @@ const readJsonSafe = async (target, key) => { try { const row = await target.get
  * pressed for a reason this call could have named.
  * @returns {Promise<{fold:'none'|'running'|'done', own:string|null, backups:any[], rollback:{id:string, offered:true}|null}>}
  */
-export async function listBackups(input) {
+async function listBackupsRaw(input) {
   const { target, hash } = input;
   const started = await readJsonSafe(target, FOLD_KEYS.started);
   const manifest = await readJsonSafe(target, FOLD_KEYS.manifest);
@@ -574,7 +591,7 @@ export async function listBackups(input) {
     }
     if (item.state === 'ok') {
       if (fold === 'running') { item.why = RR.foldRunning; } else {
-        const c = /** @type {any} */ (await checkRollback(target, id, hash));
+        const c = /** @type {any} */ (await checkRollbackRaw(target, id, hash));
         if (c.ok) item.restorable = true; else { item.why = c.reason; if ('offer' in c) item.offer = c.offer; }
       }
     }
@@ -592,14 +609,14 @@ export async function listBackups(input) {
  * call), then the live snapshot, restore-log and snapshot-artifact rows are replaced in ONE transaction: all of it or none of it.
  * What the new database gained since the backup is not in the backup and is gone from the live rows (it stays in the safety copy).
  */
-export async function restoreBackup(input) {
+async function restoreBackupRaw(input) {
   const { target, hash, id } = input;
   const now = input.now || (() => Date.now());
   if (!input.lock || input.lock.mode !== 'read-write') return { state: 'refused', reason: RR.notWriter };
   if (RUNNING.has(target)) fail('fold:already-running', 'a fold, an abort or a restore is already running on this database');
   RUNNING.add(target);
   try {
-    const view = await listBackups({ target, hash });
+    const view = await listBackupsRaw({ target, hash });
     const item = view.backups.find((b) => b.id === id);
     if (!item) return { state: 'refused', reason: RR.noSuchBackup };
     if (view.fold === 'running') return { state: 'refused', reason: RR.foldRunning };

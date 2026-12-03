@@ -453,6 +453,8 @@ async function openWritable(name, { flushMs, writeTrigger, lock }) {
     ? { code: 'storage-too-small', ar: STRINGS.tooSmallAr, en: STRINGS.tooSmallEn, message: 'storage refused a write at open' }
     : null;                      // the named failed-flush state; writes refuse while it is set
   let closed = false;
+  let closing = false;
+  let closePromise = null;
 
   async function flushNow() {
     if (closed) return;
@@ -527,13 +529,14 @@ async function openWritable(name, { flushMs, writeTrigger, lock }) {
     get storage() { return storage; },
     get backend() { return backend; },
     exec(sql, params) {
-      if (closed) throw new PersistenceError('closed', 'the database handle is closed');
+      if (closed || closing) throw new PersistenceError('closed', 'the database handle is closed');
       if (failure) throw new PersistenceError(failure.code, `${failure.en} / ${failure.ar}`);
       const out = params === undefined ? db.exec(sql) : db.exec(sql, params);
       schedule();
       return out;
     },
     transaction(fn) {
+      if (closed || closing) throw new PersistenceError('closed', 'the database handle is closed');
       if (failure) throw new PersistenceError(failure.code, `${failure.en} / ${failure.ar}`);
       db.exec('BEGIN');
       inTransaction = true;
@@ -550,15 +553,26 @@ async function openWritable(name, { flushMs, writeTrigger, lock }) {
       }
     },
     flush: flushNow,
-    async close() {
-      if (timer) { clearT(timer); timer = null; }
-      // The last flush runs BEFORE the handle is marked closed: flushNow returns at once on a closed handle, so the order used to make
-      // close() skip the flush it exists for. A failure is not swallowed silently: flushNow has already set flushFailure and told the
-      // listeners (the banner), and closed is set either way.
-      try { await flushNow(); } catch { /* reported through flushFailure and the listeners */ }
-      closed = true;
-      db.close();
-      lock.release();
+    /**
+     * Closing is three states, not two. `closing` is set FIRST and refuses every write with 'closed' for the whole of the last flush: a write
+     * accepted between the export and db.close() was accepted with no error and lost. Then the flush, then `closed`.
+     * A flush that fails at close THROWS to the caller (after the handle is torn down and flushFailure and the listeners have been told):
+     * close() is the last chance for those writes and there is no retry timer on a closed handle, so a caller that awaits close() must be
+     * able to tell it did not land. Throwing, not a status, so an unawaited-result caller cannot mistake silence for success.
+     */
+    close() {
+      if (closePromise) return closePromise;
+      closing = true;
+      closePromise = (async () => {
+        if (timer) { clearT(timer); timer = null; }
+        let lost = null;
+        try { await flushNow(); } catch (err) { lost = err; }
+        closed = true;
+        try { db.close(); } catch { /* already closed */ }
+        lock.release();
+        if (lost) throw lost;
+      })();
+      return closePromise;
     },
   };
   return handle;

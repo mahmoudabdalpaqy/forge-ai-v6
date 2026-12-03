@@ -150,7 +150,7 @@ test('in Arabic every number the panel prints is Arabic-Indic, in one card and a
 });
 
 import { REFUSAL_REASONS, refusalOf } from '../../packages/persistence/backup-ui.js';
-import { BACKUP_REASONS } from '../../packages/persistence/snapshot-fold.js';
+import { BACKUP_REASONS, strictReasons, assertBackupReasons } from '../../packages/persistence/snapshot-fold.js';
 import { readFileSync } from 'node:fs';
 
 test('every reason a restore can hand the panel has its own sentence in both languages, and none throws', () => {
@@ -170,8 +170,8 @@ test('every reason a restore can hand the panel has its own sentence in both lan
 
 test('the reasons come from ONE table: no quoted reason literal is left in listBackups, checkRollback or restoreBackup, and every table entry has words', () => {
   const src = readFileSync('packages/persistence/snapshot-fold.js', 'utf8');
-  for (const name of ['listBackups', 'checkRollback', 'restoreBackup']) {
-    const a = src.indexOf(`export async function ${name}`);
+  for (const name of ['listBackupsRaw', 'checkRollbackRaw', 'restoreBackupRaw']) {
+    const a = src.indexOf(`async function ${name}`);
     const body = src.slice(a, src.indexOf('\n}\n', a));
     assert.equal(/(?:reason|why)\s*(?::|=)\s*['"`]/.test(body) || /\|\|\s*['"`][A-Za-z_-]+['"`]/.test(body), false, `${name} has a reason literal outside the table`);
   }
@@ -193,4 +193,18 @@ test('a zero-step backup says so in words, in Arabic and English', () => {
     assert.ok(meta.includes(shellT(lang, 'shell.backup.steps.zero')), meta);
     assert.equal(meta.split(' - ').pop(), shellT(lang, 'shell.backup.steps.zero'), 'the count part is the word, with no digit');
   }
+});
+
+// The table is enforced at RUNTIME, whatever expression made the reason.
+test('BACKUP_REASONS is enforced at runtime: an unknown key throws; a ternary or computed reason leaving a function throws; table reasons pass', () => {
+  const strict = strictReasons(BACKUP_REASONS.refused, 'refused');
+  assert.throws(() => strict.invented, /not a reason/);
+  assert.equal(strict.noSuchBackup, 'no-such-backup');
+  const dyn = (c) => (c ? 'a-reason' : 'b-reason');
+  assert.throws(() => assertBackupReasons({ state: 'refused', reason: dyn(true) }, 'restoreBackup'), /not in BACKUP_REASONS/);
+  assert.throws(() => assertBackupReasons({ state: 'refused', reason: ['x', 'y'].join('-') }, 'restoreBackup'), /not in BACKUP_REASONS/);
+  assert.throws(() => assertBackupReasons({ backups: [{ restorable: false, state: 'damaged', reason: 'made-up' }] }, 'listBackups'), /not in BACKUP_REASONS/);
+  assert.throws(() => assertBackupReasons({ backups: [{ restorable: false, why: undefined }] }, 'listBackups'), /not in BACKUP_REASONS/);
+  for (const r of [...Object.values(BACKUP_REASONS.refused), ...Object.values(BACKUP_REASONS.damaged)]) assert.doesNotThrow(() => assertBackupReasons({ state: 'refused', reason: r }, 'x'));
+  assert.doesNotThrow(() => assertBackupReasons({ state: 'restored', reason: undefined }, 'x'));
 });

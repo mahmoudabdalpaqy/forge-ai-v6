@@ -237,6 +237,27 @@
   // A saved copy exists and was found, and it could not be opened (the read failed, it was not text, or it did not match what was saved).
   var UNREADABLE = /^store-(read-failed|not-text|mismatch)$/;
 
+  // The bytes of every work key the store holds are copied under forge.unreadable.<key> (a different name when one is already there with other
+  // content), and read back. True only when every key the store has was set aside and verified; the banner promises nothing otherwise.
+  function setAsideUnreadable(store) {
+    try {
+      if (!store || store.available !== true || typeof store.get !== 'function' || typeof store.set !== 'function') return Promise.resolve(false);
+      var keys = ['forge.files', 'forge.hist', 'forge.mem'];
+      var aside = function (k) {
+        return Promise.resolve(store.get(k)).then(function (text) {
+          if (text === null || text === undefined) return true; // nothing there to lose
+          if (typeof text !== 'string') return false;
+          var name = 'forge.unreadable.' + k;
+          return Promise.resolve(store.get(name)).then(function (had) {
+            if (typeof had === 'string' && had !== text) name = name + '.' + Date.now();
+            return store.set(name, text).then(function () { return store.get(name); }).then(function (back) { return back === text; });
+          });
+        }).catch(function () { return false; });
+      };
+      return Promise.all(keys.map(aside)).then(function (r) { return r.every(function (x) { return x === true; }); }, function () { return false; });
+    } catch (e) { return Promise.resolve(false); }
+  }
+
   function materialiseProject(P, store) {
     try {
       if (!P || typeof P.materialise !== 'function') return Promise.resolve(null);
@@ -255,7 +276,12 @@
           if (result.at) showRestored(result.at);
           return result;
         }
-        if (result && UNREADABLE.test(String(result.reason))) /** @type {any} */ (g).ForgeSavedCopyUnreadable = true;
+        if (result && UNREADABLE.test(String(result.reason))) {
+          /** @type {any} */ (g).ForgeSavedCopyUnreadable = true;
+          // Set aside BEFORE the pending mirror is flushed or the gate opens: the first save of an empty project writes forge.files, forge.hist
+          // and forge.mem into the store unconditionally, and this copy may be the only trace of his work that a later version can read.
+          return setAsideUnreadable(store).then(function (kept) { /** @type {any} */ (g).ForgeSavedCopyKept = kept; return result; });
+        }
         if (!result || result.materialised !== true) return result;
         // The app read its project before the copy came back, so what is on the screen is the empty one. The page opens again once,
         // on the restored project, and says so there: the note carries the copy's time across that open.
@@ -283,7 +309,7 @@
       var hint = box.querySelector('span[data-i18n="shell.restored.hint"]');
       var dir = lang === 'ar' ? 'rtl' : 'ltr';
       if (title) { title.setAttribute('dir', dir); title.textContent = R.shellT(lang, 'shell.restored.unreadable'); }
-      if (hint) { hint.setAttribute('dir', dir); hint.textContent = R.shellT(lang, 'shell.restored.unreadable.hint'); }
+      if (hint) { hint.setAttribute('dir', dir); hint.textContent = R.shellT(lang, /** @type {any} */ (g).ForgeSavedCopyKept === true ? 'shell.restored.unreadable.hint' : 'shell.restored.unreadable.hint.notkept'); }
       box.hidden = false;
     } catch (e) { /* a page without the banner opens as before */ }
   }
