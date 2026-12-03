@@ -6,8 +6,9 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { migrate } from '../../packages/persistence/migrate.js';
+import { memoryKeyStore } from '../../packages/persistence/key-store.js';
 import { runFold, abortFold, checkRollback, mapRecord, canonicalJson, recordChecksum, storeChecksum, FOLD_KEYS } from '../../packages/persistence/snapshot-fold.js';
-import { memoryTarget, sqlTarget, memorySource } from '../../packages/persistence/snapshot-fold-targets.js';
+import { memoryTarget, sqlTarget, keyStoreTarget, memorySource } from '../../packages/persistence/snapshot-fold-targets.js';
 
 const hash = (t) => createHash('sha256').update(t, 'utf8').digest('hex');
 const textA = 'alpha content';
@@ -33,7 +34,7 @@ function sqliteDriver() {
   migrate({ raw: db, exec: (sql) => { const st = db.prepare(sql); const cols = st.columns().map((c) => c.name); return [{ columns: cols, values: st.all().map((r) => cols.map((c) => r[c])) }]; } });
   return { exec: (sql) => db.exec(sql), run: (sql, p) => db.prepare(sql).run(...p), all: (sql, p) => db.prepare(sql).all(...p) };
 }
-const TARGETS = [['memory', () => memoryTarget()], ['sqlite', () => sqlTarget(sqliteDriver())]];
+const TARGETS = [['memory', () => memoryTarget()], ['sqlite', () => sqlTarget(sqliteDriver())], ['keystore', () => keyStoreTarget(memoryKeyStore())]];
 
 const clock = () => { let t = 10000; return () => { t += 1; return t; }; };
 const markMigrated = (target, state = 'complete') => target.transaction((tx) => tx.put('meta', { key: 'migration', value: JSON.stringify({ state }) }));
@@ -984,4 +985,45 @@ test('memory: only what was flushed survives a kill, and the fold flushes after 
   const res = await runFold({ source: r2.source, target: survivor, hash, lock, cutover: async () => {}, now: clock() });
   assert.equal(res.state, 'done');
   await assertTargetMatches(survivor, fixture());
+});
+
+// The key-store target under refused writes: a failed apply writes NOTHING (the model is atomic), and the fold must end at the same
+// place whichever apply fails.
+test('keystore target: whichever single apply fails, the fold fails or refuses cleanly and a rerun finishes with the same new database', async () => {
+  let sawFailure = 0;
+  for (let n = 1; n <= 80; n += 1) {
+    const kv = memoryKeyStore();
+    const target = keyStoreTarget(kv);
+    await markMigrated(target);
+    let calls = 0; let fired = false;
+    const real = kv.apply;
+    kv.apply = async (c) => { calls += 1; if (calls === n && !fired) { fired = true; kv.failApply(1); } return real(c); };
+    const source = memorySource(fixture());
+    const cutovers = { n: 0 };
+    const go = () => runFold({ source, target, hash, lock, cutover: async () => { cutovers.n += 1; }, now: clock() });
+    let first;
+    try { first = await go(); } catch (e) { first = { threw: String(e.code || e.message) }; }
+    if (!fired) { assert.equal(first.state, 'done', `n=${n}: no apply failed, so it finished`); break; }
+    sawFailure += 1;
+    const second = await go();
+    assert.equal(second.state, 'done', `apply #${n} failed once; the rerun: ${JSON.stringify(second).slice(0, 100)}`);
+    assert.equal(source.state.deleted, true, `n=${n}`);
+    await assertTargetMatches(target, fixture());
+    assert.ok(cutovers.n >= 1 && cutovers.n <= 2, `n=${n}: callback ran ${cutovers.n} times`);
+  }
+  assert.ok(sawFailure >= 10, `the sweep really failed ${sawFailure} different applies`);
+});
+
+test('keystore target: a throw inside a transaction writes nothing, a duplicate insert is refused, and an unavailable store refuses instead of writing', async () => {
+  const kv = memoryKeyStore();
+  const t = keyStoreTarget(kv);
+  await t.transaction((tx) => tx.put('meta', { key: 'a', value: '1' }));
+  await assert.rejects(t.transaction(async (tx) => { await tx.put('meta', { key: 'b', value: '2' }); await tx.delete('meta', 'a'); throw new Error('boom'); }), /boom/);
+  assert.equal(await t.get('meta', 'b'), null); assert.ok(await t.get('meta', 'a'));
+  await assert.rejects(t.transaction((tx) => tx.insert('meta', { key: 'a', value: 'x' })), /UNIQUE/);
+  await t.transaction(async (tx) => { await tx.put('meta', { key: 'c', value: '3' }); assert.ok(await tx.get('meta', 'c'), 'reads its own write'); await tx.delete('meta', 'c'); assert.equal(await tx.get('meta', 'c'), null); });
+  assert.equal(await t.get('meta', 'c'), null);
+  const gone = keyStoreTarget(await (await import('../../packages/persistence/key-store.js')).openKeyStore({ indexedDB: null }));
+  await assert.rejects(gone.transaction((tx) => tx.put('meta', { key: 'z', value: '1' })), (e) => e && e.name === 'KeyStoreError');
+  await assert.rejects(gone.all('meta'), (e) => e && e.name === 'KeyStoreError');
 });

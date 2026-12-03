@@ -64,3 +64,17 @@ test('setMany lands every key together, and the unavailable store refuses it', a
   const gone = await openKeyStore({ indexedDB: null });
   await assert.rejects(() => gone.setMany({ a: '1' }));
 });
+
+test('apply sets and removes in one step; a failed apply writes nothing; the unavailable store refuses it', async () => {
+  const store = memoryKeyStore({ a: '1', b: '2' });
+  await store.apply({ set: { c: '3', a: '9' }, remove: ['b'] });
+  assert.deepEqual((await store.keys()).sort(), ['a', 'c']);
+  assert.equal(await store.get('a'), '9');
+  store.failApply(1);
+  await assert.rejects(() => store.apply({ set: { d: '4' }, remove: ['a'] }), (e) => e.name === 'KeyStoreError');
+  assert.deepEqual((await store.keys()).sort(), ['a', 'c'], 'nothing landed');
+  await store.apply({ set: { d: '4' } });
+  assert.equal(await store.get('d'), '4', 'the next apply works');
+  const gone = await openKeyStore({ indexedDB: null });
+  await assert.rejects(() => gone.apply({ set: { x: '1' } }), (e) => e.name === 'KeyStoreError');
+});

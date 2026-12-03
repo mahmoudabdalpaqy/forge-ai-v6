@@ -50,6 +50,7 @@ function unavailable(reason) {
     set: async (key) => refuse(key),
     remove: async (key) => refuse(key),
     setMany: async () => refuse('setMany'),
+    apply: async () => refuse('apply'),
     keys: async (key) => refuse(key || 'keys'),
     close: () => {},
   };
@@ -64,6 +65,7 @@ function unavailable(reason) {
 let memoryCount = 0;
 export function memoryKeyStore(initial = {}) {
   const map = new Map(Object.entries(initial).map(([k, v]) => [k, String(v)]));
+  let failApply = 0;
   return {
     name: `memory:${++memoryCount}`,
     available: true,
@@ -73,6 +75,13 @@ export function memoryKeyStore(initial = {}) {
     set: async (key, value) => { map.set(String(key), String(value)); },
     remove: async (key) => { map.delete(String(key)); },
     setMany: async (entries) => { for (const [k, v] of Object.entries(entries)) map.set(k, String(v)); },
+    /** Sets and removes in ONE step: all land or none do. `failApply(n)` makes the next n calls fail with nothing written (a refused or killed transaction). */
+    apply: async ({ set, remove } = {}) => {
+      if (failApply > 0) { failApply -= 1; throw new KeyStoreError('write-failed', 'apply'); }
+      for (const [k, v] of Object.entries(set || {})) map.set(String(k), String(v));
+      for (const k of remove || []) map.delete(String(k));
+    },
+    failApply: (n = 1) => { failApply = n; },
     keys: async () => Array.from(map.keys()),
     close: () => {},
   };
@@ -160,6 +169,22 @@ export async function openKeyStore(options = {}) {
       const objects = tx.objectStore(STORE);
       try { for (const [k, v] of Object.entries(entries)) objects.put(String(v), String(k)); } catch { try { tx.abort(); } catch { /* already over */ } }
       await settled.catch(() => { throw new KeyStoreError('write-failed', 'setMany'); });
+    },
+    /**
+     * Sets and removes in ONE transaction: all land or none do. Resolves only when the transaction completes.
+     * @param {{set?: Record<string,string>, remove?: string[]}} change
+     */
+    apply: async (change) => {
+      const { set, remove } = change || {};
+      let tx;
+      try { tx = db.transaction(STORE, 'readwrite'); } catch { throw new KeyStoreError('tx-failed', 'apply'); }
+      const settled = finished(tx);
+      const objects = tx.objectStore(STORE);
+      try {
+        for (const [k, v] of Object.entries(set || {})) objects.put(String(v), String(k));
+        for (const k of remove || []) objects.delete(String(k));
+      } catch { try { tx.abort(); } catch { /* already over */ } }
+      await settled.catch(() => { throw new KeyStoreError('write-failed', 'apply'); });
     },
     /** @param {string} key */
     remove: async (key) => {

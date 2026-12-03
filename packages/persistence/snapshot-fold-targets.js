@@ -147,3 +147,45 @@ export function memorySource(stores) {
   };
   return api;
 }
+
+const KS_PREFIX = 'fold:t:';
+/**
+ * The fold's destination over the key store (packages/persistence/key-store.js): in a browser, the real IndexedDB 'forge.kv'.
+ * Rows are JSON under `fold:t:<table>:<pk>`. A transaction buffers its writes, reads its own writes, and lands them with ONE
+ * `apply` only if the callback returns; a throw writes nothing. `flush` has nothing to do: `apply` resolves only after the
+ * IndexedDB transaction has completed. Cost: reading a table is a key listing plus one get per row.
+ * @param {{get:Function, keys:Function, apply:Function, available?:boolean}} kv
+ */
+export function keyStoreTarget(kv) {
+  const key = (table, pk) => `${KS_PREFIX}${table}:${pk}`;
+  const read = async (table, pk) => { const raw = await kv.get(key(table, pk)); return raw === null ? null : JSON.parse(raw); };
+  const api = {
+    flushes: 0,
+    get: (table, pk) => read(table, pk),
+    async all(table) {
+      const prefix = `${KS_PREFIX}${table}:`;
+      const out = [];
+      for (const k of await kv.keys()) if (k.startsWith(prefix)) { const raw = await kv.get(k); if (raw !== null) out.push(JSON.parse(raw)); }
+      return out;
+    },
+    async transaction(fn) {
+      const set = new Map(); const remove = new Set();
+      const seen = async (t, pk) => { const k = key(t, pk); if (remove.has(k)) return null; if (set.has(k)) return JSON.parse(set.get(k)); return read(t, pk); };
+      const tx = {
+        get: seen,
+        put: async (t, row) => { const k = key(t, row[COLUMNS[t].pk]); remove.delete(k); set.set(k, JSON.stringify(row)); },
+        insert: async (t, row) => {
+          const pk = row[COLUMNS[t].pk];
+          if (await seen(t, pk)) throw new Error(`UNIQUE constraint failed: ${t}.${COLUMNS[t].pk}`);
+          const k = key(t, pk); remove.delete(k); set.set(k, JSON.stringify(row));
+        },
+        delete: async (t, pk) => { const k = key(t, pk); set.delete(k); remove.add(k); },
+      };
+      const result = await fn(tx);
+      await kv.apply({ set: Object.fromEntries(set), remove: [...remove] });
+      return result;
+    },
+    async flush() { api.flushes += 1; },
+  };
+  return api;
+}
