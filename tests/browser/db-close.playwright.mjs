@@ -29,7 +29,9 @@ try {
   chromium = pw.chromium;
   for (const p of ['/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser']) if (fs.existsSync(p)) { executablePath = p; break; }
 } catch { /* no browser library */ }
-if (!chromium || !executablePath) {
+if (chromium && !executablePath) { try { executablePath = chromium.executablePath(); } catch { /* registry browser not installed */ } }
+const FORGE_CHANNEL = process.env.FORGE_BROWSER_CHANNEL || null;
+if (!chromium || (!executablePath && !FORGE_CHANNEL)) {
   console.log('DB_CLOSE_BROWSER: PENDING (no browser library or no chrome binary in this environment)');
   process.exit(2);
 }
@@ -54,7 +56,7 @@ let browser;
 let srv;
 try {
   srv = await serve(ROOT);
-  browser = await chromium.launch({ headless: true, executablePath, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+  browser = await chromium.launch(FORGE_CHANNEL ? { channel: FORGE_CHANNEL, headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage'] } : { executablePath, headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
   const context = await browser.newContext({ viewport: { width: WIDTH, height: HEIGHT } });
   const page = await context.newPage();
   const errors = [];

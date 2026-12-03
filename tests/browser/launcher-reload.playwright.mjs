@@ -18,7 +18,9 @@ try {
   const pw = await import('playwright-core'); chromium = pw.chromium;
   for (const p of ['/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser']) if (fs.existsSync(p)) { executablePath = p; break; }
 } catch { /* none */ }
-if (!chromium || !executablePath) { console.log('LAUNCHER_RELOAD: PENDING (no browser)'); process.exit(2); }
+if (chromium && !executablePath) { try { executablePath = chromium.executablePath(); } catch { /* registry browser not installed */ } }
+const FORGE_CHANNEL = process.env.FORGE_BROWSER_CHANNEL || null;
+if (!chromium || (!executablePath && !FORGE_CHANNEL)) { console.log('LAUNCHER_RELOAD: PENDING (no browser)'); process.exit(2); }
 
 const serve = async () => {
   const server = http.createServer((req, res) => {
@@ -32,7 +34,7 @@ const serve = async () => {
   return { server, origin: `http://127.0.0.1:${server.address().port}` };
 };
 
-const browser = await chromium.launch({ executablePath, headless: true, args: ['--no-sandbox'] });
+const browser = await chromium.launch(FORGE_CHANNEL ? { channel: FORGE_CHANNEL, headless: true, args: ['--no-sandbox'] } : { executablePath, headless: true, args: ['--no-sandbox'] });
 const results = []; let failed = 0;
 const check = (name, ok, detail) => { results.push(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ' :: ' + detail : ''}`); if (!ok) failed += 1; };
 
