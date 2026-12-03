@@ -32,7 +32,12 @@
   window.__rawWrite = (name, store, rec) => new Promise((res, rej) => { const r = indexedDB.open(name); r.onsuccess = () => { const d = r.result; const tx = d.transaction(store, 'readwrite'); tx.objectStore(store).put(rec); tx.oncomplete = () => { d.close(); res('landed'); }; tx.onerror = () => rej(tx.error); }; r.onerror = () => rej(r.error); });
   let held = null;
   window.__hold = async (name) => { held = await openSnapshotDb({ name }); return !!held; };
-  window.__release = () => { if (held) held.close(); held = null; };
+  // A connection that never listens for a version change: what an old cached bundle holds. It blocks a version change for as long as it lives.
+  let rawHeld = null;
+  window.__holdRaw = (name) => new Promise((res, rej) => { const r = indexedDB.open(name); r.onsuccess = () => { rawHeld = r.result; res(true); }; r.onerror = () => rej(r.error); });
+  window.__release = () => { if (held) held.close(); held = null; if (rawHeld) rawHeld.close(); rawHeld = null; };
+  window.__isHeld = () => !!held && true;
+  window.__heldWrite = async (store, rec) => { try { await held.put(store, rec); return 'written'; } catch (e) { return 'failed'; } };
   window.__state = async (name) => {
     const dbs = await indexedDB.databases(); const info = dbs.find((d) => d.name === name);
     if (!info) return { exists: false };
@@ -41,12 +46,12 @@
     return { exists: true, version: info.version, stores };
   };
   window.__targetSummary = async (key) => { const kv = await openKeyStore({ name: key }); if (!kv.available) return { unavailable: kv.reason }; const ks = await kv.keys(); kv.close(); const n = (t) => ks.filter((k) => k.startsWith('fold:t:' + t + ':')).length; return { artifacts: n('artifacts'), snapshots: n('snapshots'), restoreLog: n('restoreLog'), meta: ks.filter((k) => k.startsWith('fold:t:meta:fold:')).map((k) => k.slice('fold:t:meta:'.length)).sort() }; };
-  window.__fold = async (name, tkey, stopAt) => {
+  window.__fold = async (name, tkey, stopAt) => { // `held` (the page's own adapter) counts as the app's connection
     const kv = await openKeyStore({ name: tkey });
     if (!kv.available) return { state: 'target-unavailable', reason: kv.reason };
     const target = keyStoreTarget(kv);
     if (!(await target.get('meta', 'migration'))) await target.transaction((tx) => tx.put('meta', { key: 'migration', value: JSON.stringify({ state: 'complete' }) }));
-    const source = idbFoldSource({ name });
+    const source = idbFoldSource({ name, appConnectionOpen: () => !!held });
     const hang = (p) => { window.__stopped = p; return new Promise(() => {}); };
     if (stopAt === 'after-empty') source.hooks.afterEmpty = () => hang('after-empty');
     const res = await runFold({ source, target, hash: sha256, lock: { mode: 'read-write' },

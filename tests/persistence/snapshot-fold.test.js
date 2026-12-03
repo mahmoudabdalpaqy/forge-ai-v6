@@ -1142,3 +1142,25 @@ for (const [tname, make] of TARGETS) {
     assert.equal((await restoreBackup({ target, hash, id: 'old-1', lock, now: later() })).reason, 'rollback-predates-fold');
   });
 }
+
+// The reviewer's blind-listing probe: a listing that fails while the backup is taken must stop the fold, not become an empty backup.
+test('keystore target: a listing that fails while the backup is taken stops the fold before anything is deleted; the rerun makes a full backup', async () => {
+  const kv = memoryKeyStore();
+  const target = keyStoreTarget(kv);
+  await markMigrated(target);
+  const source = memorySource(fixture());
+  let arm = false;
+  const run = (hook) => runFold({ source, target, hash, lock, cutover: async () => {}, now: clock(), hook });
+  let threw = null;
+  try { await run(async (p) => { if (p === 'after-verify') kv.failKeys(1000); }); } catch (e) { threw = e; }
+  kv.failKeys(0);
+  assert.ok(threw, 'the fold did not report done');
+  assert.equal(source.state.deleted, false, 'the old database is still there');
+  const backups = (await target.all('meta')).filter((r) => r.key.startsWith('backup:pre-fold'));
+  for (const b of backups) assert.ok(JSON.parse(JSON.parse(b.value).body).snapshots.length > 0, 'no empty backup was written');
+  const again = await run();
+  assert.equal(again.state, 'done');
+  const full = (await target.all('meta')).filter((r) => r.key.startsWith('backup:pre-fold')).map((r) => JSON.parse(JSON.parse(r.value).body));
+  assert.ok(full.length >= 1 && full.every((b) => b.snapshots.length === 2 && b.restoreLog.length === 1), 'every backup holds the 2 snapshots and the restore record');
+  assert.equal(arm, false);
+});

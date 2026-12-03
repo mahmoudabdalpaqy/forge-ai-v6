@@ -82,13 +82,13 @@ try {
     check('run3: the old database is gone', (await C.evaluate((n) => window.__state(n), name)).exists === false);
     await C.close(); await B.close();
   }
-  // Run 4: another tab holds a connection open: blocked, nothing emptied, then finishes after it closes
+  // Run 4: a connection that does not listen for a version change (an old cached bundle) blocks: nothing emptied, then finishes after it closes
   {
     const [name, key] = await fresh('block');
-    const B = await tab(); await B.evaluate((n) => window.__hold(n), name);
+    const B = await tab(); await B.evaluate((n) => window.__holdRaw(n), name);
     const C = await tab();
     const res = await C.evaluate(([n, k]) => window.__fold(n, k, null), [name, key]);
-    check('run4: an open connection in another tab gives blocked', res.state === 'blocked', JSON.stringify(res).slice(0, 120));
+    check('run4: a connection that never lets go, in another tab, gives blocked', res.state === 'blocked', JSON.stringify(res).slice(0, 120));
     await B.evaluate(() => window.__release());
     await new Promise((r) => setTimeout(r, 300));
     const st = await C.evaluate((n) => window.__state(n), name);
@@ -97,6 +97,40 @@ try {
     const res2 = await D.evaluate(([n, k]) => window.__fold(n, k, null), [name, key]);
     check('run4: after the other tab closes, the resume is done', res2.state === 'done', JSON.stringify(res2).slice(0, 120));
     await B.close(); await C.close(); await D.close();
+  }
+  // Run 6: the app's own adapter, open in ANOTHER tab, lets go when the version change asks, so it never blocks and never leaves a queued request
+  {
+    const [name, key] = await fresh('yield');
+    const B = await tab(); await B.evaluate((n) => window.__hold(n), name);
+    const C = await tab();
+    const res = await C.evaluate(([n, k]) => window.__fold(n, k, null), [name, key]);
+    check('run6: another tab\'s adapter yields to the version change and the fold is done', res.state === 'done', JSON.stringify(res).slice(0, 120));
+    check('run6: that tab\'s adapter now refuses writes instead of hanging', (await Promise.race([B.evaluate(() => window.__heldWrite('journal', { id: 'z', at: 1 })), new Promise((r) => setTimeout(() => r('HUNG'), 3000))])) === 'failed');
+    await B.close(); await C.close();
+  }
+  // Run 7: the fold is not startable while THIS page holds its adapter open: refused before anything is written, then runs once it is closed
+  {
+    const [name, key] = await fresh('own');
+    const C = await tab(); await C.evaluate((n) => window.__hold(n), name);
+    const res = await C.evaluate(([n, k]) => window.__fold(n, k, null), [name, key]);
+    check('run7: with the page\'s own adapter open the fold refuses to start', res.state === 'refused' && res.reason === 'open-connection', JSON.stringify(res).slice(0, 120));
+    const st = await C.evaluate((n) => window.__state(n), name);
+    check('run7: the old database is whole and was not sealed or touched (version 1, 4 stores)', st.exists === true && st.version === 1 && st.stores.length === 4, JSON.stringify(st));
+    await C.evaluate(() => window.__release());
+    const res2 = await C.evaluate(([n, k]) => window.__fold(n, k, null), [name, key]);
+    check('run7: once the adapter is closed the fold runs to done', res2.state === 'done', JSON.stringify(res2).slice(0, 120));
+    await C.close();
+  }
+  // Run 8: a store the fold does not know, holding a record, is refused inside the delete and kept
+  {
+    const [name, key] = await fresh('extra');
+    const C = await tab();
+    await C.evaluate((n) => new Promise((res, rej) => { const r = indexedDB.open(n, 2); r.onupgradeneeded = () => { r.result.createObjectStore('extra', { keyPath: 'id' }).put({ id: 'x1', v: 'other data' }); }; r.onsuccess = () => { r.result.close(); res(true); }; r.onerror = () => rej(r.error); }), name);
+    const res = await C.evaluate(([n, k]) => window.__fold(n, k, null), [name, key]);
+    check('run8: an unknown store holding a record is refused and named', res.state === 'refused' && res.stores.includes('extra'), JSON.stringify(res).slice(0, 140));
+    const st = await C.evaluate((n) => window.__state(n), name);
+    check('run8: the old database is kept with its extra store', st.exists === true && st.stores.includes('extra'), JSON.stringify(st));
+    await C.close();
   }
   // Run 5: a raw write lands AFTER the fold's last look and BEFORE the delete (the window a check-then-delete cannot close)
   {

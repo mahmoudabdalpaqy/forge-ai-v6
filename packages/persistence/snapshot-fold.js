@@ -561,7 +561,7 @@ export async function listBackups(input) {
     }
     if (item.state === 'ok') {
       if (fold === 'running') { item.why = 'fold-running'; } else {
-        const c = await checkRollback(target, id, hash);
+        const c = /** @type {any} */ (await checkRollback(target, id, hash));
         if (c.ok) item.restorable = true; else { item.why = c.reason; if ('offer' in c) item.offer = c.offer; }
       }
     }

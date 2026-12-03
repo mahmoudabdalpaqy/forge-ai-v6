@@ -3237,6 +3237,36 @@ var ForgeV6Tools = (() => {
       "shell.import.nothingWritten": "\u0644\u0645 \u064A\u0643\u062A\u0645\u0644 \u0627\u0644\u0627\u0633\u062A\u064A\u0631\u0627\u062F \u0648\u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621. \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629 \u0627\u0644\u0633\u0627\u0628\u0642\u0629 \u0643\u0645\u0627 \u0647\u064A\u060C \u0648\u0645\u0634\u0631\u0648\u0639\u0643 \u0646\u0641\u0633\u0647 \u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631.",
       "shell.import.close": "\u0625\u063A\u0644\u0627\u0642",
       "shell.copy.title": "\u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629 \u0645\u0646 \u0645\u0634\u0631\u0648\u0639\u0643",
+      "shell.backup.title": "\u0627\u0644\u0646\u0633\u062E \u0627\u0644\u0627\u062D\u062A\u064A\u0627\u0637\u064A\u0629 \u0644\u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A",
+      "shell.backup.empty": "\u0644\u0627 \u062A\u0648\u062C\u062F \u0646\u0633\u062E\u0629 \u0627\u062D\u062A\u064A\u0627\u0637\u064A\u0629 \u0628\u0639\u062F\u060C \u0641\u0644\u0627 \u0634\u064A\u0621 \u0647\u0646\u0627 \u0644\u0644\u0627\u0633\u062A\u0639\u0627\u062F\u0629.",
+      "shell.backup.kind.preFold": "\u0646\u0633\u062E\u0629 \u0627\u062D\u062A\u064A\u0627\u0637\u064A\u0629 \u0642\u0628\u0644 \u0627\u0644\u0646\u0642\u0644",
+      "shell.backup.kind.beforeRestore": "\u0646\u0633\u062E\u0629 \u0627\u062D\u062A\u064A\u0627\u0637\u064A\u0629 \u0642\u0628\u0644 \u0627\u0644\u0627\u0633\u062A\u0639\u0627\u062F\u0629",
+      "shell.backup.kind.other": "\u0646\u0633\u062E\u0629 \u0627\u062D\u062A\u064A\u0627\u0637\u064A\u0629",
+      "shell.backup.steps.one": "\u062E\u0637\u0648\u0629 \u0648\u0627\u062D\u062F\u0629",
+      "shell.backup.steps.two": "\u062E\u0637\u0648\u062A\u0627\u0646",
+      "shell.backup.steps.few": "{n} \u062E\u0637\u0648\u0627\u062A",
+      "shell.backup.steps.many": "{n} \u062E\u0637\u0648\u0629",
+      "shell.backup.state.ok": "\u0633\u0644\u064A\u0645\u0629 \u0648\u062C\u0627\u0647\u0632\u0629 \u0644\u0644\u0627\u0633\u062A\u0639\u0627\u062F\u0629",
+      "shell.backup.state.bad": "\u062A\u0627\u0644\u0641\u0629\u060C \u0648\u0644\u0627 \u062A\u064F\u0633\u062A\u0639\u0627\u062F",
+      "shell.backup.reason.checksum": "\u062A\u063A\u064A\u0651\u0631 \u0645\u062D\u062A\u0648\u0627\u0647\u0627 \u0639\u0645\u0651\u0627 \u062D\u064F\u0641\u0638\u060C \u0641\u0644\u0627 \u064A\u0645\u0643\u0646 \u0627\u0644\u0648\u062B\u0648\u0642 \u0628\u0647\u0627.",
+      "shell.backup.reason.manifest": "\u0644\u064A\u0633\u062A \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u062A\u064A \u0633\u062C\u0651\u0644\u0647\u0627 \u0627\u0644\u0646\u0642\u0644\u060C \u0641\u0644\u0627 \u062A\u064F\u0633\u062A\u062E\u062F\u0645.",
+      "shell.backup.reason.pin": "\u062E\u062A\u0645\u0647\u0627 \u0644\u0627 \u064A\u0637\u0627\u0628\u0642\u060C \u0641\u0644\u0627 \u064A\u0645\u0643\u0646 \u0627\u0644\u0648\u062B\u0648\u0642 \u0628\u0647\u0627.",
+      "shell.backup.reason.unreadable": "\u062A\u0639\u0630\u0651\u0631\u062A \u0642\u0631\u0627\u0621\u062A\u0647\u0627.",
+      "shell.backup.blocked.fold-running": "\u0627\u0644\u0646\u0642\u0644 \u062C\u0627\u0631\u064D \u0627\u0644\u0622\u0646\u060C \u0641\u0644\u0627 \u062A\u064F\u0633\u062A\u0639\u0627\u062F \u0646\u0633\u062E\u0629 \u062D\u062A\u0649 \u064A\u0646\u062A\u0647\u064A.",
+      "shell.backup.blocked.rollback-predates-fold": "\u0623\u064F\u062E\u0630\u062A \u0642\u0628\u0644 \u0628\u062F\u0621 \u0627\u0644\u0646\u0642\u0644\u060C \u0648\u0625\u0639\u0627\u062F\u062A\u0647\u0627 \u062A\u064F\u0636\u064A\u0651\u0639 \u062E\u0637\u0648\u0627\u062A \u0646\u064F\u0642\u0644\u062A \u0628\u0639\u062F\u0647\u0627. \u0627\u0644\u0645\u062A\u0627\u062D \u0647\u0648 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u062A\u064A \u0623\u062E\u0630\u0647\u0627 \u0627\u0644\u0646\u0642\u0644 \u0646\u0641\u0633\u0647.",
+      "shell.backup.blocked.not-the-writer": "\u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0645\u0641\u062A\u0648\u062D \u0641\u064A \u0646\u0627\u0641\u0630\u0629 \u0623\u062E\u0631\u0649\u060C \u0641\u062A\u0643\u0648\u0646 \u0627\u0644\u0627\u0633\u062A\u0639\u0627\u062F\u0629 \u0645\u0646 \u062A\u0644\u0643 \u0627\u0644\u0646\u0627\u0641\u0630\u0629.",
+      "shell.backup.blocked.not-restorable": "\u0644\u0627 \u064A\u0645\u0643\u0646 \u0627\u0633\u062A\u0639\u0627\u062F\u0629 \u0647\u0630\u0647 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0622\u0646.",
+      "shell.backup.restore": "\u0627\u0633\u062A\u0639\u0627\u062F\u0629 \u0647\u0630\u0647 \u0627\u0644\u0646\u0633\u062E\u0629",
+      "shell.backup.rollback.title": "\u0627\u0644\u0631\u062C\u0648\u0639 \u0625\u0644\u0649 \u0645\u0627 \u0642\u0628\u0644 \u0627\u0644\u0646\u0642\u0644",
+      "shell.backup.rollback.warn": "\u062A\u0646\u0628\u064A\u0647: \u0645\u0627 \u0623\u064F\u0636\u064A\u0641 \u0628\u0639\u062F \u0627\u0644\u0646\u0642\u0644 \u0644\u0646 \u064A\u0628\u0642\u0649 \u0641\u064A \u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u062D\u0627\u0644\u064A. \u062A\u064F\u062D\u0641\u0638 \u0645\u0646\u0647 \u0646\u0633\u062E\u0629 \u0627\u062D\u062A\u064A\u0627\u0637\u064A\u0629 \u0642\u0628\u0644 \u0623\u064A \u062A\u063A\u064A\u064A\u0631.",
+      "shell.backup.rollback.button": "\u0627\u0644\u0631\u062C\u0648\u0639 \u0625\u0644\u0649 \u0645\u0627 \u0642\u0628\u0644 \u0627\u0644\u0646\u0642\u0644",
+      "shell.backup.rollback.gone": "\u0627\u0644\u0631\u062C\u0648\u0639 \u063A\u064A\u0631 \u0645\u062A\u0627\u062D \u0644\u0623\u0646 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u062A\u064A \u0623\u062E\u0630\u0647\u0627 \u0627\u0644\u0646\u0642\u0644 \u062A\u0627\u0644\u0641\u0629.",
+      "shell.backup.rollback.notDone": "\u0644\u0645 \u064A\u062A\u0645 \u0627\u0644\u0646\u0642\u0644 \u0628\u0639\u062F\u060C \u0641\u0644\u0627 \u064A\u0648\u062C\u062F \u0645\u0627 \u064A\u064F\u0631\u062C\u064E\u0639 \u0639\u0646\u0647.",
+      "shell.backup.done": "\u062A\u0645\u062A \u0627\u0644\u0627\u0633\u062A\u0639\u0627\u062F\u0629. \u062D\u064F\u0641\u0638\u062A \u0646\u0633\u062E\u0629 \u0627\u062D\u062A\u064A\u0627\u0637\u064A\u0629 \u0645\u0645\u0627 \u0643\u0627\u0646 \u0642\u0628\u0644\u0647\u0627\u060C \u0641\u064A\u0645\u0643\u0646\u0643 \u0627\u0644\u062A\u0631\u0627\u062C\u0639 \u0639\u0646\u0647\u0627 \u0645\u0646 \u0627\u0644\u0642\u0627\u0626\u0645\u0629.",
+      "shell.backup.refused": "\u0644\u0645 \u062A\u062A\u0645 \u0627\u0644\u0627\u0633\u062A\u0639\u0627\u062F\u0629: {why}",
+      "shell.backup.refused.no-such-backup": "\u0647\u0630\u0647 \u0627\u0644\u0646\u0633\u062E\u0629 \u0644\u0645 \u062A\u0639\u062F \u0645\u0648\u062C\u0648\u062F\u0629.",
+      "shell.backup.refused.backup-damaged": "\u0647\u0630\u0647 \u0627\u0644\u0646\u0633\u062E\u0629 \u062A\u0627\u0644\u0641\u0629.",
+      "shell.backup.busy": "\u062C\u0627\u0631\u064D \u0627\u0644\u0639\u0645\u0644\u2026",
       "shell.copy.ok": "\u062A\u0648\u062C\u062F \u0646\u0633\u062E\u0629 \u0645\u062A\u062D\u0642\u064E\u0651\u0642 \u0645\u0646\u0647\u0627 \u0628\u062A\u0627\u0631\u064A\u062E {time}. \u062A\u064F\u0639\u064A\u062F \u0647\u0630\u0647 \u0627\u0644\u0646\u0633\u062E\u0629 \u0645\u0634\u0631\u0648\u0639\u0643 \u0625\u0630\u0627 \u0641\u064F\u0642\u062F\u062A \u0646\u0633\u062E\u0629 \u0627\u0644\u0645\u062A\u0635\u0641\u062D.",
       "shell.copy.partial": "\u062A\u0648\u062C\u062F \u0646\u0633\u062E\u0629 \u0645\u062D\u0641\u0648\u0638\u0629\u060C \u0644\u0643\u0646\u0647\u0627 \u0644\u0627 \u062A\u064F\u0633\u062A\u062E\u062F\u0645 \u0644\u0623\u0646 \u0641\u064A \u0645\u0634\u0631\u0648\u0639\u0643 \u0627\u0644\u062D\u0627\u0644\u064A \u062C\u0632\u0621\u064B\u0627 \u0646\u0627\u0642\u0635\u064B\u0627. \u062A\u064F\u0631\u0643\u062A \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629 \u0643\u0645\u0627 \u0647\u064A\u060C \u0641\u0644\u0627 \u064A\u0639\u0648\u062F \u0625\u0644\u064A\u0643 \u0634\u064A\u0621 \u062D\u0630\u0641\u062A\u064E\u0647.",
       "shell.copy.bad": "\u062A\u0639\u0630\u0651\u0631 \u0627\u0644\u062A\u062D\u0642\u0642 \u0645\u0646 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629 \u0627\u0644\u0622\u0646\u060C \u0648\u0644\u0646 \u062A\u064F\u0633\u062A\u062E\u062F\u0645 \u0644\u0625\u0639\u0627\u062F\u0629 \u0645\u0634\u0631\u0648\u0639\u0643.",
@@ -3585,6 +3615,36 @@ var ForgeV6Tools = (() => {
       "shell.import.nothingWritten": "The import did not finish and nothing changed. The earlier saved copy is as it was, and your project itself did not change.",
       "shell.import.close": "Close",
       "shell.copy.title": "The saved copy of your project",
+      "shell.backup.title": "Backups of the step history",
+      "shell.backup.empty": "There is no backup yet, so there is nothing here to restore.",
+      "shell.backup.kind.preFold": "Backup before the move",
+      "shell.backup.kind.beforeRestore": "Backup before a restore",
+      "shell.backup.kind.other": "Backup",
+      "shell.backup.steps.one": "1 step",
+      "shell.backup.steps.two": "2 steps",
+      "shell.backup.steps.few": "{n} steps",
+      "shell.backup.steps.many": "{n} steps",
+      "shell.backup.state.ok": "Intact and ready to restore",
+      "shell.backup.state.bad": "Damaged, and will not be restored",
+      "shell.backup.reason.checksum": "Its content no longer matches what was saved, so it cannot be trusted.",
+      "shell.backup.reason.manifest": "It is not the backup the move recorded, so it is not used.",
+      "shell.backup.reason.pin": "Its seal does not match, so it cannot be trusted.",
+      "shell.backup.reason.unreadable": "It could not be read.",
+      "shell.backup.blocked.fold-running": "The move is running right now, so no backup is restored until it finishes.",
+      "shell.backup.blocked.rollback-predates-fold": "It was taken before the move began, and restoring it would lose steps moved after it. The one available is the backup the move itself took.",
+      "shell.backup.blocked.not-the-writer": "The app is open in another window, so restore from that window.",
+      "shell.backup.blocked.not-restorable": "This backup cannot be restored right now.",
+      "shell.backup.restore": "Restore this backup",
+      "shell.backup.rollback.title": "Go back to before the move",
+      "shell.backup.rollback.warn": "Warning: what was added after the move will not stay in the current step history. A backup of it is saved before anything changes.",
+      "shell.backup.rollback.button": "Go back to before the move",
+      "shell.backup.rollback.gone": "Going back is not available because the backup the move took is damaged.",
+      "shell.backup.rollback.notDone": "The move has not happened yet, so there is nothing to go back from.",
+      "shell.backup.done": "Restored. A backup of what was there before was saved, so you can undo this from the list.",
+      "shell.backup.refused": "Not restored: {why}",
+      "shell.backup.refused.no-such-backup": "That backup is no longer there.",
+      "shell.backup.refused.backup-damaged": "That backup is damaged.",
+      "shell.backup.busy": "Working\u2026",
       "shell.copy.ok": "A verified copy exists, from {time}. It brings your project back if this browser's copy goes missing.",
       "shell.copy.partial": "A saved copy exists, but it is not being used because your current project is missing part of itself. The saved copy is left alone, so nothing you deleted comes back.",
       "shell.copy.bad": "The saved copy could not be verified now, so it will not be used to bring your project back.",
@@ -4638,6 +4698,15 @@ ${body}
     });
   }
   function adapter(db) {
+    try {
+      db.onversionchange = () => {
+        try {
+          db.close();
+        } catch {
+        }
+      };
+    } catch {
+    }
     const run = (storeName, mode, request, guarded) => new Promise((resolve, reject) => {
       let tx;
       try {

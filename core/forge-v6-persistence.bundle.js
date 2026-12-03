@@ -40,6 +40,7 @@ var ForgeV6Persistence = (() => {
     checkRollback: () => checkRollback,
     chunkKey: () => chunkKey,
     copyTime: () => copyTime,
+    listBackups: () => listBackups,
     mapRecord: () => mapRecord,
     markerPayload: () => markerPayload,
     materialise: () => materialise,
@@ -59,6 +60,7 @@ var ForgeV6Persistence = (() => {
     readMarker: () => readMarker,
     recordChecksum: () => recordChecksum,
     renderCopyStatus: () => renderCopyStatus,
+    restoreBackup: () => restoreBackup,
     runFold: () => runFold,
     runImport: () => runImport,
     splitChunks: () => splitChunks,
@@ -1354,6 +1356,7 @@ var ForgeV6Persistence = (() => {
   function memoryKeyStore(initial = {}) {
     const map = new Map(Object.entries(initial).map(([k, v]) => [k, String(v)]));
     let failApply = 0;
+    let failKeys = 0;
     return {
       name: `memory:${++memoryCount}`,
       available: true,
@@ -1379,10 +1382,26 @@ var ForgeV6Persistence = (() => {
         for (const [k, v] of Object.entries(set || {})) map.set(String(k), String(v));
         for (const k of remove || []) map.delete(String(k));
       },
+      /** Arm `n` failures. They are consumed by apply calls and cleared by `disarm()`; a test that arms and never consumes calls `disarm()` at its end. */
       failApply: (n = 1) => {
         failApply = n;
       },
-      keys: async () => Array.from(map.keys()),
+      disarm: () => {
+        failApply = 0;
+      },
+      /** How many armed failures are still waiting (0 when none): lets a test prove nothing leaks into a later call. */
+      armed: () => failApply,
+      /** Make the next `n` listings fail like a read that could not start. */
+      failKeys: (n = 1) => {
+        failKeys = n;
+      },
+      keys: async () => {
+        if (failKeys > 0) {
+          failKeys -= 1;
+          throw new KeyStoreError("read-failed", "keys");
+        }
+        return Array.from(map.keys());
+      },
       close: () => {
       }
     };
@@ -1535,9 +1554,11 @@ var ForgeV6Persistence = (() => {
         try {
           tx = db.transaction(STORE, "readonly");
         } catch {
-          return [];
+          throw new KeyStoreError("read-failed", "keys");
         }
-        const result = await done(tx.objectStore(STORE).getAllKeys()).catch(() => []);
+        const result = await done(tx.objectStore(STORE).getAllKeys()).catch(() => {
+          throw new KeyStoreError("read-failed", "keys");
+        });
         return Array.isArray(result) ? result.map(String) : [];
       },
       close: () => {
@@ -2502,13 +2523,16 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     if (typeof input.lock.release === "function") input.lock.release();
     return { state: "aborted", wasSealed, note: wasSealed ? "the old database is unsealed and unchanged; the new database keeps whatever it gained since the cutover, and that is not in the old one" : "the old database was never sealed and is unchanged; the new database keeps the rows already copied" };
   }
-  async function takeBackup(ctx) {
-    const { target, hash, now } = ctx;
+  async function currentBody(target) {
     const byKey = (k) => (a, b) => a[k] < b[k] ? -1 : a[k] > b[k] ? 1 : 0;
     const snapshots = (await target.all("snapshots")).map((r) => ({ ...r })).sort(byKey("step_id"));
     const restoreLog = (await target.all("restoreLog")).map((r) => ({ ...r })).sort(byKey("id"));
     const artifacts = (await target.all("artifacts")).filter((r) => r.key.startsWith(SNAPSHOT_PREFIX)).map((r) => ({ key: r.key, sha256: r.sha256, size: r.size, text: r.text })).sort(byKey("key"));
-    const body = canonicalJson({ kind: "pre-fold", snapshots, restoreLog, artifacts });
+    return canonicalJson({ kind: "pre-fold", snapshots, restoreLog, artifacts });
+  }
+  async function takeBackup(ctx) {
+    const { target, hash, now } = ctx;
+    const body = await currentBody(target);
     const checksum = hash(body);
     const baseId = `pre-fold-${checksum.slice(0, 16)}`;
     let id = null;
@@ -2554,6 +2578,106 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       return { ok: false, reason: "rollback-predates-fold", offer: own && own.backupId ? own.backupId : last && last.kind === "pre-fold" ? last.id : null };
     }
     return { ok: true };
+  }
+  var readJsonSafe = async (target, key) => {
+    try {
+      const row = await target.get("meta", key);
+      return row ? JSON.parse(row.value) : null;
+    } catch {
+      return null;
+    }
+  };
+  async function listBackups(input) {
+    const { target, hash } = input;
+    const started = await readJsonSafe(target, FOLD_KEYS.started);
+    const manifest = await readJsonSafe(target, FOLD_KEYS.manifest);
+    const complete = await readJsonSafe(target, FOLD_KEYS.complete);
+    const cleaned = await readJsonSafe(target, FOLD_KEYS.cleaned);
+    const fold = complete || cleaned ? "done" : started && manifest ? "running" : "none";
+    const own = complete || manifest;
+    const rows = (await target.all("meta")).filter((r) => typeof r.key === "string" && r.key.startsWith(BACKUP_PREFIX));
+    const backups = [];
+    for (const row of rows) {
+      const id = row.key.slice(BACKUP_PREFIX.length);
+      const v = parseBackup(row);
+      const item = { id, kind: null, at: null, state: "damaged", reason: "unreadable", restorable: false, counts: { snapshots: 0, restoreLog: 0 } };
+      if (v) {
+        item.kind = typeof v.kind === "string" ? v.kind : null;
+        item.at = typeof v.at === "number" ? v.at : null;
+        let reason = null;
+        if (hash(v.body) !== v.checksum) reason = "checksum";
+        else if (own && own.backupId === id && manifest && (v.checksum !== manifest.backupChecksum || v.pin !== manifest.backupPin)) reason = "manifest";
+        else if (v.kind === "pre-fold" && !backupPinned(hash, v)) reason = "pin";
+        else if (own && own.backupId === id && v.kind !== "pre-fold") reason = "pin";
+        if (!reason) {
+          try {
+            const body = JSON.parse(v.body);
+            item.counts = { snapshots: Array.isArray(body.snapshots) ? body.snapshots.length : 0, restoreLog: Array.isArray(body.restoreLog) ? body.restoreLog.length : 0 };
+            item.state = "ok";
+            item.reason = null;
+          } catch {
+            item.reason = "unreadable";
+          }
+        } else item.reason = reason;
+      }
+      if (item.state === "ok") {
+        if (fold === "running") {
+          item.why = "fold-running";
+        } else {
+          const c = (
+            /** @type {any} */
+            await checkRollback(target, id, hash)
+          );
+          if (c.ok) item.restorable = true;
+          else {
+            item.why = c.reason;
+            if ("offer" in c) item.offer = c.offer;
+          }
+        }
+      }
+      backups.push(item);
+    }
+    backups.sort((a, b) => (b.at || 0) - (a.at || 0) || (a.id < b.id ? -1 : 1));
+    const ownId = own && own.backupId;
+    const offered = fold === "done" && ownId ? backups.find((b) => b.id === ownId) : null;
+    return { fold, backups, rollback: offered && offered.restorable ? { id: offered.id, offered: true } : null };
+  }
+  async function restoreBackup(input) {
+    const { target, hash, id } = input;
+    const now = input.now || (() => Date.now());
+    if (!input.lock || input.lock.mode !== "read-write") return { state: "refused", reason: "not-the-writer" };
+    if (RUNNING.has(target)) fail("fold:already-running", "a fold, an abort or a restore is already running on this database");
+    RUNNING.add(target);
+    try {
+      const view = await listBackups({ target, hash });
+      const item = view.backups.find((b) => b.id === id);
+      if (!item) return { state: "refused", reason: "no-such-backup" };
+      if (view.fold === "running") return { state: "refused", reason: "fold-running" };
+      if (item.state !== "ok") return { state: "refused", reason: "backup-damaged", detail: item.reason };
+      if (!item.restorable) return { state: "refused", reason: item.why || "not-restorable", offer: item.offer || null };
+      const v = parseBackup(await target.get("meta", BACKUP_PREFIX + id));
+      const body = JSON.parse(v.body);
+      const live = await currentBody(target);
+      const liveSum = hash(live);
+      const safetyId = `before-restore-${liveSum.slice(0, 16)}`;
+      if (!await target.get("meta", BACKUP_PREFIX + safetyId)) {
+        await target.transaction((tx) => tx.insert("meta", { key: BACKUP_PREFIX + safetyId, value: canonicalJson({ kind: "before-restore", at: now(), checksum: liveSum, body: live }) }));
+      }
+      await target.flush();
+      const at = typeof v.at === "number" ? v.at : now();
+      await target.transaction(async (tx) => {
+        for (const r of await target.all("snapshots")) await tx.delete("snapshots", pkOf("snapshots", r));
+        for (const r of await target.all("restoreLog")) await tx.delete("restoreLog", pkOf("restoreLog", r));
+        for (const r of await target.all("artifacts")) if (r.key.startsWith(SNAPSHOT_PREFIX)) await tx.delete("artifacts", r.key);
+        for (const r of body.snapshots || []) await tx.insert("snapshots", r);
+        for (const r of body.restoreLog || []) await tx.insert("restoreLog", r);
+        for (const r of body.artifacts || []) await tx.insert("artifacts", { ...r, created_at: at });
+      });
+      await target.flush();
+      return { state: "restored", id, safetyId, counts: item.counts };
+    } finally {
+      RUNNING.delete(target);
+    }
   }
 
   // packages/persistence/index.js

@@ -78,3 +78,36 @@ test('apply sets and removes in one step; a failed apply writes nothing; the una
   const gone = await openKeyStore({ indexedDB: null });
   await assert.rejects(() => gone.apply({ set: { x: '1' } }), (e) => e.name === 'KeyStoreError');
 });
+
+// A listing that could not be read must be an error. Two failure shapes of the real store: a transaction that cannot start, and a
+// request that errors. Both used to answer an empty list.
+function dbWith(behaviour) {
+  const fakeDb = {
+    objectStoreNames: { contains: () => true },
+    close: () => {},
+    transaction: () => {
+      if (behaviour === 'no-tx') throw new Error('InvalidStateError');
+      return { objectStore: () => ({ getAllKeys: () => { const r = { result: null, error: new Error('read'), onsuccess: null, onerror: null }; queueMicrotask(() => { if (behaviour === 'error') r.onerror(); else { r.result = ['a', 'b']; r.onsuccess(); } }); return r; } }) };
+    },
+  };
+  return { open: () => { const request = { result: fakeDb, error: null, onsuccess: null, onerror: null, onupgradeneeded: null }; queueMicrotask(() => request.onsuccess()); return request; } };
+}
+test('keys() throws when its transaction cannot start or its request errors, and answers the keys when it can read', async () => {
+  await assert.rejects(async () => (await openKeyStore({ indexedDB: dbWith('no-tx') })).keys(), (e) => e instanceof KeyStoreError && e.reason === 'read-failed');
+  await assert.rejects(async () => (await openKeyStore({ indexedDB: dbWith('error') })).keys(), (e) => e instanceof KeyStoreError && e.reason === 'read-failed');
+  assert.deepEqual(await (await openKeyStore({ indexedDB: dbWith('ok') })).keys(), ['a', 'b']);
+  const mem = memoryKeyStore({ a: '1' });
+  mem.failKeys(1);
+  await assert.rejects(() => mem.keys(), (e) => e.reason === 'read-failed');
+  assert.deepEqual(await mem.keys(), ['a'], 'one armed failure, then it reads again');
+});
+
+test('an armed failApply that nothing consumed is cleared by disarm(), so it cannot reach an unrelated later call', async () => {
+  const store = memoryKeyStore();
+  store.failApply(2);
+  assert.equal(store.armed(), 2);
+  store.disarm();
+  assert.equal(store.armed(), 0);
+  await store.apply({ set: { a: '1' } });
+  assert.equal(await store.get('a'), '1');
+});

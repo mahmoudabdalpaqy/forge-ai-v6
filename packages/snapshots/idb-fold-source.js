@@ -11,17 +11,20 @@
 //
 // Limits, named: `probe()` cannot enumerate open connections, so it answers 'ok'; an open connection in another tab shows up as a
 // blocked version change, which is reported as 'blocked' and cancelled (a blocked request cannot be withdrawn, so when it later
-// runs it aborts itself). A blocked deleteDatabase request, by contrast, stays queued in the browser and runs when the other tab
+// runs it aborts itself). A page that still holds its own adapter open reports it through `appConnectionOpen` and the fold is refused before it starts. A blocked deleteDatabase request, by contrast, stays queued in the browser and runs when the other tab
 // closes; that is safe here because it is only issued after fold.complete and the verified, emptied state.
 
-import { openSnapshotDb, SEAL_ID, DB_NAME } from './idb.js';
+import { openSnapshotDb, SEAL_ID, DB_NAME, STORE_NAMES as FOLD_STORE_NAMES } from './idb.js';
 
-/** @param {{indexedDB?: any, name?: string}} [input] */
+/** @param {{indexedDB?: any, name?: string, appConnectionOpen?: () => boolean}} [input] */
 export function idbFoldSource(input) {
   const i = input || {};
   const factory = i.indexedDB || /** @type {any} */ (globalThis).indexedDB;
   const name = i.name || DB_NAME;
   const hooks = { afterEmpty: null };
+  // True while THIS page still holds an adapter open on the old database. An open connection blocks the version change and a blocked
+  // request stays queued in the browser, so the fold is not started at all while the page's own connection is open (probe says blocked).
+  const appConnectionOpen = typeof i.appConnectionOpen === 'function' ? i.appConnectionOpen : () => false;
 
   const listed = async () => {
     if (typeof factory.databases !== 'function') throw Object.assign(new Error('this browser cannot list databases'), { code: 'fold:source-unsupported' });
@@ -43,7 +46,7 @@ export function idbFoldSource(input) {
   return {
     hooks,
     async exists() { return !!(await listed()); },
-    async probe() { return 'ok'; },
+    async probe() { return appConnectionOpen() ? 'blocked' : 'ok'; },
     async readStore(store) { return withAdapter((db) => db.all(store)); },
     async isEmptied() { return (await listed()) ? emptied() : false; },
     async isSealed() { return (await emptied()) ? true : withAdapter((db) => db.sealed()); },
@@ -65,6 +68,9 @@ export function idbFoldSource(input) {
           if (names.length === 0) return;
           const all = {}; let left = names.length;
           const finish = () => {
+            // A store the fold does not know holding any record is somebody's data the fold never copied: refuse, never delete it.
+            const unknown = names.filter((n) => !FOLD_STORE_NAMES.includes(n) && all[n].length > 0);
+            if (unknown.length) { changed = unknown; try { tx.abort(); } catch { /* done */ } return; }
             try { changed = verify ? verify(all) : []; } catch (e) { failure = e; try { tx.abort(); } catch { /* done */ } return; }
             if (changed.length) { try { tx.abort(); } catch { /* done */ } return; }
             for (const n of names) db.deleteObjectStore(n);

@@ -66,6 +66,7 @@ let memoryCount = 0;
 export function memoryKeyStore(initial = {}) {
   const map = new Map(Object.entries(initial).map(([k, v]) => [k, String(v)]));
   let failApply = 0;
+  let failKeys = 0;
   return {
     name: `memory:${++memoryCount}`,
     available: true,
@@ -82,8 +83,14 @@ export function memoryKeyStore(initial = {}) {
       for (const [k, v] of Object.entries(set || {})) map.set(String(k), String(v));
       for (const k of remove || []) map.delete(String(k));
     },
+    /** Arm `n` failures. They are consumed by apply calls and cleared by `disarm()`; a test that arms and never consumes calls `disarm()` at its end. */
     failApply: (n = 1) => { failApply = n; },
-    keys: async () => Array.from(map.keys()),
+    disarm: () => { failApply = 0; },
+    /** How many armed failures are still waiting (0 when none): lets a test prove nothing leaks into a later call. */
+    armed: () => failApply,
+    /** Make the next `n` listings fail like a read that could not start. */
+    failKeys: (n = 1) => { failKeys = n; },
+    keys: async () => { if (failKeys > 0) { failKeys -= 1; throw new KeyStoreError('read-failed', 'keys'); } return Array.from(map.keys()); },
     close: () => {},
   };
 }
@@ -197,8 +204,10 @@ export async function openKeyStore(options = {}) {
     },
     keys: async () => {
       let tx;
-      try { tx = db.transaction(STORE, 'readonly'); } catch { return []; }
-      const result = await done(tx.objectStore(STORE).getAllKeys()).catch(() => []);
+      // A listing that could not be read is an error, never an empty list: a caller that builds a backup or a copy from it would
+      // otherwise record "nothing there" for a store it simply failed to read.
+      try { tx = db.transaction(STORE, 'readonly'); } catch { throw new KeyStoreError('read-failed', 'keys'); }
+      const result = await done(tx.objectStore(STORE).getAllKeys()).catch(() => { throw new KeyStoreError('read-failed', 'keys'); });
       return Array.isArray(result) ? result.map(String) : [];
     },
     close: () => { try { db.close(); } catch { /* already closed */ } },
