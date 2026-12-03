@@ -9,7 +9,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { SHELL_STRINGS, shellT, shellKeys, applyShell } from '../../packages/tool-runtime/shell.js';
 import { COLLOQUIAL, hasWord } from '../helpers/colloquial.js';
 
-const FILES = ['index.html', 'app.js', 'app2.js', 'app3.js', 'app4.js', 'app5.js', 'app7.js', 'app9.js', 'app11.js', 'visuals.js', 'app14.js', 'app16.js', 'packages/persistence/import-ui.js', 'packages/persistence/backup-ui.js', 'packages/persistence/copy-status-ui.js', 'core/forge-persistence-boot.js'];
+const FILES = ['index.html', 'app.js', 'app2.js', 'app3.js', 'app4.js', 'app5.js', 'app7.js', 'app9.js', 'app11.js', 'visuals.js', 'app14.js', 'app16.js', 'packages/persistence/import-ui.js', 'packages/persistence/backup-ui.js', 'packages/persistence/fold-launcher.js', 'packages/persistence/step-store-states.js', 'packages/snapshots/switch.js', 'packages/persistence/copy-status-ui.js', 'core/forge-persistence-boot.js'];
 
 /** Every `data-i18n*` key the page names, in the order it appears. */
 function keysInPage() {
@@ -92,7 +92,7 @@ test('shell: every key the page names is in the table, and every key in the tabl
   // The exemption ends by itself: the day the named launcher file exists the family is drawn, and from then on every key is checked like any other.
   const LAUNCHER_EXISTS = existsSync('packages/persistence/fold-launcher.js'); // the named file the launcher will be; a comment elsewhere cannot end the exemption
   const FOLD_UNTIL_LAUNCHER = LAUNCHER_EXISTS ? /(?!)/ : /^shell\.(fold\.reason|steps\.state|switch\.reason)\./;
-  const uses = (key) => FOLD_UNTIL_LAUNCHER.test(key) || named.includes(key) || src.some((f) => f.text.includes(`'${key}'`)) || (key.startsWith('shell.backup.') && src.some((f) => BACKUP_DYNAMIC.test(f.text))) || (key.startsWith('shell.chip.') && src.some((f) => DYNAMIC.test(f.text))) || (key.startsWith('shell.how.') && src.some((f) => HOW_DYNAMIC.test(f.text)));
+  const uses = (key) => FOLD_UNTIL_LAUNCHER.test(key) || named.includes(key) || src.some((f) => f.text.includes(`'${key}'`)) || (key.startsWith('shell.backup.') && src.some((f) => BACKUP_DYNAMIC.test(f.text))) || (key.startsWith('shell.fold.reason.') && src.some((f) => f.text.includes("'shell.fold.reason.' +"))) || (/^shell\.launcher\.(action|refuse)\./.test(key) && src.some((f) => /`shell\.launcher\.(action|refuse)\.\$\{/.test(f.text))) || (key.startsWith('shell.chip.') && src.some((f) => DYNAMIC.test(f.text))) || (key.startsWith('shell.how.') && src.some((f) => HOW_DYNAMIC.test(f.text)));
   const unused = shellKeys().filter((key) => !DRAWN_BY_MODULE.includes(key) && !uses(key));
   assert.deepEqual(unused, [], 'a key nobody draws is a translation nobody sees');
 });

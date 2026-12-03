@@ -1,0 +1,148 @@
+// The launcher for moving the step history: one object that reads the facts, decides with the table, draws a sentence for EVERY
+// answer (never a blank panel, never a throw), and runs the one action the decision offers through the real engine.
+//
+// What it will not do: guess. It switches only when it was handed, explicitly, a live `canWrite` (writerOf(lock).canWrite) and an
+// `isSealed(old)` for the step switch; without either it refuses and says which is missing. It never draws a state it cannot back:
+// a state the table can decide that it does not know gets the generic sentence and no action.
+import { runFold, abortFold, resetFold, readStepFacts, acknowledgeOldSteps, FoldError, FOLD_KEYS } from './snapshot-fold.js';
+import { decideStepStore } from './step-store-states.js';
+import { resumeAtOpen } from './step-resume.js';
+import { createStepSwitch, SWITCH_REASONS } from '../snapshots/switch.js';
+import { shellT } from '../tool-runtime/shell.js';
+
+const MB = 1048576;
+/** Measured once: a 24 MiB single blob made a backup 1.31 times its size. The fold keeps at most four backups. An estimate, said as one. */
+export const BACKUP_FACTOR = 1.31;
+export const BACKUPS_KEPT = 4;
+
+/** Bytes in the person's units: megabytes under a gigabyte, gigabytes above, rounded UP so the figure is never smaller than the cost. */
+export function sizeText(lang, bytes) {
+  const n = Number.isFinite(bytes) && bytes > 0 ? bytes : 0;
+  if (n >= 1024 * MB) return `${Math.ceil((n / (1024 * MB)) * 10) / 10} ${shellT(lang, 'shell.launcher.unit.gb')}`;
+  return `${Math.max(1, Math.ceil(n / MB))} ${shellT(lang, 'shell.launcher.unit.mb')}`;
+}
+
+/** The sentence for a decision. Anything the table decides that has no sentence of its own, or a decision that is not one, still reads. */
+export function sentenceOf(lang, d) {
+  try {
+    if (d && d.state === 1 && !d.variant) return shellT(lang, 'shell.launcher.state1');
+    if (d && typeof d.sentence === 'string') {
+      const v = shellT(lang, d.sentence, { n: d.n });
+      // A sentence with a value nobody filled in (a count missing) is not shown: it would read as a broken template.
+      if (typeof v === 'string' && v.trim() && v !== d.sentence && !/\{[a-z]+\}/.test(v)) return v;
+    }
+  } catch { /* an unknown key falls through to the generic sentence */ }
+  return shellT(lang, 'shell.steps.state.unknown');
+}
+
+/** Actions the launcher knows how to run, with the decision action they come from. Anything else is not offered. */
+const KNOWN = new Set(['continue', 'resume', 'reset', 'resume-reset', 'finish-abort', 'reopen']);
+
+/**
+ * @param {any} input source, target, hash, lock-less deps: `canWrite()` (live), `isSealed(adapter)`, `initial` (the old adapter or null),
+ *   `reopenOld()`, `buildNew()`, `cutover()`, `uncutover()`, `clearHint()`, `now`, `lang`, `keyStore` ('ok'|'unavailable' or a function), `hint`.
+ */
+export function createFoldLauncher(input) {
+  const i = /** @type {any} */ (input || {});
+  const lang = () => (typeof i.lang === 'function' ? i.lang() : i.lang) || 'ar';
+  const sw = createStepSwitch({ initial: i.initial || null, reopenOld: i.reopenOld || (async () => { throw new Error('no reopenOld'); }), buildNew: i.buildNew || (async () => { throw new Error('no buildNew'); }), isSealed: typeof i.isSealed === 'function' ? i.isSealed : undefined });
+  let markerAtOpen; let resumeFailed = false; let lastFacts = null;
+  const keyStore = () => (typeof i.keyStore === 'function' ? i.keyStore() : i.keyStore) === 'ok' ? 'ok' : 'unavailable';
+  const lockNow = () => ({ mode: typeof i.canWrite === 'function' && i.canWrite() === true ? 'read-write' : 'read-only' });
+  const base = () => ({ source: i.source, target: i.target, hash: i.hash, now: i.now, lock: lockNow() });
+
+  async function readFacts() {
+    const facts = await readStepFacts({ target: i.target, source: i.source, hash: i.hash, keyStore: keyStore(), hint: i.hint === true, lockElsewhere: i.lockElsewhere === true, markerAtOpen, resumeFailed });
+    if (markerAtOpen === undefined && keyStore() === 'ok') { const row = await i.target.get('meta', 'steps:first-after-move'); markerAtOpen = row ? row.value : null; }
+    lastFacts = facts;
+    return facts;
+  }
+
+  async function costText() {
+    try {
+      let bytes = 0;
+      for (const store of ['blobs', 'snapshots', 'journal', 'meta']) bytes += JSON.stringify(await i.source.readStore(store)).length;
+      return shellT(lang(), 'shell.launcher.cost', { size: sizeText(lang(), bytes * BACKUP_FACTOR * BACKUPS_KEPT) });
+    } catch { return null; }
+  }
+
+  /** What the screen shows now: one sentence always, the actions that can be run, and the warning before any move. */
+  async function view() {
+    let facts; let d;
+    try { facts = await readFacts(); d = decideStepStore(facts); } catch (e) {
+      // FoldError or a bad-facts throw: nothing is changed, nothing is offered, and the person is told so.
+      return { state: null, variant: null, store: 'none', sentence: shellT(lang(), 'shell.steps.state.unreadable'), actions: [], warning: null, cost: null, n: 0, error: e instanceof FoldError ? e.code : (e && e.code) || 'unreadable' };
+    }
+    const actions = [];
+    const offered = d.action && KNOWN.has(d.action) ? d.action : null;
+    if (offered) actions.push(offered === 'resume' ? 'continue' : offered);
+    if ((d.state === 1 && !d.variant) || ((d.state === 10 || d.state === 17) && !d.variant)) actions.push('start');
+    if (d.state === 19 && !d.variant) actions.push('acknowledge');
+    const moves = actions.some((a) => a === 'start' || a === 'continue' || a === 'reset' || a === 'resume-reset');
+    return {
+      state: d.state, variant: d.variant, store: d.store, n: d.n || 0,
+      sentence: sentenceOf(lang(), d), actions,
+      labels: Object.fromEntries(actions.map((a) => [a, shellT(lang(), `shell.launcher.action.${a}`)])),
+      warning: moves ? shellT(lang(), 'shell.launcher.warning') : null,
+      cost: moves ? await costText() : null,
+      seenSum: facts && typeof facts.oldOnlySum === 'string' ? facts.oldOnlySum : null,
+    };
+  }
+
+  const refused = (reason) => ({ ok: false, reason, sentence: shellT(lang(), `shell.launcher.refuse.${reason}`) });
+  const engineCall = (name) => {
+    const cutover = i.cutover; const uncutover = i.uncutover;
+    const common = { ...base() };
+    if (name === 'finish-abort') return () => abortFold({ ...common, uncutover });
+    if (name === 'reset' || name === 'resume-reset') {
+      return async () => {
+        const row = await i.target.get('meta', FOLD_KEYS.reset);
+        let recorded = null; try { recorded = row ? JSON.parse(row.value).mode : null; } catch { recorded = null; }
+        return resetFold({ ...common, mode: recorded || 'fresh', clearHint: i.clearHint, refold: (p) => runFold({ ...common, cutover, keepOld: true, ...p }) });
+      };
+    }
+    return () => runFold({ ...common, cutover, keepOld: true });
+  };
+
+  /** Run one action. `seenSum` is the sum from the view the person saw, needed to acknowledge. */
+  async function act(name, opts) {
+    try {
+      const v = await view();
+      if (!v.actions.includes(name)) return { ...refused('not-offered'), view: v };
+      if (name === 'reopen') return { ok: true, view: await view() };
+      if (name === 'acknowledge') {
+        if (typeof i.canWrite !== 'function' || i.canWrite() !== true) return { ...refused('no-writer'), view: v };
+        const out = await acknowledgeOldSteps({ target: i.target, source: i.source, hash: i.hash, seenSum: opts && opts.seenSum });
+        return { ok: out.acknowledged > 0, result: out, view: await view(), ...(out.refused ? { reason: 'changed', sentence: shellT(lang(), 'shell.launcher.refuse.changed') } : {}) };
+      }
+      // Everything below can move or close a store: it needs a live writer answer and a seal check, handed in, never guessed.
+      if (typeof i.canWrite !== 'function') return { ...refused('no-writer-check'), view: v };
+      if (i.canWrite() !== true) return { ...refused('no-writer'), view: v };
+      if (typeof i.isSealed !== 'function') return { ...refused('no-seal-check'), view: v };
+      if (name === 'start' && typeof i.cutover !== 'function') return { ...refused('no-cutover'), view: v };
+      const call = engineCall(name === 'start' ? 'continue' : name);
+      const ran = await sw.run(call);
+      const after = await view();
+      const why = (ran.result && ran.result.reason) || ran.reason;
+      // A refusal is said in the words the engine's reason has. A reason with no sentence still reads: the failure sentence.
+      let sentence = null;
+      if (why) { try { sentence = shellT(lang(), SWITCH_REASONS[why] || ('shell.fold.reason.' + why)); } catch { sentence = shellT(lang(), 'shell.launcher.refuse.failed'); } }
+      return { ok: ran.state === 'switched', switched: ran, view: after, ...(sentence ? { reason: why, sentence } : {}), mismatch: after.store !== 'keep' && after.store !== sw.which() };
+    } catch (e) {
+      return { ok: false, reason: 'failed', sentence: shellT(lang(), 'shell.launcher.refuse.failed'), error: e instanceof FoldError ? e.code : String(e && e.message), view: await view().catch(() => null) };
+    }
+  }
+
+  /** At open: finish only what may finish by itself (state 5), remember a failure for the session, then say what is true now. */
+  async function open() {
+    const facts = await readFacts();
+    if (typeof i.canWrite === 'function' && i.canWrite() === true && typeof i.isSealed === 'function' && typeof i.cutover === 'function') {
+      // resumeAtOpen judges the FOLD's result, not the switch's wrapper: 'switched' is a success, anything else a failure to remember.
+      const r = await resumeAtOpen({ facts, run: async (o) => { const out = await sw.run(() => runFold({ ...base(), cutover: i.cutover, keepOld: true, ...o })); return out.state === 'switched' ? out.result : { state: 'refused', reason: out.reason || 'fold-not-done' }; } });
+      if (r.resumeFailed) resumeFailed = true;
+    }
+    return view();
+  }
+
+  return { view, act, open, switch: sw, db: sw.db, reasons: SWITCH_REASONS, facts: () => lastFacts };
+}
