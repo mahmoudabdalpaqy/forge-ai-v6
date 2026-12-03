@@ -707,7 +707,10 @@ async function evictBackups(target, protectedIds, keepNewest) {
 }
 async function takeBackup(ctx) {
   const { target, hash, now } = ctx;
-  const stamped = now(); // stamped BEFORE the body is read: a step saved in the gap reads as after the backup's time, i.e. refused
+  // Do NOT move this below the read. A step saved between the read and the stamp would get marker.at < backup.at while missing from the
+  // body, so the backup would read as restorable without his step. Stamped first, that gap flips to the safe side (refused). Only a
+  // convention check pins the order (the gap cannot be observed in a test).
+  const stamped = now();
   const body = await currentBody(target);
   const checksum = hash(body);
   const baseId = `pre-fold-${checksum.slice(0, 16)}`;
