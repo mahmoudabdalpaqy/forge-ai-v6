@@ -47,7 +47,8 @@ test('the three exports are built by guarded(): the source has no other way to e
 
 test('the reverse: every shell.fold.reason.* key belongs to a code in FOLD_REASONS', () => {
   const src = fs.readFileSync(new URL('../../packages/tool-runtime/shell.js', import.meta.url), 'utf8');
-  const keys = [...new Set([...src.matchAll(/'shell\.fold\.reason\.([a-z-]+)'/g)].map((m) => m[1]))];
+  const keys = [...new Set([...src.matchAll(/'shell\.fold\.reason\.([^']+)'/g)].map((m) => m[1]))];
+  assert.equal(keys.length, Object.keys(FOLD_REASONS).length, 'every code has a key and every key a code');
   assert.ok(keys.length >= 15, `found ${keys.length}`);
   for (const k of keys) assert.ok(k in FOLD_REASONS, `${k} has a sentence but is not a reason`);
 });

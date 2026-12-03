@@ -290,8 +290,8 @@ for (const [tname, make] of TARGETS) {
   T('F5: two folds started at once: one runs, the other fails as fold:already-running; the slot is free again afterwards, also after a crash', async () => {
     const r = await rig(make);
     const out = await Promise.allSettled([r.go(), r.go()]);
-    const states = out.map((o) => (o.status === 'fulfilled' ? o.value.state : o.reason.code));
-    assert.deepEqual(states.slice().sort(), ['done', 'fold:already-running']);
+    const states = out.map((o) => (o.status === 'fulfilled' ? (o.value.reason || o.value.state) : o.reason.code));
+    assert.deepEqual(states.slice().sort(), ['already-running', 'done']);
     assert.equal(r.calls.cutover, 1);
     const c = await rig(make);
     await assert.rejects(c.go({ hook: crashAt('after-seal') }), /crash@after-seal/);
@@ -925,7 +925,7 @@ for (const [tname, make] of TARGETS) {
     const r = await rig(make);
     let seen = null;
     const res = await r.go({ hook: async (n) => { if (n === 'after-seal' && !seen) seen = await abortFold({ source: r.source, target: r.target, lock, uncutover: async () => {} }).catch((e) => e.code); } });
-    assert.equal(seen, 'fold:already-running');
+    assert.deepEqual([seen.state, seen.reason], ['refused', 'already-running']);
     assert.equal(res.state, 'done');
     assert.equal(r.source.state.deleted, true);
   });
@@ -935,7 +935,7 @@ for (const [tname, make] of TARGETS) {
     await assert.rejects(r.go({ hook: crashAt('after-seal') }), /crash@after-seal/);
     let seen = null;
     await abortFold({ source: r.source, target: r.target, lock, uncutover: async () => { seen = await r.go().catch((e) => e.code); } });
-    assert.equal(seen, 'fold:already-running');
+    assert.deepEqual([seen.state, seen.reason], ['refused', 'already-running']);
   });
 
   T('G4: a backup row at the first id that is not JSON, is null, or is not a backup is stepped past, not thrown on', async () => {

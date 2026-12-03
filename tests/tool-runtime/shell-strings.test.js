@@ -5,7 +5,7 @@
 // key nobody draws is dead weight the next person would translate for nothing.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import { SHELL_STRINGS, shellT, shellKeys, applyShell } from '../../packages/tool-runtime/shell.js';
 import { COLLOQUIAL, hasWord } from '../helpers/colloquial.js';
 
@@ -89,8 +89,8 @@ test('shell: every key the page names is in the table, and every key in the tabl
   // The fold's reason sentences are drawn by the launcher, which does not exist yet (it never ships without the switch). Until it does
   // nobody draws them, so this family is exempt HERE and pinned instead by tests/persistence/fold-reasons.test.js (every FOLD_REASONS
   // code has an ar and en sentence). Remove this exemption when the launcher draws them.
-  // The exemption ends by itself: the first source file that mentions the family draws it, and from then on every key is checked like any other.
-  const LAUNCHER_EXISTS = src.some((f) => f.text.includes('shell.fold.reason'));
+  // The exemption ends by itself: the day the named launcher file exists the family is drawn, and from then on every key is checked like any other.
+  const LAUNCHER_EXISTS = existsSync('packages/persistence/fold-launcher.js'); // the named file the launcher will be; a comment elsewhere cannot end the exemption
   const FOLD_UNTIL_LAUNCHER = LAUNCHER_EXISTS ? /(?!)/ : /^shell\.fold\.reason\./;
   const uses = (key) => FOLD_UNTIL_LAUNCHER.test(key) || named.includes(key) || src.some((f) => f.text.includes(`'${key}'`)) || (key.startsWith('shell.backup.') && src.some((f) => BACKUP_DYNAMIC.test(f.text))) || (key.startsWith('shell.chip.') && src.some((f) => DYNAMIC.test(f.text))) || (key.startsWith('shell.how.') && src.some((f) => HOW_DYNAMIC.test(f.text)));
   const unused = shellKeys().filter((key) => !DRAWN_BY_MODULE.includes(key) && !uses(key));

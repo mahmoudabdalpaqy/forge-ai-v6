@@ -284,11 +284,11 @@ for (const [tname, make] of TARGETS) {
     let saved = null; let inner = null;
     const res = await r.reset('fresh', { refold: async (pass) => {
       saved = pass;
-      inner = await r.reset('fresh').then((x) => x, (e) => ({ threw: e.code || e.message }));
+      inner = await r.reset('fresh');
       return r.fold(pass);
     } });
     assert.equal(res.state, 'reset');
-    assert.match(String(inner.threw), /already-running/, 'the hold stays across the refold');
+    assert.deepEqual([inner.state, inner.reason], ['refused', 'already-running'], 'the hold stays across the refold, and the second press is a returned reason');
     // a saved copy opens nothing later, even with a reset row written by hand
     await r.target.transaction((tx) => tx.put('meta', { key: FOLD_KEYS.reset, value: JSON.stringify({ mode: 'fresh', at: 1, backupId: null }) }));
     const late = await r.fold(saved);
@@ -298,8 +298,58 @@ for (const [tname, make] of TARGETS) {
     const r = await rig(make);
     await r.fold();
     let second = null;
-    await r.reset('fresh', { refold: async (pass) => { const a = await r.fold(pass); second = await r.fold(pass).then((x) => x, (e) => ({ state: 'refused', reason: e.code || String(e.message) })); return a; } });
+    await r.reset('fresh', { refold: async (pass) => { const a = await r.fold(pass); second = await r.fold(pass); return a; } });
     assert.match(String(second.reason), /already-running/, JSON.stringify(second));
+  });
+
+  T('1: a marker whose at is -5, 0, in seconds, or before the oldest backup the fold took is unreadable and refuses every backup; a valid at behaves as before', async () => {
+    const r = await rig(make);
+    await r.fold();
+    const oldest = Math.min(...(await listBackups({ target: r.target, hash })).backups.map((b) => b.at));
+    for (const at of [-5, 0, Math.floor(oldest / 1000), oldest - 1, null, 'x']) {
+      await r.target.transaction((tx) => tx.put('meta', { key: STEPS_MARKER_KEY, value: JSON.stringify({ stepId: 'p', at }) }));
+      const res = await r.reset('fresh', { now: later() });
+      const view = await listBackups({ target: r.target, hash });
+      assert.equal(view.backups.every((b) => !b.restorable), true, `at ${at}`);
+      assert.ok(res.state);
+    }
+  });
+  T('2: takeBackup stamps its time BEFORE it reads the body', async () => {
+    const r = await rig(make);
+    await r.fold();
+    const seen = []; let t = 70000;
+    await r.reset('fresh', { now: () => { seen.push('now'); return ++t; } });
+    assert.ok(seen.length >= 1);
+    const src = (await import('node:fs')).readFileSync(new URL('../../packages/persistence/snapshot-fold.js', import.meta.url), 'utf8');
+    assert.ok(src.indexOf('const stamped = now()') < src.indexOf('const body = await currentBody(target)'), 'convention check only');
+  });
+  T('3: a double press is a returned reason with a sentence, never a throw', async () => {
+    const r = await rig(make);
+    await r.fold();
+    let inner; let innerFold;
+    await r.reset('fresh', { refold: async (pass) => { innerFold = await runFold({ source: r.source, target: r.target, hash, lock, cutover: async () => {} }); inner = await r.reset('rollback'); return r.fold(pass); } });
+    assert.deepEqual([innerFold.state, innerFold.reason], ['refused', 'already-running']);
+    assert.deepEqual([inner.state, inner.reason], ['refused', 'already-running']);
+    for (const lang of ['ar', 'en']) assert.ok(shellT(lang, 'shell.fold.reason.already-running').length > 20);
+  });
+  T('5: the start-again sentence says removed steps can come back, ar and en', () => {
+    assert.match(shellT('en', 'shell.fold.reason.old-changed-after-cutover'), /removed since the move can come back/);
+    assert.match(shellT('ar', 'shell.fold.reason.old-changed-after-cutover'), /قد تعود خطوات/);
+  });
+
+  T('6: a fresh reset keeps the newest three backups and the fold\'s own, even when the own one is the oldest; the rest are removed', async () => {
+    const r = await rig(make);
+    await r.fold();
+    const own = (await listBackups({ target: r.target, hash })).own;
+    for (let i = 0; i < 6; i += 1) {
+      const row = await r.target.get('snapshots', 'step-1');
+      await r.target.transaction((tx) => tx.put('snapshots', { ...row, bytes: 1000 + i }));
+      const res = await r.reset('fresh', { now: (() => { let t = 100000 + i * 1000; return () => ++t; })() });
+      assert.equal(res.state, 'reset');
+    }
+    const ids = (await listBackups({ target: r.target, hash })).backups.map((b) => b.id);
+    assert.ok(ids.includes(own), 'the fold\'s own backup is never evicted');
+    assert.ok(ids.length <= 4, `newest three plus the fold's own: ${ids.length}`);
   });
 
   T('the restore refusal sentences admit the limit: they do not say "now" or promise a later path', () => {

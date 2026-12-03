@@ -2265,6 +2265,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     "old-already-deleted": "refused",
     "old-changed-after-cutover": "refused",
     "reset-in-progress": "refused",
+    "already-running": "refused",
     "steps-written-since-move": "refused",
     "reset-backup-failed": "refused",
     "old-gone": "refused",
@@ -2421,7 +2422,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     if (!source || !target || typeof hash !== "function") fail("fold:setup", "runFold needs a source, a target and a hash");
     if (typeof input.cutover !== "function") return { state: "refused", reason: "no-cutover" };
     if (takeGrant(target, input)) return runFoldOnce({ ...input, [RESET_PASS]: true });
-    if (RUNNING.has(source) || RUNNING.has(target)) fail("fold:already-running", "a fold is already running on this database");
+    if (RUNNING.has(source) || RUNNING.has(target)) return { state: "refused", reason: "already-running" };
     RUNNING.add(source);
     RUNNING.add(target);
     try {
@@ -2590,7 +2591,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
   async function abortFoldRaw(input) {
     const { source, target } = input;
     const now = input.now || (() => Date.now());
-    if (RUNNING.has(source) || RUNNING.has(target)) fail("fold:already-running", "a fold or an abort is already running on this database");
+    if (RUNNING.has(source) || RUNNING.has(target)) return { state: "refused", reason: "already-running" };
     RUNNING.add(source);
     RUNNING.add(target);
     try {
@@ -2631,7 +2632,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     const { source, target } = input;
     if (!source || !target || typeof input.hash !== "function") fail("fold:setup", "resetFold needs a source, a target and a hash");
     if (!input.lock || input.lock.mode !== "read-write") return { state: "refused", reason: "not-the-writer" };
-    if (RUNNING.has(source) || RUNNING.has(target)) fail("fold:already-running", "a fold, an abort or a reset is already running on this database");
+    if (RUNNING.has(source) || RUNNING.has(target)) return { state: "refused", reason: "already-running" };
     RUNNING.add(source);
     RUNNING.add(target);
     try {
@@ -2667,6 +2668,8 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
           return !!b && b.state === "ok";
         };
         try {
+          const own = await readJson(target, FOLD_KEYS.complete) || await readJson(target, FOLD_KEYS.manifest);
+          await evictBackups(target, [own && own.backupId], KEEP_BACKUPS - 1);
           {
             const b = await takeBackup(ctx);
             if (!await listed(b.id)) return { state: "refused", reason: "reset-backup-failed" };
@@ -2718,8 +2721,22 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     const artifacts = (await target.all("artifacts")).filter((r) => r.key.startsWith(SNAPSHOT_PREFIX)).map((r) => ({ key: r.key, sha256: r.sha256, size: r.size, text: r.text })).sort(byKey("key"));
     return canonicalJson({ kind: "pre-fold", snapshots, restoreLog, artifacts });
   }
+  var KEEP_BACKUPS = 3;
+  async function evictBackups(target, protectedIds, keepNewest) {
+    const rows = (await target.all("meta")).filter((r) => typeof r.key === "string" && r.key.startsWith(BACKUP_PREFIX) && r.key !== LAST_BACKUP_KEY);
+    const items = rows.map((r) => ({ key: r.key, id: r.key.slice(BACKUP_PREFIX.length), at: (parseBackup(r) || {}).at })).sort((a, b) => (Number.isFinite(b.at) ? b.at : -1) - (Number.isFinite(a.at) ? a.at : -1));
+    const protect = new Set(protectedIds.filter(Boolean));
+    const candidates = items.filter((x) => !protect.has(x.id)).slice(keepNewest);
+    if (!candidates.length) return 0;
+    await target.transaction(async (tx) => {
+      for (const c of candidates) await tx.delete("meta", c.key);
+    });
+    await target.flush();
+    return candidates.length;
+  }
   async function takeBackup(ctx) {
     const { target, hash, now } = ctx;
+    const stamped = now();
     const body = await currentBody(target);
     const checksum = hash(body);
     const baseId = `pre-fold-${checksum.slice(0, 16)}`;
@@ -2741,7 +2758,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     if (id === null) fail("fold:backup-exists", "every backup id for this content is taken by a different backup; backups are never rewritten");
     const key = BACKUP_PREFIX + id;
     if (!existing) {
-      const at = now();
+      const at = stamped;
       await target.transaction((tx) => tx.insert("meta", { key, value: canonicalJson({ kind: "pre-fold", at, checksum, body, pin: pinOf(hash, "pre-fold", at, checksum) }) }));
     }
     await target.flush();
@@ -2765,7 +2782,9 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       } catch {
         at = null;
       }
-      if (!Number.isFinite(at) || !Number.isFinite(backup.at) || backup.at <= at) return { ok: false, reason: RR.stepsSince };
+      const times = (await target.all("meta")).filter((r) => typeof r.key === "string" && r.key.startsWith(BACKUP_PREFIX)).map((r) => parseBackup(r)).filter(Boolean).map((b) => b.at).filter(Number.isFinite);
+      const floor = times.length ? Math.min(...times) : Infinity;
+      if (!Number.isFinite(at) || at < floor || !Number.isFinite(backup.at) || backup.at <= at) return { ok: false, reason: RR.stepsSince };
     }
     const started = await readJson(target, FOLD_KEYS.started);
     if (!started) return { ok: true };
