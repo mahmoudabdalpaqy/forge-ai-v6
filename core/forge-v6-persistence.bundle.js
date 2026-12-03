@@ -2237,6 +2237,40 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
   var fail = (code, message) => {
     throw new FoldError(code, message);
   };
+  var FOLD_REASONS = Object.freeze({
+    "not-the-writer": "refused",
+    "no-cutover": "refused",
+    "fold-precondition": "refused",
+    "source-missing": "refused",
+    "abort-in-progress": "refused",
+    "sealed-by-someone-else": "refused",
+    "open-connection": "refused",
+    "old-database-changed-after-manifest": "refused",
+    "unknown-store": "refused",
+    "cutover-failed": "refused",
+    "cutover-unsure": "refused",
+    "seal-missing": "refused",
+    "old-already-deleted": "refused",
+    "fold-complete": "refused",
+    "uncutover-needed": "refused",
+    "close-other-window": "blocked",
+    "fold:unstable": "unstable"
+  });
+  function assertFoldReasons(out, where) {
+    if (out && typeof out === "object" && (out.state === "refused" || out.state === "blocked" || out.state === "unstable")) {
+      const r = out.reason;
+      if (typeof r !== "string" || !Object.prototype.hasOwnProperty.call(FOLD_REASONS, r) || FOLD_REASONS[r] !== out.state) {
+        throw new Error(`${where} returned a reason that is not in FOLD_REASONS for state ${String(out.state)}: ${String(r)}`);
+      }
+    }
+    return out;
+  }
+  async function runFold(input) {
+    return assertFoldReasons(await runFoldRaw(input), "runFold");
+  }
+  async function abortFold(input) {
+    return assertFoldReasons(await abortFoldRaw(input), "abortFold");
+  }
   function canonicalJson(v) {
     if (v === void 0) return "null";
     if (v === null || typeof v !== "object") {
@@ -2368,7 +2402,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     return out;
   }
   var RUNNING = /* @__PURE__ */ new WeakSet();
-  async function runFold(input) {
+  async function runFoldRaw(input) {
     const { source, target, hash } = input;
     if (!source || !target || typeof hash !== "function") fail("fold:setup", "runFold needs a source, a target and a hash");
     if (typeof input.cutover !== "function") return { state: "refused", reason: "no-cutover" };
@@ -2449,6 +2483,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     }
     await ctx.point("after-manifest");
     if (!cutDone) {
+      if (input.unattended === true && await readJson(target, FOLD_KEYS.cutoverStarted)) return { state: "refused", reason: "cutover-unsure" };
       const stale = await storesChangedSince(ctx, manifest);
       if (stale.length) return { state: "refused", reason: "old-database-changed-after-manifest", stores: stale };
       if (!await readJson(target, FOLD_KEYS.cutoverStarted)) {
@@ -2536,7 +2571,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     }
     return out;
   }
-  async function abortFold(input) {
+  async function abortFoldRaw(input) {
     const { source, target } = input;
     const now = input.now || (() => Date.now());
     if (RUNNING.has(source) || RUNNING.has(target)) fail("fold:already-running", "a fold or an abort is already running on this database");

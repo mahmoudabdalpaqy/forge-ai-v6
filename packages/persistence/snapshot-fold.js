@@ -73,6 +73,43 @@ export async function listBackups(...a) { return assertBackupReasons(await listB
 export async function restoreBackup(...a) { return assertBackupReasons(await restoreBackupRaw(...a), 'restoreBackup'); }
 const fail = (code, message) => { throw new FoldError(code, message); };
 
+/**
+ * Every reason runFold or abortFold can hand a caller, keyed by reason, with the state it comes with. A launcher takes its sentence from
+ * here (shell.fold.reason.<reason>, ar and en), and tests/persistence/fold-reasons.test.js fails when a reason has no sentence. The
+ * guard below checks every result at runtime, whatever expression produced it: a reason that is not in this table throws where it is
+ * returned, so no refusal can reach a person as a code or as nothing.
+ */
+export const FOLD_REASONS = Object.freeze({
+  'not-the-writer': 'refused',
+  'no-cutover': 'refused',
+  'fold-precondition': 'refused',
+  'source-missing': 'refused',
+  'abort-in-progress': 'refused',
+  'sealed-by-someone-else': 'refused',
+  'open-connection': 'refused',
+  'old-database-changed-after-manifest': 'refused',
+  'unknown-store': 'refused',
+  'cutover-failed': 'refused',
+  'cutover-unsure': 'refused',
+  'seal-missing': 'refused',
+  'old-already-deleted': 'refused',
+  'fold-complete': 'refused',
+  'uncutover-needed': 'refused',
+  'close-other-window': 'blocked',
+  'fold:unstable': 'unstable',
+});
+export function assertFoldReasons(out, where) {
+  if (out && typeof out === 'object' && (out.state === 'refused' || out.state === 'blocked' || out.state === 'unstable')) {
+    const r = out.reason;
+    if (typeof r !== 'string' || !Object.prototype.hasOwnProperty.call(FOLD_REASONS, r) || FOLD_REASONS[r] !== out.state) {
+      throw new Error(`${where} returned a reason that is not in FOLD_REASONS for state ${String(out.state)}: ${String(r)}`);
+    }
+  }
+  return out;
+}
+export async function runFold(input) { return assertFoldReasons(await runFoldRaw(input), 'runFold'); }
+export async function abortFold(input) { return assertFoldReasons(await abortFoldRaw(input), 'abortFold'); }
+
 /** JSON with keys sorted at every depth, so two writers of the same data produce the same string. */
 export function canonicalJson(v) {
   if (v === undefined) return 'null';
@@ -249,7 +286,7 @@ const RUNNING = new WeakSet();
  * @param {{source:any, target:any, hash:(t:string)=>string, lock?:any, cutover:()=>Promise<void>, now?:()=>number, hook?:(name:string)=>Promise<void>|void}} input
  * @returns {Promise<{state:'done'|'refused'|'blocked'|'unstable', reason?:string, note?:string, backupId?:string, stores?:string[], checksums?:any, passes?:number}>}
  */
-export async function runFold(input) {
+async function runFoldRaw(input) {
   const { source, target, hash } = input;
   if (!source || !target || typeof hash !== 'function') fail('fold:setup', 'runFold needs a source, a target and a hash');
   if (typeof input.cutover !== 'function') return { state: 'refused', reason: 'no-cutover' };
@@ -468,7 +505,7 @@ async function manifestProblems(ctx, manifest, afterCutover) {
  * old database was already sealed the caller must say how to point the consumers back (`uncutover`); the seal is cleared after it.
  * What the new database gained since the cutover stays in the new database and is NOT in the old one, and the result says so.
  */
-export async function abortFold(input) {
+async function abortFoldRaw(input) {
   const { source, target } = input;
   const now = input.now || (() => Date.now());
   if (RUNNING.has(source) || RUNNING.has(target)) fail('fold:already-running', 'a fold or an abort is already running on this database');
