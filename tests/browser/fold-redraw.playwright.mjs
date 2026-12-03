@@ -63,6 +63,27 @@ try {
     };
   });
   check('the page draws a preset button (the redraw path this probe uses)', res.noPreset !== true, JSON.stringify(res));
+
+  const look = await page.evaluate(() => {
+    const panel = document.getElementById('forge-tools-panel');
+    const host = document.getElementById('forge-fold-host');
+    const s = host.querySelector('.fold-sentence');
+    const cs = getComputedStyle(s);
+    const hs = getComputedStyle(host);
+    const rgb = (x) => { const m = x.match(/\d+/g); return m ? m.slice(0, 3).map(Number) : null; };
+    const lum = (c) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); };
+    const fg = rgb(cs.color); let bg = rgb(hs.backgroundColor); let el2 = host;
+    while ((!bg || hs.backgroundColor === 'rgba(0, 0, 0, 0)' || (bg[3] === 0)) && el2.parentElement) { el2 = el2.parentElement; const c = getComputedStyle(el2).backgroundColor; const m = c.match(/\d+/g); if (m && m[3] !== '0') { bg = m.slice(0, 3).map(Number); break; } }
+    const L1 = lum(fg) + 0.05; const L2 = lum(bg || [15, 17, 21]) + 0.05;
+    return {
+      first: panel && panel.firstElementChild === host,
+      y: host.getBoundingClientRect().top,
+      fg, bg, contrast: Math.round((Math.max(L1, L2) / Math.min(L1, L2)) * 100) / 100,
+      fontSize: cs.fontSize,
+    };
+  });
+  check('findable: the Steps panel is the FIRST thing in the Tools tab, not the bottom of a long page', look.first === true, `first=${look.first} y=${Math.round(look.y)}`);
+  check('legible: the sentence contrast against its background is at least 4.5:1', look.contrast >= 4.5, `fg=${JSON.stringify(look.fg)} bg=${JSON.stringify(look.bg)} contrast=${look.contrast} size=${look.fontSize}`);
   check('a redraw keeps the SAME host element', res.same === true, `same=${res.same}`);
   check('the host is never blank during a redraw: the sentence stays while the view is re-read', res.kids1 > 0 && res.sentence1 === 'kept', `children ${res.kids0} -> ${res.kids1}, sentence ${res.sentence1}`);
 

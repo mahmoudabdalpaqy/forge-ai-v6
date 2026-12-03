@@ -300,3 +300,9 @@ input.u,select.u,textarea.u{margin-left:0;background:var(--p2)}
 #backup-panel .backup-result { margin-top: 8px; font-size: 13px; line-height: 1.6; }
 #backup-panel button { margin: 2px 0; }
 #backup-panel button[disabled] { opacity: 0.5; cursor: not-allowed; }
+/* The Steps-move panel: a visible card at the top of the Tools tab, not faint text at the bottom of a long page. */
+#forge-fold-host{margin:0 0 12px;padding:10px 12px;background:var(--p);border:1px solid #2a3040;border-radius:8px}
+#forge-fold-host .fold-sentence{margin:0 0 6px;color:var(--t)}
+#forge-fold-host .fold-warning{margin:0 0 6px;color:var(--er)}
+#forge-fold-host .fold-cost,#forge-fold-host .fold-result{margin:0 0 6px;color:var(--m)}
+#forge-fold-host .fold-action{margin:4px 6px 0 0}

@@ -149,12 +149,14 @@
     try {
       var host = existing || root.document.createElement('div');
       host.setAttribute('id', 'forge-fold-host');
-      el.appendChild(host);
       var draw = host.__foldDraw;
       if (typeof draw !== 'function') {
         draw = P.mountFoldPanel({ doc: root.document, root: host, launcher: L, lang: lang }).draw;
         host.__foldDraw = draw;
       }
+      // The Steps panel leads the Tools tab: a sentence about where your steps live is not the bottom of a long page.
+      if (typeof el.insertBefore === 'function') el.insertBefore(host, el.firstChild || null);
+      else el.appendChild(host);
       var drawn = draw();
       if (drawn && typeof drawn.then === 'function') drawn.then(null, function () {});
     } catch (e) { /* the page keeps its panel */ }
