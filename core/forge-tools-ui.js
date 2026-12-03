@@ -114,6 +114,11 @@
     var lines = loopState.lastRun && loopState.lastRun.lines ? loopState.lastRun.lines : [];
     var S = strings();
     var label = S ? S.t(lang(), 'fixloop.offerAction') : 'Fix it';
+    // renderPanel replaceChildren()s the panel, which would destroy the Steps-move host and leave a fresh EMPTY one until the
+    // async view() resolves - every redraw blanked the panel for one storage round-trip. Detach the live host first and hand
+    // it back after, so its sentence stays on screen while the new view is read.
+    var keepHost = el.querySelector ? el.querySelector('#forge-fold-host') : null;
+    if (keepHost && keepHost.parentNode) keepHost.parentNode.removeChild(keepHost);
     B.renderPanel({
       doc: root.document, root: el, store: store(), records: B.TOOL_RECORDS,
       plan: loopState.runtime && loopState.runtime.installed && typeof loopState.runtime.lastPlan === 'function' ? loopState.runtime.lastPlan() : null,
@@ -132,19 +137,25 @@
         lastTone: lastApproval ? lastApproval.tone : 'ok',
       } : null,
     });
-    mountFoldHost(el);
+    mountFoldHost(el, keepHost);
   }
   // The Steps-move panel. Mounted only over a launcher the page was handed (root.ForgeStepsLauncher); the page builds none itself, so
-  // with no launcher nothing is drawn and no step is ever moved. A panel that throws never takes the page down.
-  function mountFoldHost(el) {
+  // with no launcher nothing is drawn and no step is ever moved. A panel that throws never takes the page down. A host that
+  // survives a redraw is re-mounted as it is and only re-drawn: its sentence never leaves the screen while the view is read.
+  function mountFoldHost(el, existing) {
     var P = root.ForgeV6Persistence;
     var L = root.ForgeStepsLauncher;
     if (!P || !L || typeof P.mountFoldPanel !== 'function' || !root.document) return;
     try {
-      var host = root.document.createElement('div');
+      var host = existing || root.document.createElement('div');
       host.setAttribute('id', 'forge-fold-host');
       el.appendChild(host);
-      var drawn = P.mountFoldPanel({ doc: root.document, root: host, launcher: L, lang: lang }).draw();
+      var draw = host.__foldDraw;
+      if (typeof draw !== 'function') {
+        draw = P.mountFoldPanel({ doc: root.document, root: host, launcher: L, lang: lang }).draw;
+        host.__foldDraw = draw;
+      }
+      var drawn = draw();
       if (drawn && typeof drawn.then === 'function') drawn.then(null, function () {});
     } catch (e) { /* the page keeps its panel */ }
   }

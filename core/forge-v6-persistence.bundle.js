@@ -5168,13 +5168,11 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       } catch {
         v = null;
       }
-      root.textContent = "";
-      root.setAttribute("data-fold-panel", "on");
+      const nodes = [];
       const sentence = v && typeof v.sentence === "string" && v.sentence ? v.sentence : say(lang(), "shell.steps.state.unreadable");
-      root.appendChild(line("p", "fold-sentence", sentence));
-      root.setAttribute("data-state", v && v.state != null ? String(v.state) : "none");
-      if (v && v.warning) root.appendChild(line("p", "fold-warning", v.warning));
-      if (v && v.cost) root.appendChild(line("p", "fold-cost", v.cost));
+      nodes.push(line("p", "fold-sentence", sentence));
+      if (v && v.warning) nodes.push(line("p", "fold-warning", v.warning));
+      if (v && v.cost) nodes.push(line("p", "fold-cost", v.cost));
       const actions = v && Array.isArray(v.actions) ? v.actions : [];
       for (const name of actions) {
         const label = v.labels && typeof v.labels[name] === "string" ? v.labels[name] : "";
@@ -5202,9 +5200,16 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
           }
           await draw(said);
         });
-        root.appendChild(b);
+        nodes.push(b);
       }
-      if (resultSentence) root.appendChild(line("p", "fold-result", resultSentence));
+      if (resultSentence) nodes.push(line("p", "fold-result", resultSentence));
+      root.setAttribute("data-fold-panel", "on");
+      root.setAttribute("data-state", v && v.state != null ? String(v.state) : "none");
+      if (typeof root.replaceChildren === "function") root.replaceChildren(...nodes);
+      else {
+        root.textContent = "";
+        for (const n of nodes) root.appendChild(n);
+      }
       return v;
     }
     return { draw };
