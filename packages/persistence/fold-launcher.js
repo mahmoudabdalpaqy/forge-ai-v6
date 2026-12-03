@@ -170,7 +170,9 @@ export function createFoldLauncher(input) {
       const call = engineCall(name === 'start' ? 'continue' : name);
       const ran = await sw.run(call);
       // A reset or an abort that worked is a success of its own kind (the switch only knows 'done'); the store the decider now names is opened when none is.
-      const worked = ran.state === 'switched' || !!(ran.state === 'stayed' && ran.result && (ran.result.state === 'reset' || ran.result.state === 'aborted'));
+      // 'no-store' old-sealed with a reset/aborted result is the same success: a fresh reset re-folds onto a store the move already sealed,
+      // so the switch's reopen-old was always going to fail - the adopt below opens the store the decider names instead.
+      const worked = ran.state === 'switched' || !!(ran.result && (ran.result.state === 'reset' || ran.result.state === 'aborted') && (ran.state === 'stayed' || (ran.state === 'no-store' && ran.reason === 'old-sealed')));
       let after = await view();
       if (worked && sw.which() === 'none' && (after.store === 'old' || after.store === 'new')) { await sw.adopt(after.store); after = await view(); }
       if (sw.which() === 'new') ownMove = true;

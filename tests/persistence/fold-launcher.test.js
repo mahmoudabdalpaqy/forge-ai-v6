@@ -299,3 +299,15 @@ test('open: a window before any move keeps the old store and builds nothing', as
   await r.launcher.open();
   assert.equal(r.launcher.store(), 'old'); assert.equal(builtNew, 0);
 });
+
+test('resume-reset after a completed move, holding the sealed old store (the real page at reload): the reset is the success it is, and the new store is adopted', async () => {
+  const r = await rig(); assert.equal((await r.launcher.act('start')).ok, true); assert.equal(await r.source.isSealed(), true);
+  // The reload: a new launcher holds a sealed old adapter, the reset row says a fresh reset was interrupted.
+  const old2 = adapter();
+  await r.target.transaction((tx) => tx.put('meta', { key: FOLD_KEYS.reset, value: JSON.stringify({ mode: 'fresh', at: 1 }) }));
+  const r2 = await rig({ target: r.target, source: r.source, initial: old2, hint: true, isSealed: async () => r.source.isSealed() });
+  const out = await r2.launcher.act('resume-reset');
+  assert.equal(out.ok, true, JSON.stringify({ reason: out.reason, sentence: out.sentence }));
+  assert.equal(r2.launcher.store(), 'new');
+  await r2.launcher.db.put('meta', { key: 'probe', value: '1' });
+});

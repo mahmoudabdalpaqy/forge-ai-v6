@@ -5090,7 +5090,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
         costBytes = null;
         const call = engineCall(name === "start" ? "continue" : name);
         const ran = await sw.run(call);
-        const worked = ran.state === "switched" || !!(ran.state === "stayed" && ran.result && (ran.result.state === "reset" || ran.result.state === "aborted"));
+        const worked = ran.state === "switched" || !!(ran.result && (ran.result.state === "reset" || ran.result.state === "aborted") && (ran.state === "stayed" || ran.state === "no-store" && ran.reason === "old-sealed"));
         let after = await view();
         if (worked && sw.which() === "none" && (after.store === "old" || after.store === "new")) {
           await sw.adopt(after.store);
