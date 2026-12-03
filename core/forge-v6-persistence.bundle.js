@@ -3543,7 +3543,6 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       },
       flush: flushNow,
       async close() {
-        closed = true;
         if (timer) {
           clearT(timer);
           timer = null;
@@ -3552,6 +3551,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
           await flushNow();
         } catch {
         }
+        closed = true;
         db.close();
         lock.release();
       }

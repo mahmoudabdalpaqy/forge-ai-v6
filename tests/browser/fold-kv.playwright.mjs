@@ -183,8 +183,8 @@ try {
     check('run11: a rerun WITHOUT keepUnknown does not trap him: it is done or says unknown-store, never a changed-after-manifest', rerunNoKeep.state === 'done' || rerunNoKeep.reason === 'unknown-store', JSON.stringify(rerunNoKeep).slice(0, 160));
     const adapter = await C.evaluate((n) => import('/packages/snapshots/idb.js').then(async (m) => { try { const d = await m.openSnapshotDb({ name: n }); try { await d.put('blobs', { id: 'z', sha256: 'z', text: 'z', bytes: 1 }); return 'written'; } catch (e) { return 'put-failed:' + (e && e.code); } finally { d.close(); } } catch (e) { return 'open-failed:' + (e && e.code); } }), name);
     console.log('   observed: the app adapter on the kept database ->', adapter);
-    // OBSERVED, not pinned as good: the adapter's open on the kept database fails with an error that has NO code. This check only proves it does not hang.
-    check('run11: the app adapter on the kept database does not hang (it fails with an UNTYPED error: see the observed line)', typeof adapter === 'string' && adapter.length > 0, adapter);
+    // The kept database opens as a store whose calls fail with code 'kept' (it used to fail with NO code).
+    check('run11: the app adapter on the kept database fails with code kept, not undefined', adapter === 'put-failed:kept', adapter);
     await C.close();
   }
   // Run 12: crash resume with an unknown store still there (isEmptied() cannot be true while it exists)

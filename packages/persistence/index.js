@@ -551,9 +551,12 @@ async function openWritable(name, { flushMs, writeTrigger, lock }) {
     },
     flush: flushNow,
     async close() {
-      closed = true;
       if (timer) { clearT(timer); timer = null; }
-      try { await flushNow(); } catch { /* a failed flush on close is reported through flushFailure */ }
+      // The last flush runs BEFORE the handle is marked closed: flushNow returns at once on a closed handle, so the order used to make
+      // close() skip the flush it exists for. A failure is not swallowed silently: flushNow has already set flushFailure and told the
+      // listeners (the banner), and closed is set either way.
+      try { await flushNow(); } catch { /* reported through flushFailure and the listeners */ }
+      closed = true;
       db.close();
       lock.release();
     },

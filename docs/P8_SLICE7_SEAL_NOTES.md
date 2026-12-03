@@ -48,6 +48,8 @@ Something will show the typed `sealed` error to a person: the store's capture an
 
 ## Part 5: gate 2 (after 823dcf4)
 
+**As of this slice the backups panel is out of Settings, the launcher does not exist, and the key store holds no snapshots, so none of the durability work is reachable by him.**
+
 - **Adapter reopen.** After another tab's version change the adapter reopens through `ready()` only if `databases()` still lists the database at the same version with the four stores. Otherwise every call rejects with `code: 'moved'`, and the page says so in words (`snap.moved`). A caller's own `close()` gives `'closed'`. Browser runs 6 and 9 in fold-kv. Written before its tests.
 - **keepUnknown is opt-in.** The engine never sets `keepUnknown` itself; only the person's answer to the unknown-store sentence does.
 - **Unknown store.** A store with records that the fold does not know refuses with `{reason: 'unknown-store', stores}` and deletes nothing. With `keepUnknown` only the four fold stores are deleted, and the note `kept-unknown-stores` is recorded. The panel draws the refusal in Arabic and English with the store names isolated and one button; the app has no fold launcher yet, so the button's callback is not wired to a fold run. That wiring is not done.
@@ -88,3 +90,5 @@ Found by test: `closeStep` swallowed `recordStep` sealed/moved (fixed); `capture
 - An unreadable saved copy at boot (read failed, not text, mismatch, or a throw) is said in the restored banner whatever the app copy holds (shell.restored.unreadable).
 - A failing MAIN restore write is refused as write-failed (it used to throw); live rows unchanged, safety copy kept.
 - sweepStage reason is read at boot and warned on the console.
+
+- Part 5f: refresh site now covers sealed, moved, quota, no code. close() used to mark the handle closed BEFORE its final flush, and flushNow returns at once on a closed handle, so close() never flushed (tests/browser/db-close.playwright.mjs: red before, green after, mutant red). A snapshot database moved to a newer version now opens as a store whose calls fail with code 'kept' and the sentence snap.kept (it was null, shown as 'not available in this browser'). The never-settled FAIL was provoked once by changing its threshold in a temporary copy: exit 1, COPY_CHOICE RED.

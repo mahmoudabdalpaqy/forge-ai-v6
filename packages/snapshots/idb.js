@@ -49,10 +49,18 @@ export function openSnapshotDb(input) {
       }
     };
     // A refused open (private mode, a blocked upgrade) is not an exception: the caller gets null and the panel says so.
-    req.onerror = () => resolve(null);
+    // The one refusal with its own meaning: the database is at a NEWER version than this code (a fold moved it and it is kept). The caller
+    // gets a store whose every call fails with code 'kept', so the page can say what is true instead of "not available in this browser".
+    req.onerror = () => resolve(req.error && req.error.name === 'VersionError' ? keptStore() : null);
     req.onblocked = () => resolve(null);
     req.onsuccess = () => resolve(adapter(req.result, { factory, name, version }));
   });
+}
+
+const keptError = () => Object.assign(new Error('the snapshot database was moved to a newer version and is kept; this version cannot read it'), { code: 'kept' });
+function keptStore() {
+  const refuse = async () => { throw keptError(); };
+  return { get: refuse, put: refuse, del: refuse, all: refuse, sealed: refuse, seal: refuse, unseal: refuse, close() {} };
 }
 
 /** The store interface, over one open database. */

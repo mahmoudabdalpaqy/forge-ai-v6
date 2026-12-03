@@ -252,6 +252,7 @@
     var code = err && err.code;
     if (code === 'sealed') snapState.outcome = [say()('snap.refused.sealedBegin')];
     else if (code === 'moved') snapState.outcome = [say()('snap.moved')];
+    else if (code === 'kept') snapState.outcome = [say()('snap.kept')];
     else snapState.outcome = [say()('snap.storeFailed')]; // any other failure is still said: silence looks like the app freezing
     snapState.tone = 'refused'; snapState.undo = false;
   }

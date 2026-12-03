@@ -206,20 +206,23 @@ test('snapshots mount: call site 2, end(): a step that cannot be FINISHED at sav
   assert.ok(r.outcome && r.text.includes(MESSAGES.ar['snap.moved']), `end: ${r.text}`);
 });
 
-test('snapshots mount: call site 3, the refresh that reads the step back: a listing that fails is said', async () => {
-  const env = await mountPage();
-  env.Forge.state.snaps.push({ 'app.js': 'v1' });
-  env.files['app.js'] = 'v2';
-  await tick();
-  env.db.all = boomWith('moved'); // the listing only: end() records the step fine, so the refresh is the one that fails
-  env.sandbox.save();
-  await tick(); await tick();
-  const r = await outcomeText(env);
-  assert.ok(r.outcome && r.text.includes(MESSAGES.ar['snap.moved']), `refresh: ${r.text}`);
-});
+for (const code of ['sealed', 'moved', 'quota', undefined]) {
+  test(`snapshots mount: call site 3, the refresh that reads the step back: a listing that fails is said (code ${code})`, async () => {
+    const env = await mountPage();
+    env.Forge.state.snaps.push({ 'app.js': 'v1' });
+    env.files['app.js'] = 'v2';
+    await tick();
+    env.db.all = boomWith(code); // the listing only: end() records the step fine, so the refresh is the one that fails
+    env.sandbox.save();
+    await tick(); await tick();
+    const r = await outcomeText(env);
+    const want = code === 'sealed' ? 'snap.refused.sealedBegin' : code === 'moved' ? 'snap.moved' : 'snap.storeFailed';
+    assert.ok(r.outcome && r.text.includes(MESSAGES.ar[want]), `refresh ${code}: ${r.text}`);
+  });
+}
 
 // Every code the snapshot adapter can throw, plus ones it does not, must leave a sentence on screen at begin. A new code in idb.js fails the scan below.
-const STORE_CODES = ['sealed', 'moved', 'closed', 'reserved', 'quota', undefined, 'something-new'];
+const STORE_CODES = ['sealed', 'moved', 'kept', 'closed', 'reserved', 'quota', undefined, 'something-new'];
 test('snapshots mount: the codes the adapter throws are all in the list this file tests', () => {
   const src = read('packages/snapshots/idb.js') + read('packages/snapshots/store.js');
   const found = new Set([...src.matchAll(/code: '([a-z-]+)'/g)].map((m) => m[1]));
@@ -234,6 +237,7 @@ for (const code of STORE_CODES) {
     await tick(); await tick();
     const r = await outcomeText(env);
     assert.ok(r.outcome && r.text.length > 10, `code ${String(code)}: nothing on screen`);
+    if (code === 'kept') assert.ok(r.text.includes(MESSAGES.ar['snap.kept']), `kept: ${r.text}`);
     assert.equal(r.outcome.attrs['data-snap-outcome'], 'refused');
   });
 }
