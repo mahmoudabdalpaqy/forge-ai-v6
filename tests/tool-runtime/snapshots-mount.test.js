@@ -217,3 +217,37 @@ test('snapshots mount: call site 3, the refresh that reads the step back: a list
   const r = await outcomeText(env);
   assert.ok(r.outcome && r.text.includes(MESSAGES.ar['snap.moved']), `refresh: ${r.text}`);
 });
+
+// Every code the snapshot adapter can throw, plus ones it does not, must leave a sentence on screen at begin. A new code in idb.js fails the scan below.
+const STORE_CODES = ['sealed', 'moved', 'closed', 'reserved', 'quota', undefined, 'something-new'];
+test('snapshots mount: the codes the adapter throws are all in the list this file tests', () => {
+  const src = read('packages/snapshots/idb.js') + read('packages/snapshots/store.js');
+  const found = new Set([...src.matchAll(/code: '([a-z-]+)'/g)].map((m) => m[1]));
+  for (const c of found) assert.ok(STORE_CODES.includes(c), `${c} is thrown by the adapter but not tested for a sentence`);
+});
+for (const code of STORE_CODES) {
+  test(`snapshots mount: a store failure with code ${String(code)} at begin leaves a sentence on screen`, async () => {
+    const env = await mountPage();
+    const boom = async () => { throw Object.assign(new Error('x'), code === undefined ? {} : { code }); };
+    env.db.put = boom; env.db.all = boom; env.db.get = boom;
+    env.Forge.state.snaps.push({ 'app.js': 'v1' });
+    await tick(); await tick();
+    const r = await outcomeText(env);
+    assert.ok(r.outcome && r.text.length > 10, `code ${String(code)}: nothing on screen`);
+    assert.equal(r.outcome.attrs['data-snap-outcome'], 'refused');
+  });
+}
+
+for (const code of ['quota', undefined]) {
+  test(`snapshots mount: a step that began but cannot be RECORDED at save (code ${String(code)}) is said, not left as a step that later refuses every path`, async () => {
+    const env = await mountPage();
+    env.Forge.state.snaps.push({ 'app.js': 'v1' });
+    await tick();
+    env.files['app.js'] = 'v2';
+    env.db.put = async () => { throw Object.assign(new Error('x'), code === undefined ? {} : { code }); };
+    env.sandbox.save();
+    await tick(); await tick();
+    const r = await outcomeText(env);
+    assert.ok(r.outcome && r.text.includes(MESSAGES.ar['snap.storeFailed']), `save: ${r.text}`);
+  });
+}

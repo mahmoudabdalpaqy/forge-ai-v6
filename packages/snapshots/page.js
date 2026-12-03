@@ -193,10 +193,9 @@ export function createPageSnapshots(input) {
     try {
       await i.store.recordStep({ stepId: step.stepId, written, deleted, created });
     } catch (e) {
-      // A store that is sealed or moved is said, not swallowed: at save time the person must hear that this step has no record.
-      if (e && (e.code === 'sealed' || e.code === 'moved')) throw e;
-      // Any other failure: a step that cannot be recorded cannot be restored safely: leaving it unrecorded means every path is refused as
-      // changed, which is the honest outcome. Nothing is thrown into the caller's save.
+      // A step that cannot be recorded is said, whatever the cause: left silent, every later restore refuses every path as "changed"
+      // and he is never told why. The caller's save is not what throws: the watcher in forge-tools-ui.js catches this.
+      throw e;
     }
     return { stepId: step.stepId, written: written.map((w) => w.path), deleted, created };
   }
