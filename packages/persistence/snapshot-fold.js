@@ -188,10 +188,17 @@ async function passOverStores(ctx) {
 
 /** The stores whose old-database content is no longer what the manifest captured. Reads the source; compares; changes nothing. */
 async function storesChangedSince(ctx, manifest) {
+  const all = {};
+  for (const store of FOLD_STORES) all[store] = await ctx.source.readStore(store);
+  return changedFromRecords(ctx.hash, manifest, all);
+}
+
+/** Synchronous, so a source can run it inside its own exclusive step (an IndexedDB versionchange transaction cannot await). */
+function changedFromRecords(hash, manifest, all) {
   const out = [];
   for (const store of FOLD_STORES) {
-    const mapped = (await ctx.source.readStore(store)).map((r) => mapRecord(ctx.hash, store, r));
-    const sum = storeChecksum(ctx.hash, mapped.map((m) => recordChecksum(ctx.hash, m.pk, m.json, m.blob)));
+    const mapped = (all[store] || []).map((r) => mapRecord(hash, store, r));
+    const sum = storeChecksum(hash, mapped.map((m) => recordChecksum(hash, m.pk, m.json, m.blob)));
     if (sum !== (manifest.stores || {})[store]) out.push(store);
   }
   return out;
@@ -331,8 +338,11 @@ async function runFoldOnce(input) {
   await ctx.point('after-seal');
   if (!(await source.isSealed())) return { state: 'refused', reason: 'seal-missing' };
 
+  // A source emptied by an earlier delete that did not finish, after fold.complete, is a finished copy: only the delete is left.
+  const emptied = !!(await readJson(target, FOLD_KEYS.complete)) && typeof source.isEmptied === 'function' && await source.isEmptied();
+
   // 5. detect only: did the old database change after the manifest? The target is not read, compared or touched here.
-  const changed = await storesChangedSince(ctx, manifest);
+  const changed = emptied ? [] : await storesChangedSince(ctx, manifest);
   if (changed.length) return { state: 'refused', reason: 'old-database-changed-after-manifest', stores: changed };
 
   // 6. complete, only now, and only with the backup the manifest names still intact
@@ -345,11 +355,14 @@ async function runFoldOnce(input) {
   await ctx.point('after-complete');
 
   // 7. delete the old database, after one more look at it and at the backup. An absent one is a success. A blocked one is a named state.
-  const again = await storesChangedSince(ctx, manifest);
+  const again = emptied ? [] : await storesChangedSince(ctx, manifest);
   if (again.length) return { state: 'refused', reason: 'old-database-changed-after-manifest', stores: again };
   const bad2 = await manifestProblems(ctx, manifest, true);
   if (bad2.length) fail('fold:backup-invalid', `the backup the manifest names changed before the delete (${bad2.join(', ')}); nothing was deleted`);
-  const deleted = await source.deleteDatabase();
+  // The last look is made INSIDE the delete, atomically with it: a write that lands between the looks above and the delete is seen
+  // there, and the source refuses to empty or delete. The source that cannot do this (no `verify` support) keeps the window.
+  const deleted = await source.deleteDatabase({ verify: (all) => changedFromRecords(hash, manifest, all) });
+  if (deleted && typeof deleted === 'object' && deleted.changed) return { state: 'refused', reason: 'old-database-changed-after-manifest', stores: deleted.changed };
   if (deleted === 'blocked') return { state: 'blocked', reason: 'close-other-window', backupId: manifest.backupId };
   await ctx.point('after-delete');
   const note = deleted === 'absent' ? 'old-database-was-absent' : 'deleted';

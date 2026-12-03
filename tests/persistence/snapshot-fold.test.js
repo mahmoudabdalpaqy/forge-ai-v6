@@ -514,6 +514,42 @@ for (const [tname, make] of TARGETS) {
     await assert.rejects(q.go(), (e) => e.code === 'fold:backup-unreadable');
   });
 
+  // The write inside deleteDatabase: the last look is made INSIDE the delete, atomically with it.
+  T('a write that lands inside the delete itself is caught by the check made inside the delete: nothing is deleted', async () => {
+    const r = await rig(make);
+    r.source.state.beforeDelete = () => r.source.forceWrite('journal', { id: 'last-instant', stepId: 'x', at: 99 });
+    const res = await r.go();
+    assert.equal(res.state, 'refused'); assert.equal(res.reason, 'old-database-changed-after-manifest');
+    assert.ok(res.stores.includes('journal'));
+    assert.equal(r.source.state.deleted, false, 'the old database is kept');
+    assert.equal(r.source.state.emptied, false, 'and not emptied');
+    assert.equal(await r.target.get('meta', FOLD_KEYS.cleaned), null);
+  });
+
+  T('a crash between emptying the old database and deleting it resumes to done: an emptied source after fold.complete is a finished copy', async () => {
+    const r = await rig(make);
+    r.source.state.afterEmpty = () => { throw new Error('crash@after-empty'); };
+    await assert.rejects(r.go(), /crash@after-empty/);
+    assert.equal(r.source.state.emptied, true); assert.equal(r.source.state.deleted, false);
+    r.source.state.afterEmpty = null;
+    const res = await r.go();
+    assert.equal(res.state, 'done'); assert.equal(res.note, 'deleted');
+    assert.equal(r.source.state.deleted, true);
+    assert.equal(r.calls.cutover, 1);
+  });
+
+  T('an emptied source BEFORE fold.complete is refused, before and after the cutover: nothing proves the copy', async () => {
+    for (const at of ['after-manifest', 'after-seal']) {
+      const r = await rig(make);
+      await assert.rejects(r.go({ hook: crashAt(at) }), new RegExp(`crash@${at}`));
+      r.source.emptyOut();
+      const res = await r.go();
+      assert.equal(res.state, 'refused', at);
+      assert.equal(r.source.state.deleted, false, at);
+      assert.equal(await r.target.get('meta', FOLD_KEYS.complete), null, `${at}: complete is not written over an emptied source`);
+    }
+  });
+
   T('abort leaves no manifest, keeps the owned-row records, writes the aborted marker, and the next run clears the marker and reads the old database afresh', async () => {
     const r = await rig(make);
     await assert.rejects(r.go({ hook: crashAt('after-manifest') }), /crash@after-manifest/);

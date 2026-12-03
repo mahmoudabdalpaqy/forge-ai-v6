@@ -96,8 +96,8 @@ export function sqlTarget(driver, options) {
 export function memorySource(stores) {
   const data = new Map(Object.entries(stores || {}).map(([n, recs]) => [n, new Map(recs.map((r) => [r.id, clone(r)]))]));
   for (const n of ['blobs', 'snapshots', 'journal', 'meta']) if (!data.has(n)) data.set(n, new Map());
-  const state = { sealed: false, connections: 0, deleted: false, reads: 0, deleteCalls: 0 };
-  return {
+  const state = { sealed: false, connections: 0, deleted: false, reads: 0, deleteCalls: 0, emptied: false, beforeDelete: null, afterEmpty: null };
+  const api = {
     state,
     /** The old code path's write. After the seal it is refused. */
     async write(store, rec) {
@@ -116,12 +116,27 @@ export function memorySource(stores) {
     async isSealed() { return state.sealed; },
     async writeSeal() { state.sealed = true; },
     async clearSeal() { state.sealed = false; },
-    async deleteDatabase() {
+    /** Empty the stores and keep the database, as the real source does inside its exclusive step. */
+    emptyOut() { for (const m of data.values()) m.clear(); state.emptied = true; },
+    async isEmptied() { return state.emptied; },
+    /** `verify(recordsByStore)` is the check the fold wants made atomically with the delete; it returns the changed stores. */
+    async deleteDatabase(opts) {
       state.deleteCalls += 1;
       if (state.deleted) return 'absent';
       if (state.connections > 0) return 'blocked';
+      if (state.beforeDelete) await state.beforeDelete();
+      if (!state.emptied) {
+        if (opts && typeof opts.verify === 'function') {
+          const all = {}; for (const [n, m] of data) all[n] = [...m.values()].map(clone);
+          const changed = opts.verify(all);
+          if (changed.length) return { changed };
+        }
+        api.emptyOut();
+        if (state.afterEmpty) await state.afterEmpty();
+      }
       state.deleted = true; data.clear();
       return 'deleted';
     },
   };
+  return api;
 }
