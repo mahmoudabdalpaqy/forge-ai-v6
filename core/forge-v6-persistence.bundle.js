@@ -1664,26 +1664,59 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     });
     return Promise.race([p, deadline]).finally(() => clearTimeout(timer));
   }
-  var queues = /* @__PURE__ */ new WeakMap();
-  function locked(store, ms, what, fn) {
+  var states = /* @__PURE__ */ new WeakMap();
+  var stateOf = (store) => {
+    let s = states.get(store);
+    if (!s) {
+      s = { queue: Promise.resolve(), suspect: false, pending: /* @__PURE__ */ new Set() }, states.set(store, s);
+    }
+    return s;
+  };
+  var refuseIfSuspect = (store) => {
+    if (stateOf(store).suspect) throw new RunRecordError("store-suspect", "a store call timed out; reconcile before writing");
+  };
+  function track(store, p) {
+    const st = stateOf(store);
+    st.pending.add(p);
+    const done2 = () => {
+      st.pending.delete(p);
+    };
+    p.then(done2, done2);
+    return p;
+  }
+  function locked(store, ms, what, fn, mode = {}) {
+    const state = stateOf(store);
     const step = () => {
       const ctx = { dead: false };
-      const guard = (name) => (...args) => {
-        if (ctx.dead) throw new RunRecordError("timed-out", `${what}: abandoned step`);
-        return store[name](...args);
+      const gone = () => new RunRecordError("timed-out", `${what}: abandoned step`);
+      const guard = (name, write) => (...args) => {
+        if (ctx.dead) throw gone();
+        if (write && !mode.bypass) refuseIfSuspect(store);
+        return track(store, Promise.resolve(store[name](...args)));
       };
-      const scoped = { get: guard("get"), set: guard("set"), remove: guard("remove"), keys: guard("keys") };
+      const scoped = {
+        get: guard("get", false),
+        keys: guard("keys", false),
+        set: guard("set", true),
+        remove: guard("remove", true),
+        /** false once the step was cut off or the store went suspect: nothing may be written, journal included */
+        live: () => !ctx.dead && (mode.bypass || !state.suspect)
+      };
+      if (mode.writes) refuseIfSuspect(store);
       const body = Promise.resolve().then(() => fn(scoped));
       body.catch(() => {
       });
       return within2(body, ms, what).catch((e) => {
-        if (e && e.reason === "timed-out") ctx.dead = true;
+        if (e && e.reason === "timed-out" && !ctx.dead) {
+          ctx.dead = true;
+          state.suspect = true;
+        }
         throw e;
       });
     };
-    const run = (queues.get(store) || Promise.resolve()).then(step, step);
-    queues.set(store, run.catch(() => {
-    }));
+    const run = state.queue.then(step, step);
+    state.queue = run.catch(() => {
+    });
     return run;
   }
   var openJournals = /* @__PURE__ */ new WeakMap();
@@ -1693,7 +1726,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     taken.add(key);
     openJournals.set(store, taken);
     try {
-      const raw = await within2(Promise.resolve(store.get(key)), stepTimeoutMs, "journal read");
+      const raw = await within2(track(store, Promise.resolve(store.get(key))), stepTimeoutMs, "journal read");
       const lines = raw ? String(raw).split("\n") : [];
       let queue = Promise.resolve();
       let failure = null;
@@ -1702,13 +1735,15 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
         if (closed) throw new RunRecordError("closed", key);
       };
       const persist = () => {
-        queue = queue.then(() => failure ? void 0 : within2(Promise.resolve(store.set(key, lines.join("\n"))), stepTimeoutMs, "journal write")).catch((e) => {
+        queue = queue.then(() => failure ? void 0 : within2(track(store, Promise.resolve(store.set(key, lines.join("\n")))), stepTimeoutMs, "journal write")).catch((e) => {
           failure = failure || e;
+          if (e && e.reason === "timed-out") stateOf(store).suspect = true;
         });
       };
       const storage = {
         append(line) {
           refuseIfClosed();
+          refuseIfSuspect(store);
           if (failure) throw new RunRecordError("write-failed", String(failure && failure.reason || failure));
           lines.push(line);
           persist();
@@ -1726,6 +1761,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
         journal,
         flush: async () => {
           refuseIfClosed();
+          refuseIfSuspect(store);
           await queue;
           if (failure) throw new RunRecordError("write-failed", String(failure.reason || failure));
         },
@@ -1761,22 +1797,27 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       if (bytes > capBytes) throw new RunRecordError("over-cap", `${bytes} > ${capBytes}`);
       const indexRaw = await st.get(ARTIFACT_INDEX_KEY);
       const index = parse(indexRaw);
-      const isNew = !index[sha];
       const keep = Object.entries(index).reduce((a, [s, e]) => a + (s !== sha && e.pinned ? e.bytes : 0), 0) + bytes;
       if (keep > capBytes) throw new RunRecordError("pinned-over-cap");
+      const have = await st.get(ARTIFACT_PREFIX + sha);
+      const wroteBytes = have !== text;
       const maxN = Object.values(index).reduce((m, e) => Math.max(m, e.n), 0);
       index[sha] = { bytes, n: maxN + 1, pinned: !!(opts.pin || index[sha] && index[sha].pinned) };
       const victims = [];
       const removed = [];
-      let announced = [];
+      const announced = [];
       const undo = async () => {
+        if (!st.live()) return;
+        const lost = /* @__PURE__ */ new Set();
         for (const v of removed) {
           try {
             if (v.text !== null) await st.set(ARTIFACT_PREFIX + v.sha, v.text);
+            else lost.add(v.sha);
           } catch {
+            lost.add(v.sha);
           }
         }
-        if (isNew) {
+        if (wroteBytes) {
           try {
             await st.remove(ARTIFACT_PREFIX + sha);
           } catch {
@@ -1787,10 +1828,11 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
           else await st.set(ARTIFACT_INDEX_KEY, indexRaw);
         } catch {
         }
-        if (announced.length) {
-          for (const s of announced) {
+        const retract = announced.filter((x) => !lost.has(x));
+        if (retract.length && st.live()) {
+          for (const x of retract) {
             try {
-              journal.append("artifact-evict-failed", { sha256: s });
+              journal.append("artifact-evict-failed", { sha256: x });
             } catch {
             }
           }
@@ -1799,7 +1841,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
         }
       };
       try {
-        if (isNew) {
+        if (wroteBytes) {
           await st.set(ARTIFACT_PREFIX + sha, text);
           if (await st.get(ARTIFACT_PREFIX + sha) !== text) throw new RunRecordError("write-not-verified", sha);
         }
@@ -1830,21 +1872,63 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       }
       return sha;
     }
+    async function reconcileStep(st) {
+      const state = stateOf(store);
+      if (state.pending.size) {
+        await within2(Promise.allSettled([...state.pending]), Math.floor(stepTimeoutMs / 2), "reconcile wait for in-flight calls").catch(() => {
+        });
+        if (state.pending.size) throw new RunRecordError("in-flight", `${state.pending.size} abandoned call(s) have not settled`);
+      }
+      const index = parse(await st.get(ARTIFACT_INDEX_KEY));
+      const missing = [];
+      const altered = [];
+      const adopted = [];
+      for (const sha of Object.keys(index)) {
+        const t = await st.get(ARTIFACT_PREFIX + sha);
+        if (t === null) {
+          missing.push(sha);
+          delete index[sha];
+        } else if (hash(t) !== sha) {
+          altered.push(sha);
+          delete index[sha];
+        }
+      }
+      const maxN = Object.values(index).reduce((m, e) => Math.max(m, e.n), 0);
+      let n = maxN;
+      for (const k of await st.keys()) {
+        if (!k.startsWith(ARTIFACT_PREFIX)) continue;
+        const sha = k.slice(ARTIFACT_PREFIX.length);
+        if (index[sha] || altered.includes(sha)) continue;
+        const t = await st.get(k);
+        if (t !== null && hash(t) === sha) {
+          n += 1;
+          index[sha] = { bytes: size(t), n, pinned: false };
+          adopted.push(sha);
+        }
+      }
+      await st.set(ARTIFACT_INDEX_KEY, JSON.stringify(index));
+      state.suspect = false;
+      return { missing, altered, adopted };
+    }
     return {
       /** Store text under its sha256. Same bytes, same name, one copy; asking again refreshes its place in the eviction order.
        *  @param {string} text @param {{ pin?: boolean }} [opts] */
       put(text, opts = {}) {
         if (typeof text !== "string") return Promise.reject(new RunRecordError("text-only"));
-        return locked(store, stepTimeoutMs, "put", (st) => putStep(st, text, opts));
+        return locked(store, stepTimeoutMs, "put", (st) => putStep(st, text, opts), { writes: true });
       },
       /** @param {string} sha @returns {Promise<string|null>} null when absent; throws when the bytes no longer match their name */
       async get(sha) {
-        const t = await within2(Promise.resolve(store.get(ARTIFACT_PREFIX + sha)), stepTimeoutMs, "artifact read");
+        const t = await within2(track(store, Promise.resolve(store.get(ARTIFACT_PREFIX + sha))), stepTimeoutMs, "artifact read");
         if (t === null) return null;
         if (hash(t) !== sha) throw new RunRecordError("artifact-altered", sha);
         return t;
       },
-      list: () => locked(store, stepTimeoutMs, "list", async (st) => Object.keys(parse(await st.get(ARTIFACT_INDEX_KEY))))
+      list: () => locked(store, stepTimeoutMs, "list", async (st) => Object.keys(parse(await st.get(ARTIFACT_INDEX_KEY)))),
+      /** After a timed-out store call: verify the index against the bytes and allow writes again. See THE SUSPECT RULE. */
+      reconcile: () => locked(store, stepTimeoutMs, "reconcile", reconcileStep, { bypass: true }),
+      /** true while writes are refused */
+      suspect: () => stateOf(store).suspect
     };
   }
   function openManifests({ store, hash, journal, stepTimeoutMs = STEP_TIMEOUT_MS }) {
@@ -1864,14 +1948,14 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
           await st.set(MANIFEST_PREFIX + n, JSON.stringify(full));
           await st.set(MANIFEST_COUNTER_KEY, String(n));
           return full;
-        });
+        }, { writes: true });
       },
       /** Compare a stored manifest with the journal and the artifacts as they are now. Never throws on a bad manifest. An artifact the
        *  journal says was evicted is reported as 'evicted' and makes the check not ok: a restore that keys on ok must not run a run that
        *  is missing one of its artifacts.
        *  @param {number} n @param {{ get: (s: string) => Promise<string|null> }} arts */
       async check(n, arts) {
-        const raw = await within2(Promise.resolve(store.get(MANIFEST_PREFIX + n)), stepTimeoutMs, "manifest read");
+        const raw = await within2(track(store, Promise.resolve(store.get(MANIFEST_PREFIX + n))), stepTimeoutMs, "manifest read");
         if (raw === null) return { ok: false, problems: ["manifest-missing"], artifacts: {} };
         let m;
         try {

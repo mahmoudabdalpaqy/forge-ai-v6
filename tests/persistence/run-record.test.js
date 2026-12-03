@@ -341,10 +341,12 @@ test('survivor B-a: a step that timed out cannot write once the next step has be
   const realRemove = store.remove; let first = true;
   store.remove = async (k) => { if (k.startsWith(ARTIFACT_PREFIX) && first) { first = false; await gate; } return realRemove(k); };
   await assert.rejects(() => artifacts.put('ccccc'), (e) => e.reason === 'timed-out');
-  const D = await artifacts.put('ddddd');
   release(); await sleep(40);
   store.remove = realRemove;
-  assert.ok((await artifacts.list()).includes(D), 'the later put is still indexed after the abandoned step wakes up');
+  await artifacts.reconcile();
+  const D = await artifacts.put('ddddd');
+  await sleep(40);
+  assert.ok((await artifacts.list()).includes(D), 'the later put is still indexed after the abandoned step has run out');
   assert.equal(await artifacts.get(D), 'ddddd');
 });
 
@@ -358,4 +360,121 @@ test('survivor B-b: close() waits for the instance\'s queued writes, and the key
   store.set = realSet;
   const again = await openStoredJournal({ store, hash });
   assert.deepEqual(again.journal.records().map((r) => r.type), ['run-created']);
+});
+
+// ---- third review: a deadline cannot cancel a call already handed to the store, so after one the store is SUSPECT ----
+// (The reviewer's probe file t.mjs was not given to me; T1/T2/T3/T5 are rebuilt from the descriptions of the breaks.)
+async function stalled(capBytes = 25) {
+  const r = await rig(capBytes, 60);
+  const A = await r.artifacts.put('a'.repeat(10)); const B = await r.artifacts.put('b'.repeat(10));
+  let release; const gate = new Promise((res) => { release = res; });
+  const realRemove = r.store.remove; let first = true;
+  r.store.remove = async (k) => { if (k.startsWith(ARTIFACT_PREFIX) && first) { first = false; await gate; } return realRemove(k); };
+  await assert.rejects(() => r.artifacts.put('c'.repeat(20)), (e) => e.reason === 'timed-out');
+  return { ...r, A, B, release, realRemove };
+}
+
+test('review C1: after a timed-out call every write on the store refuses with a named error, reads still work, and a reconcile clears it', async () => {
+  const { store, artifacts, manifests, j, A, release, realRemove } = await stalled();
+  await assert.rejects(() => artifacts.put('zzz'), (e) => e.reason === 'store-suspect');
+  await assert.rejects(() => manifests.write({ schemaVersion: 1 }), (e) => e.reason === 'store-suspect');
+  assert.throws(() => j.journal.append('y', {}), (e) => e.reason === 'store-suspect');
+  await assert.rejects(() => j.flush(), (e) => e.reason === 'store-suspect');
+  assert.ok(Array.isArray(await artifacts.list()), 'list is a read');
+  assert.ok((await artifacts.get(A)) === null || typeof (await artifacts.get(A)) === 'string', 'get is a read');
+  release(); await sleep(30); store.remove = realRemove;
+  const report = await artifacts.reconcile();
+  assert.ok(report && Array.isArray(report.missing));
+  const ok = await artifacts.put('after');
+  assert.equal(await artifacts.get(ok), 'after');
+});
+
+test('review C2: reconcile refuses while an abandoned call is still in flight, and the late write is then checked, not trusted', async () => {
+  const { store, artifacts, A, B, release, realRemove } = await stalled();
+  await assert.rejects(() => artifacts.reconcile(), (e) => e.reason === 'in-flight');
+  await assert.rejects(() => artifacts.put('zzz'), (e) => e.reason === 'store-suspect', 'still suspect');
+  release(); await sleep(30); store.remove = realRemove;
+  const report = await artifacts.reconcile();
+  const idx = JSON.parse(await store.get(ARTIFACT_INDEX_KEY));
+  for (const sha of Object.keys(idx)) assert.equal(typeof (await store.get(ARTIFACT_PREFIX + sha)), 'string', 'every indexed artifact has its bytes after reconcile');
+  assert.ok(!idx[A], 'the artifact whose removal landed late is no longer indexed'); void B; void report;
+});
+
+test('review C3: the undo of an abandoned step writes nothing, so the journal never retracts a removal that happened', async () => {
+  const { j, A, release, store, realRemove } = await stalled();
+  release(); await sleep(40); store.remove = realRemove;
+  const bad = j.journal.records().filter((r) => r.type === 'artifact-evict-failed');
+  assert.deepEqual(bad, [], `no retraction was written (A=${A.slice(0, 6)} was removed)`);
+});
+
+test('review C4: a put of a sha that is indexed but whose bytes are gone writes them again, or refuses', async () => {
+  const { store, artifacts } = await rig();
+  const A = await artifacts.put('aaaaa');
+  await store.remove(ARTIFACT_PREFIX + A);
+  assert.equal(await artifacts.put('aaaaa'), A);
+  assert.equal(await artifacts.get(A), 'aaaaa', 'put said stored, and it is');
+  await store.remove(ARTIFACT_PREFIX + A);
+  const realSet = store.set; store.set = async (k, v) => { if (k === ARTIFACT_PREFIX + A) return; return realSet(k, v); };
+  await assert.rejects(() => artifacts.put('aaaaa'), (e) => e.reason === 'write-not-verified');
+});
+
+// ---- mutants that SURVIVED the suspect-store change, and the tests that kill them ----
+async function rigTimeouts(capBytes, journalMs, stepMs) {
+  const store = memoryKeyStore();
+  const j = await openStoredJournal({ store, hash, stepTimeoutMs: journalMs });
+  const artifacts = openArtifacts({ store, hash, journal: j.journal, flush: j.flush, capBytes, stepTimeoutMs: stepMs });
+  return { store, j, artifacts };
+}
+
+test('survivor C-a: a journal write that times out makes the store suspect, so even a put that needs no eviction refuses', async () => {
+  const { store, j, artifacts } = await rigTimeouts(100, 40, 400);
+  j.journal.append('run-created', {});
+  const realSet = store.set; store.set = (k, v) => (k === JOURNAL_KEY ? hang() : realSet(k, v));
+  await assert.rejects(() => j.flush(), (e) => e.reason === 'write-failed');
+  store.set = realSet;
+  await assert.rejects(() => artifacts.put('x'), (e) => e.reason === 'store-suspect');
+});
+
+test('survivor C-b: a put whose journal write times out mid-step writes nothing in its undo (no removal, no index restore, no retraction)', async () => {
+  const { store, j, artifacts } = await rigTimeouts(25, 40, 400);
+  const A = await artifacts.put('a'.repeat(10)); await artifacts.put('b'.repeat(10));
+  let release; const gate = new Promise((r) => { release = r; });
+  const realSet = store.set; store.set = (k, v) => (k === JOURNAL_KEY ? gate.then(() => realSet(k, v)) : realSet(k, v));
+  await assert.rejects(() => artifacts.put('c'.repeat(20)));
+  store.set = realSet;
+  assert.equal(await store.get(ARTIFACT_PREFIX + hash('c'.repeat(20))), 'c'.repeat(20), 'the undo did not remove the new bytes: it does not know what landed');
+  assert.equal(await artifacts.get(A), 'a'.repeat(10));
+  assert.equal(j.journal.records().filter((r) => r.type === 'artifact-evict-failed').length, 0);
+  await assert.rejects(() => artifacts.reconcile(), (e) => e.reason === 'in-flight');
+  release(); await sleep(20);
+  const report = await artifacts.reconcile();
+  const idx = JSON.parse(await store.get(ARTIFACT_INDEX_KEY));
+  for (const sha of Object.keys(idx)) assert.equal(typeof (await store.get(ARTIFACT_PREFIX + sha)), 'string');
+  assert.deepEqual(report.missing, []);
+});
+
+test('survivor C-c: a retraction is written only for an eviction that did not stay (removed and not put back keeps its "evicted")', async () => {
+  const { store, artifacts, j } = await rig(25);
+  const A = await artifacts.put('a'.repeat(10)); const B = await artifacts.put('b'.repeat(10));
+  const realSet = store.set; const realRemove = store.remove; let removals = 0;
+  store.remove = async (k) => { if (k.startsWith(ARTIFACT_PREFIX) && k !== ARTIFACT_PREFIX + hash('c'.repeat(20))) { removals += 1; if (removals === 2) throw new Error('x'); } return realRemove(k); };
+  store.set = async (k, v) => { if (k === ARTIFACT_PREFIX + A) throw new Error('cannot put A back'); return realSet(k, v); };
+  await assert.rejects(() => artifacts.put('c'.repeat(20)));
+  store.set = realSet; store.remove = realRemove;
+  const retracted = j.journal.records().filter((r) => r.type === 'artifact-evict-failed').map((r) => r.data.sha256);
+  assert.deepEqual(retracted, [B], 'only B, whose removal did not happen; A is really gone and stays "evicted"');
+  assert.equal(await artifacts.get(A), null);
+});
+
+test('survivor C-d: reconcile adopts valid bytes the index lost, drops and reports entries whose bytes are missing or changed', async () => {
+  const { store, artifacts } = await rig(100);
+  const M = await artifacts.put('missing'); const X = await artifacts.put('altered'); await artifacts.put('kept');
+  await store.remove(ARTIFACT_PREFIX + M);
+  await store.set(ARTIFACT_PREFIX + X, 'tampered');
+  const orphan = hash('orphan'); await store.set(ARTIFACT_PREFIX + orphan, 'orphan');
+  const report = await artifacts.reconcile();
+  assert.deepEqual([report.missing, report.altered, report.adopted], [[M], [X], [orphan]]);
+  const idx = JSON.parse(await store.get(ARTIFACT_INDEX_KEY));
+  assert.ok(idx[orphan] && !idx[M] && !idx[X]);
+  assert.equal(await store.get(ARTIFACT_PREFIX + X), 'tampered', 'nothing is deleted by reconcile');
 });
