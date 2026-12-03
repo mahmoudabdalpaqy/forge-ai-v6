@@ -76,7 +76,8 @@ export function memoryKeyStore(initial = {}) {
     remove: async (key) => { map.delete(String(key)); },
     setMany: async (entries) => { for (const [k, v] of Object.entries(entries)) map.set(k, String(v)); },
     /** Sets and removes in ONE step: all land or none do. `failApply(n)` makes the next n calls fail with nothing written (a refused or killed transaction). */
-    apply: async ({ set, remove } = {}) => {
+    apply: async (/** @type {{set?: Record<string,string>, remove?: string[]}} */ change = {}) => {
+      const { set, remove } = change;
       if (failApply > 0) { failApply -= 1; throw new KeyStoreError('write-failed', 'apply'); }
       for (const [k, v] of Object.entries(set || {})) map.set(String(k), String(v));
       for (const k of remove || []) map.delete(String(k));
