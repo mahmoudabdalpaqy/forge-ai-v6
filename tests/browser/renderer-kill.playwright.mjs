@@ -69,10 +69,15 @@ try {
   // Kill A's renderer - the Task Manager "End task" on the tab: no beforeunload, no release call, the browser must revoke the lock.
   // Page.crash commonly throws "Target page, context or browser has been closed" on success:
   // the renderer is already gone when the ack returns. Judge the kill by the page being dead.
-  step('kill A renderer'); const cdp = await context.newCDPSession(A);
-  try { await cdp.send('Page.crash'); } catch { /* the ack is lost when the target dies first */ }
+  const within = (p, ms, label) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('hard timeout: ' + label)), ms))]);
+  step('kill A renderer: open CDP session');
+  let cdp = null;
+  try { cdp = await within(context.newCDPSession(A), 10000, 'newCDPSession'); } catch (e) { step('CDP session failed: ' + String(e && e.message).slice(0, 80)); }
+  step('kill A renderer: send Page.crash');
+  if (cdp) { try { await within(cdp.send('Page.crash'), 5000, 'Page.crash'); } catch (e) { step('Page.crash ack: ' + String(e && e.message).slice(0, 80)); } }
+  step('kill A renderer: probe A is dead');
   let dead = false;
-  try { await A.evaluate(() => 1, null, { timeout: 5000 }); } catch { dead = true; }
+  try { await within(A.evaluate(() => 1, null, { timeout: 5000 }), 8000, 'A.evaluate'); } catch { dead = true; }
   check('A: the renderer is dead (no evaluate answers after the kill)', dead === true, `dead=${dead}`);
 
   // B's queued lock request is granted: a probe write lands, then the app's own save path lands in the key store.
