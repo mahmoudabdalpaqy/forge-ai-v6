@@ -117,3 +117,12 @@ test('a fold refusal for any other reason draws no keep-unknown choice', () => {
   const n = draw({ fold: 'none', own: null, backups: [], rollback: null }, { foldRefusal: { reason: 'open-connection', stores: ['notes'] } });
   assert.equal(buttons(n).length, 0);
 });
+
+test('a damaged backup never states a step count (it could not be read, so "0 steps" would be a claim)', () => {
+  for (const lang of ['ar', 'en']) {
+    const n = draw({ fold: 'none', own: null, backups: [{ ...ok('b1'), state: 'damaged', reason: 'checksum', restorable: false, counts: { snapshots: 0, restoreLog: 0 } }], rollback: null }, { lang });
+    const meta = walk(n).filter((x) => x.className === 'backup-item-meta').map((x) => x.textContent).join('');
+    assert.equal(/\d|[\u0660-\u0669]/.test(meta.replace(/[٠-٩\d]+[\/:‏،]*/g, '')), false);
+    assert.equal(meta.includes(shellT(lang, 'shell.backup.steps.many', { n: 0 })), false, meta);
+  }
+});

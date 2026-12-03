@@ -53,8 +53,8 @@ export function renderBackupPanel(options) {
     node.appendChild(item);
     item.appendChild(line('backup-item-title', t(KINDS[b.kind] || 'shell.backup.kind.other')));
     const when = copyTime(b.at, lang);
-    const steps = stepsLine(t, lang, b.counts ? b.counts.snapshots : 0);
-    item.appendChild(line('backup-item-meta', when ? `${when} - ${steps}` : steps));
+    const steps = b.state === 'ok' ? stepsLine(t, lang, b.counts ? b.counts.snapshots : 0) : '';
+    item.appendChild(line('backup-item-meta', when && steps ? `${when} - ${steps}` : (when || steps)));
     if (b.state !== 'ok') {
       item.appendChild(line('backup-item-state backup-bad', t('shell.backup.state.bad')));
       item.appendChild(line('backup-item-reason', t(`shell.backup.reason.${b.reason || 'unreadable'}`)));
