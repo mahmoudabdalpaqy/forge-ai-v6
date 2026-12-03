@@ -238,7 +238,7 @@ for (const code of STORE_CODES) {
   });
 }
 
-for (const code of ['quota', undefined]) {
+for (const code of ['sealed', 'moved', 'quota', undefined]) {
   test(`snapshots mount: a step that began but cannot be RECORDED at save (code ${String(code)}) is said, not left as a step that later refuses every path`, async () => {
     const env = await mountPage();
     env.Forge.state.snaps.push({ 'app.js': 'v1' });
@@ -248,6 +248,7 @@ for (const code of ['quota', undefined]) {
     env.sandbox.save();
     await tick(); await tick();
     const r = await outcomeText(env);
-    assert.ok(r.outcome && r.text.includes(MESSAGES.ar['snap.storeFailed']), `save: ${r.text}`);
+    const want = code === 'sealed' ? 'snap.refused.sealedBegin' : code === 'moved' ? 'snap.moved' : 'snap.storeFailed';
+    assert.ok(r.outcome && r.text.includes(MESSAGES.ar[want]), `save: ${r.text}`);
   });
 }

@@ -101,7 +101,7 @@ const sourceLine = async (page) => {
   const readLine = () => page.evaluate(() => { const n = document.getElementById('copy-status-source'); return n ? n.textContent.trim() : null; });
   let last = await readLine(); let since = Date.now(); const t0 = Date.now();
   while (Date.now() - since < 1200 && Date.now() - t0 < 10000) { await page.waitForTimeout(150); const now = await readLine(); if (now !== last) { last = now; since = Date.now(); } }
-  if (Date.now() - since < 1200) console.log('WARN: the status line never settled in 10 s');
+  if (Date.now() - since < 1200) console.log('FAIL: the status line never settled in 10 s'); process.exitCode = 1; globalThis.__neverSettled = true;
   return last;
 };
 
@@ -177,5 +177,5 @@ try {
 }
 
 for (const line of report) console.log(line);
-if (report.some((l) => l.startsWith('FAIL'))) { console.log('COPY_CHOICE: RED'); process.exit(1); }
+if (globalThis.__neverSettled || report.some((l) => l.startsWith('FAIL'))) { console.log('COPY_CHOICE: RED'); process.exit(1); }
 console.log('COPY_CHOICE: PASS');
