@@ -127,3 +127,23 @@ function heartbeatLock(name) {
     mechanism: 'heartbeat',
   };
 }
+
+/**
+ * D5: whether THIS window may write right now, read from the lock it holds and never cached from the moment of opening.
+ * A window that opened read-only becomes the writer when `whenWritable` settles (the handle's `mode` still says read-only then),
+ * and a window that released its lock is no longer the writer. Anything that is not a lock handle is not a writer.
+ * @param {any} lock the handle `acquireInstanceLock` returned
+ * @returns {{canWrite: () => boolean}}
+ */
+export function writerOf(lock) {
+  let writable = !!lock && lock.mode === 'read-write';
+  let released = false;
+  if (lock && lock.mode !== 'read-write' && lock.whenWritable && typeof lock.whenWritable.then === 'function') {
+    lock.whenWritable.then(() => { writable = true; }, () => {});
+  }
+  if (lock && typeof lock.release === 'function') {
+    const inner = lock.release;
+    lock.release = () => { released = true; return inner.call(lock); };
+  }
+  return { canWrite: () => writable && !released };
+}
