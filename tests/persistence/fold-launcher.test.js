@@ -330,3 +330,14 @@ test('no migration fact: state 1 does NOT draw the start button, the sentence sa
   assert.equal(out.ok, false); assert.equal(out.reason, 'not-offered');
   assert.equal(await target.get('meta', FOLD_KEYS.started), null, 'nothing moved');
 });
+
+test('open: a HEARTBEAT window reloaded after another window completed the move adopts the new store too - the sentence says the steps are in the new place and they really are saved there', async () => {
+  const r = await rig(); assert.equal((await r.launcher.act('start')).ok, true); assert.equal(await r.source.isSealed(), true);
+  const old2 = adapter(); const fresh = adapter(); const puts = [];
+  fresh.put = async (t, k) => { puts.push([t, k]); };
+  const r2 = await rig({ target: r.target, source: r.source, initial: old2, hint: true, isSealed: async () => r.source.isSealed(), lockMechanism: 'heartbeat', buildNew: async () => fresh });
+  await r2.launcher.open();
+  assert.equal(r2.launcher.store(), 'new', 'the heartbeat window reads the finished move');
+  await r2.launcher.db.put('meta', { key: 'probe', value: '1' });
+  assert.deepEqual(puts, [['meta', { key: 'probe', value: '1' }]], 'a write lands in the new store');
+});

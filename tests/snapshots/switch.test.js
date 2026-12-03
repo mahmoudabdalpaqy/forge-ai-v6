@@ -170,3 +170,14 @@ test('switch: adopt("new") replaces a SEALED old store - the move already finish
   const sw4 = createStepSwitch({ initial: { close() {} }, reopenOld: async () => ({}), buildNew: async () => { throw new Error('slow store'); }, isSealed: async () => true });
   const fail = await sw4.adopt('new'); assert.deepEqual([fail.state, fail.reason, sw4.which()], ['no-store', 'new-unavailable', 'none']);
 });
+
+test('switch: adopting the store a COMPLETED move already chose is a read, not a move - a heartbeat window may replace the sealed old store; a move still may not', async () => {
+  let built = 0; let closed = 0;
+  const sw = createStepSwitch({ initial: { close() { closed += 1; } }, reopenOld: async () => ({}), buildNew: async () => { built += 1; return { close() {} }; }, isSealed: async () => true, allowMove: () => false });
+  const out = await sw.adopt('new');
+  assert.deepEqual([out.state, sw.which(), built, closed], ['switched', 'new', 1, 1], 'sealed old replaced even without an exclusive lock');
+  const none = createStepSwitch({ initial: null, reopenOld: async () => ({}), buildNew: async () => ({}), allowMove: () => false });
+  assert.equal((await none.adopt('new')).reason, 'heartbeat', 'from no store there is nothing to read: still refused');
+  const unsealed = createStepSwitch({ initial: { close() {} }, reopenOld: async () => ({}), buildNew: async () => ({}), isSealed: async () => false, allowMove: () => false });
+  assert.equal((await unsealed.adopt('new')).reason, 'heartbeat', 'an unsealed old store means the move is not finished: still refused');
+});

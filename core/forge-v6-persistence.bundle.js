@@ -3552,11 +3552,11 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
        * (never a sealed one), the new store after a reset or a failed open. Never replaces a store that is open, and never while moving.
        */
       async adopt(name) {
-        if (!allowMove()) return { state: "refused", reason: "heartbeat" };
+        const replacingSealedOld = name === "new" && which === "old" && typeof isSealed === "function" && await isSealed(current);
+        if (!allowMove() && !replacingSealedOld) return { state: "refused", reason: "heartbeat" };
         if (moving || closing || holds) return { state: "refused", reason: "busy" };
         if (which !== "none") {
-          const replaceable = name === "new" && which === "old" && typeof isSealed === "function" && await isSealed(current);
-          if (!replaceable) return { state: "refused", reason: "busy" };
+          if (!replacingSealedOld) return { state: "refused", reason: "busy" };
           try {
             if (current && typeof current.close === "function") await current.close();
           } catch {
