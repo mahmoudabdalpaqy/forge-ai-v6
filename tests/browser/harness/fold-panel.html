@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ar" dir="ltr">
+<head><meta charset="utf-8"><title>fold panel harness</title>
+<style>body{font:16px sans-serif;margin:16px;width:640px}.fold-sentence{font-weight:600}.fold-warning{background:#fff3cd;padding:8px;border-radius:6px}.fold-cost{color:#444}.fold-action{padding:8px 14px;margin:4px}.fold-result{color:#064}</style></head>
+<body>
+<!-- Test harness, not product code: the real launcher and the real panel on a real IndexedDB source and the real key store target. canWrite is a stub that says yes (a harness window is the only window); lockMechanism is read from the real navigator.locks. -->
+<div id="panel"></div>
+<script type="module">
+  const P = await import('/packages/persistence/index.js');
+  const { keyStoreTarget } = await import('/packages/persistence/snapshot-fold-targets.js');
+  const { openKeyStore } = await import('/packages/persistence/key-store.js');
+  const { idbFoldSource } = await import('/packages/snapshots/idb-fold-source.js');
+  const { openSnapshotDb } = await import('/packages/snapshots/idb.js');
+  const { sha256 } = await import('/packages/planning-ui/sha256.js');
+  const enc = new TextEncoder();
+  const tA = 'alpha content', hA = sha256(tA);
+  window.__seed = async (name) => {
+    const db = await openSnapshotDb({ name });
+    await db.put('blobs', { id: hA, sha256: hA, text: tA, bytes: enc.encode(tA).length });
+    await db.put('snapshots', { id: 'step-1', stepId: 'step-1', at: 1111, order: 1, entries: [{ path: 'a.js', sha256: hA, bytes: 13, status: 'captured' }], written: null, deleted: null, created: null, kind: 'step', boundary: null, conversationId: null, status: 'complete' });
+    await db.put('meta', { id: 'usage', bytes: 13, order: 1 });
+    db.close();
+  };
+  const adapter = () => ({ async get() { return null; }, async put() {}, async del() {}, async all() { return []; }, close() {} });
+  /** mode: 'real' | 'read-error' | 'unknown' */
+  window.__mount = async (name, tkey, mode, lang) => {
+    const kv = await openKeyStore({ name: tkey });
+    let target = keyStoreTarget(kv);
+    if (!(await target.get('meta', 'migration'))) await target.transaction((tx) => tx.put('meta', { key: 'migration', value: JSON.stringify({ state: 'complete' }) }));
+    if (mode === 'read-error') { const real = target; target = { ...real, get: async () => { throw new Error('store broke'); }, all: async () => { throw new Error('store broke'); } }; }
+    const source = idbFoldSource({ name });
+    let old = adapter();
+    const deps = {
+      source, target, hash: sha256, lang, keyStore: 'ok', initial: old,
+      canWrite: () => true, lockMechanism: navigator.locks ? 'navigator.locks' : 'heartbeat', isSealed: async () => source.isSealed(),
+      reopenOld: async () => old, buildNew: async () => adapter(),
+      cutover: async () => { localStorage.setItem('cutoverCalls', String(Number(localStorage.getItem('cutoverCalls') || 0) + 1)); },
+      uncutover: async () => {}, clearHint: async () => {},
+    };
+    let launcher = P.createFoldLauncher(deps);
+    if (mode === 'unknown') {
+      // A decision the table does not have: the sentence comes from the launcher's own catch-all, and the wrapper offers an action nobody labelled.
+      launcher = { view: async () => ({ state: 99, variant: null, store: 'none', n: 0, sentence: P.foldSentenceOf(lang, { state: 99, variant: null, store: 'none', n: 0 }), actions: ['format-everything'], labels: {}, warning: null, cost: null }), act: async () => { throw new Error('must not run'); } };
+    }
+    if (mode === 'throws') launcher = { view: async () => { throw new Error('launcher broke'); }, act: async () => { throw new Error('no'); } };
+    const panel = P.mountFoldPanel({ doc: document, root: document.getElementById('panel'), launcher, lang });
+    await panel.draw();
+    window.__panel = panel;
+    return true;
+  };
+  window.__dom = () => { const r = document.getElementById('panel'); return { state: r.getAttribute('data-state'), sentence: (r.querySelector('.fold-sentence') || {}).textContent || '', warning: (r.querySelector('.fold-warning') || {}).textContent || '', cost: (r.querySelector('.fold-cost') || {}).textContent || '', result: (r.querySelector('.fold-result') || {}).textContent || '', buttons: [...r.querySelectorAll('button')].map((b) => ({ action: b.getAttribute('data-action'), text: b.textContent })) }; };
+  window.__ready = true;
+</script>
+</body>
+</html>

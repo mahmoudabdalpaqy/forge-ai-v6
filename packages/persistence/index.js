@@ -581,3 +581,6 @@ export { listBackups, restoreBackup, runFold, abortFold, checkRollback, mapRecor
 export { keyStoreTarget } from './snapshot-fold-targets.js';
 export { renderBackupPanel, refusalOf, REFUSAL_REASONS } from './backup-ui.js';
 export { sha256 as backupHash } from '../planning-ui/sha256.js';
+export { createFoldLauncher, stepFailureSentence, sentenceOf as foldSentenceOf } from './fold-launcher.js';
+export { mountFoldPanel } from './fold-panel.js';
+export { writerOf } from './lock.js';
