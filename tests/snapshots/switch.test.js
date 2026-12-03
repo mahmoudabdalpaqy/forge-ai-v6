@@ -1,0 +1,68 @@
+// switchTo: after done the next step lands in the key store with no reload; after a failed or thrown fold it lands in the old store;
+// while the fold runs and when no store can be opened a write is refused with a code and lands nowhere.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { memoryKeyStore } from '../../packages/persistence/key-store.js';
+import { keyStoreTarget } from '../../packages/persistence/snapshot-fold-targets.js';
+import { keyStoreStepAdapter } from '../../packages/snapshots/kv-adapter.js';
+import { createSnapshotStore } from '../../packages/snapshots/store.js';
+import { createStepSwitch } from '../../packages/snapshots/switch.js';
+
+const hash = (t) => createHash('sha256').update(t, 'utf8').digest('hex');
+function oldDb() {
+  const data = { blobs: new Map(), snapshots: new Map(), journal: new Map(), meta: new Map() }; const st = { closed: false, opens: 1 };
+  return { data, st, async get(s, k) { if (st.closed) throw new Error('closed'); return data[s].has(k) ? JSON.parse(JSON.stringify(data[s].get(k))) : null; }, async put(s, v) { if (st.closed) throw new Error('closed'); data[s].set(v.id, JSON.parse(JSON.stringify(v))); return v.id; }, async del(s, k) { if (st.closed) throw new Error('closed'); data[s].delete(k); }, async all(s) { if (st.closed) throw new Error('closed'); return [...data[s].values()].map((v) => JSON.parse(JSON.stringify(v))); }, close() { st.closed = true; } };
+}
+function rig(over = {}) {
+  const old = oldDb(); const target = keyStoreTarget(memoryKeyStore());
+  const log = [];
+  const sw = createStepSwitch({
+    initial: old,
+    reopenOld: over.reopenOld || (async () => { log.push('reopen'); old.st.closed = false; return old; }),
+    buildNew: over.buildNew || (async () => { log.push('build'); return keyStoreStepAdapter({ target, hash, canWrite: () => true, now: () => 5 }); }),
+  });
+  const store = createSnapshotStore({ db: sw.db, sha256: hash });
+  return { old, target, sw, store, log };
+}
+const step = (store, id) => store.capture({ stepId: id, files: { 'a.js': id } });
+
+test('before any fold the step lands in the old store', async () => {
+  const r = rig(); await step(r.store, 's1');
+  assert.equal(r.old.data.snapshots.size, 1); assert.equal((await r.target.all('snapshots')).length, 0); assert.equal(r.sw.which(), 'old');
+});
+test('done: the old adapter is closed BEFORE the fold runs, never reopened, and the next step lands in the key store with no reload and no new store object', async () => {
+  const r = rig(); await step(r.store, 's1');
+  let closedDuring = null;
+  const out = await r.sw.run(async () => { closedDuring = r.old.st.closed; return { state: 'done' }; });
+  assert.equal(out.state, 'switched'); assert.equal(closedDuring, true); assert.deepEqual(r.log, ['build']);
+  await step(r.store, 's2');
+  assert.equal(r.old.data.snapshots.size, 1, 'the old store got nothing more'); assert.equal((await r.target.all('snapshots')).length, 1);
+  assert.equal(r.sw.which(), 'new'); assert.ok(await r.target.get('meta', 'steps:first-after-move'));
+});
+test('a fold that is refused, interrupted (not done) or throws: the old adapter is reopened and the next step lands in the old store', async () => {
+  for (const fold of [async () => ({ state: 'refused', reason: 'open-connection' }), async () => ({ state: 'blocked', reason: 'close-other-window' }), async () => { throw new Error('crash'); }]) {
+    const r = rig(); await step(r.store, 's1');
+    const out = await r.sw.run(fold);
+    assert.equal(out.state, 'stayed'); assert.deepEqual(r.log, ['reopen']);
+    await step(r.store, 's2');
+    assert.equal(r.old.data.snapshots.size, 2); assert.equal((await r.target.all('snapshots')).length, 0); assert.equal(r.sw.which(), 'old');
+  }
+});
+test('while the fold runs a write is refused with code moving and lands nowhere; a second run is refused already-running', async () => {
+  const r = rig(); let during = null; let second = null;
+  await r.sw.run(async () => { during = await step(r.store, 'x').then(() => 'landed', (e) => e.code); second = await r.sw.run(async () => ({ state: 'done' })); return { state: 'refused', reason: 'x' }; });
+  assert.equal(during, 'moving'); assert.deepEqual([second.state, second.reason], ['refused', 'already-running']);
+  assert.equal(r.old.data.snapshots.size, 0);
+});
+test('fail closed: if the old store cannot be reopened, or the new one cannot be built after done, no store is chosen and writes are refused no-store', async () => {
+  const a = rig({ reopenOld: async () => { throw new Error('gone'); } });
+  const o1 = await a.sw.run(async () => ({ state: 'refused', reason: 'r' }));
+  assert.deepEqual([o1.state, o1.reason], ['no-store', 'old-unavailable']);
+  assert.equal(await step(a.store, 's').then(() => 'landed', (e) => e.code), 'no-store');
+  const b = rig({ buildNew: async () => { throw new Error('cannot open'); } });
+  const o2 = await b.sw.run(async () => ({ state: 'done' }));
+  assert.deepEqual([o2.state, o2.reason], ['no-store', 'new-unavailable']);
+  assert.equal(await step(b.store, 's').then(() => 'landed', (e) => e.code), 'no-store');
+  assert.equal(b.old.data.snapshots.size, 0, 'a sealed old store is never written after done');
+});
