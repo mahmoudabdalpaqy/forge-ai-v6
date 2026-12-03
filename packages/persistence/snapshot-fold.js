@@ -359,6 +359,7 @@ async function runFoldOnce(input) {
   if (again.length) return { state: 'refused', reason: 'old-database-changed-after-manifest', stores: again };
   const bad2 = await manifestProblems(ctx, manifest, true);
   if (bad2.length) fail('fold:backup-invalid', `the backup the manifest names changed before the delete (${bad2.join(', ')}); nothing was deleted`);
+  await ctx.point('before-delete');
   // The last look is made INSIDE the delete, atomically with it: a write that lands between the looks above and the delete is seen
   // there, and the source refuses to empty or delete. The source that cannot do this (no `verify` support) keeps the window.
   const deleted = await source.deleteDatabase({ verify: (all) => changedFromRecords(hash, manifest, all) });

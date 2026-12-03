@@ -2251,10 +2251,15 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     return { changed, checksums: out };
   }
   async function storesChangedSince(ctx, manifest) {
+    const all = {};
+    for (const store of FOLD_STORES) all[store] = await ctx.source.readStore(store);
+    return changedFromRecords(ctx.hash, manifest, all);
+  }
+  function changedFromRecords(hash, manifest, all) {
     const out = [];
     for (const store of FOLD_STORES) {
-      const mapped = (await ctx.source.readStore(store)).map((r) => mapRecord(ctx.hash, store, r));
-      const sum = storeChecksum(ctx.hash, mapped.map((m) => recordChecksum(ctx.hash, m.pk, m.json, m.blob)));
+      const mapped = (all[store] || []).map((r) => mapRecord(hash, store, r));
+      const sum = storeChecksum(hash, mapped.map((m) => recordChecksum(hash, m.pk, m.json, m.blob)));
       if (sum !== (manifest.stores || {})[store]) out.push(store);
     }
     return out;
@@ -2357,7 +2362,8 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     if (!await source.isSealed()) await source.writeSeal();
     await ctx.point("after-seal");
     if (!await source.isSealed()) return { state: "refused", reason: "seal-missing" };
-    const changed = await storesChangedSince(ctx, manifest);
+    const emptied = !!await readJson(target, FOLD_KEYS.complete) && typeof source.isEmptied === "function" && await source.isEmptied();
+    const changed = emptied ? [] : await storesChangedSince(ctx, manifest);
     if (changed.length) return { state: "refused", reason: "old-database-changed-after-manifest", stores: changed };
     const bad = await manifestProblems(ctx, manifest, true);
     if (bad.length) fail("fold:backup-invalid", `the backup the manifest names is not the one that was verified (${bad.join(", ")}); nothing was completed or deleted`);
@@ -2366,11 +2372,13 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       await target.flush();
     }
     await ctx.point("after-complete");
-    const again = await storesChangedSince(ctx, manifest);
+    const again = emptied ? [] : await storesChangedSince(ctx, manifest);
     if (again.length) return { state: "refused", reason: "old-database-changed-after-manifest", stores: again };
     const bad2 = await manifestProblems(ctx, manifest, true);
     if (bad2.length) fail("fold:backup-invalid", `the backup the manifest names changed before the delete (${bad2.join(", ")}); nothing was deleted`);
-    const deleted = await source.deleteDatabase();
+    await ctx.point("before-delete");
+    const deleted = await source.deleteDatabase({ verify: (all) => changedFromRecords(hash, manifest, all) });
+    if (deleted && typeof deleted === "object" && deleted.changed) return { state: "refused", reason: "old-database-changed-after-manifest", stores: deleted.changed };
     if (deleted === "blocked") return { state: "blocked", reason: "close-other-window", backupId: manifest.backupId };
     await ctx.point("after-delete");
     const note = deleted === "absent" ? "old-database-was-absent" : "deleted";

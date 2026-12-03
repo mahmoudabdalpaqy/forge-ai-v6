@@ -19,6 +19,11 @@ const COLUMNS = {
 };
 const clone = (v) => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
 
+/** A memory target rebuilt from `image()`. */
+export function memoryTargetFromImage(img) {
+  return memoryTarget(new Map(Object.keys(COLUMNS).map((t) => [t, new Map(((img && img[t]) || []).map((r) => [r[COLUMNS[t].pk], clone(r)]))])));
+}
+
 export function memoryTarget(initial) {
   let tables = new Map(Object.keys(COLUMNS).map((t) => [t, new Map()]));
   let durable = null;
@@ -44,6 +49,8 @@ export function memoryTarget(initial) {
       try { return await fn(tx); } catch (e) { tables = before; throw e; }
     },
     async flush() { api.flushes += 1; durable = snap(); },
+    /** The durable image as plain JSON, so a page can keep it somewhere that survives the page being killed. */
+    image() { return Object.fromEntries([...durable].map(([t, m]) => [t, [...m.values()].map(clone)])); },
     /** What a kill leaves behind: the last flushed image. */
     killed() { return memoryTarget(new Map([...durable].map(([t, m]) => [t, new Map([...m].map(([k, v]) => [k, clone(v)]))]))); },
   };

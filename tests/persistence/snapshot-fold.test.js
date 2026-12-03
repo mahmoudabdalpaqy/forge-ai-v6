@@ -113,7 +113,7 @@ for (const [tname, make] of TARGETS) {
       if (n === 'after-delete') { assert.ok(await r.target.get('meta', FOLD_KEYS.complete)); assert.equal(await r.target.get('meta', FOLD_KEYS.cleaned), null); }
     } });
     assert.equal(res.state, 'done'); assert.equal(res.note, 'deleted');
-    assert.deepEqual(log.filter((n) => !n.startsWith('after-store')), ['after-copy', 'after-verify', 'after-backup', 'after-manifest', 'after-callback', 'after-cutover', 'after-seal', 'after-complete', 'after-delete']);
+    assert.deepEqual(log.filter((n) => !n.startsWith('after-store')), ['after-copy', 'after-verify', 'after-backup', 'after-manifest', 'after-callback', 'after-cutover', 'after-seal', 'after-complete', 'before-delete', 'after-delete']);
     assert.equal(r.source.state.deleted, true);
     await assertTargetMatches(r.target, fixture());
     const keys = await metaKeys(r.target);
