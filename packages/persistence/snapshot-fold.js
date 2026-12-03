@@ -42,6 +42,17 @@ export class FoldError extends Error {
   /** @param {string} code @param {string} message */
   constructor(code, message) { super(message); this.name = 'FoldError'; this.code = code; }
 }
+/**
+ * Every reason a backup listing or a restore can hand a person. listBackups, checkRollback and restoreBackup take their reasons ONLY from
+ * here (a test fails if a quoted reason literal comes back into them), and tests/persistence/backup-ui.test.js fails when a reason in
+ * this table has no sentence. A new reason therefore cannot reach the screen without words.
+ */
+export const BACKUP_REASONS = Object.freeze({
+  refused: Object.freeze({notWriter: 'not-the-writer', noSuchBackup: 'no-such-backup', foldRunning: 'fold-running', backupDamaged: 'backup-damaged', notRestorable: 'not-restorable', predatesFold: 'rollback-predates-fold', writeFailed: 'write-failed', alreadyRunning: 'already-running', sourceMissing: 'source-missing'}),
+  damaged: Object.freeze({unreadable: 'unreadable', checksum: 'checksum', manifest: 'manifest', pin: 'pin'}),
+});
+const RR = BACKUP_REASONS.refused;
+const DR = BACKUP_REASONS.damaged;
 const fail = (code, message) => { throw new FoldError(code, message); };
 
 /** JSON with keys sorted at every depth, so two writers of the same data produce the same string. */
@@ -510,7 +521,7 @@ async function takeBackup(ctx) {
 export async function checkRollback(target, backupId, hash) {
   if (typeof hash !== 'function') fail('fold:setup', 'checkRollback needs the hash, to check the fold backup\'s pinned kind and time');
   const backup = await readJson(target, BACKUP_PREFIX + backupId);
-  if (!backup) return { ok: false, reason: 'no-such-backup' };
+  if (!backup) return { ok: false, reason: RR.noSuchBackup };
   const started = await readJson(target, FOLD_KEYS.started);
   if (!started) return { ok: true };
   // The fold's own backup is the one a rollback is offered; it is taken after the fold started and is always allowed, but only
@@ -520,7 +531,7 @@ export async function checkRollback(target, backupId, hash) {
     // The offer comes from the fold's own records, never from the lastBackup row, which anything may rewrite.
     const own = await readJson(target, FOLD_KEYS.complete) || await readJson(target, FOLD_KEYS.manifest);
     const last = await readJson(target, LAST_BACKUP_KEY);
-    return { ok: false, reason: 'rollback-predates-fold', offer: own && own.backupId ? own.backupId : last && last.kind === 'pre-fold' ? last.id : null };
+    return { ok: false, reason: RR.predatesFold, offer: own && own.backupId ? own.backupId : last && last.kind === 'pre-fold' ? last.id : null };
   }
   return { ok: true };
 }
@@ -548,21 +559,21 @@ export async function listBackups(input) {
   for (const row of rows) {
     const id = row.key.slice(BACKUP_PREFIX.length);
     const v = parseBackup(row);
-    const item = { id, kind: null, at: null, state: 'damaged', reason: 'unreadable', restorable: false, counts: { snapshots: 0, restoreLog: 0 }, bytes: typeof row.value === 'string' ? row.value.length : JSON.stringify(row.value === undefined ? null : row.value).length };
+    const item = { id, kind: null, at: null, state: 'damaged', reason: DR.unreadable, restorable: false, counts: { snapshots: 0, restoreLog: 0 }, bytes: typeof row.value === 'string' ? row.value.length : JSON.stringify(row.value === undefined ? null : row.value).length };
     if (v) {
       item.kind = typeof v.kind === 'string' ? v.kind : null;
       item.at = typeof v.at === 'number' ? v.at : null;
       let reason = null;
-      if (hash(v.body) !== v.checksum) reason = 'checksum';
-      else if (own && own.backupId === id && manifest && (v.checksum !== manifest.backupChecksum || v.pin !== manifest.backupPin)) reason = 'manifest';
-      else if (v.kind === 'pre-fold' && !backupPinned(hash, v)) reason = 'pin';
-      else if (own && own.backupId === id && v.kind !== 'pre-fold') reason = 'pin';
+      if (hash(v.body) !== v.checksum) reason = DR.checksum;
+      else if (own && own.backupId === id && manifest && (v.checksum !== manifest.backupChecksum || v.pin !== manifest.backupPin)) reason = DR.manifest;
+      else if (v.kind === 'pre-fold' && !backupPinned(hash, v)) reason = DR.pin;
+      else if (own && own.backupId === id && v.kind !== 'pre-fold') reason = DR.pin;
       if (!reason) {
-        try { const body = JSON.parse(v.body); item.counts = { snapshots: Array.isArray(body.snapshots) ? body.snapshots.length : 0, restoreLog: Array.isArray(body.restoreLog) ? body.restoreLog.length : 0 }; item.state = 'ok'; item.reason = null; } catch { item.reason = 'unreadable'; }
+        try { const body = JSON.parse(v.body); item.counts = { snapshots: Array.isArray(body.snapshots) ? body.snapshots.length : 0, restoreLog: Array.isArray(body.restoreLog) ? body.restoreLog.length : 0 }; item.state = 'ok'; item.reason = null; } catch { item.reason = DR.unreadable; }
       } else item.reason = reason;
     }
     if (item.state === 'ok') {
-      if (fold === 'running') { item.why = 'fold-running'; } else {
+      if (fold === 'running') { item.why = RR.foldRunning; } else {
         const c = /** @type {any} */ (await checkRollback(target, id, hash));
         if (c.ok) item.restorable = true; else { item.why = c.reason; if ('offer' in c) item.offer = c.offer; }
       }
@@ -584,16 +595,16 @@ export async function listBackups(input) {
 export async function restoreBackup(input) {
   const { target, hash, id } = input;
   const now = input.now || (() => Date.now());
-  if (!input.lock || input.lock.mode !== 'read-write') return { state: 'refused', reason: 'not-the-writer' };
+  if (!input.lock || input.lock.mode !== 'read-write') return { state: 'refused', reason: RR.notWriter };
   if (RUNNING.has(target)) fail('fold:already-running', 'a fold, an abort or a restore is already running on this database');
   RUNNING.add(target);
   try {
     const view = await listBackups({ target, hash });
     const item = view.backups.find((b) => b.id === id);
-    if (!item) return { state: 'refused', reason: 'no-such-backup' };
-    if (view.fold === 'running') return { state: 'refused', reason: 'fold-running' };
-    if (item.state !== 'ok') return { state: 'refused', reason: 'backup-damaged', detail: item.reason };
-    if (!item.restorable) return { state: 'refused', reason: item.why || 'not-restorable', offer: item.offer || null };
+    if (!item) return { state: 'refused', reason: RR.noSuchBackup };
+    if (view.fold === 'running') return { state: 'refused', reason: RR.foldRunning };
+    if (item.state !== 'ok') return { state: 'refused', reason: RR.backupDamaged, detail: item.reason };
+    if (!item.restorable) return { state: 'refused', reason: item.why || RR.notRestorable, offer: item.offer || null };
     const v = parseBackup(await target.get('meta', BACKUP_PREFIX + id));
     const body = JSON.parse(v.body);
     // The safety copy: what is about to be replaced, written once under the name its own content gives.
@@ -604,18 +615,20 @@ export async function restoreBackup(input) {
       // The safety copy is the first write. When the store refuses it, nothing of the live history has been touched yet, and the
       // honest answer is "the write failed", not "the backup is not restorable".
       try { await target.transaction((tx) => tx.insert('meta', { key: BACKUP_PREFIX + safetyId, value: canonicalJson({ kind: 'before-restore', at: now(), checksum: liveSum, body: live }) })); }
-      catch { return { state: 'refused', reason: 'write-failed' }; }
+      catch { return { state: 'refused', reason: RR.writeFailed }; }
     }
     await target.flush();
     const at = typeof v.at === 'number' ? v.at : now();
-    await target.transaction(async (tx) => {
+    // The main write is one transaction: when the store refuses it nothing of the live history changed, the safety copy is already kept,
+    // and the honest answer is the same as for the safety write.
+    try { await target.transaction(async (tx) => {
       for (const r of await target.all('snapshots')) await tx.delete('snapshots', pkOf('snapshots', r));
       for (const r of await target.all('restoreLog')) await tx.delete('restoreLog', pkOf('restoreLog', r));
       for (const r of await target.all('artifacts')) if (r.key.startsWith(SNAPSHOT_PREFIX)) await tx.delete('artifacts', r.key);
       for (const r of body.snapshots || []) await tx.insert('snapshots', r);
       for (const r of body.restoreLog || []) await tx.insert('restoreLog', r);
       for (const r of body.artifacts || []) await tx.insert('artifacts', { ...r, created_at: at });
-    });
+    }); } catch { return { state: 'refused', reason: RR.writeFailed }; }
     await target.flush();
     return { state: 'restored', id, safetyId, counts: item.counts };
   } finally { RUNNING.delete(target); }

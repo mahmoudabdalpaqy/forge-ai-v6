@@ -5,9 +5,10 @@
 // next to it, never only as a greyed control. Every text line carries dir="auto", so Arabic reads right to left inside its own line
 // while the page layout stays as it is (the page is left-to-right by standing decision).
 import { copyTime } from './copy-status-ui.js';
+import { BACKUP_REASONS } from './snapshot-fold.js';
 
 /** Every reason a restore can hand the panel. A new reason in the restore code fails tests/persistence/backup-ui.test.js until it is here and has a sentence. */
-export const REFUSAL_REASONS = ['not-the-writer', 'no-such-backup', 'fold-running', 'backup-damaged', 'not-restorable', 'rollback-predates-fold', 'write-failed', 'already-running', 'source-missing'];
+export const REFUSAL_REASONS = Object.values(BACKUP_REASONS.refused);
 /** What a thrown restore means to a person: told apart where the cause is known, plain failure otherwise. @param {any} err */
 export function refusalOf(err) {
   if (err && err.code === 'fold:already-running') return 'already-running';

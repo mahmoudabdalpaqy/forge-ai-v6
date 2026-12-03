@@ -48,11 +48,14 @@
   function tellThenOpen(late) {
     if (gateOpen) return Promise.resolve();
     if (!rawFilesGone()) { openGate(); return Promise.resolve(); }
+    // The saved copy was found and could not be opened: that is said whatever the app's own copy holds, because an empty app otherwise
+    // looks like a project that is gone.
+    if (/** @type {any} */ (g).ForgeSavedCopyUnreadable === true) showUnreadable();
     return readAppCopy().then(function (app) {
       if (app && app.hasFiles === true) {
         var at = typeof app.at === 'number' && isFinite(app.at) && app.at > 0 ? app.at : null;
         /** @type {any} */ (g).ForgeRestoreSource = { kind: late ? 'app-late' : 'app', at: at };
-        showRestored(at);
+        if (/** @type {any} */ (g).ForgeSavedCopyUnreadable !== true) showRestored(at);
       }
       openGate();
     }, function () { openGate(); });
@@ -231,13 +234,20 @@
     });
   }
 
+  // A saved copy exists and was found, and it could not be opened (the read failed, it was not text, or it did not match what was saved).
+  var UNREADABLE = /^store-(read-failed|not-text|mismatch)$/;
+
   function materialiseProject(P, store) {
     try {
       if (!P || typeof P.materialise !== 'function') return Promise.resolve(null);
       var marker = typeof P.readMarker === 'function' ? P.readMarker(g.localStorage) : null;
       // No marker in the browser's copy is exactly what a wipe leaves: the store's own copy of it is read, and verified like any other.
       var found = marker ? Promise.resolve(marker) : Promise.resolve(store && store.available === true ? store.get(P.IMPORT_MARKER_KEY) : null).then(function (text) { return typeof P.parseMarker === 'function' ? P.parseMarker(text) : null; });
-      return found.then(function (m) { return m ? P.materialise({ storage: g.localStorage, store: store, marker: m, appCopy: readAppCopy }) : null; }).then(function (result) {
+      return found.then(function (m) {
+        if (!m) return null;
+        // A saved copy was found. A read that throws is the same answer to the person as one that fails: it could not be opened.
+        try { return Promise.resolve(P.materialise({ storage: g.localStorage, store: store, marker: m, appCopy: readAppCopy })).catch(function () { return { materialised: false, reason: 'store-read-failed', keys: [], at: null }; }); } catch (e) { return { materialised: false, reason: 'store-read-failed', keys: [], at: null }; }
+      }).then(function (result) {
         // The app's own copy was the newer one (or the saved copy could not be shown newer): the app restores from it as it always has,
         // and the person is told the time of the copy they are on.
         if (result && result.reason === 'app-copy') {
@@ -245,6 +255,7 @@
           if (result.at) showRestored(result.at);
           return result;
         }
+        if (result && UNREADABLE.test(String(result.reason))) /** @type {any} */ (g).ForgeSavedCopyUnreadable = true;
         if (!result || result.materialised !== true) return result;
         // The app read its project before the copy came back, so what is on the screen is the empty one. The page opens again once,
         // on the restored project, and says so there: the note carries the copy's time across that open.
@@ -261,6 +272,21 @@
   var NOTE_KEY = 'forge.restore.note';
   function readNote() { try { var r = g.sessionStorage.getItem(NOTE_KEY); return r ? JSON.parse(r) : null; } catch (e) { return null; } }
   function writeNote(n) { try { g.sessionStorage.setItem(NOTE_KEY, JSON.stringify(n)); } catch (e) { /* the restore still happened; the line may not show */ } }
+
+  function showUnreadable() {
+    try {
+      var R = /** @type {any} */ (g).ForgeToolRuntime;
+      var lang = R && typeof R.shellLang === 'function' ? R.shellLang(g.localStorage) : 'ar';
+      var box = g.document.getElementById('restored');
+      if (!box || !R || typeof R.shellT !== 'function') return;
+      var title = box.querySelector('span[data-i18n="shell.restored"]');
+      var hint = box.querySelector('span[data-i18n="shell.restored.hint"]');
+      var dir = lang === 'ar' ? 'rtl' : 'ltr';
+      if (title) { title.setAttribute('dir', dir); title.textContent = R.shellT(lang, 'shell.restored.unreadable'); }
+      if (hint) { hint.setAttribute('dir', dir); hint.textContent = R.shellT(lang, 'shell.restored.unreadable.hint'); }
+      box.hidden = false;
+    } catch (e) { /* a page without the banner opens as before */ }
+  }
 
   function showRestored(at) {
     try {
@@ -391,7 +417,12 @@
           // with the banner and the reload, like any other restore. Never once there is content: a slow store must not overwrite typing.
           if (!store || store.available !== true) lateStore(P, store);
           var swept = typeof P.sweepStage === 'function' ? P.sweepStage(store).catch(function () { return { swept: 0, reason: 'sweep-failed' }; }) : Promise.resolve(0);
-          return swept.then(function () { return materialiseProject(P, store); }).then(function (result) {
+          return swept.then(function (r) {
+            // Leftover import stage keys that could not be listed are not the person's to act on, and nothing is lost by them; the reason is kept
+            // where a developer looking at the console finds it (never a status line, never the network).
+            try { if (r && r.reason && r.reason !== 'store-unavailable' && g.console) g.console.warn('Forge: stage sweep skipped: ' + r.reason); } catch (e) { /* diagnostics only */ }
+            return materialiseProject(P, store);
+          }).then(function (result) {
             // Writes the app made before the store opened: caught up when nothing was restored, dropped when the project was.
             try {
               var S = /** @type {any} */ (g).Forge && /** @type {any} */ (g).Forge.storage;

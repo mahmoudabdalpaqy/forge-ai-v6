@@ -150,6 +150,7 @@ test('in Arabic every number the panel prints is Arabic-Indic, in one card and a
 });
 
 import { REFUSAL_REASONS, refusalOf } from '../../packages/persistence/backup-ui.js';
+import { BACKUP_REASONS } from '../../packages/persistence/snapshot-fold.js';
 import { readFileSync } from 'node:fs';
 
 test('every reason a restore can hand the panel has its own sentence in both languages, and none throws', () => {
@@ -167,13 +168,15 @@ test('every reason a restore can hand the panel has its own sentence in both lan
   }
 });
 
-test('every reason literal the restore code can return is in REFUSAL_REASONS (a new reason cannot ship without a sentence)', () => {
+test('the reasons come from ONE table: no quoted reason literal is left in listBackups, checkRollback or restoreBackup, and every table entry has words', () => {
   const src = readFileSync('packages/persistence/snapshot-fold.js', 'utf8');
-  const fn = (name) => { const a = src.indexOf(`export async function ${name}`); return src.slice(a, src.indexOf('\n}\n', a)); };
-  const part = fn('checkRollback') + fn('restoreBackup');
-  const found = new Set([...part.matchAll(/reason: '([a-z-]+)'/g)].map((m) => m[1]));
-  for (const r of found) assert.ok(REFUSAL_REASONS.includes(r), `${r} has no sentence`);
-  assert.ok(found.size >= 5, 'the scan found the reasons');
+  for (const name of ['listBackups', 'checkRollback', 'restoreBackup']) {
+    const a = src.indexOf(`export async function ${name}`);
+    const body = src.slice(a, src.indexOf('\n}\n', a));
+    assert.equal(/(?:reason|why)\s*(?::|=)\s*['"`]/.test(body) || /\|\|\s*['"`][A-Za-z_-]+['"`]/.test(body), false, `${name} has a reason literal outside the table`);
+  }
+  assert.ok(Object.keys(BACKUP_REASONS.refused).length >= 9 && Object.keys(BACKUP_REASONS.damaged).length === 4);
+  for (const lang of ['ar', 'en']) for (const code of Object.values(BACKUP_REASONS.damaged)) assert.ok(shellT(lang, `shell.backup.reason.${code}`).length > 5, `${lang}: damaged reason ${code} has no sentence`);
 });
 
 test('a thrown restore is told apart: already running, a refused write, anything else', () => {

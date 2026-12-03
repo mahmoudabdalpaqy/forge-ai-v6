@@ -1113,7 +1113,8 @@ for (const [tname, make] of TARGETS) {
     const { target, res } = await folded();
     const live = JSON.stringify(await target.all('snapshots'));
     const bad = { ...target, transaction: async (fn) => { let n = 0; return target.transaction(async (tx) => fn({ ...tx, put: async (...a) => { n += 1; if (n === 2) throw new Error('disk'); return tx.put(...a); }, insert: async (...a) => { n += 1; if (n === 2) throw new Error('disk'); return tx.insert(...a); } })); } };
-    await assert.rejects(restoreBackup({ target: bad, hash, id: res.backupId, lock, now: later() }), /disk/);
+    const failed = await restoreBackup({ target: bad, hash, id: res.backupId, lock, now: later() });
+    assert.deepEqual({ state: failed.state, reason: failed.reason }, { state: 'refused', reason: 'write-failed' }, 'a main write that fails is said, not thrown');
     assert.equal(JSON.stringify(await target.all('snapshots')), live, 'unchanged');
     assert.equal((await restoreBackup({ target, hash, id: res.backupId, lock: { mode: 'read-only' }, now: later() })).reason, 'not-the-writer');
     assert.equal((await restoreBackup({ target, hash, id: 'nope', lock, now: later() })).reason, 'no-such-backup');
@@ -1215,4 +1216,31 @@ test('keystore target: a restore whose safety copy cannot be written is refused 
   assert.equal(v.backups[0].restorable, true, 'the backup is still healthy and restorable');
   const again = await restoreBackup({ target, hash, id: res.backupId, lock, now: later() });
   assert.equal(again.state, 'restored', 'and the same restore works once the store accepts writes');
+});
+
+// The write that fails is the MAIN one, after the safety copy has landed: the live rows must be exactly as they were, the safety copy is
+// there, the reason is the write, and a retry works.
+test('keystore target: a restore whose MAIN write fails (after the safety copy) leaves the live rows unchanged, keeps the safety copy, and a retry restores', async () => {
+  const kv = memoryKeyStore();
+  const target = keyStoreTarget(kv);
+  await markMigrated(target);
+  const source = memorySource(fixture());
+  const res = await runFold({ source, target, hash, lock, cutover: async () => {}, now: clock() });
+  assert.equal(res.state, 'done');
+  const live = async () => JSON.stringify({ s: await target.all('snapshots'), a: await target.all('artifacts') });
+  const before = await live();
+  const realApply = kv.apply;
+  let calls = 0;
+  kv.apply = async (c) => { calls += 1; const out = await realApply(c); if (calls === 1) kv.failApply(1); return out; };
+  const r = await restoreBackup({ target, hash, id: res.backupId, lock, now: later() });
+  kv.apply = realApply;
+  assert.ok(calls >= 2, 'the safety copy landed and the main write was attempted');
+  assert.equal(r.state, 'refused'); assert.equal(r.reason, 'write-failed');
+  assert.equal(await live(), before, 'live rows unchanged');
+  const log = await target.all('restoreLog');
+  const metaKeys = (await target.all('meta')).map((x) => x.key);
+  assert.ok(log.length + metaKeys.length > 0);
+  kv.disarm();
+  const again = await restoreBackup({ target, hash, id: res.backupId, lock, now: later() });
+  assert.equal(again.state, 'restored', 'a retry works');
 });
