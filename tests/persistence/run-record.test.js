@@ -7,18 +7,18 @@ import { memoryKeyStore } from '../../packages/persistence/key-store.js';
 import { openStoredJournal, openArtifacts, openManifests, JOURNAL_KEY, ARTIFACT_PREFIX, ARTIFACT_INDEX_KEY } from '../../packages/persistence/run-record.js';
 
 const hash = (t) => createHash('sha256').update(t).digest('hex');
-async function rig(capBytes) {
+async function rig(capBytes, stepTimeoutMs) {
   const store = memoryKeyStore();
-  const j = await openStoredJournal({ store, hash });
-  const artifacts = openArtifacts({ store, hash, journal: j.journal, flush: j.flush, capBytes });
-  const manifests = openManifests({ store, hash, journal: j.journal, artifacts });
+  const j = await openStoredJournal({ store, hash, stepTimeoutMs });
+  const artifacts = openArtifacts({ store, hash, journal: j.journal, flush: j.flush, capBytes, stepTimeoutMs });
+  const manifests = openManifests({ store, hash, journal: j.journal, artifacts, stepTimeoutMs });
   return { store, j, artifacts, manifests };
 }
 
 test('the journal survives a reopen: what was appended and flushed is there, chain intact', async () => {
   const { store, j } = await rig();
   j.journal.append('run-created', { id: 'r1' }); j.journal.append('step', { n: 1 });
-  await j.flush(); j.close();
+  await j.flush(); await j.close();
   const again = await openStoredJournal({ store, hash });
   assert.equal(again.journal.verify().ok, true);
   assert.deepEqual(again.journal.records().map((r) => r.type), ['run-created', 'step']);
@@ -31,7 +31,7 @@ test('a failed write is named and refuses the next append; a reopen shows only w
   j.journal.append('step', { n: 1 });
   await assert.rejects(() => j.flush(), (e) => e.reason === 'write-failed');
   assert.throws(() => j.journal.append('step', { n: 2 }), (e) => e.reason === 'write-failed');
-  store.set = real; j.close();
+  store.set = real; await j.close();
   const again = await openStoredJournal({ store, hash });
   assert.equal(again.journal.records().length, 1);
 });
@@ -89,7 +89,7 @@ test('a journal cut back below the manifest fails the check, and so does a diffe
   await j.flush();
   const lines = (await store.get(JOURNAL_KEY)).split('\n');
   await store.set(JOURNAL_KEY, lines.slice(0, 2).join('\n'));
-  j.close();
+  await j.close();
   const cut = await openStoredJournal({ store, hash });
   const m2 = openManifests({ store, hash, journal: cut.journal });
   assert.ok((await m2.check(1, artifacts)).problems.includes('journal-shorter-than-manifest'));
@@ -207,7 +207,7 @@ test('review 7a: two concurrent manifest writes make two manifests', async () =>
 test('review 7b: a second journal on the same key is refused while the first is open, and allowed after it closes', async () => {
   const { store, j } = await rig();
   await assert.rejects(() => openStoredJournal({ store, hash }), (e) => e.reason === 'second-instance');
-  j.close();
+  await j.close();
   const again = await openStoredJournal({ store, hash });
   assert.equal(again.journal.verify().ok, true);
 });
@@ -251,4 +251,111 @@ test('survivor 3: the manifest counter write is serialised with puts and with it
   const mw = manifests.write({ schemaVersion: 1 }).then(() => order.push('manifest'));
   await Promise.all([put, mw]); store.set = realSet;
   assert.deepEqual(order, ['index', 'manifest']);
+});
+
+// ---- second review of b4ef23f: four more, each replayed red first ----
+const hang = () => new Promise(() => {});
+const within = (p, ms) => Promise.race([p, sleep(ms).then(() => 'STILL-PENDING')]);
+
+test('review B1: a store call that never settles fails the step with a named error and frees the queue', async () => {
+  const { store, artifacts, manifests, j } = await rig(12, 60);
+  await artifacts.put('aaaaa'); await artifacts.put('bbbbb');
+  j.journal.append('run-created', {});
+  const realRemove = store.remove; store.remove = (k) => (k.startsWith(ARTIFACT_PREFIX) ? hang() : realRemove(k));
+  const stuck = await within(artifacts.put('ccccc').then(() => 'resolved', (e) => e.reason), 1000);
+  assert.equal(stuck, 'timed-out', 'the hung step ends with a named error');
+  store.remove = realRemove;
+  assert.notEqual(await within(manifests.write({ schemaVersion: 1 }).then(() => 'ok', (e) => e.reason), 1000), 'STILL-PENDING', 'a later manifest write is not wedged');
+  assert.notEqual(await within(artifacts.list().then(() => 'ok'), 1000), 'STILL-PENDING', 'nor is list');
+  assert.notEqual(await within(artifacts.put('ddddd').then(() => 'ok', (e) => e.reason), 1000), 'STILL-PENDING', 'nor a later put');
+});
+
+test('review B1b: a journal write that never settles fails flush with a named error instead of hanging', async () => {
+  const { store, j } = await rig(undefined, 60);
+  j.journal.append('run-created', {});
+  store.set = (k, v) => (k === JOURNAL_KEY ? hang() : Promise.resolve());
+  const r = await within(j.flush().then(() => 'ok', (e) => e.reason), 1000);
+  assert.equal(r, 'write-failed');
+});
+
+test('review B2: a put whose read-back fails, or whose first index write fails, leaves none of its bytes', async () => {
+  for (const mode of ['readback', 'index']) {
+    const { store, artifacts } = await rig(100);
+    await artifacts.put('aaaaa');
+    const before = await store.get(ARTIFACT_INDEX_KEY);
+    const C = hash('ccccc');
+    const realGet = store.get; const realSet = store.set;
+    if (mode === 'readback') store.get = async (k) => (k === ARTIFACT_PREFIX + C ? 'something else' : realGet(k));
+    else store.set = async (k, v) => { if (k === ARTIFACT_INDEX_KEY) throw new Error('x'); return realSet(k, v); };
+    await assert.rejects(() => artifacts.put('ccccc'));
+    store.get = realGet; store.set = realSet;
+    assert.equal(await store.get(ARTIFACT_PREFIX + C), null, `${mode}: no bytes left`);
+    assert.equal(await store.get(ARTIFACT_INDEX_KEY), before, `${mode}: index as found`);
+  }
+});
+
+test('review B3: a put whose second removal fails leaves the store exactly as it found it, and writes its index before any removal', async () => {
+  const { store, artifacts, j } = await rig(25);
+  const A = await artifacts.put('a'.repeat(10)); const B = await artifacts.put('b'.repeat(10));
+  const before = await store.get(ARTIFACT_INDEX_KEY);
+  const ops = []; const realSet = store.set; const realRemove = store.remove;
+  let removals = 0;
+  store.set = async (k, v) => { if (k === ARTIFACT_INDEX_KEY) ops.push('index'); return realSet(k, v); };
+  store.remove = async (k) => { if (k.startsWith(ARTIFACT_PREFIX) && k !== ARTIFACT_PREFIX + hash('c'.repeat(20))) { ops.push('remove'); removals += 1; if (removals === 2) throw new Error('x'); } return realRemove(k); };
+  await assert.rejects(() => artifacts.put('c'.repeat(20)));
+  store.set = realSet; store.remove = realRemove;
+  assert.ok(ops.indexOf('index') < ops.indexOf('remove'), 'the new index entry is written before the first removal');
+  assert.equal(await artifacts.get(A), 'a'.repeat(10)); assert.equal(await artifacts.get(B), 'b'.repeat(10));
+  assert.equal(await store.get(ARTIFACT_PREFIX + hash('c'.repeat(20))), null);
+  assert.equal(await store.get(ARTIFACT_INDEX_KEY), before);
+  const failed = j.journal.records().filter((r) => r.type === 'artifact-evict-failed').map((r) => r.data.sha256).sort();
+  assert.deepEqual(failed, [A, B].sort(), 'every eviction the journal announced is retracted');
+});
+
+test('review B4: a closed journal instance refuses every write, so a new instance cannot lose a step to it', async () => {
+  const { store, j } = await rig();
+  j.journal.append('run-created', {}); await j.flush();
+  await j.close();
+  const b = await openStoredJournal({ store, hash });
+  assert.throws(() => j.journal.append('stale', {}), (e) => e.reason === 'closed');
+  await assert.rejects(() => j.flush(), (e) => e.reason === 'closed');
+  b.journal.append('step', { n: 1 }); await b.flush(); await b.close();
+  const c = await openStoredJournal({ store, hash });
+  assert.deepEqual(c.journal.records().map((r) => r.type), ['run-created', 'step']);
+  assert.equal(c.journal.verify().ok, true);
+});
+
+test('review B6: asking for an artifact again refreshes its place in the eviction order', async () => {
+  const { artifacts } = await rig(12);
+  const A = await artifacts.put('aaaaa'); const B = await artifacts.put('bbbbb');
+  await artifacts.put('aaaaa');
+  await artifacts.put('ccccc');
+  assert.equal(await artifacts.get(A), 'aaaaa'); assert.equal(await artifacts.get(B), null);
+});
+
+// ---- mutants that SURVIVED the second fix, and the tests that kill them ----
+test('survivor B-a: a step that timed out cannot write once the next step has begun (its store handle is cut off)', async () => {
+  const { store, artifacts } = await rig(12, 60);
+  await artifacts.put('aaaaa'); await artifacts.put('bbbbb');
+  let release; const gate = new Promise((r) => { release = r; });
+  const realRemove = store.remove; let first = true;
+  store.remove = async (k) => { if (k.startsWith(ARTIFACT_PREFIX) && first) { first = false; await gate; } return realRemove(k); };
+  await assert.rejects(() => artifacts.put('ccccc'), (e) => e.reason === 'timed-out');
+  const D = await artifacts.put('ddddd');
+  release(); await sleep(40);
+  store.remove = realRemove;
+  assert.ok((await artifacts.list()).includes(D), 'the later put is still indexed after the abandoned step wakes up');
+  assert.equal(await artifacts.get(D), 'ddddd');
+});
+
+test('survivor B-b: close() waits for the instance\'s queued writes, and the key stays taken until they have landed', async () => {
+  const { store, j } = await rig();
+  const realSet = store.set; store.set = async (k, v) => { if (k === JOURNAL_KEY) await sleep(30); return realSet(k, v); };
+  j.journal.append('run-created', {});
+  const closing = j.close();
+  await assert.rejects(() => openStoredJournal({ store, hash }), (e) => e.reason === 'second-instance');
+  await closing;
+  store.set = realSet;
+  const again = await openStoredJournal({ store, hash });
+  assert.deepEqual(again.journal.records().map((r) => r.type), ['run-created']);
 });

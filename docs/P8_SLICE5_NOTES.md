@@ -1,6 +1,6 @@
 # P8 slice 5: journal, artifacts, manifests (what is built, what is not)
 
-Built: `packages/persistence/run-record.js`, tested by `tests/persistence/run-record.test.js` (21 tests; memory key store, real sha256, real hash chain).
+Built: `packages/persistence/run-record.js`, tested by `tests/persistence/run-record.test.js` (29 tests; memory key store, real sha256, real hash chain).
 
 - Journal: `packages/planning/journal.js` over the key store. Appends are visible at once and written through in order; one failed write is a named state that refuses further appends. A second journal on the same store object and key is refused until the first is closed.
 - Artifacts: text, named by sha256, one copy per content, read back after the write, verified on read, capped by bytes. `put` is serialised on one queue per store object. A put that cannot keep its pinned artifacts under the cap is refused before anything is written or removed. Eviction takes the oldest unpinned; each eviction is journalled and flushed to the store BEFORE the bytes are removed; a removal that fails afterwards is journalled as `artifact-evict-failed` and the eviction is treated as retracted; a failed put removes its own new bytes.
@@ -8,6 +8,13 @@ Built: `packages/persistence/run-record.js`, tested by `tests/persistence/run-re
 
 ## What the reviewer found in e7f5d95, and what changed
 Seven breaks, each reproduced as a failing test before the fix (stale index read evicting a pinned artifact; a refused put that had already removed artifacts; eviction not durable before removal; removal failing after the journal said removed; concurrent puts losing index entries; evicted reported as ok; two writers on one key). All seven tests were red on e7f5d95 and are green now. Three mutants then survived the first fix (the retraction record, the rollback of a failed put's new bytes, the manifest write's queue) and each has its own test now.
+
+## Second review (b4ef23f) and what changed
+- A store call that never settles no longer freezes the queue: every queued step and every journal write has a deadline (10 s, `STEP_TIMEOUT_MS`) and ends with the named error `timed-out`; the abandoned step's store handle is cut off so it cannot write after the next step began. What an abandoned step already wrote before it was cut off is NOT known and not repaired; the next put re-reads the index, and the artifact bytes it may have left are unindexed.
+- A failed put leaves the store as it found it: the cap rule first, then new bytes, read-back and index entry, then journalled evictions flushed, then removals. Any failure from the first byte on removes the new bytes, puts back victims already removed, restores the index, and journals `artifact-evict-failed` for each announced eviction. The undo is best effort: if putting a victim back also fails, that artifact is gone and the journal says so.
+- A closed journal instance refuses every append and flush (`closed`), and close() waits for its queued writes before the key is released. `rewrite` is only called while the journal opens, so it has no closed-instance guard because it cannot run on one.
+- A re-put refreshes the artifact's place in the eviction order.
+- Known and recorded: a failed retraction can leave the journal saying evicted for an artifact that is present; present wins at check, so a restore is still right.
 
 ## Where this departs from the accepted design, in plain terms
 ADR-P8-08 (accepted) says the product's store is a SQLite database inside the page. This tree does not have one: no SQL engine runs in the page, and the spec forbids bundling the SQLite loader, so none can be added without the user's say. Slice 5 was therefore built on the browser's simpler key store, which is NOT what the accepted decision says. An earlier version of this note cited ADR-P8-01, which was superseded; that citation was wrong.
@@ -18,6 +25,7 @@ What would have to change: the user decides whether the SQLite loader may be emb
 - Not wired into the app: no run writes a journal, no screen shows it.
 - Not tested in a browser or on real IndexedDB, only on the memory key store; no real kill mid-write.
 - The queue and the journal's second-instance refusal cover writers that share one store object in one page. Two tabs hold separate connections and can still overwrite each other; the instance lock the design asks for is not built.
+- A step cut off by its deadline leaves unknown state (see above); the deadline makes the failure visible, it does not clean up.
 - A flush that fails after the bytes were already removed by something else is not recovered by this code.
 - A fully re-hashed forged chain with a forged manifest is not detected.
 - Artifacts are text only. Rows 6 to 8 are unbuilt.
