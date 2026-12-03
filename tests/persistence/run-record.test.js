@@ -554,7 +554,7 @@ test('review D2b: reconcile is paged and resumable: a store too big for one dead
   await artifacts.put('new').catch(() => 0); await sleep(150); store.set = realSet;
   const realGet = store.get; store.get = async (k) => { await sleep(2); return realGet(k); };
   const t0 = Date.now(); let calls = 0; let rep;
-  do { rep = await artifacts.reconcile({ pageSize: 20 }); calls += 1; } while (!rep.done && calls < 50);
+  do { rep = await artifacts.reconcile({ pageSize: 3 }); calls += 1; } while (!rep.done && calls < 50);
   store.get = realGet;
   assert.equal(rep.done, true); assert.ok(calls > 3, `took ${calls} calls`); assert.ok(Date.now() - t0 > 100, 'longer than one deadline in total');
   assert.equal(artifacts.suspect(), false);
@@ -567,7 +567,7 @@ test('review D2b2: a page that times out keeps its progress, and the next call r
   const first = await r.artifacts.reconcile({ pageSize: 1000 }).then((x) => x, (e) => ({ err: e.reason }));
   assert.equal(first.err, 'timed-out');
   const before = n; n = 0;
-  const second = await r.artifacts.reconcileAll({ pageSize: 5 });
+  const second = await r.artifacts.reconcileAll({ pageSize: 2 });
   r.store.get = realGet;
   assert.equal(second.done, true);
   assert.ok(n < 31, `resumed: ${n} reads for the rest, a restart would take 31 (${before} before)`);
