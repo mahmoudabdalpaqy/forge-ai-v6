@@ -8,6 +8,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { migrate } from '../../packages/persistence/migrate.js';
 import { memoryKeyStore } from '../../packages/persistence/key-store.js';
 import { runFold, resetFold, listBackups, restoreBackup, FOLD_KEYS, STEPS_MARKER_KEY } from '../../packages/persistence/snapshot-fold.js';
+import { shellT } from '../../packages/tool-runtime/shell.js';
 import { memoryTarget, sqlTarget, keyStoreTarget, memorySource } from '../../packages/persistence/snapshot-fold-targets.js';
 
 const hash = (t) => createHash('sha256').update(t, 'utf8').digest('hex');
@@ -192,6 +193,42 @@ for (const [tname, make] of TARGETS) {
     assert.equal(view.backups[0].why, 'steps-written-since-move');
     const res = await restoreBackup({ target: r.target, hash, id, lock, now: clock() });
     assert.equal(res.state, 'refused'); assert.equal(res.reason, 'steps-written-since-move');
+  });
+
+  T('DEAD-END WALK: after a fresh reset that leaves a post-switch step, no available action restores anything or clears the marker (this test states the limit; it is not a bug fix)', async () => {
+    const r = await rig(make);
+    await r.fold();
+    await addPostSwitchStep(r.target);
+    const first = await r.reset('fresh');
+    assert.equal(first.state, 'reset');
+    const walk = async () => {
+      const view = await listBackups({ target: r.target, hash });
+      assert.ok(view.backups.length >= 2, 'there are backups to try');
+      for (const b of view.backups) {
+        assert.equal(b.restorable, false, `${b.id} is not restorable`);
+        const res = await restoreBackup({ target: r.target, hash, id: b.id, lock, now: clock() });
+        assert.deepEqual([res.state, res.reason], ['refused', 'steps-written-since-move'], b.id);
+      }
+      const rb = await r.reset('rollback');
+      assert.deepEqual([rb.state, rb.reason], ['refused', 'steps-written-since-move']);
+      assert.equal(await has(r.target, STEPS_MARKER_KEY), true);
+    };
+    await walk();
+    // The only action that is allowed is another fresh reset. It succeeds, changes nothing that matters, and leaves the same limit.
+    const again = await r.reset('fresh');
+    assert.equal(again.state, 'reset');
+    await walk();
+    assert.ok(await r.target.get('snapshots', 'post-1'), 'his post-switch step is never removed by any of this');
+  });
+
+  T('the restore refusal sentences admit the limit: they do not say "now" or promise a later path', () => {
+    for (const lang of ['ar', 'en']) {
+      for (const key of ['shell.backup.blocked.steps-written-since-move', 'shell.fold.reason.steps-written-since-move']) {
+        const v = shellT(lang, key);
+        assert.equal(lang === 'ar' ? /الآن/.test(v) : /\bnow\b/i.test(v), false, `${lang} ${key}: ${v}`);
+        assert.equal(lang === 'ar' ? /حتى يتوفر دمج الخطوات/.test(v) : /until steps can be merged/.test(v), true, `${lang} ${key} must say it lasts until the merge exists: ${v}`);
+      }
+    }
   });
 
   T('after the old store is deleted (cleaned) a reset is refused: there is nothing to go back to', async () => {
