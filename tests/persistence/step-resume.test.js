@@ -78,7 +78,7 @@ test('D8: the engine itself refuses an unattended run that would re-enter an uns
   assert.deepEqual([res.state, res.reason], ['refused', 'cutover-unsure']); assert.equal(r.calls(), 1);
 });
 
-test('D5: two windows on one lock: only one is ever the writer (the lock is held for the page's life, so the second stays read-only)', async () => {
+test('D5: two windows on one lock: only one is ever the writer (the lock is held for the whole page life, so the second stays read-only)', async () => {
   // A minimal navigator.locks: exclusive named locks, ifAvailable, queueing. The module reads it through globalThis.
   const held = new Map(); const queue = new Map();
   const grant = (name, cb) => { held.set(name, true); const p = Promise.resolve(cb({ name })); p.finally(() => { held.delete(name); const next = (queue.get(name) || []).shift(); if (next) grant(name, next); }); };
