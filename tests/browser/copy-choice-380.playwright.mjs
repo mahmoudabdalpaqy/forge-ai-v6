@@ -74,6 +74,7 @@ async function setup(page, srv, lang, at) {
   await page.addInitScript(SEED);
   // Every value written to forge.cfg is remembered across the reload, so the restore can be seen even though the app later rewrites cfg in its own shape.
   await page.addInitScript(`(() => { const o = Storage.prototype.setItem; Storage.prototype.setItem = function (k, v) { if (k === 'forge.cfg') { try { const l = JSON.parse(sessionStorage.getItem('probe.cfg') || '[]'); l.push(String(v)); sessionStorage.setItem('probe.cfg', JSON.stringify(l)); } catch (e) {} } return o.call(this, k, v); }; })();`);
+  await page.route(/\/vendor\/monaco\//, (r) => r.abort());
   await page.goto(srv.origin + '/index.html', { waitUntil: 'load' });
   await page.waitForFunction(() => window.ForgeKeyStore && window.ForgeKeyStore.available === true && window.ForgeV6Persistence && window.ForgeV6Persistence.runImport, null, { timeout: 15000 });
   const imp = await page.evaluate(async () => { const P = window.ForgeV6Persistence; const r = await P.runImport({ storage: localStorage, store: window.ForgeKeyStore, plan: P.planImport({ storage: localStorage }) }); return { ok: r.ok, reason: r.reason }; });
@@ -95,8 +96,13 @@ const read = (page) => page.evaluate(() => {
 const sourceLine = async (page) => {
   await page.evaluate(() => { const b = document.querySelector('#nav button[data-t="set"]'); if (b) b.click(); });
   await page.waitForSelector('#copy-status', { timeout: 6000 }).catch(() => {});
-  await page.waitForTimeout(200);
-  return page.evaluate(() => { const n = document.getElementById('copy-status-source'); return n ? n.textContent.trim() : null; });
+  // The line changes while the copy catches up to the app's work, so one read after a fixed wait measures load order. Read until the
+  // text has been the same for 1.2 s (at most 10 s), and say when it never settled.
+  const readLine = () => page.evaluate(() => { const n = document.getElementById('copy-status-source'); return n ? n.textContent.trim() : null; });
+  let last = await readLine(); let since = Date.now(); const t0 = Date.now();
+  while (Date.now() - since < 1200 && Date.now() - t0 < 10000) { await page.waitForTimeout(150); const now = await readLine(); if (now !== last) { last = now; since = Date.now(); } }
+  if (Date.now() - since < 1200) console.log('WARN: the status line never settled in 10 s');
+  return last;
 };
 
 const SAVED = ['src/a.js', 'src/b.js'];
@@ -115,6 +121,7 @@ let browser;
 let srv;
 try {
   srv = await serve(SERVE);
+  console.log(`runner: cpus=${(await import('node:os')).cpus().length} (a serial run on a loaded box is not a product result)`);
   browser = await chromium.launch({ headless: true, executablePath, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
   for (const lang of (process.env.LANGS || 'ar,en').split(',')) {
     for (const c of CASES) {

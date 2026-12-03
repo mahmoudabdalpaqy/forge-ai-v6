@@ -74,7 +74,11 @@ const settingsLine = async (page) => {
   await page.evaluate(() => { const b = document.querySelector('#nav button[data-t="set"]'); if (b) b.click(); });
   // The line is drawn when the copy has been checked, which can include one retry for a save that had not caught up yet.
   await page.waitForSelector('#copy-status', { timeout: 6000 }).catch(() => {});
-  await page.waitForTimeout(200);
+  // Same rule as copy-choice-380: the line changes while the copy catches up, so wait until it has been unchanged for 1.2 s (at most 10 s).
+  const readLine = () => page.evaluate(() => { const l = document.getElementById('copy-status-line'); return l ? l.textContent.trim() : null; });
+  let last = await readLine(); let since = Date.now(); const t0 = Date.now();
+  while (Date.now() - since < 1200 && Date.now() - t0 < 10000) { await page.waitForTimeout(150); const now = await readLine(); if (now !== last) { last = now; since = Date.now(); } }
+  if (Date.now() - since < 1200) console.log('WARN: the status line never settled in 10 s');
   return page.evaluate(() => {
     const n = document.getElementById('copy-status');
     const l = document.getElementById('copy-status-line');
@@ -91,6 +95,7 @@ let browser;
 let srv;
 try {
   srv = await serve(SERVE);
+  console.log(`runner: cpus=${(await import('node:os')).cpus().length} (a serial run on a loaded box is not a product result)`);
   browser = await chromium.launch({ headless: true, executablePath, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
   for (const lang of ['ar', 'en']) {
     for (const mode of ['wipe', 'partial']) {
@@ -101,7 +106,8 @@ try {
       page.on('pageerror', (e) => errors.push(String(e && e.message)));
       await page.addInitScript(`window.__probeLang = ${JSON.stringify(lang)};`);
       await page.addInitScript(SEED);
-      await page.goto(srv.origin + '/index.html', { waitUntil: 'load' });
+      await page.route(/\/vendor\/monaco\//, (r) => r.abort());
+  await page.goto(srv.origin + '/index.html', { waitUntil: 'load' });
       const imp = await importNow(page);
       if (!imp.ok) fail(`${tag}: the import did not finish: ${imp.reason}`);
       if (imp.markerInStore !== true) fail(`${tag}: the marker has no second home in the store`);
