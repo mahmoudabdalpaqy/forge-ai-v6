@@ -61,9 +61,11 @@ function unavailable(reason) {
  * caller has to know about.
  * @param {Record<string, string>} [initial]
  */
+let memoryCount = 0;
 export function memoryKeyStore(initial = {}) {
   const map = new Map(Object.entries(initial).map(([k, v]) => [k, String(v)]));
   return {
+    name: `memory:${++memoryCount}`,
     available: true,
     reason: 'memory',
     durable: false,
@@ -124,6 +126,7 @@ export async function openKeyStore(options = {}) {
   }
 
   const store = {
+    name: `indexeddb:${name}`,
     available: true,
     reason: 'indexeddb',
     durable: true,

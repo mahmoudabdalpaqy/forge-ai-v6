@@ -343,7 +343,7 @@ test('survivor B-a: a step that timed out cannot write once the next step has be
   await assert.rejects(() => artifacts.put('ccccc'), (e) => e.reason === 'timed-out');
   release(); await sleep(40);
   store.remove = realRemove;
-  await artifacts.reconcile();
+  await artifacts.reconcileAll();
   const D = await artifacts.put('ddddd');
   await sleep(40);
   assert.ok((await artifacts.list()).includes(D), 'the later put is still indexed after the abandoned step has run out');
@@ -383,7 +383,7 @@ test('review C1: after a timed-out call every write on the store refuses with a 
   assert.ok(Array.isArray(await artifacts.list()), 'list is a read');
   assert.ok((await artifacts.get(A)) === null || typeof (await artifacts.get(A)) === 'string', 'get is a read');
   release(); await sleep(30); store.remove = realRemove;
-  const report = await artifacts.reconcile();
+  const report = await artifacts.reconcileAll();
   assert.ok(report && Array.isArray(report.missing));
   const ok = await artifacts.put('after');
   assert.equal(await artifacts.get(ok), 'after');
@@ -391,10 +391,10 @@ test('review C1: after a timed-out call every write on the store refuses with a 
 
 test('review C2: reconcile refuses while an abandoned call is still in flight, and the late write is then checked, not trusted', async () => {
   const { store, artifacts, A, B, release, realRemove } = await stalled();
-  await assert.rejects(() => artifacts.reconcile(), (e) => e.reason === 'in-flight');
+  await assert.rejects(() => artifacts.reconcileAll(), (e) => e.reason === 'in-flight');
   await assert.rejects(() => artifacts.put('zzz'), (e) => e.reason === 'store-suspect', 'still suspect');
   release(); await sleep(30); store.remove = realRemove;
-  const report = await artifacts.reconcile();
+  const report = await artifacts.reconcileAll();
   const idx = JSON.parse(await store.get(ARTIFACT_INDEX_KEY));
   for (const sha of Object.keys(idx)) assert.equal(typeof (await store.get(ARTIFACT_PREFIX + sha)), 'string', 'every indexed artifact has its bytes after reconcile');
   assert.ok(!idx[A], 'the artifact whose removal landed late is no longer indexed'); void B; void report;
@@ -445,9 +445,9 @@ test('survivor C-b: a put whose journal write times out mid-step writes nothing 
   assert.equal(await store.get(ARTIFACT_PREFIX + hash('c'.repeat(20))), 'c'.repeat(20), 'the undo did not remove the new bytes: it does not know what landed');
   assert.equal(await artifacts.get(A), 'a'.repeat(10));
   assert.equal(j.journal.records().filter((r) => r.type === 'artifact-evict-failed').length, 0);
-  await assert.rejects(() => artifacts.reconcile(), (e) => e.reason === 'in-flight');
+  await assert.rejects(() => artifacts.reconcileAll(), (e) => e.reason === 'in-flight');
   release(); await sleep(20);
-  const report = await artifacts.reconcile();
+  const report = await artifacts.reconcileAll();
   const idx = JSON.parse(await store.get(ARTIFACT_INDEX_KEY));
   for (const sha of Object.keys(idx)) assert.equal(typeof (await store.get(ARTIFACT_PREFIX + sha)), 'string');
   assert.deepEqual(report.missing, []);
@@ -472,7 +472,7 @@ test('survivor C-d: reconcile adopts valid bytes the index lost, drops and repor
   await store.remove(ARTIFACT_PREFIX + M);
   await store.set(ARTIFACT_PREFIX + X, 'tampered');
   const orphan = hash('orphan'); await store.set(ARTIFACT_PREFIX + orphan, 'orphan');
-  const report = await artifacts.reconcile();
+  const report = await artifacts.reconcileAll();
   assert.deepEqual([report.missing, report.altered, report.adopted], [[M], [X], [orphan]]);
   const idx = JSON.parse(await store.get(ARTIFACT_INDEX_KEY));
   assert.ok(idx[orphan] && !idx[M] && !idx[X]);
@@ -493,4 +493,140 @@ test('probe T3: when a victim cannot be put back, the index no longer lists it (
   assert.ok((await artifacts.list()).includes(B));
   assert.equal(await artifacts.put('a'.repeat(10)), A);
   assert.equal(await artifacts.get(A), 'a'.repeat(10));
+});
+
+
+// ---- fourth review: the state belongs to the data, reconcile always has an exit it can finish, pins are durable, rewrite is a write ----
+test('review D1: a second store object over the same database is suspect too (state is keyed on the database name)', async () => {
+  const { store, artifacts, j } = await rig(100, 60);
+  await artifacts.put('aaaaa');
+  const realSet = store.set; let stall = true;
+  store.set = async (k, v) => { if (stall && k === ARTIFACT_INDEX_KEY) { stall = false; await sleep(300); } return realSet(k, v); };
+  await assert.rejects(() => artifacts.put('bbbbb'), (e) => e.reason === 'timed-out');
+  const second = { ...store, set: realSet };
+  await j.close();
+  const j2 = await openStoredJournal({ store: second, hash, stepTimeoutMs: 60 });
+  const a2 = openArtifacts({ store: second, hash, journal: j2.journal, flush: j2.flush, capBytes: 100, stepTimeoutMs: 60 });
+  await assert.rejects(() => a2.put('ccccc'), (e) => e.reason === 'store-suspect');
+  assert.equal(a2.suspect(), true);
+  await sleep(350);
+  await a2.reconcileAll();
+  assert.equal(typeof (await a2.put('ccccc')), 'string');
+});
+
+test('review D1b: a store with no name is refused, because nothing could tie two objects over the same data together', async () => {
+  const anon = { ...memoryKeyStore(), name: undefined };
+  await assert.rejects(() => openStoredJournal({ store: anon, hash }), (e) => e.reason === 'store-unnamed');
+});
+
+async function suspectWith(prepare) {
+  const r = await rig(1000, 60);
+  await prepare(r);
+  const realSet = r.store.set; let stall = true;
+  r.store.set = async (k, v) => { if (stall && k === ARTIFACT_INDEX_KEY) { stall = false; await sleep(150); } return realSet(k, v); };
+  await assert.rejects(() => r.artifacts.put('stalled'), (e) => e.reason === 'timed-out');
+  await sleep(200); r.store.set = realSet;
+  return r;
+}
+
+test('review D2a: when the index itself is the damaged thing, reconcile rebuilds it from the bytes, and pins come back from the journal', async () => {
+  const r = await suspectWith(async ({ artifacts }) => { r0 = await artifacts.put('pinned one', { pin: true }); await artifacts.put('plain'); });
+  await r.store.set(ARTIFACT_INDEX_KEY, '{"truncated');
+  const rep = await r.artifacts.reconcileAll();
+  const idx = JSON.parse(await r.store.get(ARTIFACT_INDEX_KEY));
+  assert.equal(idx[hash('pinned one')].pinned, true, 'pin restored from the journal');
+  assert.equal(idx[hash('plain')].pinned, false);
+  assert.ok(rep.rebuilt === true);
+  assert.equal(typeof (await r.artifacts.put('after')), 'string');
+});
+let r0;
+
+test('review D2b: reconcile is paged and resumable: a store too big for one deadline finishes across calls', async () => {
+  const store = memoryKeyStore();
+  for (let i = 0; i < 120; i += 1) { const x = `x${i}`; await store.set(ARTIFACT_PREFIX + hash(x), x); }
+  const idx = {}; for (let i = 0; i < 120; i += 1) { const x = `x${i}`; idx[hash(x)] = { bytes: x.length, n: i + 1, pinned: false }; }
+  await store.set(ARTIFACT_INDEX_KEY, JSON.stringify(idx));
+  const j = await openStoredJournal({ store, hash, stepTimeoutMs: 100 });
+  j.journal.append('run-created', {}); await j.flush();
+  const artifacts = openArtifacts({ store, hash, journal: j.journal, flush: j.flush, capBytes: 1e9, stepTimeoutMs: 100 });
+  const realSet = store.set; let stall = true;
+  store.set = async (k, v) => { if (stall && k === ARTIFACT_INDEX_KEY) { stall = false; await sleep(120); } return realSet(k, v); };
+  await artifacts.put('new').catch(() => 0); await sleep(150); store.set = realSet;
+  const realGet = store.get; store.get = async (k) => { await sleep(2); return realGet(k); };
+  const t0 = Date.now(); let calls = 0; let rep;
+  do { rep = await artifacts.reconcile({ pageSize: 20 }); calls += 1; } while (!rep.done && calls < 50);
+  store.get = realGet;
+  assert.equal(rep.done, true); assert.ok(calls > 3, `took ${calls} calls`); assert.ok(Date.now() - t0 > 100, 'longer than one deadline in total');
+  assert.equal(artifacts.suspect(), false);
+});
+
+test('review D2b2: a page that times out keeps its progress, and the next call resumes instead of starting over', async () => {
+  const r = await suspectWith(async ({ artifacts }) => { for (let i = 0; i < 30; i += 1) await artifacts.put(`item ${i}`); });
+  const realGet = r.store.get; let n = 0;
+  r.store.get = async (k) => { if (k.startsWith(ARTIFACT_PREFIX)) { n += 1; await sleep(8); } return realGet(k); };
+  const first = await r.artifacts.reconcile({ pageSize: 1000 }).then((x) => x, (e) => ({ err: e.reason }));
+  assert.equal(first.err, 'timed-out');
+  const before = n; n = 0;
+  const second = await r.artifacts.reconcileAll({ pageSize: 5 });
+  r.store.get = realGet;
+  assert.equal(second.done, true);
+  assert.ok(n < 31, `resumed: ${n} reads for the rest, a restart would take 31 (${before} before)`);
+});
+
+test('review D3: opening the journal on a suspect store does not repair a torn tail (the repair is a write)', async () => {
+  const { store, artifacts, j } = await rig(100, 60);
+  const realSet = store.set; let stall = true;
+  store.set = async (k, v) => { if (stall && k === ARTIFACT_INDEX_KEY) { stall = false; await sleep(150); } return realSet(k, v); };
+  await assert.rejects(() => artifacts.put('x'), (e) => e.reason === 'timed-out');
+  await j.close(); await sleep(200); store.set = realSet;
+  const torn = (await store.get(JOURNAL_KEY)) + '\n{"seq":2,"type":"torn';
+  await store.set(JOURNAL_KEY, torn);
+  const writes = []; store.set = async (k, v) => { writes.push(k); return realSet(k, v); };
+  await assert.rejects(() => openStoredJournal({ store, hash }), (e) => e.reason === 'store-suspect');
+  assert.deepEqual(writes, []);
+  assert.equal(await store.get(JOURNAL_KEY), torn);
+});
+
+test('review D4: pins and unpins are journalled once, retracted when the put fails, and a rebuild reports adopted bytes as unpinned', async () => {
+  const { store, artifacts, j } = await rig(100);
+  const P = await artifacts.put('keep me', { pin: true });
+  await artifacts.put('keep me', { pin: true });
+  const types = () => j.journal.records().filter((r) => r.type.startsWith('artifact-pin') || r.type.startsWith('artifact-unpin')).map((r) => r.type);
+  assert.deepEqual(types(), ['artifact-pinned']);
+  await artifacts.unpin(P);
+  assert.deepEqual(types(), ['artifact-pinned', 'artifact-unpinned']);
+  const Q = await artifacts.put('and me', { pin: true });
+  const orphan = hash('orphan'); await store.set(ARTIFACT_PREFIX + orphan, 'orphan');
+  await store.set(ARTIFACT_INDEX_KEY, 'garbage');
+  const rep = await artifacts.reconcileAll();
+  const idx = JSON.parse(await store.get(ARTIFACT_INDEX_KEY));
+  assert.equal(idx[Q].pinned, true); assert.equal(idx[P].pinned, false); assert.equal(idx[orphan].pinned, false);
+  assert.deepEqual(rep.adoptedUnpinned, [orphan]);
+});
+
+test('review D4b: a put that fails after journalling its pin retracts the pin', async () => {
+  const { store, artifacts, j } = await rig(100);
+  const realSet = store.set; store.set = async (k, v) => { if (k === ARTIFACT_INDEX_KEY) throw new Error('x'); return realSet(k, v); };
+  await assert.rejects(() => artifacts.put('doomed', { pin: true }));
+  store.set = realSet;
+  const t = j.journal.records().map((r) => r.type).filter((x) => x.includes('pin'));
+  assert.deepEqual(t, ['artifact-pinned', 'artifact-unpinned']);
+});
+
+// ---- survivor of the fourth round: a reconcile page that timed out must not advance the shared progress when its read lands late ----
+test('survivor D-a: a reconcile page cut off by its deadline cannot move the progress of the page that follows it', async () => {
+  const r = await suspectWith(async ({ artifacts }) => { for (const x of ['one', 'two']) await artifacts.put(x); });
+  const shas = Object.keys(JSON.parse(await r.store.get(ARTIFACT_INDEX_KEY))).sort();
+  assert.equal(shas.length, 3, 'two puts and the late-landing stalled put');
+  let release; const gate = new Promise((res) => { release = res; });
+  const realGet = r.store.get; let first = true;
+  r.store.get = async (k) => { if (k.startsWith(ARTIFACT_PREFIX) && first) { first = false; await gate; } return realGet(k); };
+  await assert.rejects(() => r.artifacts.reconcile({ pageSize: 10 }), (e) => e.reason === 'timed-out');
+  const page = await r.artifacts.reconcile({ pageSize: 1 });
+  assert.equal(page.done, false);
+  release(); await sleep(30);
+  r.store.get = realGet;
+  await r.artifacts.reconcileAll({ pageSize: 10 });
+  const after = Object.keys(JSON.parse(await r.store.get(ARTIFACT_INDEX_KEY))).sort();
+  assert.deepEqual(after, shas, 'no artifact skipped');
 });

@@ -1,6 +1,6 @@
 # P8 slice 5: journal, artifacts, manifests (what is built, what is not)
 
-Built: `packages/persistence/run-record.js`, tested by `tests/persistence/run-record.test.js` (37 tests; memory key store, real sha256, real hash chain).
+Built: `packages/persistence/run-record.js`, tested by `tests/persistence/run-record.test.js` (47 tests; memory key store, real sha256, real hash chain).
 
 - Journal: `packages/planning/journal.js` over the key store. Appends are visible at once and written through in order; one failed write is a named state that refuses further appends. A second journal on the same store object and key is refused until the first is closed.
 - Artifacts: text, named by sha256, one copy per content, read back after the write, verified on read, capped by bytes. `put` is serialised on one queue per store object. A put that cannot keep its pinned artifacts under the cap is refused before anything is written or removed. Eviction takes the oldest unpinned; each eviction is journalled and flushed to the store BEFORE the bytes are removed; a removal that fails afterwards is journalled as `artifact-evict-failed` and the eviction is treated as retracted; a failed put removes its own new bytes.
@@ -22,6 +22,20 @@ A deadline can give up waiting for a store call, but it cannot take the call bac
 - A put of an artifact the index lists but whose bytes are gone or changed writes the bytes again, or refuses; it never answers "stored" for bytes that are not there.
 - The reconcile is not called by anything yet, because nothing in the app uses this module. When it is wired, boot must call it.
 - Not fixed, by design: the layers that refuse writes on a suspect store overlap (the early check, the store handle, the undo's own check, the journal's check). Each alone is redundant, so a mutation of one alone is not caught; removing them together is caught.
+
+## Fourth review (35aa742)
+- The suspect state, the queue and the one-journal-per-key rule belong to the DATA: they are keyed on the database name the store carries (`openKeyStore` sets it; a memory store gets a unique one). A second store object over the same database shares them. A store with no name is refused (`store-unnamed`), because nothing could tie two objects over the same data together. A reload starts a fresh page and clears the state, which is the intended exit for the case below.
+- Reconcile now has an exit when the index is the damaged thing: the artifacts are named by their hash, so the index is rebuilt from the bytes. Pins cannot be read from bytes; they are written to the journal (`artifact-pinned`, `artifact-unpinned`, flushed before the index claims them, retracted if the put fails) and restored from it. An adopted entry the journal says nothing about is unpinned and listed in `adoptedUnpinned`. If the journal itself is lost, pins are lost and every adopted entry is reported that way.
+- Reconcile is paged and resumable: each call reads a bounded page inside one deadline and keeps its progress, so a store too big for one deadline reconciles across several calls (`reconcile()` is one page, `reconcileAll()` loops). A page that times out keeps what it finished.
+- Opening the journal on a suspect store refuses (`store-suspect`) instead of repairing a torn tail, because the repair is a write.
+- Said plainly, as the app must say it when this is wired: if a store call never answers, the disk has stopped responding, nothing more can be written until the page is reloaded, and the app must show that as a visible error. There is no exit from inside the page, and none is invented here. This is not shown anywhere yet because nothing calls this module.
+
+## Known residuals inside the suspect-and-reconcile machinery
+- Reads are not blocked while suspect: `list()` and `get()` read the index and bytes as they are, which after a stall can disagree until reconcile has run.
+- The journal alone cannot clear the suspicion; only an artifacts handle's reconcile does. A journal-only caller after a journal write timeout has to reload.
+- `reconcileAll` has no cap on pages; it stops on the first error.
+- The index entries reconcile keeps are trusted as they were (their size and order); only the bytes are re-verified.
+- Several refusal layers overlap on purpose; mutating one alone is not caught.
 
 ## Where this departs from the accepted design, in plain terms
 ADR-P8-08 says the product's store is a SQLite database inside the page. That decision was made inside the build (by the build lead, under the user's standing delegation to finish the work). It is NOT something the user approved, and it is his to overturn when he is told. This tree does not have one: no SQL engine runs in the page, and the spec forbids bundling the SQLite loader, so none can be added without the user's say. Slice 5 was therefore built on the browser's simpler key store, which is NOT what the accepted decision says. An earlier version of this note cited ADR-P8-01, which was superseded; that citation was wrong.
