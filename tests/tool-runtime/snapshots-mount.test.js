@@ -155,3 +155,21 @@ test('snapshots mount: a refused restore is drawn as a refusal, and its undo as 
   assert.equal(back.tone, 'ok');
   assert.equal(env.files['app.js'], 'v2', 'the undo put back what the restore replaced');
 });
+
+for (const [code, key] of [['moved', 'snap.moved'], ['sealed', 'snap.refused.sealedBegin']]) {
+  test(`snapshots mount: a step that cannot be listed because the store is ${code} is SAID on screen, not swallowed`, async () => {
+    const env = await mountPage();
+    const boom = async () => { throw Object.assign(new Error('x'), { code }); };
+    env.db.all = boom; env.db.get = boom; env.db.put = boom;
+    env.Forge.state.snaps.push({ 'app.js': 'v1' });
+    env.sandbox.save();
+    await tick(); await tick();
+    const outcome = env.shell.walk(env.shell.body, (n) => n.attrs && n.attrs['data-snap-outcome'] !== undefined);
+    assert.ok(outcome, 'something is on screen');
+    assert.equal(outcome.attrs['data-snap-outcome'], 'refused');
+    const lines = [];
+    const w = (n) => { if (n.textContent) lines.push(n.textContent); for (const c of n.children || []) w(c); };
+    w(outcome);
+    assert.ok(lines.join(' ').includes(MESSAGES.ar[key]), `${key}: ${lines.join(' | ')}`);
+  });
+}

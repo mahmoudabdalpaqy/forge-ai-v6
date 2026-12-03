@@ -45,3 +45,16 @@ Something will show the typed `sealed` error to a person: the store's capture an
 4. **True costs and a leaking test hook.** The seal comment said "one extra read". It is: every write transaction also spans `meta`, so writes to different stores no longer overlap; measured by the reviewer at about +0.06 ms per write (1500 sequential puts: 286 ms vs 192 ms raw single-store transactions; 600 overlapping: 90 ms vs 70 ms). `failApply(n)` stayed armed if never consumed; `disarm()` and `armed()` added.
 
 **Named residual, not fixed.** After the delete, an old cached bundle in a tab can open `forge-snapshots` at version 1, which creates an empty database, and write into it. The seal cannot help: the seal record went with the database. It is data the new database never sees. Nothing here prevents it; the fix belongs to the release (the old bundle must not be served), not to this layer.
+
+## Part 5: gate 2 (after 823dcf4)
+
+- **Adapter reopen.** After another tab's version change the adapter reopens through `ready()` only if `databases()` still lists the database at the same version with the four stores. Otherwise every call rejects with `code: 'moved'`, and the page says so in words (`snap.moved`). A caller's own `close()` gives `'closed'`. Browser runs 6 and 9 in fold-kv. Written before its tests.
+- **keepUnknown is opt-in.** The engine never sets `keepUnknown` itself; only the person's answer to the unknown-store sentence does.
+- **Unknown store.** A store with records that the fold does not know refuses with `{reason: 'unknown-store', stores}` and deletes nothing. With `keepUnknown` only the four fold stores are deleted, and the note `kept-unknown-stores` is recorded. The panel draws the refusal in Arabic and English with the store names isolated and one button; the app has no fold launcher yet, so the button's callback is not wired to a fold run. That wiring is not done.
+- **sweepStage** returns `{swept, reason}`; a failed listing is a reason, not `0`. Written before its tests.
+- **Reconcile.** `run-record.js` is byte-identical to 4f2854d. "reconcile now fails" is a consequence of `keys()` throwing on a failed read, not a file change.
+- **Sealed sentences.** A sealed store rethrows at capture; the page layer says `snap.refused.sealed` (restore, undo) or `snap.refused.sealedBegin` (begin). The earlier "sealed mislabelled as quota" was only reachable through a race between the blob put and the snapshot put. `tellFailure` in core/forge-tools-ui.js got its test after its code and passed on first run; mutants on it are killed.
+- **Panel.** Settings block `step-backups`: a damaged backup has no button and shows its reason; rollback shows only after a finished fold.
+- **Cost of JSON rows.** The key-store target keeps rows as JSON strings, so each row is parsed and serialised on every read and write; no measurement of the added time is recorded here.
+- **Browser vs desktop.** No SQL database in the browser and the SQLite loader is not bundled; the SQL target belongs to the desktop layer (node:sqlite).
+- **Residual.** An old cached bundle can recreate an empty `forge-snapshots` at version 1 after the delete and write into it. Not fixed.
