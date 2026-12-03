@@ -1,0 +1,90 @@
+// @ts-check
+// The Settings block for the backups of the step history: what exists, whether each one can be trusted, and the two things a person
+// can do with them (restore one, go back to before the move). It draws what `listBackups` said and decides nothing: a button is
+// enabled only when the model said `restorable` (or `rollback.offered`), and a button that is not enabled shows the reason in words
+// next to it, never only as a greyed control. Every text line carries dir="auto", so Arabic reads right to left inside its own line
+// while the page layout stays as it is (the page is left-to-right by standing decision).
+import { copyTime } from './copy-status-ui.js';
+
+/** @param {string} lang @param {number} n */
+function stepsLine(t, lang, n) {
+  const form = lang === 'ar' ? (n === 1 ? 'one' : n === 2 ? 'two' : n >= 3 && n <= 10 ? 'few' : 'many') : (n === 1 ? 'one' : 'few');
+  return t(`shell.backup.steps.${form}`, { n });
+}
+const KINDS = { 'pre-fold': 'shell.backup.kind.preFold', 'before-restore': 'shell.backup.kind.beforeRestore' };
+
+/**
+ * @param {{ doc: any, box: any, t: (key: string, params?: any) => string, lang: string,
+ *   view: { fold: string, own?: string|null, backups: any[], rollback: any } | null, canWrite?: boolean, busy?: boolean,
+ *   result?: { state: 'restored'|'refused', reason?: string } | null,
+ *   onRestore?: (id: string) => void, onRollback?: () => void }} options
+ * @returns {any}
+ */
+export function renderBackupPanel(options) {
+  const { doc, box, t, lang, view } = options;
+  if (!doc || !box || !view) return null;
+  const canWrite = options.canWrite !== false;
+  const node = doc.createElement('div');
+  node.id = 'backup-panel';
+  node.className = 'backup-panel';
+  const line = (cls, text, id) => {
+    const el = doc.createElement('div');
+    el.className = cls;
+    el.textContent = text;
+    if (typeof el.setAttribute === 'function') el.setAttribute('dir', 'auto');
+    if (id) el.id = id;
+    return el;
+  };
+  const button = (label, enabled, attrs, onClick) => {
+    const el = doc.createElement('button');
+    el.textContent = label;
+    if (typeof el.setAttribute === 'function') { el.setAttribute('type', 'button'); for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v); }
+    if (!enabled || options.busy) { el.disabled = true; if (typeof el.setAttribute === 'function') el.setAttribute('disabled', 'disabled'); }
+    else if (typeof onClick === 'function' && typeof el.addEventListener === 'function') el.addEventListener('click', onClick);
+    return el;
+  };
+  node.appendChild(line('backup-title', t('shell.backup.title')));
+  if (view.fold === 'running') node.appendChild(line('backup-note', t('shell.backup.blocked.fold-running'), 'backup-running'));
+  if (!view.backups.length) node.appendChild(line('backup-line', t('shell.backup.empty'), 'backup-empty'));
+  for (const b of view.backups) {
+    const item = doc.createElement('div');
+    item.className = 'backup-item';
+    if (typeof item.setAttribute === 'function') { item.setAttribute('data-backup-id', b.id); item.setAttribute('data-state', b.state); }
+    node.appendChild(item);
+    item.appendChild(line('backup-item-title', t(KINDS[b.kind] || 'shell.backup.kind.other')));
+    const when = copyTime(b.at, lang);
+    const steps = stepsLine(t, lang, b.counts ? b.counts.snapshots : 0);
+    item.appendChild(line('backup-item-meta', when ? `${when} - ${steps}` : steps));
+    if (b.state !== 'ok') {
+      item.appendChild(line('backup-item-state backup-bad', t('shell.backup.state.bad')));
+      item.appendChild(line('backup-item-reason', t(`shell.backup.reason.${b.reason || 'unreadable'}`)));
+      continue;
+    }
+    item.appendChild(line('backup-item-state backup-good', t('shell.backup.state.ok')));
+    const can = !!b.restorable && canWrite;
+    item.appendChild(button(t('shell.backup.restore'), can, { 'data-backup-restore': b.id }, () => options.onRestore && options.onRestore(b.id)));
+    if (!can) {
+      const why = !canWrite && b.restorable ? 'not-the-writer' : (b.why || 'not-restorable');
+      item.appendChild(line('backup-item-reason', t(`shell.backup.blocked.${why}`)));
+    }
+  }
+  if (view.fold === 'done') {
+    const section = doc.createElement('div');
+    section.className = 'backup-rollback';
+    if (typeof section.setAttribute === 'function') section.setAttribute('data-backup-rollback', view.rollback ? 'offered' : 'unavailable');
+    section.appendChild(line('backup-item-title', t('shell.backup.rollback.title')));
+    section.appendChild(line('backup-warning', t('shell.backup.rollback.warn')));
+    const can = !!view.rollback && canWrite;
+    section.appendChild(button(t('shell.backup.rollback.button'), can, { 'data-backup-rollback-go': '1' }, () => options.onRollback && options.onRollback()));
+    if (!can) section.appendChild(line('backup-item-reason', t(!canWrite && view.rollback ? 'shell.backup.blocked.not-the-writer' : 'shell.backup.rollback.gone')));
+    node.appendChild(section);
+  }
+  const result = options.result;
+  if (result) {
+    const text = result.state === 'restored' ? t('shell.backup.done')
+      : t('shell.backup.refused', { why: t(`shell.backup.refused.${result.reason}`) === `shell.backup.refused.${result.reason}` ? t(`shell.backup.blocked.${result.reason}`) : t(`shell.backup.refused.${result.reason}`) });
+    node.appendChild(line(`backup-result ${result.state === 'restored' ? 'backup-good' : 'backup-bad'}`, text, 'backup-result'));
+  }
+  box.appendChild(node);
+  return node;
+}

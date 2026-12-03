@@ -561,3 +561,6 @@ async function openWritable(name, { flushMs, writeTrigger, lock }) {
   return handle;
 }
 export { listBackups, restoreBackup, runFold, abortFold, checkRollback, mapRecord, canonicalJson, recordChecksum, storeChecksum, FoldError, FOLD_STORES, FOLD_KEYS, SNAPSHOT_PREFIX } from './snapshot-fold.js';
+export { keyStoreTarget } from './snapshot-fold-targets.js';
+export { renderBackupPanel } from './backup-ui.js';
+export { sha256 as backupHash } from '../planning-ui/sha256.js';

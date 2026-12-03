@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import { SHELL_STRINGS, shellT, shellKeys, applyShell } from '../../packages/tool-runtime/shell.js';
 import { COLLOQUIAL, hasWord } from '../helpers/colloquial.js';
 
-const FILES = ['index.html', 'app.js', 'app2.js', 'app3.js', 'app4.js', 'app5.js', 'app7.js', 'app9.js', 'app11.js', 'visuals.js', 'app14.js', 'app16.js', 'packages/persistence/import-ui.js', 'packages/persistence/copy-status-ui.js', 'core/forge-persistence-boot.js'];
+const FILES = ['index.html', 'app.js', 'app2.js', 'app3.js', 'app4.js', 'app5.js', 'app7.js', 'app9.js', 'app11.js', 'visuals.js', 'app14.js', 'app16.js', 'packages/persistence/import-ui.js', 'packages/persistence/backup-ui.js', 'packages/persistence/copy-status-ui.js', 'core/forge-persistence-boot.js'];
 
 /** Every `data-i18n*` key the page names, in the order it appears. */
 function keysInPage() {
@@ -83,7 +83,10 @@ test('shell: every key the page names is in the table, and every key in the tabl
   // The how-it-works panel builds its four label/body pairs in one loop (`'shell.how.' + k + '.label'`), so what matters there is
   // the rendered result too: tests/browser/how-panel-380.playwright.mjs asserts each label and both languages on the page.
   const HOW_DYNAMIC = /'shell\.how\.'\s*\+\s*k\s*\+\s*'\.(label|body)'/;
-  const uses = (key) => named.includes(key) || src.some((f) => f.text.includes(`'${key}'`)) || (key.startsWith('shell.chip.') && src.some((f) => DYNAMIC.test(f.text))) || (key.startsWith('shell.how.') && src.some((f) => HOW_DYNAMIC.test(f.text)));
+  // The backup block builds its reason/blocked/refused keys from the model's codes (`shell.backup.reason.${code}`); tests/persistence/backup-ui.test.js
+  // asserts every key of the family exists in both languages and is drawn in the states it belongs to.
+  const BACKUP_DYNAMIC = /shell\.backup\.(reason|blocked|refused|steps)\./;
+  const uses = (key) => named.includes(key) || src.some((f) => f.text.includes(`'${key}'`)) || (key.startsWith('shell.backup.') && src.some((f) => BACKUP_DYNAMIC.test(f.text))) || (key.startsWith('shell.chip.') && src.some((f) => DYNAMIC.test(f.text))) || (key.startsWith('shell.how.') && src.some((f) => HOW_DYNAMIC.test(f.text)));
   const unused = shellKeys().filter((key) => !DRAWN_BY_MODULE.includes(key) && !uses(key));
   assert.deepEqual(unused, [], 'a key nobody draws is a translation nobody sees');
 });

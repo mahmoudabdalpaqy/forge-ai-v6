@@ -155,6 +155,45 @@
     } catch (e) { /* Settings without the line still has a working project */ }
   }
 
+  // The backups of the step history, in Settings. It draws what the model says and offers only what the model says it can honour: a
+  // restore runs through the same call the tests run, as the writer, and a second window (read-only) gets the reason instead of a button.
+  var backupState = { result: null, busy: false };
+  function registerBackupPanel(P) {
+    try {
+      var F = /** @type {any} */ (g).Forge;
+      if (!F || !F.ui || typeof F.ui.registerSettingsPanel !== 'function' || !P || typeof P.renderBackupPanel !== 'function' || typeof P.listBackups !== 'function') return;
+      F.ui.registerSettingsPanel('step-backups', 55, function (box) {
+        var R = /** @type {any} */ (g).ForgeToolRuntime;
+        var lang = R && typeof R.shellLang === 'function' ? R.shellLang(g.localStorage) : 'ar';
+        var t = R && typeof R.shellT === 'function' ? function (k, p) { return R.shellT(lang, k, p); } : function (k) { return k; };
+        var store = /** @type {any} */ (g).ForgeKeyStore;
+        if (!store || store.available !== true || !g.document) return;
+        var draw = function () {
+          var target = P.keyStoreTarget(store);
+          var db = /** @type {any} */ (g).ForgePersistence;
+          var canWrite = !db || db.mode !== 'read-only';
+          return P.listBackups({ target: target, hash: P.backupHash }).then(function (view) {
+            var old = g.document.getElementById('backup-panel');
+            if (old && old.parentNode) old.parentNode.removeChild(old);
+            var host = g.document.getElementById('setbox') || box;
+            P.renderBackupPanel({
+              doc: g.document, box: host, t: t, lang: lang, view: view, canWrite: canWrite, busy: backupState.busy, result: backupState.result,
+              onRestore: function (id) { run(function () { return P.restoreBackup({ target: target, hash: P.backupHash, id: id, lock: { mode: 'read-write' } }); }); },
+              onRollback: function () { run(function () { return P.listBackups({ target: target, hash: P.backupHash }).then(function (v) { return v.rollback ? P.restoreBackup({ target: target, hash: P.backupHash, id: v.rollback.id, lock: { mode: 'read-write' } }) : { state: 'refused', reason: 'not-restorable' }; }); }); },
+            });
+          }, function () { /* a listing that cannot be read draws nothing rather than an empty list */ });
+        };
+        var run = function (job) {
+          if (backupState.busy) return;
+          backupState.busy = true; backupState.result = null;
+          draw();
+          job().then(function (r) { backupState.result = r; }, function () { backupState.result = { state: 'refused', reason: 'not-restorable' }; }).then(function () { backupState.busy = false; draw(); });
+        };
+        draw();
+      });
+    } catch (e) { /* Settings without this block still has a working project */ }
+  }
+
   // Bringing the project back from the durable copy, and saying so. A restore that happens without a word is how a person stops
   // trusting every save: they open the app, see their project, and never learn it is last Tuesday's.
   // The app's own copy of the project (IndexedDB 'forge-db', store 'kv', key 'project'), read only when the project is gone. It is opened
@@ -330,6 +369,7 @@
     mountImport(P, gate);
     // Settings gets a status line and no switch: the project is read from one place and the saved copy sits behind it.
     registerCopyPanel(P);
+    registerBackupPanel(P);
     var note = readNote();
     // The banner is for the open that restored the project. The note stays for Settings (the source line) and for the reload guard, but
     // it marks itself shown, so a later reload in the same tab never says a restore happened when it did not.
@@ -344,7 +384,7 @@
           // A store that was too slow to open is waited for, not given up on: when it arrives and the project is still gone, it comes back
           // with the banner and the reload, like any other restore. Never once there is content: a slow store must not overwrite typing.
           if (!store || store.available !== true) lateStore(P, store);
-          var swept = typeof P.sweepStage === 'function' ? P.sweepStage(store).catch(function () { return 0; }) : Promise.resolve(0);
+          var swept = typeof P.sweepStage === 'function' ? P.sweepStage(store).catch(function () { return { swept: 0, reason: 'sweep-failed' }; }) : Promise.resolve(0);
           return swept.then(function () { return materialiseProject(P, store); }).then(function (result) {
             // Writes the app made before the store opened: caught up when nothing was restored, dropped when the project was.
             try {

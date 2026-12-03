@@ -1,0 +1,91 @@
+// tests/persistence/backup-ui.test.js
+// The backup block in Settings draws what the model says and offers nothing the model did not say it can honour.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { renderBackupPanel } from '../../packages/persistence/backup-ui.js';
+import { shellT } from '../../packages/tool-runtime/shell.js';
+
+function fakeDoc() {
+  const mk = (tag) => ({ tag, id: '', className: '', textContent: '', disabled: false, attrs: {}, children: [], handlers: {},
+    setAttribute(k, v) { this.attrs[k] = String(v); }, appendChild(c) { this.children.push(c); return c; }, addEventListener(e, f) { this.handlers[e] = f; } });
+  return { createElement: mk };
+}
+const t = (lang) => (k, p) => shellT(lang, k, p);
+const walk = (n, out = []) => { out.push(n); for (const c of n.children) walk(c, out); return out; };
+const buttons = (n) => walk(n).filter((x) => x.tag === 'button');
+const texts = (n) => walk(n).filter((x) => x.textContent).map((x) => x.textContent);
+const ok = (id, extra = {}) => ({ id, kind: 'pre-fold', at: Date.UTC(2026, 11, 3, 8, 0), state: 'ok', reason: null, restorable: true, counts: { snapshots: 2, restoreLog: 1 }, ...extra });
+const draw = (view, o = {}) => { const doc = fakeDoc(); const box = doc.createElement('div'); const node = renderBackupPanel({ doc, box, t: t(o.lang || 'ar'), lang: o.lang || 'ar', view, ...o }); return node; };
+
+test('nothing to show: a title and one plain line, no button of any kind', () => {
+  for (const lang of ['ar', 'en']) {
+    const n = draw({ fold: 'none', own: null, backups: [], rollback: null }, { lang });
+    assert.deepEqual(texts(n), [shellT(lang, 'shell.backup.title'), shellT(lang, 'shell.backup.empty')]);
+    assert.equal(buttons(n).length, 0);
+  }
+});
+
+test('a healthy backup: restore is enabled and calls back with the id; every text line is dir=auto', () => {
+  const calls = [];
+  const n = draw({ fold: 'none', own: null, backups: [ok('b1')], rollback: null }, { onRestore: (id) => calls.push(id) });
+  const [b] = buttons(n);
+  assert.equal(b.disabled, false); assert.equal(b.attrs['data-backup-restore'], 'b1');
+  b.handlers.click();
+  assert.deepEqual(calls, ['b1']);
+  const lines = walk(n).filter((x) => x.tag === 'div' && x.textContent);
+  assert.ok(lines.length >= 3 && lines.every((l) => l.attrs.dir === 'auto'), 'Arabic reads right to left inside each line');
+});
+
+test('a damaged backup: NO restore button at all, the state and the reason are in words, and nothing is offered as a rollback', () => {
+  for (const reason of ['checksum', 'manifest', 'pin', 'unreadable']) {
+    const n = draw({ fold: 'done', own: 'b1', backups: [ok('b1', { state: 'damaged', reason, restorable: false })], rollback: null });
+    assert.ok(!buttons(n).some((b) => b.attrs['data-backup-restore']), `${reason}: no restore button for a damaged backup`);
+    const all = texts(n);
+    assert.ok(all.includes(shellT('ar', 'shell.backup.state.bad')) && all.includes(shellT('ar', `shell.backup.reason.${reason}`)), reason);
+    const go = buttons(n).find((b) => b.attrs['data-backup-rollback-go']);
+    assert.ok(go && go.disabled === true, 'the rollback button is disabled');
+    assert.ok(all.includes(shellT('ar', 'shell.backup.rollback.gone')), 'and its reason is on screen');
+  }
+});
+
+test('a backup the model says is not restorable is a disabled button with the model\'s reason beside it', () => {
+  const n = draw({ fold: 'done', own: 'b2', backups: [ok('old', { restorable: false, why: 'rollback-predates-fold' }), ok('b2')], rollback: { id: 'b2', offered: true } });
+  const old = buttons(n).find((b) => b.attrs['data-backup-restore'] === 'old');
+  assert.equal(old.disabled, true);
+  assert.ok(texts(n).includes(shellT('ar', 'shell.backup.blocked.rollback-predates-fold')));
+});
+
+test('after a fold: the rollback is offered with its warning, and pressing it calls back; a second window (not the writer) gets the reason instead', () => {
+  let went = 0;
+  const view = { fold: 'done', own: 'b1', backups: [ok('b1')], rollback: { id: 'b1', offered: true } };
+  const n = draw(view, { onRollback: () => { went += 1; } });
+  const go = buttons(n).find((b) => b.attrs['data-backup-rollback-go']);
+  assert.equal(go.disabled, false); go.handlers.click(); assert.equal(went, 1);
+  assert.ok(texts(n).includes(shellT('ar', 'shell.backup.rollback.warn')));
+  const m = draw(view, { canWrite: false });
+  assert.ok(buttons(m).every((b) => b.disabled === true), 'no button works in a window that is not the writer');
+  assert.ok(texts(m).includes(shellT('ar', 'shell.backup.blocked.not-the-writer')));
+});
+
+test('a fold that is running: nothing is offered, the reason says why; busy disables everything; results are said', () => {
+  const n = draw({ fold: 'running', own: null, backups: [ok('b1', { restorable: false, why: 'fold-running' })], rollback: null });
+  assert.ok(buttons(n).every((b) => b.disabled));
+  assert.ok(texts(n).filter((x) => x === shellT('ar', 'shell.backup.blocked.fold-running')).length >= 1);
+  const busy = draw({ fold: 'none', own: null, backups: [ok('b1')], rollback: null }, { busy: true });
+  assert.ok(buttons(busy).every((b) => b.disabled));
+  const done = draw({ fold: 'none', own: null, backups: [ok('b1')], rollback: null }, { result: { state: 'restored' } });
+  assert.ok(texts(done).includes(shellT('ar', 'shell.backup.done')));
+  const no = draw({ fold: 'none', own: null, backups: [], rollback: null }, { result: { state: 'refused', reason: 'backup-damaged' }, lang: 'en' });
+  assert.ok(texts(no).includes('Not restored: That backup is damaged.'));
+});
+
+test('the Arabic strings carry no Latin letters (nothing to isolate) and every key exists in both languages', () => {
+  const keys = Object.keys(JSON.parse(JSON.stringify(Object.fromEntries([])))); void keys;
+  const probe = ['title', 'empty', 'kind.preFold', 'kind.beforeRestore', 'kind.other', 'steps.one', 'steps.two', 'steps.few', 'steps.many', 'state.ok', 'state.bad', 'reason.checksum', 'reason.manifest', 'reason.pin', 'reason.unreadable',
+    'blocked.fold-running', 'blocked.rollback-predates-fold', 'blocked.not-the-writer', 'blocked.not-restorable', 'restore', 'rollback.title', 'rollback.warn', 'rollback.button', 'rollback.gone', 'done', 'refused', 'refused.no-such-backup', 'refused.backup-damaged'];
+  for (const k of probe) {
+    const ar = shellT('ar', `shell.backup.${k}`); const en = shellT('en', `shell.backup.${k}`);
+    assert.ok(ar && !ar.startsWith('shell.backup') && en && !en.startsWith('shell.backup'), k);
+    assert.ok(!/[A-Za-z]/.test(ar.replace(/\{[a-z]+\}/g, '')), `${k}: Arabic line has no Latin letters`);
+  }
+});

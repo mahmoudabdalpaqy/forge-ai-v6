@@ -758,6 +758,9 @@ var ForgeV6Tools = (() => {
       "snap.none": "\u0644\u0627 \u062A\u0648\u062C\u062F \u062E\u0637\u0648\u0629 \u0645\u0633\u062C\u0651\u0644\u0629 \u0628\u0639\u062F",
       "snap.unavailable": "\u0627\u0644\u0646\u0633\u062E \u063A\u064A\u0631 \u0645\u062A\u0627\u062D \u0641\u064A \u0647\u0630\u0627 \u0627\u0644\u0645\u062A\u0635\u0641\u062D",
       "snap.refused.noSnapshot": "\u0644\u0627 \u062A\u0648\u062C\u062F \u0646\u0633\u062E\u0629 \u0645\u062D\u0641\u0648\u0638\u0629 \u0644\u0647\u0630\u0647 \u0627\u0644\u062E\u0637\u0648\u0629",
+      "snap.refused.sealed": "\u064A\u062C\u0631\u064A \u0627\u0644\u0622\u0646 \u0646\u0642\u0644 \u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0625\u0644\u0649 \u0645\u0643\u0627\u0646 \u062C\u062F\u064A\u062F\u060C \u0641\u0644\u0627 \u064A\u0645\u0643\u0646 \u0625\u0631\u062C\u0627\u0639 \u062E\u0637\u0648\u0629 \u062D\u062A\u0649 \u064A\u0646\u062A\u0647\u064A \u0627\u0644\u0646\u0642\u0644. \u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621.",
+      "snap.moved": "\u062A\u063A\u064A\u0651\u0631 \u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0641\u064A \u0646\u0627\u0641\u0630\u0629 \u0623\u062E\u0631\u0649\u060C \u0641\u062A\u0648\u0642\u0651\u0641 \u062D\u0641\u0638 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0641\u064A \u0647\u0630\u0647 \u0627\u0644\u0646\u0627\u0641\u0630\u0629. \u0623\u0639\u062F \u0641\u062A\u062D \u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0644\u062A\u0639\u0648\u062F \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u062A\u064F\u062D\u0641\u0638. \u0645\u0634\u0631\u0648\u0639\u0643 \u0646\u0641\u0633\u0647 \u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631.",
+      "snap.refused.sealedBegin": "\u064A\u062C\u0631\u064A \u0627\u0644\u0622\u0646 \u0646\u0642\u0644 \u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0625\u0644\u0649 \u0645\u0643\u0627\u0646 \u062C\u062F\u064A\u062F\u060C \u0641\u0644\u0645 \u062A\u064F\u062D\u0641\u0638 \u0646\u0633\u062E\u0629 \u0644\u0647\u0630\u0647 \u0627\u0644\u062E\u0637\u0648\u0629. \u0645\u0634\u0631\u0648\u0639\u0643 \u0646\u0641\u0633\u0647 \u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631.",
       "snap.refused.notCaptured": "\u0647\u0630\u0647 \u0627\u0644\u0646\u0633\u062E\u0629 \u063A\u064A\u0631 \u0643\u0627\u0645\u0644\u0629\u060C \u0648\u0647\u0630\u0627 \u0627\u0644\u0645\u0644\u0641 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F \u0641\u064A\u0647\u0627",
       "snap.refused.inFlight": "\u0647\u0646\u0627\u0643 \u062E\u0637\u0648\u0629 \u0642\u064A\u062F \u0627\u0644\u062A\u0646\u0641\u064A\u0630 \u0627\u0644\u0622\u0646\u060C \u0627\u0646\u062A\u0638\u0631 \u062D\u062A\u0649 \u062A\u0646\u062A\u0647\u064A",
       "snap.refused.noBoundary": "\u0645\u0648\u0636\u0639 \u0627\u0644\u0645\u062D\u0627\u062F\u062B\u0629 \u0639\u0646\u062F \u0623\u062E\u0630 \u0627\u0644\u0646\u0633\u062E\u0629 \u063A\u064A\u0631 \u0645\u0639\u0631\u0648\u0641",
@@ -876,6 +879,9 @@ var ForgeV6Tools = (() => {
       "snap.none": "no step has been recorded yet",
       "snap.unavailable": "copies are not available in this browser",
       "snap.refused.noSnapshot": "there is no saved copy for this step",
+      "snap.refused.sealed": "The step history is being moved to a new place, so a step cannot be restored until the move finishes. Nothing was changed.",
+      "snap.moved": "The step history changed in another window, so this window stopped saving steps. Reopen the app and steps are saved again. Your project itself was not changed.",
+      "snap.refused.sealedBegin": "The step history is being moved to a new place, so no copy was saved for this step. Your project itself was not changed.",
       "snap.refused.notCaptured": "this copy is incomplete, so that file is not in it",
       "snap.refused.inFlight": "a step is running right now, wait for it to finish",
       "snap.refused.noBoundary": "the conversation position at the copy is not known",
@@ -4694,20 +4700,65 @@ ${body}
       };
       req.onerror = () => resolve(null);
       req.onblocked = () => resolve(null);
-      req.onsuccess = () => resolve(adapter(req.result));
+      req.onsuccess = () => resolve(adapter(req.result, { factory, name, version }));
     });
   }
-  function adapter(db) {
-    try {
-      db.onversionchange = () => {
-        try {
-          db.close();
-        } catch {
-        }
-      };
-    } catch {
-    }
-    const run = (storeName, mode, request, guarded) => new Promise((resolve, reject) => {
+  function adapter(first, where) {
+    let db = first;
+    let yielded = false;
+    let byCaller = false;
+    let reopening = null;
+    const watch = (d) => {
+      try {
+        d.onversionchange = () => {
+          yielded = true;
+          try {
+            d.close();
+          } catch {
+          }
+        };
+      } catch {
+      }
+    };
+    watch(db);
+    const moved = () => Object.assign(new Error("the snapshot store was moved or changed in another window"), { code: "moved" });
+    const ready = async () => {
+      if (byCaller) throw Object.assign(new Error("the adapter was closed"), { code: "closed" });
+      if (!yielded) return;
+      if (!reopening) {
+        reopening = (async () => {
+          const f = where && where.factory;
+          if (!f || typeof f.databases !== "function") throw moved();
+          const listed = (await f.databases()).find((d) => d.name === where.name);
+          if (!listed || listed.version !== where.version) throw moved();
+          const fresh = await new Promise((resolve) => {
+            const r = f.open(where.name, where.version);
+            r.onsuccess = () => resolve(r.result);
+            r.onerror = () => resolve(null);
+            r.onblocked = () => resolve(null);
+          });
+          if (!fresh) throw moved();
+          if (fresh.objectStoreNames && STORE_NAMES.some((s) => !fresh.objectStoreNames.contains(s))) {
+            try {
+              fresh.close();
+            } catch {
+            }
+            throw moved();
+          }
+          db = fresh;
+          yielded = false;
+          watch(db);
+        })().finally(() => {
+          reopening = null;
+        });
+      }
+      await reopening;
+    };
+    const run = async (storeName, mode, request, guarded) => {
+      await ready();
+      return runOn(storeName, mode, request, guarded);
+    };
+    const runOn = (storeName, mode, request, guarded) => new Promise((resolve, reject) => {
       let tx;
       try {
         tx = guarded && storeName !== "meta" ? db.transaction([storeName, "meta"], mode) : db.transaction(storeName, mode);
@@ -4793,6 +4844,7 @@ ${body}
         await run("meta", "readwrite", (s) => s.delete(SEAL_ID));
       },
       close() {
+        byCaller = true;
         try {
           db.close();
         } catch {
@@ -4943,7 +4995,9 @@ ${body}
               }
               entries.push({ path, sha256: sha, bytes, status: "captured" });
               snapshotBytes += bytes;
-            } catch {
+            } catch (e) {
+              if (e && /** @type {any} */
+              e.code === "sealed") throw e;
               quotaHit = true;
               entries.push({ path, sha256: null, bytes, status: "not-captured", reason: "quota" });
             }
@@ -5338,6 +5392,11 @@ ${body}
       }
       return { stepId: step.stepId, written: written.map((w) => w.path), deleted, created };
     }
+    function sealedOrThrow(e, scope) {
+      if (!e || e.code !== "sealed") throw e;
+      const refused2 = { ok: false, scope, restored: [], removed: [], refused: [{ path: null, why: "sealed" }], dropped: null, returned: null };
+      return Object.freeze({ ...refused2, tone: "refused", undoable: false, lines: Object.freeze(snapshotLines(refused2, langOf())) });
+    }
     const api = {
       /**
        * Start a step: capture the project as it is now, before the step writes anything.
@@ -5412,7 +5471,12 @@ ${body}
         const snaps = snapsOf();
         if (hist) ensureIds(hist);
         const conversation = hist && snaps ? { hist, snaps } : void 0;
-        const result = await i.store.restore({ stepId: step.id, scope, files, conversation });
+        let result;
+        try {
+          result = await i.store.restore({ stepId: step.id, scope, files, conversation });
+        } catch (e) {
+          return sealedOrThrow(e, scope);
+        }
         lastRestore = result && result.before ? { stepId: step.id, before: result.before, scope } : null;
         if (result && result.ok === true && typeof i.onChange === "function") {
           try {
@@ -5435,7 +5499,13 @@ ${body}
         const snaps = snapsOf();
         if (hist) ensureIds(hist);
         const conversation = hist && snaps ? { hist, snaps } : void 0;
-        const result = await i.store.restore({ stepId: target.before, scope: target.scope, files, conversation });
+        let result;
+        try {
+          result = await i.store.restore({ stepId: target.before, scope: target.scope, files, conversation });
+        } catch (e) {
+          lastRestore = target;
+          return sealedOrThrow(e, target.scope);
+        }
         if (result && result.ok === true && typeof i.onChange === "function") {
           try {
             i.onChange({ scope: target.scope, result, undo: true });

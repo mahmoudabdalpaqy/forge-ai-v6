@@ -36,10 +36,12 @@ var ForgeV6Persistence = (() => {
     SNAPSHOT_PREFIX: () => SNAPSHOT_PREFIX,
     STAGE_PREFIX: () => STAGE_PREFIX,
     abortFold: () => abortFold,
+    backupHash: () => sha256,
     canonicalJson: () => canonicalJson,
     checkRollback: () => checkRollback,
     chunkKey: () => chunkKey,
     copyTime: () => copyTime,
+    keyStoreTarget: () => keyStoreTarget,
     listBackups: () => listBackups,
     mapRecord: () => mapRecord,
     markerPayload: () => markerPayload,
@@ -59,6 +61,7 @@ var ForgeV6Persistence = (() => {
     readImage: () => readImage,
     readMarker: () => readMarker,
     recordChecksum: () => recordChecksum,
+    renderBackupPanel: () => renderBackupPanel,
     renderCopyStatus: () => renderCopyStatus,
     restoreBackup: () => restoreBackup,
     runFold: () => runFold,
@@ -887,15 +890,15 @@ var ForgeV6Persistence = (() => {
     }
   };
   async function sweepStage(store) {
-    if (!store || store.available !== true) return 0;
+    if (!store || store.available !== true) return { swept: 0, reason: "store-unavailable" };
     let names = [];
     try {
       names = (await timed(store.keys())).filter((k) => typeof k === "string" && k.startsWith(STAGE_PREFIX));
     } catch {
-      return 0;
+      return { swept: 0, reason: "listing-failed" };
     }
     await clearStage(store, names);
-    return names.length;
+    return { swept: names.length, reason: null };
   }
   async function runImport(options) {
     const { storage, store, plan } = options;
@@ -1577,7 +1580,7 @@ var ForgeV6Persistence = (() => {
   var unsafe = (path, why) => new ForgeError(ERROR_CODES.CONTRACT_INVALID, `journal data is not JSON-safe: ${why} at ${path}`, { details: { path } });
   function canonical(v) {
     const seen = /* @__PURE__ */ new Set();
-    const enc = (x, path) => {
+    const enc2 = (x, path) => {
       if (x === null) return "null";
       switch (typeof x) {
         case "string":
@@ -1608,13 +1611,13 @@ var ForgeV6Persistence = (() => {
       if (seen.has(obj)) throw unsafe(path, "circular reference");
       seen.add(obj);
       try {
-        if (Array.isArray(obj)) return `[${obj.map((e, i) => enc(e, `${path}[${i}]`)).join(",")}]`;
-        return `{${Object.keys(obj).filter((k) => obj[k] !== void 0).sort().map((k) => `${JSON.stringify(k)}:${enc(obj[k], `${path}.${k}`)}`).join(",")}}`;
+        if (Array.isArray(obj)) return `[${obj.map((e, i) => enc2(e, `${path}[${i}]`)).join(",")}]`;
+        return `{${Object.keys(obj).filter((k) => obj[k] !== void 0).sort().map((k) => `${JSON.stringify(k)}:${enc2(obj[k], `${path}.${k}`)}`).join(",")}}`;
       } finally {
         seen.delete(obj);
       }
     };
-    return enc(v, "$");
+    return enc2(v, "$");
   }
   function createJournal({ storage, hash }) {
     if (!storage || typeof storage.append !== "function" || typeof storage.readAll !== "function") throw new ForgeError(ERROR_CODES.CONTRACT_INVALID, "journal: storage with append() and readAll() required", {});
@@ -2440,11 +2443,12 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     const bad2 = await manifestProblems(ctx, manifest, true);
     if (bad2.length) fail("fold:backup-invalid", `the backup the manifest names changed before the delete (${bad2.join(", ")}); nothing was deleted`);
     await ctx.point("before-delete");
-    const deleted = await source.deleteDatabase({ verify: (all) => changedFromRecords(hash, manifest, all) });
+    const deleted = await source.deleteDatabase({ verify: (all) => changedFromRecords(hash, manifest, all), keepUnknown: input.keepUnknown === true });
+    if (deleted && typeof deleted === "object" && Array.isArray(deleted.unknown)) return { state: "refused", reason: "unknown-store", stores: deleted.unknown };
     if (deleted && typeof deleted === "object" && deleted.changed) return { state: "refused", reason: "old-database-changed-after-manifest", stores: deleted.changed };
     if (deleted === "blocked") return { state: "blocked", reason: "close-other-window", backupId: manifest.backupId };
     await ctx.point("after-delete");
-    const note = deleted === "absent" ? "old-database-was-absent" : "deleted";
+    const note = deleted === "absent" ? "old-database-was-absent" : deleted === "kept-unknown" ? "kept-unknown-stores" : "deleted";
     await target.transaction((tx) => tx.put("meta", { key: FOLD_KEYS.cleaned, value: canonicalJson({ at: now(), note }) }));
     await target.flush();
     return { state: "done", note, backupId: manifest.backupId, checksums: manifest.stores, passes };
@@ -2640,7 +2644,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     backups.sort((a, b) => (b.at || 0) - (a.at || 0) || (a.id < b.id ? -1 : 1));
     const ownId = own && own.backupId;
     const offered = fold === "done" && ownId ? backups.find((b) => b.id === ownId) : null;
-    return { fold, backups, rollback: offered && offered.restorable ? { id: offered.id, offered: true } : null };
+    return { fold, own: ownId || null, backups, rollback: offered && offered.restorable ? { id: offered.id, offered: true } : null };
   }
   async function restoreBackup(input) {
     const { target, hash, id } = input;
@@ -2680,18 +2684,283 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     }
   }
 
-  // packages/persistence/index.js
+  // packages/persistence/snapshot-fold-targets.js
+  var COLUMNS = {
+    artifacts: { pk: "key", cols: ["key", "sha256", "text", "size", "created_at"] },
+    snapshots: { pk: "step_id", cols: ["step_id", "created_at", "files", "bytes"] },
+    restoreLog: { pk: "id", cols: ["id", "step_id", "at", "record"] },
+    meta: { pk: "key", cols: ["key", "value"] }
+  };
   var G = (
+    /** @type {any} */
+    globalThis
+  );
+  var enc = new G.TextEncoder();
+  var dec = new G.TextDecoder("utf-8", { ignoreBOM: true });
+  var KS_PREFIX = "fold:t:";
+  function keyStoreTarget(kv) {
+    const key = (table, pk) => `${KS_PREFIX}${table}:${pk}`;
+    const read = async (table, pk) => {
+      const raw = await kv.get(key(table, pk));
+      return raw === null ? null : JSON.parse(raw);
+    };
+    const api = {
+      flushes: 0,
+      get: (table, pk) => read(table, pk),
+      async all(table) {
+        const prefix = `${KS_PREFIX}${table}:`;
+        const out = [];
+        for (const k of await kv.keys()) if (k.startsWith(prefix)) {
+          const raw = await kv.get(k);
+          if (raw !== null) out.push(JSON.parse(raw));
+        }
+        return out;
+      },
+      async transaction(fn) {
+        const set = /* @__PURE__ */ new Map();
+        const remove = /* @__PURE__ */ new Set();
+        const seen = async (t, pk) => {
+          const k = key(t, pk);
+          if (remove.has(k)) return null;
+          if (set.has(k)) return JSON.parse(set.get(k));
+          return read(t, pk);
+        };
+        const tx = {
+          get: seen,
+          put: async (t, row) => {
+            const k = key(t, row[COLUMNS[t].pk]);
+            remove.delete(k);
+            set.set(k, JSON.stringify(row));
+          },
+          insert: async (t, row) => {
+            const pk = row[COLUMNS[t].pk];
+            if (await seen(t, pk)) throw new Error(`UNIQUE constraint failed: ${t}.${COLUMNS[t].pk}`);
+            const k = key(t, pk);
+            remove.delete(k);
+            set.set(k, JSON.stringify(row));
+          },
+          delete: async (t, pk) => {
+            const k = key(t, pk);
+            set.delete(k);
+            remove.add(k);
+          }
+        };
+        const result = await fn(tx);
+        await kv.apply({ set: Object.fromEntries(set), remove: [...remove] });
+        return result;
+      },
+      async flush() {
+        api.flushes += 1;
+      }
+    };
+    return api;
+  }
+
+  // packages/persistence/backup-ui.js
+  function stepsLine(t, lang, n) {
+    const form = lang === "ar" ? n === 1 ? "one" : n === 2 ? "two" : n >= 3 && n <= 10 ? "few" : "many" : n === 1 ? "one" : "few";
+    return t(`shell.backup.steps.${form}`, { n });
+  }
+  var KINDS = { "pre-fold": "shell.backup.kind.preFold", "before-restore": "shell.backup.kind.beforeRestore" };
+  function renderBackupPanel(options) {
+    const { doc, box, t, lang, view } = options;
+    if (!doc || !box || !view) return null;
+    const canWrite = options.canWrite !== false;
+    const node = doc.createElement("div");
+    node.id = "backup-panel";
+    node.className = "backup-panel";
+    const line = (cls, text, id) => {
+      const el2 = doc.createElement("div");
+      el2.className = cls;
+      el2.textContent = text;
+      if (typeof el2.setAttribute === "function") el2.setAttribute("dir", "auto");
+      if (id) el2.id = id;
+      return el2;
+    };
+    const button = (label, enabled, attrs, onClick) => {
+      const el2 = doc.createElement("button");
+      el2.textContent = label;
+      if (typeof el2.setAttribute === "function") {
+        el2.setAttribute("type", "button");
+        for (const [k, v] of Object.entries(attrs)) el2.setAttribute(k, v);
+      }
+      if (!enabled || options.busy) {
+        el2.disabled = true;
+        if (typeof el2.setAttribute === "function") el2.setAttribute("disabled", "disabled");
+      } else if (typeof onClick === "function" && typeof el2.addEventListener === "function") el2.addEventListener("click", onClick);
+      return el2;
+    };
+    node.appendChild(line("backup-title", t("shell.backup.title")));
+    if (view.fold === "running") node.appendChild(line("backup-note", t("shell.backup.blocked.fold-running"), "backup-running"));
+    if (!view.backups.length) node.appendChild(line("backup-line", t("shell.backup.empty"), "backup-empty"));
+    for (const b of view.backups) {
+      const item = doc.createElement("div");
+      item.className = "backup-item";
+      if (typeof item.setAttribute === "function") {
+        item.setAttribute("data-backup-id", b.id);
+        item.setAttribute("data-state", b.state);
+      }
+      node.appendChild(item);
+      item.appendChild(line("backup-item-title", t(KINDS[b.kind] || "shell.backup.kind.other")));
+      const when = copyTime(b.at, lang);
+      const steps = stepsLine(t, lang, b.counts ? b.counts.snapshots : 0);
+      item.appendChild(line("backup-item-meta", when ? `${when} - ${steps}` : steps));
+      if (b.state !== "ok") {
+        item.appendChild(line("backup-item-state backup-bad", t("shell.backup.state.bad")));
+        item.appendChild(line("backup-item-reason", t(`shell.backup.reason.${b.reason || "unreadable"}`)));
+        continue;
+      }
+      item.appendChild(line("backup-item-state backup-good", t("shell.backup.state.ok")));
+      const can = !!b.restorable && canWrite;
+      item.appendChild(button(t("shell.backup.restore"), can, { "data-backup-restore": b.id }, () => options.onRestore && options.onRestore(b.id)));
+      if (!can) {
+        const why = !canWrite && b.restorable ? "not-the-writer" : b.why || "not-restorable";
+        item.appendChild(line("backup-item-reason", t(`shell.backup.blocked.${why}`)));
+      }
+    }
+    if (view.fold === "done") {
+      const section = doc.createElement("div");
+      section.className = "backup-rollback";
+      if (typeof section.setAttribute === "function") section.setAttribute("data-backup-rollback", view.rollback ? "offered" : "unavailable");
+      section.appendChild(line("backup-item-title", t("shell.backup.rollback.title")));
+      section.appendChild(line("backup-warning", t("shell.backup.rollback.warn")));
+      const can = !!view.rollback && canWrite;
+      section.appendChild(button(t("shell.backup.rollback.button"), can, { "data-backup-rollback-go": "1" }, () => options.onRollback && options.onRollback()));
+      if (!can) section.appendChild(line("backup-item-reason", t(!canWrite && view.rollback ? "shell.backup.blocked.not-the-writer" : "shell.backup.rollback.gone")));
+      node.appendChild(section);
+    }
+    const result = options.result;
+    if (result) {
+      const text = result.state === "restored" ? t("shell.backup.done") : t("shell.backup.refused", { why: t(`shell.backup.refused.${result.reason}`) === `shell.backup.refused.${result.reason}` ? t(`shell.backup.blocked.${result.reason}`) : t(`shell.backup.refused.${result.reason}`) });
+      node.appendChild(line(`backup-result ${result.state === "restored" ? "backup-good" : "backup-bad"}`, text, "backup-result"));
+    }
+    box.appendChild(node);
+    return node;
+  }
+
+  // packages/planning-ui/sha256.js
+  var K = new Uint32Array([
+    1116352408,
+    1899447441,
+    3049323471,
+    3921009573,
+    961987163,
+    1508970993,
+    2453635748,
+    2870763221,
+    3624381080,
+    310598401,
+    607225278,
+    1426881987,
+    1925078388,
+    2162078206,
+    2614888103,
+    3248222580,
+    3835390401,
+    4022224774,
+    264347078,
+    604807628,
+    770255983,
+    1249150122,
+    1555081692,
+    1996064986,
+    2554220882,
+    2821834349,
+    2952996808,
+    3210313671,
+    3336571891,
+    3584528711,
+    113926993,
+    338241895,
+    666307205,
+    773529912,
+    1294757372,
+    1396182291,
+    1695183700,
+    1986661051,
+    2177026350,
+    2456956037,
+    2730485921,
+    2820302411,
+    3259730800,
+    3345764771,
+    3516065817,
+    3600352804,
+    4094571909,
+    275423344,
+    430227734,
+    506948616,
+    659060556,
+    883997877,
+    958139571,
+    1322822218,
+    1537002063,
+    1747873779,
+    1955562222,
+    2024104815,
+    2227730452,
+    2361852424,
+    2428436474,
+    2756734187,
+    3204031479,
+    3329325298
+  ]);
+  function sha256(text) {
+    const data = new TextEncoder().encode(String(text));
+    const len = data.length;
+    const padded = new Uint8Array(len + 9 + 63 >> 6 << 6);
+    padded.set(data);
+    padded[len] = 128;
+    const dv = new DataView(padded.buffer);
+    dv.setUint32(padded.length - 8, Math.floor(len * 8 / 4294967296));
+    dv.setUint32(padded.length - 4, len * 8 >>> 0);
+    const h = new Uint32Array([1779033703, 3144134277, 1013904242, 2773480762, 1359893119, 2600822924, 528734635, 1541459225]);
+    const w = new Uint32Array(64);
+    const rotr = (x, n) => x >>> n | x << 32 - n;
+    for (let off = 0; off < padded.length; off += 64) {
+      for (let i = 0; i < 16; i += 1) w[i] = dv.getUint32(off + i * 4);
+      for (let i = 16; i < 64; i += 1) {
+        const s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ w[i - 15] >>> 3;
+        const s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ w[i - 2] >>> 10;
+        w[i] = w[i - 16] + s0 + w[i - 7] + s1 >>> 0;
+      }
+      let [a, b, c, d, e, f, g, hh] = h;
+      for (let i = 0; i < 64; i += 1) {
+        const t1 = hh + (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) + (e & f ^ ~e & g) + K[i] + w[i] >>> 0;
+        const t2 = (rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) + (a & b ^ a & c ^ b & c) >>> 0;
+        hh = g;
+        g = f;
+        f = e;
+        e = d + t1 >>> 0;
+        d = c;
+        c = b;
+        b = a;
+        a = t1 + t2 >>> 0;
+      }
+      h[0] += a;
+      h[1] += b;
+      h[2] += c;
+      h[3] += d;
+      h[4] += e;
+      h[5] += f;
+      h[6] += g;
+      h[7] += hh;
+    }
+    return [...h].map((x) => x.toString(16).padStart(8, "0")).join("");
+  }
+
+  // packages/persistence/index.js
+  var G3 = (
     /** @type {any} */
     globalThis
   );
   var setT = (
     /** @type {any} */
-    G["setTimeout"].bind(G)
+    G3["setTimeout"].bind(G3)
   );
   var clearT = (
     /** @type {any} */
-    G["clearTimeout"].bind(G)
+    G3["clearTimeout"].bind(G3)
   );
   var IDB_NAME = "forge-p8";
   var IDB_STORE = "images";
@@ -2710,7 +2979,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     return new Promise((resolve, reject) => {
       const req = (
         /** @type {any} */
-        G["indexedDB"].open(IDB_NAME, 1)
+        G3["indexedDB"].open(IDB_NAME, 1)
       );
       req.onupgradeneeded = () => {
         const db = req.result;
@@ -2723,7 +2992,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
   }
   var OPFS_DIR = "forge-p8";
   async function opfsDir() {
-    const nav = G["navigator"];
+    const nav = G3["navigator"];
     if (!nav || !nav.storage || typeof nav.storage.getDirectory !== "function") return null;
     try {
       const root = await nav.storage.getDirectory();
@@ -2776,7 +3045,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       if (!bytes) continue;
       let m;
       try {
-        m = JSON.parse(new G["TextDecoder"]().decode(bytes));
+        m = JSON.parse(new G3["TextDecoder"]().decode(bytes));
       } catch {
         return 0;
       }
@@ -2798,7 +3067,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     if (!manifestBytes) return null;
     let manifest;
     try {
-      manifest = JSON.parse(new G["TextDecoder"]().decode(manifestBytes));
+      manifest = JSON.parse(new G3["TextDecoder"]().decode(manifestBytes));
     } catch (err2) {
       throw new PersistenceError("image-read-failed", `the manifest is not readable: ${err2 && err2.message}`);
     }
@@ -2843,7 +3112,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     }
     const previous = await opfsReadFile(dir, `${name}.manifest`);
     if (previous) await opfsWriteFile(dir, `${name}.manifest.prev`, previous);
-    const manifest = new G["TextEncoder"]().encode(JSON.stringify({ chunks: keys, at: Date.now(), bytes: bytes.length }));
+    const manifest = new G3["TextEncoder"]().encode(JSON.stringify({ chunks: keys, at: Date.now(), bytes: bytes.length }));
     await opfsWriteFile(dir, `${name}.manifest`, manifest);
     const swept = await opfsCompact(dir);
     return { chunks: keys.length, written, swept };
@@ -2852,7 +3121,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     const dir = await opfsDir();
     if (dir) {
       try {
-        await opfsWriteFile(dir, "storage-probe", new G["TextEncoder"]().encode("probe"));
+        await opfsWriteFile(dir, "storage-probe", new G3["TextEncoder"]().encode("probe"));
         return "ok";
       } catch (err2) {
         if (err2 && err2.code === "storage-too-small") return "too-small";

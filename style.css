@@ -288,3 +288,15 @@ input.u,select.u,textarea.u{margin-left:0;background:var(--p2)}
 .read-side-toggle{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--m)}
 .read-side-toggle input{width:16px;height:16px;margin:0}
 .read-side-line{font-size:12px;line-height:1.5;color:var(--m)}
+#backup-panel { margin: 10px 0; padding: 10px; border: 1px solid #2a3040; border-radius: 10px; }
+#backup-panel .backup-title { font-weight: 600; margin-bottom: 6px; }
+#backup-panel .backup-line, #backup-panel .backup-note, #backup-panel .backup-item-meta, #backup-panel .backup-item-reason { font-size: 13px; line-height: 1.6; opacity: 0.9; }
+#backup-panel .backup-item, #backup-panel .backup-rollback { margin: 8px 0; padding: 8px; border: 1px solid #2a3040; border-radius: 8px; }
+#backup-panel .backup-item-title { font-weight: 600; }
+#backup-panel .backup-item-state { font-size: 13px; margin: 2px 0 6px; }
+#backup-panel .backup-good { color: #7ccf9a; }
+#backup-panel .backup-bad { color: #ff8a80; }
+#backup-panel .backup-warning { font-size: 13px; line-height: 1.6; color: #ffcc66; margin: 4px 0 8px; }
+#backup-panel .backup-result { margin-top: 8px; font-size: 13px; line-height: 1.6; }
+#backup-panel button { margin: 2px 0; }
+#backup-panel button[disabled] { opacity: 0.5; cursor: not-allowed; }
