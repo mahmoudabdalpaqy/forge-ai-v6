@@ -5122,7 +5122,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       }
     }
     async function adoptFinishedMove(d) {
-      if (d && d.store === "new" && sw.which() !== "new") {
+      if (d && d.store === "new" && sw.which() === "old") {
         try {
           await sw.adopt("new");
         } catch {
@@ -5139,7 +5139,13 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
         if (r.resumeFailed) resumeFailed = true;
         if (sw.which() === "new") ownMove = true;
       }
-      await adoptFinishedMove(decideStepStore(await readFacts()));
+      const d = decideStepStore(await readFacts());
+      if (d.store === "new" && sw.which() !== "new") {
+        try {
+          await sw.adopt("new");
+        } catch {
+        }
+      }
       return view();
     }
     return { view, act, open, store: () => sw.which(), db: sw.db, reasons: SWITCH_REASONS, facts: () => lastFacts };

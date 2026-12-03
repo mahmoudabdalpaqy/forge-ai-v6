@@ -187,12 +187,13 @@ export function createFoldLauncher(input) {
     }
   }
 
-  // Facts that say the steps are in the new place while this window still holds the (sealed) old store mean a finished move this
-  // window has not adopted: adopt first, then answer. open() and view() BOTH do it, so no reader - a boot, a refusal, or a plain
-  // redraw - can read a view that names the new place while the window holds the old one. adopt only ever replaces a sealed old
-  // store; a failed adopt leaves which() honest and the view says the store cannot be opened.
+  // Facts that say the steps are in the new place while this window HOLDS the old store mean a finished move this window has not
+  // adopted: adopt first, then answer. view() does it, so no reader - a refusal path or a plain redraw - can read a view that
+  // names the new place while the window holds the old one. The switch only ever lets adopt replace a SEALED old store, and a
+  // failed adopt leaves which() honest. A window holding NO store is a different truth: the view keeps its own sentence and the
+  // retry-store action for it, and an adopt here would hide that path behind repeated failures.
   async function adoptFinishedMove(d) {
-    if (d && d.store === 'new' && sw.which() !== 'new') { try { await sw.adopt('new'); } catch { /* the view reads what is true */ } }
+    if (d && d.store === 'new' && sw.which() === 'old') { try { await sw.adopt('new'); } catch { /* the view reads what is true */ } }
   }
 
   /** At open: finish only what may finish by itself (state 5), remember a failure for the session, then say what is true now. */
@@ -205,8 +206,10 @@ export function createFoldLauncher(input) {
       if (sw.which() === 'new') ownMove = true;
     }
     // A window reloaded after a completed move holds the SEALED old store as its initial while the facts already say the steps
-    // are in the new place: adopt it, or every step is refused behind a sentence that says otherwise.
-    await adoptFinishedMove(decideStepStore(await readFacts()));
+    // are in the new place: adopt it, or every step is refused behind a sentence that says otherwise. adopt only ever replaces a
+    // sealed old store; a failed adopt leaves which() honest and the view says the store cannot be opened.
+    const d = decideStepStore(await readFacts());
+    if (d.store === 'new' && sw.which() !== 'new') { try { await sw.adopt('new'); } catch { /* the view reads what is true */ } }
     return view();
   }
 
