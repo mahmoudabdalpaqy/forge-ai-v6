@@ -478,3 +478,19 @@ test('survivor C-d: reconcile adopts valid bytes the index lost, drops and repor
   assert.ok(idx[orphan] && !idx[M] && !idx[X]);
   assert.equal(await store.get(ARTIFACT_PREFIX + X), 'tampered', 'nothing is deleted by reconcile');
 });
+
+// ---- found by running the reviewer's own probe t.mjs (T3) against 35aa742: the undo restored an index that listed a lost victim ----
+test('probe T3: when a victim cannot be put back, the index no longer lists it (list and get agree), and a re-put stores it again', async () => {
+  const { store, artifacts } = await rig(25);
+  const A = await artifacts.put('a'.repeat(10)); const B = await artifacts.put('b'.repeat(10));
+  const realSet = store.set; const realRemove = store.remove; let removals = 0;
+  store.remove = async (k) => { if (k.startsWith(ARTIFACT_PREFIX) && k !== ARTIFACT_PREFIX + hash('e'.repeat(24))) { removals += 1; if (removals === 2) throw new Error('rm2'); } return realRemove(k); };
+  store.set = async (k, v) => { if (k === ARTIFACT_PREFIX + A) throw new Error('restore dies'); return realSet(k, v); };
+  await assert.rejects(() => artifacts.put('e'.repeat(24)));
+  store.set = realSet; store.remove = realRemove;
+  assert.equal(await artifacts.get(A), null, 'A is really gone');
+  assert.ok(!(await artifacts.list()).includes(A), 'and the index does not claim it');
+  assert.ok((await artifacts.list()).includes(B));
+  assert.equal(await artifacts.put('a'.repeat(10)), A);
+  assert.equal(await artifacts.get(A), 'a'.repeat(10));
+});

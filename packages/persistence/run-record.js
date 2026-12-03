@@ -163,7 +163,11 @@ export function openArtifacts({ store, hash, journal, flush, capBytes = 5_000_00
       /** @type {Set<string>} */ const lost = new Set(); // removed and could not be put back: the journal's "evicted" stays true
       for (const v of removed) { try { if (v.text !== null) await st.set(ARTIFACT_PREFIX + v.sha, v.text); else lost.add(v.sha); } catch { lost.add(v.sha); } }
       if (wroteBytes) { try { await st.remove(ARTIFACT_PREFIX + sha); } catch { /* the restored index does not list it */ } }
-      try { if (indexRaw === null) await st.remove(ARTIFACT_INDEX_KEY); else await st.set(ARTIFACT_INDEX_KEY, indexRaw); } catch { /* nothing more can be done here */ }
+      // the index goes back as it was, minus any victim whose bytes could not be put back: the index must not claim bytes that are gone
+      try {
+        if (lost.size) { const back = parse(indexRaw); for (const x of lost) delete back[x]; await st.set(ARTIFACT_INDEX_KEY, JSON.stringify(back)); }
+        else if (indexRaw === null) await st.remove(ARTIFACT_INDEX_KEY); else await st.set(ARTIFACT_INDEX_KEY, indexRaw);
+      } catch { /* nothing more can be done here */ }
       // a retraction only for an eviction that did not stay
       const retract = announced.filter((x) => !lost.has(x));
       if (retract.length && st.live()) {

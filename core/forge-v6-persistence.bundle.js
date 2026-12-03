@@ -1824,7 +1824,11 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
           }
         }
         try {
-          if (indexRaw === null) await st.remove(ARTIFACT_INDEX_KEY);
+          if (lost.size) {
+            const back = parse(indexRaw);
+            for (const x of lost) delete back[x];
+            await st.set(ARTIFACT_INDEX_KEY, JSON.stringify(back));
+          } else if (indexRaw === null) await st.remove(ARTIFACT_INDEX_KEY);
           else await st.set(ARTIFACT_INDEX_KEY, indexRaw);
         } catch {
         }
