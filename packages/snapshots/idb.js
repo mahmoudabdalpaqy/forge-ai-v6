@@ -14,6 +14,14 @@
 export const STORE_NAMES = Object.freeze(['blobs', 'snapshots', 'journal', 'meta']);
 export const DB_NAME = 'forge-snapshots';
 export const DB_VERSION = 1;
+/**
+ * The seal: one reserved record in `meta`. While it is there every WRITE through this adapter is refused with `code: 'sealed'`,
+ * checked inside the write's own transaction, so a write and the seal are ordered by the browser: a write either commits before
+ * the seal does or is rolled back. Reads are never refused. With no seal the only difference from before is one extra read
+ * inside each write transaction.
+ */
+export const SEAL_ID = '__fold_seal__';
+const sealedError = () => Object.assign(new Error('the snapshot store is sealed: it moved into the new database'), { code: 'sealed' });
 
 /**
  * Open the database and return the store interface, or null when this browser has no usable IndexedDB. Never throws: a page
@@ -55,10 +63,10 @@ function adapter(db) {
    * resolving on `req.onsuccess` would report a write the browser gave up on and the store would record a complete capture it
    * does not have. The request's result is kept and handed over when the transaction commits.
    */
-  const run = (storeName, mode, request) => new Promise((resolve, reject) => {
+  const run = (storeName, mode, request, guarded) => new Promise((resolve, reject) => {
     let tx;
     try {
-      tx = db.transaction(storeName, mode);
+      tx = guarded && storeName !== 'meta' ? db.transaction([storeName, 'meta'], mode) : db.transaction(storeName, mode);
     } catch (e) {
       reject(e);
       return;
@@ -79,6 +87,17 @@ function adapter(db) {
       settled = true;
       resolve(result);
     };
+    if (guarded) {
+      // The seal is read INSIDE this transaction, before the write is queued; a seal aborts it, which discards the write.
+      let sealReq;
+      try { sealReq = tx.objectStore('meta').get(SEAL_ID); } catch (e) { fail(e); return; }
+      sealReq.onsuccess = () => {
+        if (sealReq.result === undefined || sealReq.result === null) return;
+        fail(sealedError());
+        try { tx.abort(); } catch { /* already finished */ }
+      };
+      sealReq.onerror = () => fail(sealReq.error || new Error('indexeddb: the seal read failed'));
+    }
     let req;
     try {
       req = request(tx.objectStore(storeName));
@@ -94,20 +113,29 @@ function adapter(db) {
   return Object.freeze({
     /** One record, or null: the store distinguishes "not there" from "there" and never from undefined. */
     async get(store, key) {
+      if (store === 'meta' && key === SEAL_ID) return null;
       const value = await run(store, 'readonly', (s) => s.get(key));
       return value === undefined ? null : value;
     },
     async put(store, value) {
-      await run(store, 'readwrite', (s) => s.put(value));
+      if (value && value.id === SEAL_ID) throw Object.assign(new Error('that id is reserved for the seal'), { code: 'reserved' });
+      await run(store, 'readwrite', (s) => s.put(value), true);
       return value && value.id;
     },
     async del(store, key) {
-      await run(store, 'readwrite', (s) => s.delete(key));
+      if (key === SEAL_ID) throw Object.assign(new Error('that id is reserved for the seal'), { code: 'reserved' });
+      await run(store, 'readwrite', (s) => s.delete(key), true);
     },
     async all(store) {
       const value = await run(store, 'readonly', (s) => s.getAll());
-      return Array.isArray(value) ? value : [];
+      const rows = Array.isArray(value) ? value : [];
+      return store === 'meta' ? rows.filter((r) => !(r && r.id === SEAL_ID)) : rows;
     },
+    /** Is the seal there? */
+    async sealed() { return (await run('meta', 'readonly', (s) => s.get(SEAL_ID))) !== undefined; },
+    /** Write the seal (not itself refused by the seal). Writers that checked before this commits are ordered before it. */
+    async seal() { await run('meta', 'readwrite', (s) => s.put({ id: SEAL_ID, at: Date.now() })); },
+    async unseal() { await run('meta', 'readwrite', (s) => s.delete(SEAL_ID)); },
     close() {
       try { db.close(); } catch { /* already closed */ }
     },

@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head><meta charset="utf-8"><title>idb seal harness</title></head>
+<body>
+<!-- Test harness, not product code: it opens the real snapshot adapter on the real IndexedDB and exposes it to the probe. -->
+<pre id="out">…</pre>
+<script type="module">
+  const mod = await import('/packages/snapshots/idb.js');
+  window.__mod = mod;
+  const st = await import('/packages/snapshots/store.js');
+  window.__mkStore = () => st.createSnapshotStore({ db: window.__db });
+  window.__open = async (name) => { window.__db = await mod.openSnapshotDb({ name }); return !!window.__db; };
+  // The raw database, with no adapter in between: what an old tab that never learned about the seal would use.
+  window.__raw = (name) => new Promise((res, rej) => { const r = indexedDB.open(name); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+  document.getElementById('out').textContent = 'ready';
+  window.__ready = true;
+</script>
+</body>
+</html>

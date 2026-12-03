@@ -26,17 +26,24 @@ function fakeIndexedDb(options) {
     objectStoreNames: { contains: (name) => data.has(name) },
     createObjectStore(name) { data.set(name, new Map()); return { name }; },
     close() { state.closed = true; },
-    transaction(name, mode) {
+    transaction(names, mode) {
+      // A transaction may span several stores (the seal check reads `meta` inside a write to another store); the first is the primary.
+      const name = Array.isArray(names) ? names[0] : names;
       state.transactions += 1;
       if (state.closed) throw Object.assign(new Error('InvalidStateError: the database is closed'), { name: 'InvalidStateError' });
-      if (!data.has(name)) throw Object.assign(new Error(`NotFoundError: no store ${name}`), { name: 'NotFoundError' });
-      const rows = data.get(name);
+      for (const n of [].concat(names)) if (!data.has(n)) throw Object.assign(new Error(`NotFoundError: no store ${n}`), { name: 'NotFoundError' });
+      let pending = 0; let aborted = false; let finishing = false;
       const tx = { error: null, onabort: null, onerror: null, oncomplete: null, mode };
       const complete = () => {
+        if (pending > 0 || aborted || finishing) return;
+        finishing = true;
         state.completes += 1;
         setTimeout(() => { if (tx.oncomplete) tx.oncomplete(); }, 0);
       };
+      tx.abort = () => { aborted = true; state.aborts += 1; tx.error = null; for (const undo of undos.reverse()) undo(); setTimeout(() => { if (tx.onabort) tx.onabort(); }, 0); };
+      const undos = [];
       const abort = (error) => {
+        aborted = true;
         state.aborts += 1;
         tx.error = error;
         // The browser reports the abort on the transaction, after the request that caused it. Nothing else fires.
@@ -45,7 +52,10 @@ function fakeIndexedDb(options) {
       /** One request: succeed, then complete the transaction - or hand the refusal to the caller's `fail`. */
       const op = (read, fail) => {
         const req = { result: undefined, error: null, onsuccess: null, onerror: null };
+        pending += 1;
         setTimeout(() => {
+          pending -= 1;
+          if (aborted) return;
           // A `fail` hands back an Error to report on the request, 'handled' when it already reported the failure elsewhere
           // (an abort, or a transaction error), or nothing when there is no failure.
           const refused = fail ? fail() : null;
@@ -58,7 +68,8 @@ function fakeIndexedDb(options) {
           }
           req.result = read();
           if (req.onsuccess) req.onsuccess();
-          if (state.abortAfterSuccess > 0 && (!opts.failIn || opts.failIn === name)) {
+          if (aborted) return;
+          if (pending === 0 && state.abortAfterSuccess > 0 && (!opts.failIn || opts.failIn === name)) {
             state.abortAfterSuccess -= 1;
             // The write looked like it worked, and the transaction gave up anyway: no `oncomplete` ever comes.
             abort(Object.assign(new Error('QuotaExceededError'), { name: 'QuotaExceededError' }));
@@ -82,16 +93,16 @@ function fakeIndexedDb(options) {
         abort(error);
         return 'handled';
       };
-      tx.objectStore = () => ({
+      tx.objectStore = (which) => { const rows = data.get(which || name); return {
         get: (key) => op(() => clone(rows.get(key)), () => {
           if (!(state.failGets > 0)) return null;
           state.failGets -= 1;
           return Object.assign(new Error('DataError: the read failed'), { name: 'DataError' });
         }),
-        put: (value) => op(() => { rows.set(value.id, clone(value)); return value.id; }, putRefusal),
+        put: (value) => op(() => { const prior = rows.get(value.id); undos.push(() => { if (prior === undefined) rows.delete(value.id); else rows.set(value.id, prior); }); rows.set(value.id, clone(value)); return value.id; }, putRefusal),
         delete: (key) => op(() => { rows.delete(key); return undefined; }),
         getAll: () => op(() => [...rows.values()].map(clone)),
-      });
+      }; };
       return tx;
     },
   };
@@ -268,4 +279,50 @@ test('snapshots/idb: over the real adapter, a refused write leaves the store an 
   assert.deepEqual(files, { 'app.js': 'let a = 9;', 'b.js': 'let b = 9;' }, 'nothing was changed');
   assert.equal(data.get('blobs').has(sha256('let a = 1;')), false);
   assert.equal(data.get('blobs').has(sha256('let b = 2;')), false);
+});
+
+test('snapshots/idb seal: with no seal a write behaves as before and the seal never shows in meta', async () => {
+  const { factory, data } = fakeIndexedDb();
+  const db = await openSnapshotDb({ indexedDB: factory });
+  assert.equal(await db.sealed(), false);
+  await db.put('snapshots', { id: 's1', text: 'x' });
+  assert.deepEqual(await db.get('snapshots', 's1'), { id: 's1', text: 'x' });
+  await db.seal();
+  assert.equal(await db.sealed(), true);
+  assert.deepEqual(await db.all('meta'), [], 'the reserved record is not a meta record');
+  assert.equal(await db.get('meta', '__fold_seal__'), null);
+  assert.ok(data.get('meta').has('__fold_seal__'), 'it is really stored');
+});
+
+test('snapshots/idb seal: after the seal every write and delete is refused with code sealed and changes nothing; reads still work', async () => {
+  const { factory, data } = fakeIndexedDb();
+  const db = await openSnapshotDb({ indexedDB: factory });
+  await db.put('snapshots', { id: 's1', text: 'x' });
+  await db.seal();
+  for (const store of STORE_NAMES) {
+    await assert.rejects(() => db.put(store, { id: 'n', text: 'new' }), (e) => e.code === 'sealed', store);
+  }
+  await assert.rejects(() => db.del('snapshots', 's1'), (e) => e.code === 'sealed');
+  assert.deepEqual(await db.get('snapshots', 's1'), { id: 's1', text: 'x' }, 'the record survived the refused delete');
+  assert.equal(data.get('blobs').size, 0);
+  assert.deepEqual(await db.all('snapshots'), [{ id: 's1', text: 'x' }]);
+  await db.unseal();
+  await db.put('snapshots', { id: 's2', text: 'y' });
+  assert.equal((await db.all('snapshots')).length, 2, 'after the seal is cleared writes work again');
+});
+
+test('snapshots/idb seal: a second connection sees the seal the first wrote', async () => {
+  const { factory } = fakeIndexedDb();
+  const a = await openSnapshotDb({ indexedDB: factory });
+  const b = await openSnapshotDb({ indexedDB: factory });
+  await a.seal();
+  await assert.rejects(() => b.put('journal', { id: 'j', text: 'late' }), (e) => e.code === 'sealed');
+});
+
+test('snapshots/idb seal: the reserved id cannot be written or deleted through the ordinary calls', async () => {
+  const { factory } = fakeIndexedDb();
+  const db = await openSnapshotDb({ indexedDB: factory });
+  await assert.rejects(() => db.put('meta', { id: '__fold_seal__' }), (e) => e.code === 'reserved');
+  await assert.rejects(() => db.del('meta', '__fold_seal__'), (e) => e.code === 'reserved');
+  assert.equal(await db.sealed(), false);
 });

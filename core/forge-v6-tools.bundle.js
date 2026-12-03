@@ -4599,6 +4599,8 @@ ${body}
   var STORE_NAMES = Object.freeze(["blobs", "snapshots", "journal", "meta"]);
   var DB_NAME = "forge-snapshots";
   var DB_VERSION = 1;
+  var SEAL_ID = "__fold_seal__";
+  var sealedError = () => Object.assign(new Error("the snapshot store is sealed: it moved into the new database"), { code: "sealed" });
   function openSnapshotDb(input) {
     const i = (
       /** @type {any} */
@@ -4636,10 +4638,10 @@ ${body}
     });
   }
   function adapter(db) {
-    const run = (storeName, mode, request) => new Promise((resolve, reject) => {
+    const run = (storeName, mode, request, guarded) => new Promise((resolve, reject) => {
       let tx;
       try {
-        tx = db.transaction(storeName, mode);
+        tx = guarded && storeName !== "meta" ? db.transaction([storeName, "meta"], mode) : db.transaction(storeName, mode);
       } catch (e) {
         reject(e);
         return;
@@ -4658,6 +4660,24 @@ ${body}
         settled = true;
         resolve(result);
       };
+      if (guarded) {
+        let sealReq;
+        try {
+          sealReq = tx.objectStore("meta").get(SEAL_ID);
+        } catch (e) {
+          fail(e);
+          return;
+        }
+        sealReq.onsuccess = () => {
+          if (sealReq.result === void 0 || sealReq.result === null) return;
+          fail(sealedError());
+          try {
+            tx.abort();
+          } catch {
+          }
+        };
+        sealReq.onerror = () => fail(sealReq.error || new Error("indexeddb: the seal read failed"));
+      }
       let req;
       try {
         req = request(tx.objectStore(storeName));
@@ -4674,19 +4694,34 @@ ${body}
     return Object.freeze({
       /** One record, or null: the store distinguishes "not there" from "there" and never from undefined. */
       async get(store, key) {
+        if (store === "meta" && key === SEAL_ID) return null;
         const value = await run(store, "readonly", (s) => s.get(key));
         return value === void 0 ? null : value;
       },
       async put(store, value) {
-        await run(store, "readwrite", (s) => s.put(value));
+        if (value && value.id === SEAL_ID) throw Object.assign(new Error("that id is reserved for the seal"), { code: "reserved" });
+        await run(store, "readwrite", (s) => s.put(value), true);
         return value && value.id;
       },
       async del(store, key) {
-        await run(store, "readwrite", (s) => s.delete(key));
+        if (key === SEAL_ID) throw Object.assign(new Error("that id is reserved for the seal"), { code: "reserved" });
+        await run(store, "readwrite", (s) => s.delete(key), true);
       },
       async all(store) {
         const value = await run(store, "readonly", (s) => s.getAll());
-        return Array.isArray(value) ? value : [];
+        const rows = Array.isArray(value) ? value : [];
+        return store === "meta" ? rows.filter((r) => !(r && r.id === SEAL_ID)) : rows;
+      },
+      /** Is the seal there? */
+      async sealed() {
+        return await run("meta", "readonly", (s) => s.get(SEAL_ID)) !== void 0;
+      },
+      /** Write the seal (not itself refused by the seal). Writers that checked before this commits are ordered before it. */
+      async seal() {
+        await run("meta", "readwrite", (s) => s.put({ id: SEAL_ID, at: Date.now() }));
+      },
+      async unseal() {
+        await run("meta", "readwrite", (s) => s.delete(SEAL_ID));
       },
       close() {
         try {
