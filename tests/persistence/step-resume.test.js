@@ -77,3 +77,21 @@ test('D8: the engine itself refuses an unattended run that would re-enter an uns
   const res = await r.run({ unattended: true });
   assert.deepEqual([res.state, res.reason], ['refused', 'cutover-unsure']); assert.equal(r.calls(), 1);
 });
+
+test('D5: two windows on one lock: only one is ever the writer (the lock is held for the page's life, so the second stays read-only)', async () => {
+  // A minimal navigator.locks: exclusive named locks, ifAvailable, queueing. The module reads it through globalThis.
+  const held = new Map(); const queue = new Map();
+  const grant = (name, cb) => { held.set(name, true); const p = Promise.resolve(cb({ name })); p.finally(() => { held.delete(name); const next = (queue.get(name) || []).shift(); if (next) grant(name, next); }); };
+  const locks = { request(name, opts, cb) { return new Promise((resolve) => {
+    if (opts && opts.ifAvailable) { if (held.get(name)) { resolve(cb(null)); } else { grant(name, cb); resolve(); } return; }
+    if (held.get(name)) { (queue.get(name) || queue.set(name, []).get(name)).push(cb); resolve(); } else { grant(name, cb); resolve(); }
+  }); } };
+  const had = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', { value: { locks }, configurable: true });
+  try {
+    const a = await acquireInstanceLock('two-window-db'); const b = await acquireInstanceLock('two-window-db');
+    const wa = writerOf(a); const wb = writerOf(b);
+    assert.deepEqual([a.mode, b.mode, wa.canWrite(), wb.canWrite()], ['read-write', 'read-only', true, false]);
+    assert.equal(wa.canWrite() && wb.canWrite(), false, 'never both');
+  } finally { if (had) Object.defineProperty(globalThis, 'navigator', had); else delete globalThis.navigator; }
+});
