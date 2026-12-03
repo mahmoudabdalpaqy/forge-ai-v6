@@ -156,3 +156,17 @@ test('switch: adopt opens the named store only for a session that holds none, ne
   const b = createStepSwitch({ initial: null, reopenOld: async () => ({ close() {} }), buildNew: async () => ({}), isSealed: async () => true });
   const sealed = await b.adopt('old'); assert.deepEqual([sealed.state, sealed.reason, b.which()], ['no-store', 'old-sealed', 'none']);
 });
+
+test('switch: adopt("new") replaces a SEALED old store - the move already finished in another session; an unsealed old is never replaced', async () => {
+  let closed = 0; let built = 0;
+  const old = { close() { closed += 1; } };
+  const sw = createStepSwitch({ initial: old, reopenOld: async () => ({ close() {} }), buildNew: async () => { built += 1; return { close() {} }; }, isSealed: async () => true });
+  const out = await sw.adopt('new');
+  assert.deepEqual([out.state, sw.which(), closed, built], ['switched', 'new', 1, 1], 'the sealed old store is closed, the new one opened');
+  const sw2 = createStepSwitch({ initial: { close() {} }, reopenOld: async () => ({}), buildNew: async () => ({ close() {} }), isSealed: async () => false });
+  assert.equal((await sw2.adopt('new')).state, 'refused'); assert.equal(sw2.which(), 'old');
+  const sw3 = createStepSwitch({ initial: { close() {} }, reopenOld: async () => ({}), buildNew: async () => ({ close() {} }) });
+  assert.equal((await sw3.adopt('new')).state, 'refused'); assert.equal(sw3.which(), 'old');
+  const sw4 = createStepSwitch({ initial: { close() {} }, reopenOld: async () => ({}), buildNew: async () => { throw new Error('slow store'); }, isSealed: async () => true });
+  const fail = await sw4.adopt('new'); assert.deepEqual([fail.state, fail.reason, sw4.which()], ['no-store', 'new-unavailable', 'none']);
+});

@@ -278,3 +278,24 @@ test('heartbeat with a stopped move (state 5): the sentence says we cannot tell 
     assert.ok(v1.sentence.includes(shellT(lang, 'shell.launcher.refuse.heartbeat')), `${lang}: state 1 keeps the plain heartbeat sentence`);
   }
 });
+
+test('open: a reloaded window after a completed move adopts the new store - the sealed old one is closed and a write lands in the new one', async () => {
+  const r = await rig(); assert.equal((await r.launcher.act('start')).ok, true); assert.equal(await r.source.isSealed(), true);
+  let closedOld = 0; let builtNew = 0; const puts = [];
+  const old2 = adapter(); old2.close = () => { closedOld += 1; };
+  const fresh = adapter(); fresh.put = async (t, k) => { puts.push([t, k]); };
+  // The reload, exactly as boot builds it: the old adapter as initial, the fold rows already complete, the hint set by the cutover.
+  const r2 = await rig({ target: r.target, source: r.source, initial: old2, hint: true, isSealed: async () => r.source.isSealed(), buildNew: async () => { builtNew += 1; return fresh; } });
+  assert.equal(r2.launcher.store(), 'old', 'creation still holds the old adapter, as boot hands it');
+  await r2.launcher.open();
+  assert.equal(r2.launcher.store(), 'new'); assert.equal(closedOld, 1, 'the sealed old adapter is closed, not held'); assert.equal(builtNew, 1);
+  await r2.launcher.db.put('meta', { key: 'probe', value: '1' });
+  assert.deepEqual(puts, [['meta', { key: 'probe', value: '1' }]], 'a write through the switch lands in the new store');
+  const v = await r2.launcher.view(); assert.equal(v.store, 'new');
+});
+test('open: a window before any move keeps the old store and builds nothing', async () => {
+  let builtNew = 0;
+  const r = await rig({ buildNew: async () => { builtNew += 1; return adapter(); } });
+  await r.launcher.open();
+  assert.equal(r.launcher.store(), 'old'); assert.equal(builtNew, 0);
+});

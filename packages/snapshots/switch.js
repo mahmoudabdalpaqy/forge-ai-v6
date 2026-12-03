@@ -63,7 +63,16 @@ export function createStepSwitch(input) {
      */
     async adopt(name) {
       if (!allowMove()) return { state: 'refused', reason: 'heartbeat' };
-      if (moving || closing || holds || which !== 'none') return { state: 'refused', reason: 'busy' };
+      if (moving || closing || holds) return { state: 'refused', reason: 'busy' };
+      if (which !== 'none') {
+        // One replacement is ever made: the SEALED old store a move finished in another session left behind, for the new store.
+        // A window that reloads after the move holds exactly that store, and a write into it is refused while the screen says the
+        // steps are in the new place. An unsealed old store, or no seal check, is never replaced.
+        const replaceable = name === 'new' && which === 'old' && typeof isSealed === 'function' && await isSealed(current);
+        if (!replaceable) return { state: 'refused', reason: 'busy' };
+        try { if (current && typeof current.close === 'function') await current.close(); } catch { /* a sealed store still lets go */ }
+        current = null; which = 'none';
+      }
       moving = true;
       try {
         if (name === 'old') {

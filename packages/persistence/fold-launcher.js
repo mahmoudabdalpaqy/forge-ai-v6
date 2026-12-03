@@ -193,6 +193,11 @@ export function createFoldLauncher(input) {
       if (r.resumeFailed) resumeFailed = true;
       if (sw.which() === 'new') ownMove = true;
     }
+    // A window reloaded after a completed move holds the SEALED old store as its initial while the facts already say the steps
+    // are in the new place: adopt it, or every step is refused behind a sentence that says otherwise. adopt only ever replaces a
+    // sealed old store; a failed adopt leaves which() honest and the view says the store cannot be opened.
+    const d = decideStepStore(await readFacts());
+    if (d.store === 'new' && sw.which() !== 'new') { try { await sw.adopt('new'); } catch { /* the view reads what is true */ } }
     return view();
   }
 

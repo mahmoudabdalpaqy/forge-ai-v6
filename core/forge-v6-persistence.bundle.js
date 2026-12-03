@@ -3548,7 +3548,17 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
        */
       async adopt(name) {
         if (!allowMove()) return { state: "refused", reason: "heartbeat" };
-        if (moving || closing || holds || which !== "none") return { state: "refused", reason: "busy" };
+        if (moving || closing || holds) return { state: "refused", reason: "busy" };
+        if (which !== "none") {
+          const replaceable = name === "new" && which === "old" && typeof isSealed === "function" && await isSealed(current);
+          if (!replaceable) return { state: "refused", reason: "busy" };
+          try {
+            if (current && typeof current.close === "function") await current.close();
+          } catch {
+          }
+          current = null;
+          which = "none";
+        }
         moving = true;
         try {
           if (name === "old") {
@@ -5110,6 +5120,13 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
         } });
         if (r.resumeFailed) resumeFailed = true;
         if (sw.which() === "new") ownMove = true;
+      }
+      const d = decideStepStore(await readFacts());
+      if (d.store === "new" && sw.which() !== "new") {
+        try {
+          await sw.adopt("new");
+        } catch {
+        }
       }
       return view();
     }
