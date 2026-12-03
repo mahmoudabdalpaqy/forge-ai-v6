@@ -2502,7 +2502,15 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     if (!cutDone) {
       if (input.unattended === true && await readJson(target, FOLD_KEYS.cutoverStarted)) return { state: "refused", reason: "cutover-unsure" };
       const stale = await storesChangedSince(ctx, manifest);
-      if (stale.length) return { state: "refused", reason: "old-database-changed-after-manifest", stores: stale };
+      if (stale.length) {
+        const emptiedNow = typeof source.isEmptied === "function" && await source.isEmptied();
+        if (emptiedNow || await readJson(target, FOLD_KEYS.cutoverStarted)) return { state: "refused", reason: "old-database-changed-after-manifest", stores: stale };
+        await target.transaction((tx) => tx.delete("meta", FOLD_KEYS.manifest));
+        await target.flush();
+        const redo = (input._redo || 0) + 1;
+        if (redo >= MAX_VERIFY_PASSES) return { state: "unstable", reason: "fold:unstable", passes };
+        return runFoldOnce({ ...input, _redo: redo });
+      }
       if (!await readJson(target, FOLD_KEYS.cutoverStarted)) {
         await target.transaction((tx) => tx.put("meta", { key: FOLD_KEYS.cutoverStarted, value: canonicalJson({ at: now() }) }));
         await target.flush();

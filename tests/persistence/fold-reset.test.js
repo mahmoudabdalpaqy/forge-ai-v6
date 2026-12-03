@@ -382,11 +382,11 @@ for (const [tname, make] of TARGETS) {
     assert.equal(await has(r.target, FOLD_KEYS.complete), true);
   });
 
-  T('a fold before the cutover that finds the old store changed keeps its old reason (a retry is still the answer there)', async () => {
+  T('D3: a fold before the cutover that finds the old store changed is retried to the end (the retry the sentence offers works), every time', async () => {
     const r = await rig(make);
     await assert.rejects(r.fold({ hook: crashAt('after-manifest') }), /crash@after-manifest/);
     r.source.forceWrite('journal', { id: 'late:2', stepId: 'late', at: 9 });
     const res = await r.fold();
-    assert.equal(res.reason, 'old-database-changed-after-manifest');
+    assert.equal(res.state, 'done'); assert.equal((await r.fold()).state, 'done', 'and again');
   });
 }

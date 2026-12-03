@@ -66,3 +66,67 @@ test('fail closed: if the old store cannot be reopened, or the new one cannot be
   assert.equal(await step(b.store, 's').then(() => 'landed', (e) => e.code), 'no-store');
   assert.equal(b.old.data.snapshots.size, 0, 'a sealed old store is never written after done');
 });
+
+const slowOld = (ms) => { const o = oldDb(); const put = o.put; o.put = async (...a) => { await new Promise((r) => setTimeout(r, ms)); return put(...a); }; return o; };
+
+test('S1: a capture already running when the fold starts finishes whole in the old store before the fold begins', async () => {
+  const old = slowOld(40); const target = keyStoreTarget(memoryKeyStore());
+  const sw = createStepSwitch({ initial: old, reopenOld: async () => { old.st.closed = false; return old; }, buildNew: async () => keyStoreStepAdapter({ target, hash, canWrite: () => true, now: () => 5 }) });
+  const store = createSnapshotStore({ db: sw.db, sha256: hash });
+  const cap = store.capture({ stepId: 's1', files: { 'a.js': 'a', 'b.js': 'b', 'c.js': 'c' } });
+  await new Promise((r) => setTimeout(r, 70));
+  let foldStartedAt = null; let capDoneAt = null; cap.then(() => { capDoneAt = Date.now(); });
+  const ran = await sw.run(async () => { foldStartedAt = Date.now(); return { state: 'refused', reason: 'x' }; });
+  const snap = await cap;
+  assert.equal(snap.status, 'complete'); assert.equal(snap.entries.length, 3);
+  assert.ok(capDoneAt !== null && capDoneAt <= foldStartedAt, 'the fold began only after the capture finished');
+  assert.equal((await old.all('snapshots')).length, 1); assert.equal(ran.state, 'stayed');
+});
+test('S1: an operation that starts once the fold is waiting is refused whole, before it writes anything', async () => {
+  const old = slowOld(40);
+  const sw = createStepSwitch({ initial: old, reopenOld: async () => { old.st.closed = false; return old; }, buildNew: async () => old });
+  const store = createSnapshotStore({ db: sw.db, sha256: hash });
+  const cap = store.capture({ stepId: 's1', files: { 'a.js': 'a' } });
+  const ran = sw.run(async () => ({ state: 'refused', reason: 'x' }));
+  await assert.rejects(store.capture({ stepId: 's2', files: { 'a.js': 'a' } }), (e) => e.code === 'moving');
+  await cap; await ran;
+  const ids = (await old.all('snapshots')).map((x) => x.stepId); assert.deepEqual(ids, ['s1']);
+});
+test('S1: a capture that never finishes does not hang the fold for ever: refused busy, old store kept', async () => {
+  const old = oldDb(); old.put = () => new Promise(() => {});
+  const sw = createStepSwitch({ initial: old, reopenOld: async () => old, buildNew: async () => old, drainMs: 30 });
+  const store = createSnapshotStore({ db: sw.db, sha256: hash });
+  store.capture({ stepId: 's1', files: { 'a.js': 'a' } }).catch(() => {});
+  await new Promise((r) => setTimeout(r, 10));
+  const r = await sw.run(async () => assert.fail('the fold must not start'));
+  assert.deepEqual([r.state, r.reason, sw.which()], ['refused', 'busy', 'old']);
+});
+test('S3: a session that started with no store stays with none after a refused, blocked or thrown fold, and the old store is never opened', async () => {
+  for (const fold of [async () => ({ state: 'refused', reason: 'r' }), async () => ({ state: 'blocked' }), async () => { throw new Error('boom'); }]) {
+    let reopened = 0;
+    const sw = createStepSwitch({ initial: null, reopenOld: async () => { reopened += 1; return oldDb(); }, buildNew: async () => oldDb() });
+    const r = await sw.run(fold);
+    assert.equal(r.state, 'stayed'); assert.equal(sw.which(), 'none'); assert.equal(reopened, 0);
+    await assert.rejects(sw.db.put('snapshots', { id: 'x' }), (e) => e.code === 'no-store');
+  }
+});
+test('S3: once the move is done, a second run is refused and the new store is left open', async () => {
+  const r = rig(); await r.sw.run(async () => ({ state: 'done' }));
+  const again = await r.sw.run(async () => assert.fail('no second fold'));
+  assert.deepEqual([again.state, again.reason, r.sw.which()], ['refused', 'already-moved', 'new']);
+});
+test('S4: a reopened old store that is sealed is not drawn as the store in use', async () => {
+  const old = oldDb();
+  const sw = createStepSwitch({ initial: old, reopenOld: async () => old, buildNew: async () => old, isSealed: async () => true });
+  const r = await sw.run(async () => ({ state: 'refused', reason: 'x' }));
+  assert.deepEqual([r.state, r.reason, sw.which()], ['no-store', 'old-sealed', 'none']);
+});
+test('S5: a new store that fails to open after done is retried, and the old store is not used meanwhile', async () => {
+  const old = oldDb(); let n = 0; let reopened = 0;
+  const sw = createStepSwitch({ initial: old, reopenOld: async () => { reopened += 1; return old; }, buildNew: async () => { n += 1; if (n === 1) throw new Error('slow'); return oldDb(); } });
+  const first = await sw.run(async () => ({ state: 'done' }));
+  assert.deepEqual([first.state, first.reason, sw.which(), reopened], ['no-store', 'new-unavailable', 'none', 0]);
+  const again = await sw.run(async () => assert.fail('no fold after done'));
+  assert.equal(again.reason, 'already-moved');
+  const retry = await sw.retryNew(); assert.deepEqual([retry.state, sw.which()], ['switched', 'new']);
+});

@@ -419,7 +419,18 @@ async function runFoldOnce(input) {
     // re-enters it; a person pressing the button may. The engine holds this rule, not the caller.
     if (input.unattended === true && await readJson(target, FOLD_KEYS.cutoverStarted)) return { state: 'refused', reason: 'cutover-unsure' };
     const stale = await storesChangedSince(ctx, manifest);
-    if (stale.length) return { state: 'refused', reason: 'old-database-changed-after-manifest', stores: stale };
+    if (stale.length) {
+      // D3: before the cutover nobody was moved, so a manifest the old database has outgrown is thrown away and made again from what is
+      // there now; a retry then does what the sentence says. Once the callback may have run (cutoverStarted), only the reset recovers.
+      // An EMPTIED old database is not a change to carry across: nothing proves the copy, so it stays refused.
+      const emptiedNow = typeof source.isEmptied === 'function' && await source.isEmptied();
+      if (emptiedNow || await readJson(target, FOLD_KEYS.cutoverStarted)) return { state: 'refused', reason: 'old-database-changed-after-manifest', stores: stale };
+      await target.transaction((tx) => tx.delete('meta', FOLD_KEYS.manifest));
+      await target.flush();
+      const redo = (input._redo || 0) + 1;
+      if (redo >= MAX_VERIFY_PASSES) return { state: 'unstable', reason: 'fold:unstable', passes };
+      return runFoldOnce({ ...input, _redo: redo });
+    }
     // Written BEFORE the callback: from here a person may already have moved the consumers, so abort must undo, never say 'nothing happened'.
     if (!(await readJson(target, FOLD_KEYS.cutoverStarted))) {
       await target.transaction((tx) => tx.put('meta', { key: FOLD_KEYS.cutoverStarted, value: canonicalJson({ at: now() }) }));
@@ -935,7 +946,7 @@ async function keyStoreIntegrity(target, hash, complete, hasMarker) {
 export async function readStepFacts(input) {
   const { target, source, hash } = input;
   const keyStore = input.keyStore === 'ok' ? 'ok' : 'unavailable';
-  const f = { keyStore, integrity: 'ok', takeover: 'ok', abortedBy: null, oldOnlySteps: 0, started: false, cutoverStarted: false, cutover: false, manifest: false, complete: false, aborted: false, reset: false, sealed: false, runningHere: false, runningElsewhere: false, hint: input.hint === true, marker: false, markerChanged: false, resumeFailed: input.resumeFailed === true, oldRemovalPending: false };
+  const f = { keyStore, integrity: 'ok', takeover: 'ok', abortedBy: null, oldOnlySteps: 0, started: false, cutoverStarted: false, cutover: false, manifest: false, complete: false, aborted: false, reset: false, sealed: false, runningHere: false, runningElsewhere: false, hint: input.hint === true, marker: false, markerChanged: false, resumeFailed: input.resumeFailed === true, oldRemovalPending: false, oldChanged: false };
   if (keyStore !== 'ok') return f;
   if (!target || typeof hash !== 'function') fail('fold:setup', 'readStepFacts needs a target and a hash');
   const row = (k) => readJsonSafe(target, k);
@@ -950,6 +961,10 @@ export async function readStepFacts(input) {
   if (input.markerAtOpen !== undefined) f.markerChanged = (markerRow ? markerRow.value : null) !== input.markerAtOpen;
   const sourceThere = !!source && await source.exists();
   f.sealed = sourceThere && await source.isSealed();
+  if (cutover && !complete && sourceThere && manifest && manifest.stores && !(typeof source.isEmptied === 'function' && await source.isEmptied())) {
+    // The same look the engine takes (step 5): if the old copy no longer matches the manifest after the cutover, only the reset gets out.
+    f.oldChanged = (await storesChangedSince({ source, target, hash }, { stores: manifest.stores })).length > 0;
+  }
   if (complete) {
     f.integrity = await keyStoreIntegrity(target, hash, complete, f.marker);
     f.oldRemovalPending = complete.old === 'delete' && !cleaned && !keep && sourceThere;

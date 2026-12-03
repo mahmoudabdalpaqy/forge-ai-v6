@@ -179,7 +179,13 @@ export function createPageSnapshots(input) {
     if (!open) return null;
     const step = open;
     open = null;
-    try { await step.capture; } catch { /* a capture that failed is already recorded as incomplete by the store */ }
+    // A capture that wrote some of its files is recorded by the store as incomplete. A capture REFUSED before it wrote anything (the step
+    // history was being moved, or no store was open, or it is sealed) recorded nothing: that is said, never swallowed, because this
+    // step then has no undo copy and the person must be told. Any other failure keeps the store's own record.
+    try { await step.capture; } catch (e) {
+      const code = e && /** @type {any} */ (e).code;
+      if (code === 'moving' || code === 'no-store' || code === 'sealed' || code === 'moved') throw e;
+    }
     const now = i.files() || {};
     const written = [];
     const deleted = [];

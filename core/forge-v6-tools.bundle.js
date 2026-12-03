@@ -4994,7 +4994,7 @@ ${body}
     totalBytes: 24 * 1024 * 1024
   });
   var ENTRY_STATUS = Object.freeze(["captured", "not-captured"]);
-  var NOT_CAPTURED_REASONS = Object.freeze(["file-too-large", "snapshot-cap", "quota"]);
+  var NOT_CAPTURED_REASONS = Object.freeze(["file-too-large", "snapshot-cap", "quota", "write-failed"]);
   var REFUSED = Object.freeze(["changed", "deleted", "not-captured", "in-flight", "no-boundary", "boundary-missing", "no-snapshot", "no-conversation"]);
   var SCOPES = Object.freeze(["files", "conversation", "both"]);
   var STORES = Object.freeze(["blobs", "snapshots", "journal", "meta"]);
@@ -5012,6 +5012,14 @@ ${body}
     );
     const db = i.db;
     if (!db || typeof db.get !== "function" || typeof db.put !== "function") throw new Error("snapshots: a database is required");
+    const held = async (fn) => {
+      const release = typeof db.hold === "function" ? db.hold() : null;
+      try {
+        return await fn();
+      } finally {
+        if (release) release();
+      }
+    };
     const hash = typeof i.sha256 === "function" ? i.sha256 : sha256;
     const limits = Object.freeze({ ...LIMITS, ...i.limits || {} });
     const now = typeof i.now === "function" ? i.now : () => Date.now();
@@ -5082,6 +5090,7 @@ ${body}
       }
       return direct ? { snapshot: direct, slot: true } : null;
     }
+    const inner = {};
     const api = {
       limits,
       /**
@@ -5100,8 +5109,8 @@ ${body}
         inflight.set(true);
         try {
           const m = await meta();
-          const held = await db.all("snapshots") || [];
-          const order = Math.max(m.order || 0, ...held.map((x) => x && Number.isInteger(x.order) ? x.order : 0)) + 1;
+          const held2 = await db.all("snapshots") || [];
+          const order = Math.max(m.order || 0, ...held2.map((x) => x && Number.isInteger(x.order) ? x.order : 0)) + 1;
           const at = now();
           const entries = [];
           const dropped = [];
@@ -5131,11 +5140,13 @@ ${body}
               entries.push({ path, sha256: sha, bytes, status: "captured" });
               snapshotBytes += bytes;
             } catch (e) {
-              if (e && /** @type {any} */
-              (e.code === "sealed" || /** @type {any} */
-              e.code === "moved")) throw e;
+              const code = e && /** @type {any} */
+              e.code;
+              if (code === "sealed" || code === "moved" || code === "moving" || code === "no-store") throw e;
+              const full = e && /** @type {any} */
+              (e.name === "QuotaExceededError" || code === 22 || code === "quota" || code === "QuotaExceededError");
               quotaHit = true;
-              entries.push({ path, sha256: null, bytes, status: "not-captured", reason: "quota" });
+              entries.push({ path, sha256: null, bytes, status: "not-captured", reason: full ? "quota" : "write-failed" });
             }
           }
           const incomplete = entries.some((e) => e.status !== "captured");
@@ -5232,9 +5243,9 @@ ${body}
         if (r.scope === "conversation" || r.scope === "both") {
           const conv = r.conversation;
           if (!conv || !Array.isArray(conv.hist) || !Array.isArray(conv.snaps)) return refuseAll("no-boundary");
-          const held = snapshot.conversation && Array.isArray(snapshot.conversation.messages) ? snapshot.conversation.messages : null;
+          const held2 = snapshot.conversation && Array.isArray(snapshot.conversation.messages) ? snapshot.conversation.messages : null;
           const undoCopy = snapshot.kind === "before-restore" || String(snapshot.stepId || "").startsWith("before-restore:");
-          if (undoCopy && !held) return refuseAll("no-conversation");
+          if (undoCopy && !held2) return refuseAll("no-conversation");
           const boundaryId = snapshot.boundary && snapshot.boundary.messageId;
           if (!boundaryId) return refuseAll("no-boundary");
           const cut = conv.hist.findIndex((m) => m && m.id === boundaryId);
@@ -5244,7 +5255,7 @@ ${body}
           const drop = after.map((m, k) => ({ at: cut + 1 + k, afterId: conv.hist[cut + k] && conv.hist[cut + k].id || null, message: m })).filter((x) => !(x.message && x.message.role === "user"));
           const next = conv.hist.slice(0, cut + 1).concat(keep);
           const returned2 = [];
-          for (const entry of held || []) {
+          for (const entry of held2 || []) {
             const message = entry && entry.message;
             if (!message || !message.id) continue;
             if (next.some((m) => m && m.id === message.id)) continue;
@@ -5323,7 +5334,7 @@ ${body}
         const beforeId = `before-restore:${r.stepId}:${slotNumber}`;
         const beforeFiles = {};
         for (const key of Object.keys(files || {})) beforeFiles[key] = files[key];
-        await api.capture({
+        await inner.capture({
           stepId: beforeId,
           kind: "before-restore",
           files: beforeFiles,
@@ -5345,7 +5356,7 @@ ${body}
             writtenForBefore.push({ path: a.path, content: a.content });
           }
         }
-        await api.recordStep({ stepId: beforeId, written: writtenForBefore, deleted: deletedForBefore, created: createdForBefore });
+        await inner.recordStep({ stepId: beforeId, written: writtenForBefore, deleted: deletedForBefore, created: createdForBefore });
         const restored = [];
         const removed = [];
         for (const a of actions) {
@@ -5377,6 +5388,11 @@ ${body}
         return Object.freeze({ ok: true, scope: r.scope, restored: Object.freeze([...restored]), removed: Object.freeze([...removed]), refused: Object.freeze(refused2.map((x) => Object.freeze({ ...x }))), dropped, returned, before: beforeId });
       }
     };
+    for (const name of ["capture", "recordStep", "restore"]) {
+      const fn = api[name];
+      inner[name] = fn;
+      api[name] = (req) => held(() => fn.call(api, req));
+    }
     return Object.freeze(api);
   }
 
@@ -5506,7 +5522,10 @@ ${body}
       open = null;
       try {
         await step.capture;
-      } catch {
+      } catch (e) {
+        const code = e && /** @type {any} */
+        e.code;
+        if (code === "moving" || code === "no-store" || code === "sealed" || code === "moved") throw e;
       }
       const now = i.files() || {};
       const written = [];

@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import { STEP_STATES, STEP_VARIANTS, decideStepStore } from '../../packages/persistence/step-store-states.js';
 import { shellT } from '../../packages/tool-runtime/shell.js';
 
-const FLAGS = ['started', 'cutoverStarted', 'cutover', 'manifest', 'complete', 'aborted', 'reset', 'sealed', 'runningHere', 'runningElsewhere', 'hint', 'marker', 'markerChanged', 'resumeFailed', 'oldRemovalPending'];
+const FLAGS = ['started', 'cutoverStarted', 'cutover', 'manifest', 'complete', 'aborted', 'reset', 'sealed', 'runningHere', 'runningElsewhere', 'hint', 'marker', 'markerChanged', 'resumeFailed', 'oldRemovalPending', 'oldChanged'];
 const base = () => ({ keyStore: 'ok', integrity: 'ok', takeover: 'ok', abortedBy: null, oldOnlySteps: 0, ...Object.fromEntries(FLAGS.map((k) => [k, false])) });
 const f = (o) => ({ ...base(), ...o });
 const sentences = () => [...Object.values(STEP_STATES), ...Object.values(STEP_VARIANTS)].map((s) => s.sentence).filter(Boolean);

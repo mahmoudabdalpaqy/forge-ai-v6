@@ -381,3 +381,21 @@ test('snapshots/page: an undo that meets a sealed store is a refusal with the se
   const again = await p.page.undo();
   assert.equal(again.ok, true, 'the undo was kept, so it works once the move is over');
 });
+
+test('snapshots/page: a capture refused before it wrote anything is said when the step closes, not swallowed as "recorded"', async () => {
+  for (const code of ['moving', 'no-store']) {
+    const real = createSnapshotStore({ db: memoryDb() });
+    const store = { ...real, capture: async () => { throw Object.assign(new Error(code), { code }); } };
+    const p = pageOf({ files: { 'a.js': '1' }, store });
+    await p.page.begin().catch(() => {}); // begin() itself also rejects with the same refusal; the closing must not forget it
+    p.files['a.js'] = '2';
+    await assert.rejects(p.page.end(), (e) => e.code === code);
+  }
+});
+test('snapshots/page: a capture the store recorded as incomplete does not stop the step from closing', async () => {
+  const real = createSnapshotStore({ db: memoryDb() });
+  const store = { ...real, capture: async () => { throw new Error('plain'); }, recordStep: async () => ({}) };
+  const p = pageOf({ files: { 'a.js': '1' }, store });
+  await p.page.begin().catch(() => {}); // begin() itself also rejects with the same refusal; the closing must not forget it p.files['a.js'] = '2';
+  await p.page.end();
+});

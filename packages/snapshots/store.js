@@ -19,7 +19,7 @@ export const LIMITS = Object.freeze({
 
 /** Why an entry or a path is not there. Closed, so a caller cannot invent a reason a panel has no words for. */
 export const ENTRY_STATUS = Object.freeze(['captured', 'not-captured']);
-export const NOT_CAPTURED_REASONS = Object.freeze(['file-too-large', 'snapshot-cap', 'quota']);
+export const NOT_CAPTURED_REASONS = Object.freeze(['file-too-large', 'snapshot-cap', 'quota', 'write-failed']);
 export const REFUSED = Object.freeze(['changed', 'deleted', 'not-captured', 'in-flight', 'no-boundary', 'boundary-missing', 'no-snapshot', 'no-conversation']);
 export const SCOPES = Object.freeze(['files', 'conversation', 'both']);
 
@@ -44,6 +44,13 @@ export function createSnapshotStore(input) {
   const i = /** @type {any} */ (input || {});
   const db = i.db;
   if (!db || typeof db.get !== 'function' || typeof db.put !== 'function') throw new Error('snapshots: a database is required');
+  // An operation that spans several adapter calls takes a hold first when the adapter offers one (the step switch does): the switch then
+  // waits for it to finish before it moves the store, or refuses it BEFORE it writes anything. It is never cut in half.
+  /** @type {<T>(fn: () => Promise<T>) => Promise<T>} */
+  const held = async (fn) => {
+    const release = typeof db.hold === 'function' ? db.hold() : null;
+    try { return await fn(); } finally { if (release) release(); }
+  };
   const hash = typeof i.sha256 === 'function' ? i.sha256 : repoSha256;
   const limits = Object.freeze({ ...LIMITS, ...(i.limits || {}) });
   const now = typeof i.now === 'function' ? i.now : () => Date.now();
@@ -136,6 +143,7 @@ export function createSnapshotStore(input) {
     return direct ? { snapshot: direct, slot: true } : null;
   }
 
+  /** @type {any} */ const inner = {};
   const api = {
     limits,
 
@@ -187,10 +195,13 @@ export function createSnapshotStore(input) {
           snapshotBytes += bytes;
         } catch (e) {
           // A write refused because the store is sealed is not a full quota: say nothing false about why, and stop (the caller tells the person).
-          if (e && (/** @type {any} */ (e).code === 'sealed' || /** @type {any} */ (e).code === 'moved')) throw e;
-          // A refused write is recorded, never thrown: the capture keeps what it wrote and says what it lost.
+          const code = e && /** @type {any} */ (e).code;
+          if (code === 'sealed' || code === 'moved' || code === 'moving' || code === 'no-store') throw e;
+          // A refused write is recorded, never thrown: the capture keeps what it wrote and says what it lost. It says 'quota' only when
+          // the browser said so; any other failure is 'write-failed', never a quota it did not report.
+          const full = e && (/** @type {any} */ (e).name === 'QuotaExceededError' || code === 22 || code === 'quota' || code === 'QuotaExceededError');
           quotaHit = true;
-          entries.push({ path, sha256: null, bytes, status: 'not-captured', reason: 'quota' });
+          entries.push({ path, sha256: null, bytes, status: 'not-captured', reason: full ? 'quota' : 'write-failed' });
         }
       }
 
@@ -403,7 +414,7 @@ export function createSnapshotStore(input) {
       const beforeId = `before-restore:${r.stepId}:${slotNumber}`;
       const beforeFiles = {};
       for (const key of Object.keys(files || {})) beforeFiles[key] = files[key];
-      await api.capture({
+      await inner.capture({
         stepId: beforeId,
         kind: 'before-restore',
         files: beforeFiles,
@@ -429,7 +440,7 @@ export function createSnapshotStore(input) {
           writtenForBefore.push({ path: a.path, content: a.content });
         }
       }
-      await api.recordStep({ stepId: beforeId, written: writtenForBefore, deleted: deletedForBefore, created: createdForBefore });
+      await inner.recordStep({ stepId: beforeId, written: writtenForBefore, deleted: deletedForBefore, created: createdForBefore });
 
       // ---- apply
       const restored = [];
@@ -462,5 +473,10 @@ export function createSnapshotStore(input) {
       return Object.freeze({ ok: true, scope: r.scope, restored: Object.freeze([...restored]), removed: Object.freeze([...removed]), refused: Object.freeze(refused.map((x) => Object.freeze({ ...x }))), dropped, returned, before: beforeId });
     },
   };
+  // The unwrapped capture and recordStep stay reachable to restore (it already holds); every public call takes its own hold.
+  for (const name of ['capture', 'recordStep', 'restore']) {
+    const fn = api[name]; inner[name] = fn;
+    api[name] = (req) => held(() => fn.call(api, req));
+  }
   return Object.freeze(api);
 }

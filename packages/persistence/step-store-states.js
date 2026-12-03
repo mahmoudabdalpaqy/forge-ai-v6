@@ -33,7 +33,7 @@ export const STEP_VARIANTS = Object.freeze({
   'hint': { state: 11, store: 'none', sentence: 'shell.steps.state.11.hint', action: null },
 });
 
-const FLAGS = ['started', 'cutoverStarted', 'cutover', 'manifest', 'complete', 'aborted', 'reset', 'sealed', 'runningHere', 'runningElsewhere', 'hint', 'marker', 'markerChanged', 'resumeFailed', 'oldRemovalPending'];
+const FLAGS = ['started', 'cutoverStarted', 'cutover', 'manifest', 'complete', 'aborted', 'reset', 'sealed', 'runningHere', 'runningElsewhere', 'hint', 'marker', 'markerChanged', 'resumeFailed', 'oldRemovalPending', 'oldChanged'];
 const bad = (m) => { throw Object.assign(new TypeError(`step-store decider: ${m}`), { code: 'steps:bad-facts' }); };
 
 /**
@@ -75,6 +75,9 @@ export function decideStepStore(f) {
   // 5. the person undid it: aborted and not complete.
   if (f.aborted) return pick(f.abortedBy === 'user' ? 17 : 10);
   // 6. a fold that stopped part-way, by how far it got.
+  // The old copy changed after the cutover was recorded: the engine refuses every retry from here (D13), so continue/resume would be a
+  // promise it breaks. Only the start-over, which is the reset, is offered.
+  if (f.cutover && f.oldChanged) return pick(16);
   if (f.cutover) return f.sealed ? pick(6) : f.resumeFailed ? pick(5, 'resume-failed') : pick(5);
   if (f.cutoverStarted) return pick(4, 'cutover-unsure');
   if (f.started || f.manifest) return pick(4);

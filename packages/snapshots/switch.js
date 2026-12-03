@@ -5,36 +5,70 @@
 const refuse = (code, message) => Object.assign(new Error(message), { code });
 
 export function createStepSwitch(input) {
-  const { initial, reopenOld, buildNew } = input;
+  const { initial, reopenOld, buildNew, isSealed } = input;
+  const drainMs = Number.isFinite(input.drainMs) ? input.drainMs : 30000;
   if (typeof reopenOld !== 'function' || typeof buildNew !== 'function') throw new Error('createStepSwitch needs reopenOld and buildNew');
   let current = initial || null;
   let which = initial ? 'old' : 'none';
   let moving = false;
+  let moved = false; // the fold finished and the new store is the one to use, even while it cannot be opened
+  let closing = false; // the fold has been asked for and is waiting for running operations to finish: no NEW operation starts
+  let holds = 0; let drained = null;
+  const settle = () => { if (!holds && drained) { const d = drained; drained = null; d(); } };
+  /** An operation that spans several calls (a capture, a record, a restore) holds the switch for its whole length. Refused whole, before it writes, when a move is waiting or running. */
+  const hold = () => {
+    if (moving || closing) throw refuse('moving', 'the step history is being moved');
+    if (!current) throw refuse('no-store', 'no step store is open');
+    holds += 1; let done = false;
+    return () => { if (!done) { done = true; holds -= 1; settle(); } };
+  };
   const forward = (name) => async (...a) => {
     if (moving) throw refuse('moving', 'the step history is being moved');
     if (!current) throw refuse('no-store', 'no step store is open');
     return current[name](...a);
   };
-  const db = { get: forward('get'), put: forward('put'), del: forward('del'), all: forward('all'), close() {} };
+  const db = { hold, get: forward('get'), put: forward('put'), del: forward('del'), all: forward('all'), close() {} };
   return {
     db,
     which: () => which,
+    /** The fold is done but the new store could not be opened: try again. Never touches the old store. */
+    async retryNew() {
+      if (!moved || which === 'new' || moving || closing) return { state: 'refused', reason: moved ? 'busy' : 'not-moved' };
+      try { current = await buildNew(); which = 'new'; return { state: 'switched' }; } catch (e) { current = null; which = 'none'; return { state: 'no-store', reason: 'new-unavailable', error: e }; }
+    },
     /**
      * Close the old adapter, run the fold, and choose the store from its result. `fold` is the caller's runFold call.
      * done -> the key-store adapter. Anything else, including a throw -> the old adapter REOPENED so steps keep saving.
      * If the old one cannot be reopened, or the new one cannot be built, no store is chosen and writes are refused, never guessed.
      */
     async run(fold) {
-      if (moving) return { state: 'refused', reason: 'already-running' };
-      moving = true;
+      if (moving || closing) return { state: 'refused', reason: 'already-running' };
+      // Only a session on the OLD store can fold: one on the new store has already moved, and one with no store chose none (D4, states 6/15/16).
+      if (which === 'new' || moved) return { state: 'refused', reason: 'already-moved' };
+      const startedOnOld = which === 'old';
+      closing = true;
+      // An operation already running finishes first, so none is cut in half; a new one is refused (hold). The wait is bounded.
+      if (holds) {
+        let timer;
+        const finished = new Promise((res) => { drained = () => res(true); });
+        const waited = await Promise.race([finished, new Promise((res) => { timer = globalThis.setTimeout(() => res(false), drainMs); })]);
+        globalThis.clearTimeout(timer);
+        if (!waited) { drained = null; closing = false; return { state: 'refused', reason: 'busy' }; }
+      }
+      closing = false; moving = true;
       const old = current; current = null; which = 'none';
       let result; let thrown = null;
       try { if (old && typeof old.close === 'function') await old.close(); result = await fold(); } catch (e) { thrown = e; }
       try {
         if (!thrown && result && result.state === 'done') {
-          try { current = await buildNew(); which = 'new'; return { state: 'switched', result }; } catch (e) { current = null; which = 'none'; return { state: 'no-store', reason: 'new-unavailable', error: e }; }
+          try { moved = true; current = await buildNew(); which = 'new'; return { state: 'switched', result }; } catch (e) { current = null; which = 'none'; return { state: 'no-store', reason: 'new-unavailable', error: e }; }
         }
-        try { current = await reopenOld(); which = 'old'; } catch (e) { current = null; which = 'none'; return { state: 'no-store', reason: 'old-unavailable', error: e, result, thrown }; }
+        // A session that started with no store stays with none: a failed fold never promotes it to the old store.
+        if (!startedOnOld) return thrown ? { state: 'stayed', reason: 'fold-threw', error: thrown } : { state: 'stayed', reason: (result && result.reason) || 'fold-not-done', result };
+        try {
+          current = await reopenOld(); which = 'old';
+          if (typeof isSealed === 'function' && await isSealed(current)) { current = null; which = 'none'; return { state: 'no-store', reason: 'old-sealed', result, thrown }; }
+        } catch (e) { current = null; which = 'none'; return { state: 'no-store', reason: 'old-unavailable', error: e, result, thrown }; }
         return thrown ? { state: 'stayed', reason: 'fold-threw', error: thrown } : { state: 'stayed', reason: (result && result.reason) || 'fold-not-done', result };
       } finally { moving = false; }
     },

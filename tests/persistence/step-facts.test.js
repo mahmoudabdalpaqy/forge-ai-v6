@@ -88,6 +88,26 @@ for (const [tname, make] of TARGETS) {
     r.source.forceWrite('snapshots', { id: 'later', stepId: 'later', at: 10, order: 3, entries: [], kind: 'step', status: 'complete' });
     const again = await r.decide(); assert.deepEqual([again.state, again.n], [19, 2]);
   });
+  T('D3, by behaviour: for every crash point, with and without a change to the old copy since, the action the state offers is one the engine carries out', async () => {
+    const late = { id: 'late', stepId: 'late', at: 9, order: 2, entries: [], kind: 'step', status: 'complete' };
+    const seen = new Set();
+    for (const point of ['after-verify', 'after-backup', 'after-manifest', 'after-callback', 'after-cutover', 'after-seal']) {
+      for (const change of [false, true]) {
+        const r = await rig();
+        await assert.rejects(r.fold({ hook: crashAt(point) }), /crash/);
+        if (change) r.source.forceWrite('snapshots', late);
+        const d = await r.decide(); seen.add(`${point}/${change}:${d.state}:${d.action}`);
+        if (d.action === 'continue' || d.action === 'resume') {
+          const res = await r.fold();
+          assert.equal(res.state, 'done', `${point} change=${change}: state ${d.state} offers ${d.action}, the engine said ${res.reason}`);
+        } else if (d.action === 'reset') {
+          const res = await resetFold({ source: r.source, target: r.target, hash, lock, now: later(), mode: 'rollback', clearHint: async () => {} });
+          assert.notEqual(res.state, 'refused', `${point} change=${change}: state ${d.state} offers reset, the engine said ${res.reason}`);
+        } else assert.fail(`${point} change=${change}: state ${d.state} offers nothing to do for a stopped fold`);
+      }
+    }
+    assert.ok([...seen].some((x) => x.endsWith(':16:reset')), 'a change after the cutover reaches the start-over state');
+  });
   TS('the marker changing while a window is open is 18', async () => {
     const r = await rig(); await r.fold();
     const at = (await r.target.get('meta', STEPS_MARKER_KEY)) ? 'x' : null;

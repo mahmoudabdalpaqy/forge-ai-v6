@@ -223,8 +223,10 @@ for (const [tname, make] of TARGETS) {
       const r = await rig(make);
       let did = false;
       const res = await r.go({ hook: async (n) => { if (n === point && !did) { did = true; r.source.forceWrite('snapshots', w); } } });
-      // D13 (P9): before the cutover a retry is the answer (old reason); from the cutover on only the reset is (own reason).
-      assert.deepEqual([res.state, res.reason, res.stores], ['refused', point === 'after-manifest' ? 'old-database-changed-after-manifest' : 'old-changed-after-cutover', ['snapshots']], point);
+      // D13 (P9): before the cutover the manifest is made again from what the old database holds now (D3, so a retry is a real answer);
+      // from the cutover on only the reset is (own reason). Either way the late row is never dropped and nothing completes over it.
+      if (point === 'after-manifest') { assert.equal(res.state, 'done', point); assert.ok(await r.target.get('snapshots', 'step-LATE'), 'the late row was carried across'); continue; }
+      assert.deepEqual([res.state, res.reason, res.stores], ['refused', 'old-changed-after-cutover', ['snapshots']], point);
       assert.equal(r.source.state.deleteCalls, 0, point);
       assert.equal(await r.target.get('meta', FOLD_KEYS.complete), null, point);
     }
@@ -457,14 +459,13 @@ for (const [tname, make] of TARGETS) {
     }
   });
 
-  T('a resume whose manifest is already stale refuses BEFORE it calls the cutover callback', async () => {
+  T('D3: a resume whose manifest is already stale makes the manifest again BEFORE it calls the cutover callback, and carries the new row', async () => {
     const r = await rig(make);
     await assert.rejects(r.go({ hook: crashAt('after-manifest') }), /crash@after-manifest/);
     await r.source.write('snapshots', { id: 'step-N', stepId: 'step-N', at: 5, order: 3, entries: [] });
     const res = await r.go();
-    assert.equal(res.state, 'refused'); assert.equal(res.reason, 'old-database-changed-after-manifest');
-    assert.equal(r.calls.cutover, 0, 'no consumer was moved on a manifest known to be stale');
-    assert.equal(r.source.state.sealed, false);
+    assert.equal(res.state, 'done'); assert.ok(await r.target.get('snapshots', 'step-N'), 'the row written after the first manifest was copied');
+    assert.equal(r.calls.cutover, 1, 'the consumers moved once, on the new manifest');
   });
 
   T('the backup row\'s kind and time are pinned: changing them with the same body stops the fold after the cutover', async () => {

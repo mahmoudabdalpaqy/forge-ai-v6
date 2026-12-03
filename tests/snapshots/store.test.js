@@ -580,3 +580,12 @@ test('snapshots: a blob write refused because the store MOVED is thrown as moved
   await assert.rejects(() => s.capture({ stepId: 'step-1', files: { 'a.js': 'x' } }), (e) => e.code === 'moved');
   assert.deepEqual(await s.list(), [], 'nothing was recorded as a copy');
 });
+
+test('S2: a failed write is "quota" only when the browser said quota; any other failure is "write-failed"; sealed, moved, moving and no-store are thrown, not recorded', async () => {
+  const mk = (err) => { const data = new Map(); return { async get() { return null; }, async put(s, v) { if (s === 'blobs') throw err; data.set(v.id, v); return v.id; }, async del() {}, async all() { return []; } }; };
+  const run = (err) => createSnapshotStore({ db: mk(err), sha256: (t) => 'h' + t.length }).capture({ stepId: 's', files: { 'a.js': 'a' } });
+  const q = new Error('full'); q.name = 'QuotaExceededError';
+  assert.equal((await run(q)).entries[0].reason, 'quota');
+  assert.equal((await run(new Error('disk on fire'))).entries[0].reason, 'write-failed');
+  for (const code of ['sealed', 'moved', 'moving', 'no-store']) await assert.rejects(run(Object.assign(new Error(code), { code })), (e) => e.code === code);
+});
