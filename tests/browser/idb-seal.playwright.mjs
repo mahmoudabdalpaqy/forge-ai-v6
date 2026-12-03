@@ -67,14 +67,16 @@ try {
   check('unsealed: writes work again', (await count(p1, 'snapshots')) === 3);
 
   // 3. a burst racing the seal: nothing may commit after the seal commits
-  const burst = p2.evaluate(async () => { const rs = []; for (let i = 0; i < 4000; i += 1) rs.push(window.__db.put('journal', { id: 'j' + i, text: 'x' }).then(() => 'ok', (e) => e && e.code)); return Promise.all(rs); });
+  // The burst keeps writing until a write is refused as sealed (cap 15 s), so the race is real on a machine of any speed.
+  // (A fixed 4000 writes finished inside the 40 ms before the seal on a fast runner: the safety checks held, the precondition did not.)
+  const burst = p2.evaluate(async () => { const rs = []; let i = 0; let seen = false; const t0 = Date.now(); while (!seen && Date.now() - t0 < 15000) { for (let k = 0; k < 20; k += 1) { const id = 'j' + (i += 1); rs.push(window.__db.put('journal', { id, text: 'x' }).then(() => 'ok', (e) => { if (e && e.code === 'sealed') seen = true; return e && e.code; })); } await new Promise((r) => setTimeout(r, 2)); } return Promise.all(rs); });
   await new Promise((r) => setTimeout(r, 40));
   await p1.evaluate(() => window.__db.seal());
   const atSeal = await count(p1, 'journal');
   const outcome = await burst;
   const after = await count(p1, 'journal');
   const ok = outcome.filter((x) => x === 'ok').length; const sealed = outcome.filter((x) => x === 'sealed').length;
-  check('race: every write either committed or was refused as sealed', ok + sealed === 4000, `ok ${ok}, sealed ${sealed}`);
+  check('race: every write either committed or was refused as sealed', ok + sealed === outcome.length, `ok ${ok}, sealed ${sealed}`);
   check('race: the number committed equals the rows there; none landed after the seal', after === ok && after >= atSeal, `at seal ${atSeal}, after ${after}, ok ${ok}`);
   check('race: the seal came mid-burst (some of each), so the race was real', ok > 0 && sealed > 0, `ok ${ok}, sealed ${sealed}`);
 
