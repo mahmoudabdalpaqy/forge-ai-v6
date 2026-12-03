@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en" dir="ltr"><head><meta charset="utf-8"><title>signature harness</title></head>
+<body><pre id="out">…</pre>
+<script type="module">
+  // Test harness, not product code: the real adapter on the real IndexedDB, running the same scenario the node test runs.
+  const idb = await import('/packages/snapshots/idb.js');
+  const sc = await import('/tests/snapshots/signature-scenario.js');
+  const { sha256 } = await import('/packages/planning-ui/sha256.js');
+  window.__run = async (name) => { const db = await idb.openSnapshotDb({ name }); if (!db) return { error: 'no db' }; const rows = await sc.runScenario(db, sha256); return rows.map((r) => ({ name: r.name, moved: r.moved, countsEqual: JSON.stringify(r.before.counts) === JSON.stringify(r.after.counts) })); };
+  // Step 2: a snapshot row and the marker row in ONE transaction of the real key store (IndexedDB forge.kv) through keyStoreTarget.
+  const { openKeyStore } = await import('/packages/persistence/key-store.js');
+  const { keyStoreTarget } = await import('/packages/persistence/snapshot-fold-targets.js');
+  let armed = false; const realPut = IDBObjectStore.prototype.put; let puts = 0;
+  // Fault injection: with `armed`, the SECOND put of a transaction aborts that transaction, as a killed tab or a refused commit would.
+  IDBObjectStore.prototype.put = function (...a) { puts += 1; const r = realPut.apply(this, a); if (armed && puts === 2) { try { this.transaction.abort(); } catch {} } return r; };
+  const MARK = 'steps:first-after-move';
+  const both = async (t) => { await t.transaction(async (tx) => { await tx.put('snapshots', { step_id: 'post-1', created_at: 5, files: '[]', bytes: 0 }); await tx.put('meta', { key: MARK, value: 'post-1' }); }); };
+  window.__atomic = async (name, abort) => {
+    const kv = await openKeyStore({ name }); const t = keyStoreTarget(kv);
+    armed = !!abort; puts = 0; let outcome = 'landed';
+    try { await both(t); } catch (e) { outcome = 'refused:' + (e && e.code); }
+    armed = false;
+    const out = { outcome, row: await t.get('snapshots', 'post-1'), marker: await t.get('meta', MARK) }; kv.close(); return out;
+  };
+  window.__ready = true; document.getElementById('out').textContent = 'ready';
+</script></body></html>
