@@ -82,8 +82,11 @@ try {
   for (const pid of aPids.slice().sort((x, y) => x - y)) {
     if (process.platform === 'win32') { const r = spawnSync('taskkill', ['/F', '/PID', String(pid)], { encoding: 'utf8' }); ended.push(pid + ':taskkill=' + r.status); }
     else { try { process.kill(pid, 'SIGKILL'); ended.push(pid + ':SIGKILL'); } catch (e) { ended.push(pid + ':' + e.code); } }
-    await new Promise((r) => setTimeout(r, 700));
-    if (!(await aliveNow())) { dead = true; break; }
+    // A process that was just ended can still answer one evaluate before the page notices (run 8: 700 ms was too short, so the next
+    // candidate, B's own renderer, was ended as well). Give each kill up to 6 s to show before the next candidate is touched.
+    for (let k = 0; k < 12 && !dead; k += 1) { await new Promise((r) => setTimeout(r, 500)); if (!(await aliveNow())) dead = true; }
+    { let bOk = true; try { await within(B.evaluate(() => 1, null, { timeout: 3000 }), 5000, 'B.evaluate'); } catch { bOk = false; } ended[ended.length - 1] += ' (A dead=' + dead + ', B answers=' + bOk + ')'; }
+    if (dead) break;
   }
   step('ended: ' + ended.join(' ') + ' | A dead=' + dead);
   let bAlive = true; try { await within(B.evaluate(() => 1, null, { timeout: 3000 }), 5000, 'B.evaluate'); } catch { bAlive = false; }
@@ -112,8 +115,9 @@ try {
     if (landed && landed.marker && landed.count >= 3) break;
     await new Promise((r) => setTimeout(r, 500));
   }
-  console.log('INFO panel after step 2: ' + await panelText());
+  const panel2 = await panelText(); console.log('INFO panel after step 2: ' + panel2);
   check('B: after the writer process is ended, two steps through the app hooks land in the key store (marker written, seed + 2 rows)', !!landed && landed.marker === true && landed.count >= 3, JSON.stringify(landed));
+  check('B: the panel does not tell a window whose steps are saving to reopen the app (run 8 showed it did)', !/أعد فتح التطبيق/.test(panel2), panel2.slice(0, 160));
 } catch (e) {
   check('run without a thrown error', false, String(e && e.message).slice(0, 200));
 }

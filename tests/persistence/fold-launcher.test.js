@@ -293,6 +293,29 @@ test('open: a reloaded window after a completed move adopts the new store - the 
   assert.deepEqual(puts, [['meta', { key: 'probe', value: '1' }]], 'a write through the switch lands in the new store');
   const v = await r2.launcher.view(); assert.equal(v.store, 'new');
 });
+test('a window that did not move but now HOLDS the new store and can write is not told to reopen when the first step marker appears (run 8, msedge: the steps landed under the reopen sentence)', async () => {
+  const r = await rig();
+  let builtNew = 0; const old2 = adapter(); const fresh = adapter();
+  // Window B was open before the move, on the old store; it saw no marker at open.
+  const r2 = await rig({ target: r.target, source: r.source, initial: old2, isSealed: async () => r.source.isSealed(), buildNew: async () => { builtNew += 1; return fresh; } });
+  assert.equal((await r2.launcher.view()).state, 1);
+  assert.equal((await r.launcher.act('start')).ok, true);
+  const adopted = await r2.launcher.view(); assert.equal(adopted.state, 7); assert.equal(r2.launcher.store(), 'new', 'B adopted the new store at the lock grant');
+  // B (now the writer) saves its first step: the marker row appears.
+  await r.target.transaction((tx) => tx.put('meta', { key: 'steps:first-after-move', value: '1' }));
+  const v = await r2.launcher.view();
+  assert.notEqual(v.state, 18, 'steps are saving in the right place: no reopen sentence'); assert.equal(v.state, 7); assert.deepEqual(v.actions, []);
+  assert.equal(r2.launcher.store(), 'new');
+});
+test('control: a window that still holds the OLD store when the marker appears is still told the place changed (state 18)', async () => {
+  const r = await rig();
+  const old2 = adapter();
+  const r2 = await rig({ target: r.target, source: r.source, initial: old2, canWrite: () => false, isSealed: async () => r.source.isSealed() });
+  assert.equal((await r2.launcher.view()).state, 1);
+  assert.equal((await r.launcher.act('start')).ok, true);
+  await r.target.transaction((tx) => tx.put('meta', { key: 'steps:first-after-move', value: '1' }));
+  const v = await r2.launcher.view(); assert.equal(v.state, 18); assert.deepEqual(v.actions, ['reopen']);
+});
 test('open: a window before any move keeps the old store and builds nothing', async () => {
   let builtNew = 0;
   const r = await rig({ buildNew: async () => { builtNew += 1; return adapter(); } });

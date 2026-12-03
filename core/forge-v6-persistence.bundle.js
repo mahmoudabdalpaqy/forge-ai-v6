@@ -4988,7 +4988,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     const lockNow = () => ({ mode: typeof i.canWrite === "function" && i.canWrite() === true ? "read-write" : "read-only" });
     const base = () => ({ source: i.source, target: i.target, hash: i.hash, now: i.now, lock: lockNow() });
     async function readFacts() {
-      if (ownMove && keyStore() === "ok" && typeof i.canWrite === "function" && i.canWrite() === true) {
+      if ((ownMove || sw.which() === "new") && keyStore() === "ok" && typeof i.canWrite === "function" && i.canWrite() === true) {
         const row = await i.target.get("meta", "steps:first-after-move");
         markerAtOpen = row ? row.value : null;
       }

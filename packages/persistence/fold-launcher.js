@@ -68,7 +68,9 @@ export function createFoldLauncher(input) {
   async function readFacts() {
     // A window that moved the steps itself is the writer of the first step after the move: the marker that step writes is its own news,
     // not another window's. Only a window that did NOT move can be told the place changed under it.
-    if (ownMove && keyStore() === 'ok' && typeof i.canWrite === 'function' && i.canWrite() === true) { const row = await i.target.get('meta', 'steps:first-after-move'); markerAtOpen = row ? row.value : null; }
+    // The same holds for a window that adopted the new store after another window moved and now holds it as the writer (it is granted
+    // the lock when the writer goes away): its steps save in the right place, so "the place changed, reopen" would be false.
+    if ((ownMove || sw.which() === 'new') && keyStore() === 'ok' && typeof i.canWrite === 'function' && i.canWrite() === true) { const row = await i.target.get('meta', 'steps:first-after-move'); markerAtOpen = row ? row.value : null; }
     const facts = await readStepFacts({ target: i.target, source: i.source, hash: i.hash, keyStore: keyStore(), hint: i.hint === true, lockElsewhere: i.lockElsewhere === true, markerAtOpen, resumeFailed });
     if (markerAtOpen === undefined && keyStore() === 'ok') { const row = await i.target.get('meta', 'steps:first-after-move'); markerAtOpen = row ? row.value : null; }
     lastFacts = facts;
