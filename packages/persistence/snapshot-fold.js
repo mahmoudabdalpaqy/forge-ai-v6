@@ -356,6 +356,9 @@ async function runFoldOnce(input) {
   // 4. cut over, record that it happened, then seal: the old store is read-only from here.
   // Before the consumers are moved, look at the old database once more: a manifest known to be stale moves nobody.
   if (!cutDone) {
+    // D12: cutover started without cutover recorded means the callback may be half done. An unattended run (a resume at open) never
+    // re-enters it; a person pressing the button may. The engine holds this rule, not the caller.
+    if (input.unattended === true && await readJson(target, FOLD_KEYS.cutoverStarted)) return { state: 'refused', reason: 'cutover-unsure' };
     const stale = await storesChangedSince(ctx, manifest);
     if (stale.length) return { state: 'refused', reason: 'old-database-changed-after-manifest', stores: stale };
     // Written BEFORE the callback: from here a person may already have moved the consumers, so abort must undo, never say 'nothing happened'.

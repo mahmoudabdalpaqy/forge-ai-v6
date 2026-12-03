@@ -118,3 +118,41 @@ for (const [tname, make] of TARGETS) {
     assert.equal(res.state, 'refused'); assert.equal(res.reason, 'old-already-deleted');
   });
 }
+
+// ---- D12: an unattended run never re-enters a half-done cutover callback (the engine holds the rule, not the caller) ----
+for (const [tname, make] of TARGETS) {
+  const T = (name, fn) => test(`${tname}: ${name}`, fn);
+  const rigCb = async () => {
+    const r = await rig(make);
+    const n = { cb: 0, fail: true };
+    const cutover = async () => { n.cb += 1; if (n.fail) throw new Error('half-done'); };
+    const go = (extra = {}) => runFold({ source: r.source, target: r.target, hash, lock, cutover, now: clock(), ...extra });
+    return { ...r, n, go };
+  };
+
+  T('unattended: cutover started but not recorded is refused as cutover-unsure and the callback is not called', async () => {
+    const r = await rigCb();
+    const first = await r.go({ unattended: true });
+    assert.equal(first.reason, 'cutover-failed'); assert.equal(r.n.cb, 1);
+    assert.ok(await r.target.get('meta', FOLD_KEYS.cutoverStarted));
+    r.n.fail = false;
+    const res = await r.go({ unattended: true });
+    assert.equal(res.state, 'refused'); assert.equal(res.reason, 'cutover-unsure');
+    assert.equal(r.n.cb, 1, 'the callback count stays 1');
+    assert.equal(await r.target.get('meta', FOLD_KEYS.cutover), null);
+  });
+
+  T('unattended on a fresh fold still runs the callback once (the rule is about a half-done one)', async () => {
+    const r = await rigCb(); r.n.fail = false;
+    const res = await r.go({ unattended: true });
+    assert.equal(res.state, 'done'); assert.equal(r.n.cb, 1);
+  });
+
+  T('attended (a person pressed the button) may re-enter the callback', async () => {
+    const r = await rigCb();
+    await r.go();
+    r.n.fail = false;
+    const res = await r.go();
+    assert.equal(res.state, 'done'); assert.equal(r.n.cb, 2);
+  });
+}
