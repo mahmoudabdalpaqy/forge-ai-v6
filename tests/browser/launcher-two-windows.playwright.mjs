@@ -1,0 +1,118 @@
+#!/usr/bin/env node
+// tests/browser/launcher-two-windows.playwright.mjs
+// Two REAL windows on one origin: window A completes the move; window B stays open with its panel drawn. B's next step save
+// is refused sealed (the seal is a record in the old database, read inside B's write transaction); that refusal must force a
+// redraw so B's panel updates AT THAT MOMENT - sentence to state 7, start button gone - with no reload. Exits 2 without a browser.
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const ROOT = process.cwd();
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.wasm': 'application/wasm', '.json': 'application/json', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.ttf': 'font/ttf', '.woff2': 'font/woff2' };
+let chromium = null; let executablePath = null;
+try {
+  const pw = await import('playwright-core'); chromium = pw.chromium;
+  for (const p of ['/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser']) if (fs.existsSync(p)) { executablePath = p; break; }
+} catch { /* none */ }
+if (!chromium || !executablePath) { console.log('TWO_WINDOWS: PENDING (no browser)'); process.exit(2); }
+
+const server = http.createServer((req, res) => {
+  const rel = decodeURIComponent((req.url || '/').split('?')[0]).replace(/^\/+/, '');
+  const full = path.resolve(ROOT, rel === '' ? 'index.html' : rel);
+  if (!full.startsWith(ROOT) || !fs.existsSync(full) || fs.statSync(full).isDirectory()) { res.writeHead(404); res.end('no'); return; }
+  res.writeHead(200, { 'Content-Type': MIME[path.extname(full)] || 'application/octet-stream' });
+  fs.createReadStream(full).pipe(res);
+});
+await new Promise((r) => server.listen(0, '127.0.0.1', r));
+const origin = `http://127.0.0.1:${server.address().port}`;
+const browser = await chromium.launch({ executablePath, headless: true, args: ['--no-sandbox'] });
+const context = await browser.newContext({ locale: 'ar-EG', viewport: { width: 1280, height: 800 } });
+await context.addInitScript(() => { try { localStorage.setItem('forge.ui.lang', 'ar'); localStorage.setItem('forge.seen', '1'); } catch { /* no storage */ } });
+const results = []; let failed = 0;
+const check = (name, ok, detail) => { results.push(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ' :: ' + detail : ''}`); if (!ok) failed += 1; };
+const panelState = (page) => page.evaluate(() => {
+  const host = document.getElementById('forge-fold-host');
+  if (!host) return null;
+  const s = host.querySelector('.fold-sentence');
+  return { state: host.getAttribute('data-state'), sentence: s ? s.textContent : null, buttons: [...host.querySelectorAll('button.fold-action')].map((b) => b.getAttribute('data-action')) };
+});
+
+try {
+  const A = await context.newPage();
+  await A.goto(origin + '/index.html');
+  await A.waitForFunction('!!(window.Forge && window.ForgeSnapshots && window.ForgeV6Persistence && window.ForgeKeyStore && window.ForgeKeyStore.available === true)', null, { timeout: 30000 });
+  await A.evaluate(async () => {
+    const t = window.ForgeV6Persistence.keyStoreTarget(window.ForgeKeyStore);
+    await t.transaction((tx) => tx.put('meta', { key: 'migration', value: JSON.stringify({ state: 'complete' }) }));
+    await t.flush();
+    const S = window.ForgeSnapshots;
+    const db = await S.openSnapshotDb();
+    const store = S.createSnapshotStore({ db });
+    const files = { 'note.txt': 'سطر عربي يتكرر ليملأ الخطوة بمحتوى حقيقي. '.repeat(400) };
+    const steps = S.createPageSnapshots({ store, files: () => files, hist: () => [{ role: 'user', content: 'x' }], snaps: () => [], lang: () => 'ar', onChange: () => {} });
+    await steps.begin(); files['note.txt'] += 'تغيير.'; await steps.end(); db.close();
+  });
+
+  // Both windows open on the pre-move state: panel state 1 with the start button.
+  await A.goto(origin + '/index.html');
+  await A.waitForFunction('!!window.ForgeStepsLauncher', null, { timeout: 30000 });
+  const B = await context.newPage();
+  await B.goto(origin + '/index.html');
+  await B.waitForFunction('!!window.ForgeStepsLauncher', null, { timeout: 30000 });
+  await B.waitForFunction(() => { const h = document.getElementById('forge-fold-host'); return !!(h && h.getAttribute('data-state') === '1'); }, null, { timeout: 30000 });
+  await B.waitForFunction('!!(window.Forge && window.Forge.snapshots && window.Forge.snapshots.ready && window.Forge.snapshots.ready())', null, { timeout: 30000 });
+  const before = await panelState(B);
+  check('B before: panel shows state 1 with the start button', before && before.state === '1' && before.buttons.includes('start'), JSON.stringify(before));
+
+  const moved = await A.evaluate(async () => { const r = await window.ForgeStepsLauncher.act('start'); return { ok: r.ok, state: r.view && r.view.state }; });
+  check('A: the move completes in the other window', moved.ok === true && moved.state === 7, JSON.stringify(moved));
+
+  // B keeps working, unaware: its next step through the app's own save path is refused sealed.
+  await B.evaluate(async () => {
+    const F = window.Forge;
+    F.state.snaps.push(JSON.parse(JSON.stringify(F.state.getFiles() || {})));
+    const next = Object.assign({}, F.state.getFiles() || {});
+    next['probe-two-windows.txt'] = 'خطوة من نافذة لم تنقل ' + Date.now();
+    F.state.replaceFiles(next);
+  });
+
+  let refusal = null;
+  let deadline = Date.now() + 20000;
+  while (Date.now() < deadline) {
+    refusal = await B.evaluate(() => {
+      const els = [...document.querySelectorAll('#forge-tools-panel *')].filter((e) => e.children.length === 0 && /لم تُحفظ|تعذّر|مغلق|الجديد/.test(e.textContent || '') && !e.closest('#forge-fold-host'));
+      return els.length ? els.map((e) => e.textContent.slice(0, 120)) : null;
+    });
+    if (refusal) break;
+    await new Promise((r) => setTimeout(r, 400));
+  }
+  check('B: the sealed refusal is ANNOUNCED on screen (the step has no copy, said in words)', !!refusal, refusal ? refusal[0] : 'no refusal sentence appeared');
+
+  // And the refusal's redraw updates B's panel at that moment: state 7 sentence, no start button, NO reload.
+  let after = null;
+  deadline = Date.now() + 20000;
+  while (Date.now() < deadline) {
+    after = await panelState(B);
+    if (after && after.state === '7') break;
+    await new Promise((r) => setTimeout(r, 400));
+  }
+  const expected = await B.evaluate(() => window.ForgeToolRuntime.shellT('ar', 'shell.steps.state.7'));
+  check('B: the panel updates AT THE REFUSAL to state 7, without a reload', !!after && after.state === '7' && after.sentence === expected, JSON.stringify(after));
+  check('B: the start button is gone (nothing the facts would refuse is drawn)', !!after && after.buttons.length === 0, after ? JSON.stringify(after.buttons) : 'no read');
+
+  // B's refused step really has no copy in either store.
+  const orphan = await B.evaluate(async () => {
+    const t = window.ForgeV6Persistence.keyStoreTarget(window.ForgeKeyStore);
+    const snaps = await t.all('snapshots');
+    return snaps.some((r) => JSON.stringify(r).includes('probe-two-windows.txt'));
+  });
+  check('B: the refused step was written NOWHERE (not silently kept in the new store)', orphan === false, `found in new store: ${orphan}`);
+} catch (e) {
+  check('run without a thrown error', false, String(e && e.message).slice(0, 200));
+}
+
+console.log(results.join('\n'));
+console.log(`TWO_WINDOWS: ${failed === 0 ? 'PASS' : 'FAIL'} (${results.length} checks)`);
+await browser.close();
+server.close();
+process.exit(failed === 0 ? 0 : 1);

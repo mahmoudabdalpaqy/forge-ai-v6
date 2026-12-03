@@ -38,7 +38,8 @@ const check = (name, ok, detail) => { results.push(`${ok ? 'PASS' : 'FAIL'} ${na
 
 const newPage = async (origin) => {
   const context = await browser.newContext({ locale: 'ar-EG', viewport: { width: 1280, height: 800 } });
-  await context.addInitScript(() => { try { localStorage.setItem('forge.ui.lang', 'ar'); } catch { /* default is Arabic */ } });
+  // forge.seen=1 keeps the welcome modal from covering the panel's buttons (the probe clicks them, as a person would).
+  await context.addInitScript(() => { try { localStorage.setItem('forge.ui.lang', 'ar'); localStorage.setItem('forge.seen', '1'); } catch { /* default is Arabic */ } });
   const page = await context.newPage();
   return { context, page };
 };
@@ -155,11 +156,39 @@ try {
     await reload(page, origin);
     const offered = await page.evaluate(async () => { const v = await window.ForgeStepsLauncher.view(); return { state: v.state, variant: v.variant, actions: v.actions }; });
     check('abort: an unfinished abort offers finish-abort', offered.actions.includes('finish-abort'), JSON.stringify(offered));
-    const done = await act(page, 'finish-abort');
-    check('abort: finish-abort completes and the steps are back in the old place', done.ok === true && done.store === 'old', JSON.stringify(done));
+    // The person undoes the move by clicking the panel's own button - not by calling the launcher - so the screen assertions
+    // below cover the real click path (act + redraw), not a bypass of it. They open the Tools tab first, as a person would.
+    await page.click('#nav button[data-t="tools"]');
+    await page.waitForSelector('#forge-fold-host button.fold-action[data-action="finish-abort"]', { timeout: 30000 });
+    await page.click('#forge-fold-host button.fold-action[data-action="finish-abort"]');
+    const done = await page.evaluate(async () => {
+      const deadline = Date.now() + 15000;
+      let v = await window.ForgeStepsLauncher.view();
+      while (v.variant === 'abort-unfinished' && Date.now() < deadline) { await new Promise((r) => setTimeout(r, 200)); v = await window.ForgeStepsLauncher.view(); }
+      return { state: v.state, store: window.ForgeStepsLauncher.store() };
+    });
+    check('abort: finish-abort completes and the steps are back in the old place', done.store === 'old' && done.state === 17, JSON.stringify(done));
+    // The screen the person reads, not only the store: after undoing, the panel must SAY the steps are back in the old place
+    // and offer exactly the start button. The store checks above pass under a mutant that keeps the old store but changes the
+    // sentence (the reviewer's mutant passed 13/13 that way); these are the checks that kill it.
+    const screenB = async () => page.waitForFunction(() => {
+      const host = document.getElementById('forge-fold-host');
+      if (!host || host.getAttribute('data-state') !== '17') return false;
+      const s = host.querySelector('.fold-sentence');
+      return !!(s && s.textContent === window.ForgeToolRuntime.shellT('ar', 'shell.steps.state.17'));
+    }, null, { timeout: 30000 }).then(() => page.evaluate(() => {
+      const host = document.getElementById('forge-fold-host');
+      return { sentence: host.querySelector('.fold-sentence').textContent, buttons: [...host.querySelectorAll('button.fold-action')].map((b) => b.getAttribute('data-action')) };
+    }), () => null);
+    const onScreen = await screenB();
+    check('abort: the ON-SCREEN sentence says the steps are back in the old place (state 17, not only the store)', !!onScreen, 'host never showed the state-17 sentence');
+    check('abort: the ON-SCREEN buttons after undoing are exactly [start]', !!onScreen && JSON.stringify(onScreen.buttons) === JSON.stringify(['start']), onScreen ? JSON.stringify(onScreen.buttons) : 'no screen read');
     await reload(page, origin);
     const after = await waitWhich(page, 'old');
     check('abort+reload: the switch holds the OLD store and the screen agrees', after.which === 'old' && after.viewStore === 'old', JSON.stringify(after));
+    const onScreenAfter = await screenB();
+    check('abort+reload: the ON-SCREEN sentence still says the steps are back in the old place', !!onScreenAfter, 'host never showed the state-17 sentence after the reload');
+    check('abort+reload: the ON-SCREEN buttons are still exactly [start]', !!onScreenAfter && JSON.stringify(onScreenAfter.buttons) === JSON.stringify(['start']), onScreenAfter ? JSON.stringify(onScreenAfter.buttons) : 'no screen read');
     await saveAppStep(page, 'probe-abort.txt');
     const count = await until(async () => { const n = await readOldCount(page); return n >= 2 ? n : null; });
     check('abort+reload: a step saved through the app path lands in the OLD store (read from the old database itself)', count === 2, `old store holds ${count} step rows`);

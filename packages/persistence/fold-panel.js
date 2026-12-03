@@ -16,12 +16,17 @@ export function mountFoldPanel(input) {
   const { doc, root, launcher } = input;
   const lang = () => (typeof input.lang === 'function' ? input.lang() : input.lang) === 'en' ? 'en' : 'ar';
   let busy = false;
+  // Draws are ordered: a slower earlier view() must never overwrite a newer draw (the mount draw and the redraw after open()
+  // both run, and the click path draws twice). Only the newest call may write the DOM or its attributes.
+  let drawnSeq = 0;
   /** @param {string} tag @param {string} cls @param {string} text */
   const line = (tag, cls, text) => { const el = doc.createElement(tag); el.className = cls; el.setAttribute('dir', 'auto'); el.textContent = text; return el; };
 
   async function draw(resultSentence) {
+    const mine = ++drawnSeq;
     let v = null;
     try { v = launcher ? await launcher.view() : null; } catch { v = null; }
+    if (mine !== drawnSeq) return v; // a newer draw started while this view was read: it owns the host
     // Build the new content BEFORE touching the host, then swap in one call: the old sentence stays on screen while the view
     // is read, and the host never sits empty (or half-drawn) between a clear and its appends.
     const nodes = [];

@@ -5154,6 +5154,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     const { doc, root, launcher } = input;
     const lang = () => (typeof input.lang === "function" ? input.lang() : input.lang) === "en" ? "en" : "ar";
     let busy = false;
+    let drawnSeq = 0;
     const line = (tag, cls, text) => {
       const el2 = doc.createElement(tag);
       el2.className = cls;
@@ -5162,12 +5163,14 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       return el2;
     };
     async function draw(resultSentence) {
+      const mine = ++drawnSeq;
       let v = null;
       try {
         v = launcher ? await launcher.view() : null;
       } catch {
         v = null;
       }
+      if (mine !== drawnSeq) return v;
       const nodes = [];
       const sentence = v && typeof v.sentence === "string" && v.sentence ? v.sentence : say(lang(), "shell.steps.state.unreadable");
       nodes.push(line("p", "fold-sentence", sentence));
