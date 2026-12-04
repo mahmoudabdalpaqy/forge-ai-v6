@@ -41,7 +41,12 @@ for (const name of PROBES) {
   }
   const summary = out.split('\n').filter((l) => /: (PASS|FAIL|PENDING)/.test(l) || /^FAIL /.test(l));
   for (const l of summary) console.log(`[${channel || 'chromium'} ${version}] ${l}`);
-  if (code !== 0) { failed += 1; console.log(`[${channel || 'chromium'} ${version}] PROBE-EXIT ${name} exit=${code}`); }
+  if (code !== 0) {
+    failed += 1;
+    // a probe that dies without a summary line must still say why: print the last lines of what it wrote
+    for (const l of out.split('\n').filter((x) => x.trim()).slice(-25)) console.log(`[${channel || 'chromium'} ${version}] ${name} | ${l.slice(0, 400)}`);
+    console.log(`[${channel || 'chromium'} ${version}] PROBE-EXIT ${name} exit=${code}`);
+  }
 }
 let out = '';
 let code = 0;

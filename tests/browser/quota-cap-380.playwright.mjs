@@ -7,6 +7,7 @@
 // chunked). That says what the browser allows. It does not say what a project at the cap costs, or whether it survives a reload.
 // This probe answers both, with numbers, on the origin the user actually gets.
 // Exits 2 when no browser is available.
+import { pathToFileURL } from 'node:url';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -152,7 +153,7 @@ try {
   const context = await browser.newContext({ viewport: { width: WIDTH, height: HEIGHT } });
   await runOrigin(context, srv.origin + '/index.html', 'http');
   // The origin a user gets when they open the file from disk. Same code, different backend, and the numbers are its own.
-  await runOrigin(context, 'file://' + path.join(SERVE, 'index.html'), 'file://');
+  await runOrigin(context, pathToFileURL(path.join(SERVE, 'index.html')).href, 'file://');
 } finally {
   if (browser) await browser.close();
   if (srv) srv.server.close();
