@@ -5292,7 +5292,13 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
   }
   async function opfsWriteFile(dir, fileName, bytes) {
     let writable;
+    let created = false;
     try {
+      try {
+        await dir.getFileHandle(fileName);
+      } catch {
+        created = true;
+      }
       const handle = await dir.getFileHandle(fileName, { create: true });
       writable = await handle.createWritable();
       await writable.write(bytes);
@@ -5301,6 +5307,12 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       try {
         if (writable) await writable.abort();
       } catch {
+      }
+      if (created) {
+        try {
+          await dir.removeEntry(fileName);
+        } catch {
+        }
       }
       throw writeFailure(fileName, { error: err2 });
     }
@@ -5379,8 +5391,8 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       const fileName = `chunk-${key}`;
       let exists = false;
       try {
-        await dir.getFileHandle(fileName);
-        exists = true;
+        const f = await (await dir.getFileHandle(fileName)).getFile();
+        exists = f.size === chunk.length;
       } catch {
         exists = false;
       }

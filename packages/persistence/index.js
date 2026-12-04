@@ -88,13 +88,17 @@ async function opfsReadFile(dir, fileName) {
 
 async function opfsWriteFile(dir, fileName, bytes) {
   let writable;
+  let created = false;
   try {
+    try { await dir.getFileHandle(fileName); } catch { created = true; }
     const handle = await dir.getFileHandle(fileName, { create: true });
     writable = await handle.createWritable();
     await writable.write(bytes);
     await writable.close();
   } catch (err) {
     try { if (writable) await writable.abort(); } catch { /* the abort is best effort; the original error is the one to report */ }
+    // A file this call created and could not fill is an empty husk under a real chunk name; take it away (best effort).
+    if (created) { try { await dir.removeEntry(fileName); } catch { /* the size check on the next flush still catches it */ } }
     throw writeFailure(fileName, { error: err });
   }
 }
@@ -161,7 +165,9 @@ async function opfsWriteImage(dir, name, bytes) {
     keys.push(key);
     const fileName = `chunk-${key}`;
     let exists = false;
-    try { await dir.getFileHandle(fileName); exists = true; } catch { exists = false; }
+    // "The name exists" is not "the chunk is whole": a write that failed (disk full) leaves an empty or short file under this very
+    // name, and the same bytes give the same name on the retry. Only a file of the right length is trusted; anything else is rewritten.
+    try { const f = await (await dir.getFileHandle(fileName)).getFile(); exists = f.size === chunk.length; } catch { exists = false; }
     if (exists) continue;
     await opfsWriteFile(dir, fileName, chunk);
     written += 1;
