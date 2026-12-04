@@ -1,0 +1,61 @@
+name: full-disk-windows
+
+# A real full volume on windows-latest: a 64 MB NTFS VHD holds the browser profile, is filled to 6 MiB free, and a 24 MiB project is
+# flushed. Run on the fixed tree (must PASS) and on the tree with the persistence fix reverted (must be RED). Manual trigger only.
+on:
+  workflow_dispatch:
+
+jobs:
+  full-disk:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: node node_modules/playwright-core/cli.js install chromium
+      - name: Small volume
+        shell: pwsh
+        run: ./scripts/make-small-volume.ps1
+      - name: Build (fixed tree)
+        run: |
+          node scripts/build-v6-core.mjs
+          npm run build
+      - name: Full disk, fixed tree, Chromium (must PASS)
+        run: node tests/browser/full-disk.playwright.mjs
+        env:
+          FORGE_SMALL_DIR: 'X:\\'
+          FORGE_BROWSER_CHANNEL: ""
+      - name: Full disk, fixed tree, Edge (must PASS)
+        if: always()
+        run: node tests/browser/full-disk.playwright.mjs
+        env:
+          FORGE_SMALL_DIR: 'X:\\'
+          FORGE_BROWSER_CHANNEL: msedge
+      - name: Revert the persistence fix and rebuild
+        if: always()
+        shell: bash
+        run: |
+          git checkout 665092c~1 -- packages/persistence/index.js
+          git diff --stat
+          node scripts/build-v6-core.mjs
+          npm run build
+      - name: Full disk, fix reverted, Chromium (must be RED)
+        if: always()
+        shell: bash
+        run: node tests/browser/full-disk.playwright.mjs || echo "exit=$? (red is the expected result of this step)"
+        env:
+          FORGE_SMALL_DIR: 'X:\\'
+          FORGE_BROWSER_CHANNEL: ""
+      - name: Full disk, fix reverted, Edge (must be RED)
+        if: always()
+        shell: bash
+        run: node tests/browser/full-disk.playwright.mjs || echo "exit=$? (red is the expected result of this step)"
+        env:
+          FORGE_SMALL_DIR: 'X:\\'
+          FORGE_BROWSER_CHANNEL: msedge
