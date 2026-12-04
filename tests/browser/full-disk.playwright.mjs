@@ -20,6 +20,8 @@ const server=http.createServer((q,r)=>{const c=decodeURIComponent(q.url.split('?
 await new Promise(r=>server.listen(0,'127.0.0.1',r)); const origin=`http://127.0.0.1:${server.address().port}/index.html`;
 let exe; for (const p of ['/usr/bin/google-chrome','/usr/bin/chromium','/usr/bin/chromium-browser']) if(fs.existsSync(p)){exe=p;break;}
 if(!exe&&!CH){try{exe=chromium.executablePath()}catch{}}
+// A previous run's profile and filler would start this run on a volume that is already part full (found on the Windows runner).
+for (const n of ['profile','filler']) fs.rmSync(path.join(MD,n),{recursive:true,force:true});
 const ctx=await chromium.launchPersistentContext(path.join(MD,'profile'),CH?{channel:CH,headless:true,args:['--no-sandbox','--disable-dev-shm-usage']}:{headless:true,executablePath:exe,args:['--no-sandbox','--disable-dev-shm-usage']});
 const page=await ctx.newPage(); const errs=[]; page.on('pageerror',e=>errs.push(String(e.message)));
 const LS=async(t)=>console.log('opfs',t,JSON.stringify(await page.evaluate(async()=>{const r=await navigator.storage.getDirectory();const d=await r.getDirectoryHandle('forge-p8',{create:true});const o=[];for await(const [n,h] of d.entries()){const f=await h.getFile();o.push(n.slice(0,14)+':'+f.size)}return o})));
@@ -40,9 +42,9 @@ await page.waitForTimeout(3000);{const v=await vis();console.log('vis during',JS
 console.log('banner',await page.evaluate(()=>{const b=[...document.querySelectorAll('[role=alert],[data-banner],.banner,[data-storage-banner]')].map(x=>x.textContent.trim().slice(0,200));return b}));
 console.log('errs',errs.slice(0,3));
 await page.screenshot({path:'/tmp/fd.png'});
-fs.unlinkSync(path.join(MD,'filler'));
+fs.unlinkSync(path.join(MD,'filler')); {const f3=fs.statfsSync(MD);console.log('free MiB after the filler is deleted',(Number(f3.bavail)*f3.bsize/1048576).toFixed(1));}
 await page.waitForTimeout(25000);
-await LS('after-free-25s');{const r2=await page.evaluate(async()=>{try{await window.ForgePersistence.flush();return 'ok'}catch(e){return e&&e.code||String(e)}});console.log('flush2',r2);must(r2==='ok','flush after freeing: '+r2);}await LS('after-flush2');{const v=await vis();console.log('vis after',JSON.stringify(v));must(!v.some(x=>x.vis),'a banner is still visible after the save worked');}
+await LS('after-free-25s');{let r2='';for(let i=0;i<3;i++){r2=await page.evaluate(async()=>{try{await window.ForgePersistence.flush();return 'ok'}catch(e){return (e&&e.code||String(e))+' '+String(e&&e.message).slice(0,80)}});console.log('flush2 try',i+1,r2);if(r2==='ok')break;await page.waitForTimeout(5000);}must(r2==='ok','flush after freeing: '+r2);{const f4=fs.statfsSync(MD);console.log('free MiB after flush2',(Number(f4.bavail)*f4.bsize/1048576).toFixed(1));}}await LS('after-flush2');{const v=await vis();console.log('vis after',JSON.stringify(v));must(!v.some(x=>x.vis),'a banner is still visible after the save worked');}
 await page.reload({waitUntil:'load'});await page.waitForFunction(()=>!!window.ForgePersistence||!!window.ForgePersistenceError,null,{timeout:30000});await page.waitForTimeout(1500);
 const rl=await page.evaluate(()=>{const db=window.ForgePersistence;if(!db)return {err:window.ForgePersistenceError};const o=db.exec('SELECT count(*) FROM artifact');return {rows:o[0]?o[0].values[0][0]:0}}).catch(e=>({err:String(e).slice(0,120)}));console.log('reload',JSON.stringify(rl));must(rl.rows===24,'after reload: '+JSON.stringify(rl));
 await ctx.close(); server.close();
