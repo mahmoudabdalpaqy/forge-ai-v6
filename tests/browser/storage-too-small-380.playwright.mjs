@@ -14,7 +14,8 @@ import { bannerFailures, bannerLine } from './banner-checks.mjs';
 const ROOT = process.cwd();
 const DIST = path.join(ROOT, 'dist');
 const SERVE = fs.existsSync(path.join(DIST, 'index.html')) ? DIST : ROOT;
-const OUT = '/downloads';
+const OUT = process.env.FORGE_SHOT_DIR || '/downloads';
+if (!process.env.FORGE_NO_SHOTS) { try { fs.mkdirSync(OUT, { recursive: true }); } catch { /* the screenshot step reports it */ } }
 const WIDTH = 380;
 const HEIGHT = 800;
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.wasm': 'application/wasm' };
@@ -26,7 +27,9 @@ try {
   chromium = pw.chromium;
   for (const p of ['/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser']) if (fs.existsSync(p)) { executablePath = p; break; }
 } catch { /* no browser library */ }
-if (!chromium || !executablePath) {
+if (chromium && !executablePath) { try { executablePath = chromium.executablePath(); } catch { /* none */ } }
+const FORGE_CHANNEL = process.env.FORGE_BROWSER_CHANNEL || null;
+if (!chromium || (!executablePath && !FORGE_CHANNEL)) {
   console.log('STORAGE_TOO_SMALL_BROWSER: PENDING (no browser library or no chrome binary in this environment)');
   process.exit(2);
 }
@@ -107,7 +110,7 @@ let browser;
 let srv;
 try {
   srv = await serve(SERVE);
-  browser = await chromium.launch({ headless: true, executablePath, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+  browser = await chromium.launch(FORGE_CHANNEL ? { channel: FORGE_CHANNEL, headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage'] } : { headless: true, executablePath, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
   const context = await browser.newContext({ viewport: { width: WIDTH, height: HEIGHT }, deviceScaleFactor: 2 });
   const page = await context.newPage();
   const errors = [];
