@@ -5,7 +5,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 const tag = process.argv[2] || 'x';
 const dir = process.env.FORGE_SHOT_DIR || '/downloads';
-const names = ['panel-state1-ar', 'panel-after-move-ar', 'panel-unknown-ar', 'panel-read-error-ar'];
+const names = ['panel-state1-ar', 'panel-after-move-ar', 'panel-unknown-ar', 'panel-read-error-ar', 'app-chat-ar', 'app-code-ar', 'app-set-ar'];
 for (const n of names) {
   const f = path.join(dir, n + '.png');
   if (!fs.existsSync(f)) { console.log(`SHOT ${tag} ${n} MISSING`); continue; }
