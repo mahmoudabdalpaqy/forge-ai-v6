@@ -44,7 +44,7 @@ function serve(baseDir) {
 }
 
 const AR = 'التخزين ممتلئ أو غير كافٍ لهذا المشروع';
-const EN = 'storage is full or too small for this project';
+const EN = 'Storage is full or too small for this project';
 const FORCE_AR = `(() => { try { if (!localStorage.getItem('forge.ui.lang')) localStorage.setItem('forge.ui.lang', 'ar'); } catch (e) { /* the page reports it */ } })();`;
 const report = [];
 const fail = (m) => report.push(`FAIL: ${m}`);

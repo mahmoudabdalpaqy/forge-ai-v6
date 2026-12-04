@@ -63,7 +63,7 @@ const REFUSE = `(() => {
 })();`;
 
 const AR = 'تعذّر حفظ العمل على الجهاز';
-const EN = 'the last change could not be saved';
+const EN = 'The last change could not be saved';
 const FORCE_AR = `(() => { try { if (!localStorage.getItem('forge.ui.lang')) localStorage.setItem('forge.ui.lang', 'ar'); } catch (e) { /* the page reports it */ } })();`;
 const report = [];
 const fail = (m) => report.push(`FAIL: ${m}`);
