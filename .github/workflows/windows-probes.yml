@@ -18,6 +18,10 @@ jobs:
       - run: npm ci
       - name: Install Playwright Chromium
         run: node node_modules/playwright-core/cli.js install chromium
+      - name: Build (the file:// probes open the built app, as the local runs do)
+        run: |
+          node scripts/build-v6-core.mjs
+          npm run build
       - name: Unit gates
         run: node --test tests/persistence/*.test.js tests/tool-runtime/*.test.js tests/snapshots/*.test.js tests/architecture/*.test.js
       - name: Screenshot folder (probes write to /downloads, the drive root on Windows)
