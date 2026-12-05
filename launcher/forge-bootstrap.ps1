@@ -163,6 +163,10 @@ function Choose-Model {
 try {
   $node = $null; $git = $null
   Pick-AppPort
+  if ($Only -eq 'port') { Say "APPPORT=$script:AppPort"; exit 0 }
+  if ($script:AppPort -ne 8787 -and -not $Headless) {
+    [void][System.Windows.Forms.MessageBox]::Show(("المنفذ 8787 مشغول بتطبيق آخر على جهازك، فاخترت منفذا فارغا: " + $script:AppPort + ". سيفتح Forge في المتصفح على هذا الرقم تلقائيا، ولا تحتاج إلى فعل شيء."), 'Forge', 'OK', 'Information', 'Button1', 'RightAlign, RtlReading')
+  }
   if (-not $Only -or $Only -eq 'node') { $node = Ensure-Node }
   if ($Only -eq 'git' -or $WithGit) { $git = Ensure-Git }
   $oll = $null
