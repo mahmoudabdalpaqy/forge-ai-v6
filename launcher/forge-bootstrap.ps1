@@ -80,7 +80,8 @@ function Ensure-Git {
   return $exe.FullName
 }
 
-function GB([double]$b) { ([math]::Round($b / 1GB, 1)).ToString([Globalization.CultureInfo]::InvariantCulture) }
+# Download sizes are decimal GB (what the publishers list); free space is binary GB (what Explorer shows).
+function GB([double]$b) { ([math]::Round($b / 1e9, 1)).ToString([Globalization.CultureInfo]::InvariantCulture) }
 function FreeGB([string]$path) { $di = New-Object IO.DriveInfo ([IO.Path]::GetPathRoot($path)); [math]::Round($di.AvailableFreeSpace / 1GB, 1) }
 function Ask([string]$text, [string]$buttons) { [System.Windows.Forms.MessageBox]::Show($text, 'Forge', $buttons, 'Question', 'Button1', 'RightAlign, RtlReading') }
 
@@ -114,9 +115,16 @@ function Start-Ollama([string]$exe) {
   $env:OLLAMA_HOST = '127.0.0.1:11434'
   $env:OLLAMA_ORIGINS = 'null,http://127.0.0.1:*,http://localhost:*'
   try { Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:11434/api/version' -TimeoutSec 2 | Out-Null; Say 'ollama already running'; return } catch { }
-  Start-Process -FilePath $exe -ArgumentList 'serve' -WindowStyle Hidden | Out-Null
-  for ($i = 0; $i -lt 60; $i++) { Start-Sleep -Seconds 1; try { Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:11434/api/version' -TimeoutSec 2 | Out-Null; Say 'ollama is up'; return } catch { } }
-  throw 'ollama did not start within 60 seconds'
+  $log = Join-Path $Base 'ollama.log'
+  $p = Start-Process -FilePath $exe -ArgumentList 'serve' -WindowStyle Hidden -PassThru -RedirectStandardOutput $log -RedirectStandardError ($log + '.err')
+  for ($i = 0; $i -lt 90; $i++) {
+    Start-Sleep -Seconds 1
+    try { Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:11434/api/version' -TimeoutSec 2 | Out-Null; Say 'ollama is up'; return } catch { }
+    if ($p.HasExited) { break }
+  }
+  Say ("ollama exited=" + $p.HasExited + " code=" + $(if ($p.HasExited) { $p.ExitCode } else { 'running' }))
+  foreach ($f in @($log, ($log + '.err'))) { if (Test-Path $f) { Say "--- tail of $f"; Get-Content $f -Tail 25 | ForEach-Object { Say $_ } } }
+  throw 'ollama did not start'
 }
 
 function Have-Model([string]$tag) {

@@ -4,15 +4,11 @@ Development preview. Not yet tested on Mahmoud's Windows laptop. No paid service
 
 ## Start on Windows
 
-1. Install Node.js LTS from its official site and download the Forge source. Extract it to a folder you own.
-2. Make a new empty project folder, for example `C:\forge-projects`.
-3. Open a terminal in the Forge source folder and run:
+1. Extract the Forge package to a folder you own, then double-click `launcher\Forge-Start.cmd`. It prepares Node.js for your user if it is missing (no admin), asks before any large download, lets you pick the project folder in a dialog and starts the helper. No terminal commands are needed.
+2. Pick the project folder in the dialog that opens (create a new empty one, for example `forge-projects`).
+3. Developers only: the launcher runs `node helper/forge-helper.cjs --root <folder>`; you can run that yourself from a source checkout.
 
-```powershell
-node helper/forge-helper.cjs --root "C:\forge-projects"
-```
-
-4. Keep that terminal open. It prints a six-digit pairing code. Open Forge, choose **Tools > Computer**, and enter that code. Do not share it.
+4. Keep the helper window open. It prints a six-digit pairing code. Open Forge, choose **Tools > Computer**, and enter that code. Do not share it.
 5. The Computer page shows the allowed folder and detected programs. A detected program is not proof that a whole project builds successfully.
 6. Start with a disposable demo. Commands are approved in the helper's own terminal window by default: read the program, arguments and working folder there before answering. If you started the helper with `--approve ui` (weaker, see below), review and answer in **Tools > Approvals** instead. Close the terminal to stop the helper.
 

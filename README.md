@@ -10,7 +10,11 @@ View your app in AI Studio: https://ai.studio/apps/e7fda47b-564f-40c4-8c70-9f0a0
 
 ## Run Locally
 
-**Prerequisites:**  Node.js
+**Prerequisites:** none to install by hand. `launcher\Forge-Start.cmd` (double-click) installs what is missing for the current user only, with no admin rights: a pinned Node.js, and on request Ollama and a local model. Every download is checked against a SHA-256 pinned in the script, and any download over 1 GB (Ollama about 1.7 GB, models about 1.9 or 4.7 GB) is announced first and can be declined.
+
+Honest status of that launcher: it was run on a windows-latest runner with Node and Git removed from PATH (bootstrap-windows workflow). That runner account is an administrator, so "works without admin" is by design in the code (writes only under %LOCALAPPDATA%\Forge and %TEMP%, zip files not installers), not shown by a test. Dialogs, a proxy or blocked download, antivirus and a real laptop are not exercised.
+
+Developers working on the source use `npm install` and `npm run dev` below.
 
 
 1. Install dependencies:
