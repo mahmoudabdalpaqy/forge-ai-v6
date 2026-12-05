@@ -110,11 +110,22 @@ function Ensure-Ollama([bool]$Ask) {
   return $e
 }
 
+$script:AppPort = 0
+function Pick-AppPort {
+  foreach ($cand in 8787..8795) {
+    $l = $null
+    try { $l = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, $cand); $l.Start(); $l.Stop(); $script:AppPort = $cand; return }
+    catch { if ($l) { try { $l.Stop() } catch { } } }
+  }
+  [void][System.Windows.Forms.MessageBox]::Show('كل المنافذ من 8787 إلى 8795 مشغولة بتطبيقات أخرى على جهازك. أغلق التطبيقات التي لا تحتاجها أو أعد تشغيل الجهاز ثم افتح Forge مرة أخرى. لم يتغير شيء في ملفاتك.', 'Forge', 'OK', 'Warning')
+  exit 1
+}
+
 function Start-Ollama([string]$exe) {
   $env:OLLAMA_MODELS = Join-Path $Base 'models'
   $env:OLLAMA_HOST = '127.0.0.1:11434'
-  # Ollama panics on an origin like 'null', so the app is served from this fixed local address (helperorge-serve.cjs) and only it is allowed.
-  $env:OLLAMA_ORIGINS = 'http://127.0.0.1:8787,http://localhost:8787'
+  # Ollama panics on an origin like 'null', so the app is served from a local address (helper forge-serve.cjs) and only that address is allowed.
+  $env:OLLAMA_ORIGINS = "http://127.0.0.1:$script:AppPort,http://localhost:$script:AppPort"
   try { Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:11434/api/version' -TimeoutSec 2 | Out-Null; Say 'ollama already running'; return } catch { }
   $log = Join-Path $Base 'ollama.log'
   $p = Start-Process -FilePath $exe -ArgumentList 'serve' -WindowStyle Hidden -PassThru -RedirectStandardOutput $log -RedirectStandardError ($log + '.err')
@@ -151,6 +162,7 @@ function Choose-Model {
 
 try {
   $node = $null; $git = $null
+  Pick-AppPort
   if (-not $Only -or $Only -eq 'node') { $node = Ensure-Node }
   if ($Only -eq 'git' -or $WithGit) { $git = Ensure-Git }
   $oll = $null
@@ -192,8 +204,8 @@ if (-not (Test-Path $helper)) { $helper = Join-Path $PSScriptRoot 'helper\forge-
 if (-not (Test-Path $helper)) { Fail 'لم أجد ملف الجزء المحلي داخل حزمة Forge. أعد فك الحزمة كاملة.' }
 $serve = Join-Path (Split-Path -Parent $helper) 'forge-serve.cjs'
 $appDir = Split-Path -Parent (Split-Path -Parent $helper)
-Start-Process -FilePath $node -ArgumentList ('"' + $serve + '" "' + $appDir + '" 8787') -WindowStyle Hidden | Out-Null
+Start-Process -FilePath $node -ArgumentList ('"' + $serve + '" "' + $appDir + '" ' + $script:AppPort) -WindowStyle Hidden | Out-Null
 Start-Sleep -Seconds 1
-if (-not $env:FORGE_NO_BROWSER) { Start-Process 'http://127.0.0.1:8787/' }
+if (-not $env:FORGE_NO_BROWSER) { Start-Process ("http://127.0.0.1:$script:AppPort/") }
 Say 'Starting the Forge helper. Keep this window open; the pairing code appears below.'
-& $node $helper --root $Root --origin 'http://127.0.0.1:8787'
+& $node $helper --root $Root --origin ("http://127.0.0.1:$script:AppPort")

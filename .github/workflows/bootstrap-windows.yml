@@ -76,6 +76,21 @@ jobs:
           $r = Invoke-RestMethod -Uri http://127.0.0.1:11434/api/chat -Method Post -Body $body -ContentType 'application/json' -TimeoutSec 600
           "chat reply: $($r.message.content)"
           if (-not $r.message.content) { throw 'the local model gave no answer' }
+      - name: forge-serve.cjs serves the app on Windows with the portable Node (and refuses other Host names)
+        shell: powershell
+        run: |
+          $n = Get-ChildItem "$env:RUNNER_TEMP\fb\node" -Filter node.exe -Recurse | Select-Object -First 1
+          $p = Start-Process -FilePath $n.FullName -ArgumentList ('"' + (Resolve-Path helper\forge-serve.cjs) + '" "' + (Get-Location) + '" 8791') -PassThru -WindowStyle Hidden
+          Start-Sleep -Seconds 2
+          $r = Invoke-WebRequest -UseBasicParsing -Uri http://127.0.0.1:8791/
+          "GET / : HTTP $($r.StatusCode), $($r.RawContentLength) bytes, type $($r.Headers['Content-Type'])"
+          $c = Invoke-WebRequest -UseBasicParsing -Uri http://127.0.0.1:8791/style.css
+          "GET /style.css : HTTP $($c.StatusCode), type $($c.Headers['Content-Type'])"
+          $code = try { (Invoke-WebRequest -UseBasicParsing -Uri http://127.0.0.1:8791/..%5c..%5cWindows%5cwin.ini).StatusCode } catch { [int]$_.Exception.Response.StatusCode }
+          "traversal attempt : HTTP $code"
+          Stop-Process -Id $p.Id -Force
+          if ($r.StatusCode -ne 200 -or $c.StatusCode -ne 200) { throw 'the app files were not served' }
+          if ($code -eq 200) { throw 'a path outside the app folder was served' }
       - name: Only the app's own address may call Ollama (no wildcard)
         shell: powershell
         run: |
