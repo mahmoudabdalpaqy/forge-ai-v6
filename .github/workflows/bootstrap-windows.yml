@@ -1,0 +1,60 @@
+name: bootstrap-windows
+
+# Does the launcher really install what is missing, without admin? Node and Git are taken OFF the PATH first, then the launcher
+# (Windows PowerShell 5.1, as a user would run it) has to fetch them. Manual trigger only.
+on:
+  workflow_dispatch:
+
+jobs:
+  bootstrap:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Take node and git off the PATH (the runner image ships both)
+        shell: powershell
+        run: |
+          $keep = @()
+          foreach ($p in ($env:Path -split ';')) {
+            if (-not $p) { continue }
+            if ((Test-Path (Join-Path $p 'node.exe')) -or (Test-Path (Join-Path $p 'git.exe'))) { Write-Host "removed from PATH: $p"; continue }
+            $keep += $p
+          }
+          $new = $keep -join ';'
+          "PATH=$new" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Prove they are gone
+        shell: powershell
+        run: |
+          $PSVersionTable.PSVersion.ToString()
+          [bool](Get-Command node -ErrorAction SilentlyContinue)
+          [bool](Get-Command git -ErrorAction SilentlyContinue)
+          if ((Get-Command node -ErrorAction SilentlyContinue) -or (Get-Command git -ErrorAction SilentlyContinue)) { throw 'node or git is still on PATH' }
+          ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+      - name: Launcher installs Node (first run)
+        shell: powershell
+        run: |
+          & ./launcher/forge-bootstrap.ps1 -Only node -Home2 "$env:RUNNER_TEMP\fb"
+          $n = Get-ChildItem "$env:RUNNER_TEMP\fb\node" -Filter node.exe -Recurse | Select-Object -First 1
+          & $n.FullName --version
+          if ($LASTEXITCODE -ne 0) { throw 'installed node does not run' }
+      - name: Launcher finds it again (second run, no download)
+        shell: powershell
+        run: ./launcher/forge-bootstrap.ps1 -Only node -Home2 "$env:RUNNER_TEMP\fb"
+      - name: Launcher installs MinGit
+        shell: powershell
+        run: |
+          & ./launcher/forge-bootstrap.ps1 -Only git -Home2 "$env:RUNNER_TEMP\fb"
+          $g = Get-ChildItem "$env:RUNNER_TEMP\fb\mingit" -Filter git.exe -Recurse | Where-Object { $_.FullName -match '\\cmd\\git.exe$' } | Select-Object -First 1
+          & $g.FullName --version
+          if ($LASTEXITCODE -ne 0) { throw 'installed git does not run' }
+      - name: A wrong checksum is refused
+        shell: powershell
+        run: |
+          . { $ErrorActionPreference = 'Stop' }
+          $src = Get-Content ./launcher/forge-bootstrap.ps1 -Raw
+          $fn = [regex]::Match($src, 'function Get-Verified.*?\r?\n}\r?\n', 'Singleline').Value
+          Invoke-Expression $fn
+          $threw = $false
+          try { Get-Verified 'https://nodejs.org/dist/index.json' ('0' * 64) "$env:RUNNER_TEMP\bad.json" } catch { $threw = $true; Write-Host "refused: $($_.Exception.Message)" }
+          if (-not $threw) { throw 'a wrong checksum was accepted' }
+          if (Test-Path "$env:RUNNER_TEMP\bad.json") { throw 'the bad file was kept' }
