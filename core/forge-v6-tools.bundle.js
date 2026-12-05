@@ -3197,6 +3197,29 @@ var ForgeV6Tools = (() => {
     }
   ]);
 
+  // packages/tool-runtime/local-model-status.js
+  function describeLocalModel(tags, chosen) {
+    const want = typeof chosen === "string" ? chosen.trim() : "";
+    if (!tags || tags.reachable !== true) return { state: "down", name: "", sizeGB: "" };
+    const list = Array.isArray(tags.models) ? tags.models.filter((m) => m && typeof m.name === "string" && m.name) : [];
+    if (!list.length) return { state: "none", name: "", sizeGB: "" };
+    const hit = want ? list.find((m) => m.name === want) : list[0];
+    if (!hit) return { state: "missing", name: want, sizeGB: "" };
+    const size = typeof hit.size === "number" && hit.size > 0 ? (hit.size / 1e9).toFixed(1) : "";
+    return { state: "ready", name: (
+      /** @type {string} */
+      hit.name
+    ), sizeGB: size };
+  }
+  function localModelSentence(lang, s) {
+    if (s.state === "ready") {
+      return s.sizeGB ? shellT(lang, "shell.local.ready", { name: s.name, size: s.sizeGB }) : shellT(lang, "shell.local.readyNoSize", { name: s.name });
+    }
+    if (s.state === "missing") return shellT(lang, "shell.local.missing", { name: s.name });
+    if (s.state === "none") return shellT(lang, "shell.local.none");
+    return shellT(lang, "shell.local.down");
+  }
+
   // packages/tool-runtime/shell.js
   var SHELL_STRINGS = Object.freeze({
     ar: Object.freeze({
@@ -3417,6 +3440,11 @@ var ForgeV6Tools = (() => {
       "shell.set.modelsFound": "\u0639\u062F\u062F \u0627\u0644\u0646\u0645\u0627\u0630\u062C \u0627\u0644\u062A\u064A \u0648\u064F\u062C\u062F\u062A: {n}. \u062A\u0645 \u0627\u0644\u0627\u062A\u0635\u0627\u0644.",
       "shell.set.error": "\u062E\u0637\u0623",
       "shell.set.ollamaHint": "\u0641\u064A \u2066Ollama\u2069 \u0627\u0636\u0628\u0637 \u2066OLLAMA_ORIGINS\u2069 \u0639\u0644\u0649 \u0639\u0646\u0648\u0627\u0646 \u0647\u0630\u0627 \u0627\u0644\u0645\u0648\u0642\u0639 \u062B\u0645 \u0623\u0639\u062F \u062A\u0634\u063A\u064A\u0644\u0647.",
+      "shell.local.down": "Ollama \u0644\u0627 \u064A\u0639\u0645\u0644 \u0627\u0644\u0622\u0646\u060C \u0644\u0630\u0644\u0643 \u0644\u0627 \u064A\u0648\u062C\u062F \u0646\u0645\u0648\u0630\u062C \u0645\u062D\u0644\u064A \u064A\u0639\u0645\u0644.",
+      "shell.local.none": "\u0644\u0627 \u064A\u0648\u062C\u062F \u0646\u0645\u0648\u0630\u062C \u0645\u062D\u0644\u064A \u0639\u0644\u0649 \u062C\u0647\u0627\u0632\u0643 \u062D\u062A\u0649 \u064A\u062A\u0645 \u062A\u0646\u0632\u064A\u0644\u0647. Ollama \u064A\u0639\u0645\u0644\u060C \u0644\u0643\u0646 \u0644\u0645 \u064A\u064F\u0646\u0632\u064E\u0651\u0644 \u0623\u064A \u0646\u0645\u0648\u0630\u062C \u0628\u0639\u062F.",
+      "shell.local.ready": "\u0627\u0644\u0646\u0645\u0648\u0630\u062C \u0627\u0644\u0645\u062D\u0644\u064A \u0627\u0644\u0630\u064A \u064A\u0639\u0645\u0644: {name} (\u062D\u062C\u0645\u0647 \u062D\u0648\u0627\u0644\u064A {size} \u062C\u064A\u062C\u0627\u0628\u0627\u064A\u062A). \u064A\u0645\u0643\u0646\u0643 \u062A\u063A\u064A\u064A\u0631\u0647 \u0645\u0646 \u0627\u0644\u0642\u0627\u0626\u0645\u0629.",
+      "shell.local.readyNoSize": "\u0627\u0644\u0646\u0645\u0648\u0630\u062C \u0627\u0644\u0645\u062D\u0644\u064A \u0627\u0644\u0630\u064A \u064A\u0639\u0645\u0644: {name}. \u064A\u0645\u0643\u0646\u0643 \u062A\u063A\u064A\u064A\u0631\u0647 \u0645\u0646 \u0627\u0644\u0642\u0627\u0626\u0645\u0629.",
+      "shell.local.missing": "\u0627\u0644\u0646\u0645\u0648\u0630\u062C \u0627\u0644\u0645\u062E\u062A\u0627\u0631 {name} \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F \u0639\u0644\u0649 \u062C\u0647\u0627\u0632\u0643. \u0627\u062E\u062A\u0631 \u0646\u0645\u0648\u0630\u062C\u064B\u0627 \u0622\u062E\u0631 \u0645\u0646 \u0627\u0644\u0642\u0627\u0626\u0645\u0629 \u0623\u0648 \u0623\u0646\u0632\u0644\u0647 \u0623\u0648\u0644\u064B\u0627.",
       "shell.set.addProvider": "+ \u0625\u0636\u0627\u0641\u0629 \u0645\u0632\u0648\u0651\u062F",
       "shell.kind.gemini": "Google Gemini",
       "shell.kind.groq": "Groq",
@@ -3899,6 +3927,11 @@ var ForgeV6Tools = (() => {
       "shell.set.modelsFound": "{n} models found. Connected.",
       "shell.set.error": "error",
       "shell.set.ollamaHint": "For Ollama set OLLAMA_ORIGINS to this site and restart it.",
+      "shell.local.down": "Ollama is not running, so no local model is running.",
+      "shell.local.none": "There is no local model on your computer until one is downloaded. Ollama is running, but no model has been downloaded yet.",
+      "shell.local.ready": "The local model that runs: {name} (about {size} GB). You can change it from the list.",
+      "shell.local.readyNoSize": "The local model that runs: {name}. You can change it from the list.",
+      "shell.local.missing": "The chosen model {name} is not on your computer. Pick another from the list or download it first.",
       "shell.set.addProvider": "+ Add provider",
       "shell.kind.gemini": "Google Gemini",
       "shell.kind.groq": "Groq",
@@ -6755,7 +6788,7 @@ ${body}
     typeof globalThis !== "undefined" ? globalThis : {}
   );
   root.ForgeToolStrings = Object.freeze({ t, readLang, keys, direction, MESSAGES, LANGS, DEFAULT_LANG, LANG_KEY });
-  root.ForgeToolRuntime = Object.freeze({ installToolRuntime, renderPanel, panelText, FLAG, LANG_KEY, TOOL_RECORDS, TOOL_LABELS, LATIN_LABEL_IDS, toolLabel, labelIds, SHELL_STRINGS, shellT, shellKeys, applyShell, showSecondInstance, showStorageTooSmall, showFlushFailed, showImportBlocked, shellLang });
+  root.ForgeToolRuntime = Object.freeze({ installToolRuntime, renderPanel, panelText, FLAG, LANG_KEY, TOOL_RECORDS, TOOL_LABELS, LATIN_LABEL_IDS, toolLabel, labelIds, SHELL_STRINGS, shellT, shellKeys, applyShell, showSecondInstance, showStorageTooSmall, showFlushFailed, showImportBlocked, shellLang, describeLocalModel, localModelSentence });
   root.ForgeSnapshots = Object.freeze({
     openSnapshotDb,
     createSnapshotStore,

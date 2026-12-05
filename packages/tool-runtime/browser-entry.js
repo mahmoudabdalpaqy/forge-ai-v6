@@ -10,7 +10,7 @@ import { renderPanel, panelText } from './panel.js';
 import { t, readLang, keys, direction, MESSAGES, LANGS, DEFAULT_LANG, LANG_KEY } from './strings.js';
 import { TOOL_RECORDS } from './records.generated.js';
 import { TOOL_LABELS, LATIN_LABEL_IDS, toolLabel, labelIds } from './labels.js';
-import { SHELL_STRINGS, shellT, shellKeys, applyShell, showSecondInstance, showStorageTooSmall, showFlushFailed, showImportBlocked, shellLang } from './shell.js';
+import { SHELL_STRINGS, shellT, shellKeys, applyShell, showSecondInstance, showStorageTooSmall, showFlushFailed, showImportBlocked, shellLang, describeLocalModel, localModelSentence } from './shell.js';
 import { fixLoopLines, fixLoopText, attemptLabel, stopLabel } from '../fixloop/counter.js';
 import { createPageFixLoop } from '../fixloop/page.js';
 import { createProposer, MAX_CHARS, MAX_FILE_CHARS, NO_MODEL_CODES } from '../fixloop/propose.js';
@@ -29,7 +29,7 @@ import { createSettingsSurface } from '../approvals/settings.js';
 const root = /** @type {any} */ (typeof globalThis !== 'undefined' ? globalThis : {});
 
 root.ForgeToolStrings = Object.freeze({ t, readLang, keys, direction, MESSAGES, LANGS, DEFAULT_LANG, LANG_KEY });
-root.ForgeToolRuntime = Object.freeze({ installToolRuntime, renderPanel, panelText, FLAG, LANG_KEY, TOOL_RECORDS, TOOL_LABELS, LATIN_LABEL_IDS, toolLabel, labelIds, SHELL_STRINGS, shellT, shellKeys, applyShell, showSecondInstance, showStorageTooSmall, showFlushFailed, showImportBlocked, shellLang });
+root.ForgeToolRuntime = Object.freeze({ installToolRuntime, renderPanel, panelText, FLAG, LANG_KEY, TOOL_RECORDS, TOOL_LABELS, LATIN_LABEL_IDS, toolLabel, labelIds, SHELL_STRINGS, shellT, shellKeys, applyShell, showSecondInstance, showStorageTooSmall, showFlushFailed, showImportBlocked, shellLang, describeLocalModel, localModelSentence });
 // The snapshots: the same store slice 1 proved, the IndexedDB adapter under it, and the page's step boundary and restores.
 root.ForgeSnapshots = Object.freeze({
   openSnapshotDb, createSnapshotStore, createPageSnapshots, snapshotLines, ensureIds, messageId, reasonKey,

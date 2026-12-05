@@ -236,6 +236,11 @@ export const SHELL_STRINGS = Object.freeze({
     'shell.set.modelsFound': 'عدد النماذج التي وُجدت: {n}. تم الاتصال.',
     'shell.set.error': 'خطأ',
     'shell.set.ollamaHint': 'في ⁦Ollama⁩ اضبط ⁦OLLAMA_ORIGINS⁩ على عنوان هذا الموقع ثم أعد تشغيله.',
+    'shell.local.down': 'Ollama لا يعمل الآن، لذلك لا يوجد نموذج محلي يعمل.',
+    'shell.local.none': 'لا يوجد نموذج محلي على جهازك حتى يتم تنزيله. Ollama يعمل، لكن لم يُنزَّل أي نموذج بعد.',
+    'shell.local.ready': 'النموذج المحلي الذي يعمل: {name} (حجمه حوالي {size} جيجابايت). يمكنك تغييره من القائمة.',
+    'shell.local.readyNoSize': 'النموذج المحلي الذي يعمل: {name}. يمكنك تغييره من القائمة.',
+    'shell.local.missing': 'النموذج المختار {name} غير موجود على جهازك. اختر نموذجًا آخر من القائمة أو أنزله أولًا.',
     'shell.set.addProvider': '+ إضافة مزوّد',
     'shell.kind.gemini': 'Google Gemini',
     'shell.kind.groq': 'Groq',
@@ -718,6 +723,11 @@ export const SHELL_STRINGS = Object.freeze({
     'shell.set.modelsFound': '{n} models found. Connected.',
     'shell.set.error': 'error',
     'shell.set.ollamaHint': 'For Ollama set OLLAMA_ORIGINS to this site and restart it.',
+    'shell.local.down': 'Ollama is not running, so no local model is running.',
+    'shell.local.none': 'There is no local model on your computer until one is downloaded. Ollama is running, but no model has been downloaded yet.',
+    'shell.local.ready': 'The local model that runs: {name} (about {size} GB). You can change it from the list.',
+    'shell.local.readyNoSize': 'The local model that runs: {name}. You can change it from the list.',
+    'shell.local.missing': 'The chosen model {name} is not on your computer. Pick another from the list or download it first.',
     'shell.set.addProvider': '+ Add provider',
     'shell.kind.gemini': 'Google Gemini',
     'shell.kind.groq': 'Groq',
@@ -1108,3 +1118,6 @@ export function showImportBlocked(doc, kind) {
 export function shellLang(store) {
   return readLang(store);
 }
+
+// The local-model sentences are built in local-model-status.js (it reads this table through shellT); re-exported so the page's root has one surface.
+export { describeLocalModel, localModelSentence } from './local-model-status.js';

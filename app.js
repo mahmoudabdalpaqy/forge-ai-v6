@@ -196,6 +196,11 @@ function settings(){const b=$('#setbox');b.textContent='';
   const lmBtn=document.createElement('button');lmBtn.className='lm';lmBtn.textContent=sh('shell.set.loadModels',null,'Load models / test');
   const msg2=document.createElement('span');msg2.className='small msg2';
   act.append(lmBtn,msg2);d.appendChild(act);
+  if(e.kind==='ollama'){const ml=document.createElement('div');ml.className='small local-model-line';ml.setAttribute('role','status');d.appendChild(ml);
+   const showLocal=async()=>{try{const T=window.ForgeToolRuntime;if(!T||!T.describeLocalModel)return;let tags={reachable:false,models:[]};
+     try{const r=await fetch(base(e).replace(/\/v1$/,'')+'/api/tags');if(r.ok){const j=await r.json();tags={reachable:true,models:Array.isArray(j.models)?j.models:[]}}}catch(x){}
+     ml.textContent=T.localModelSentence(T.shellLang(window.localStorage),T.describeLocalModel(tags,e.model))}catch(x){ml.textContent=''}};
+   showLocal();lmBtn.addEventListener('click',()=>setTimeout(showLocal,1500));mSel.addEventListener('change',()=>showLocal())}
 
   chk.onchange=ev=>{e.on=ev.target.checked;save();$('#stat').textContent=statusLine()};
   upBtn.onclick=()=>{if(i>0){[cfg.eps[i-1],cfg.eps[i]]=[cfg.eps[i],cfg.eps[i-1]];save();settings()}};
