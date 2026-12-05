@@ -35,6 +35,7 @@ jobs:
           FORGE_SHOT_DIR: shots
           FORGE_MODEL: qwen2.5-coder:7b
         run: |
+          & ./launcher/forge-bootstrap.ps1 -Only model -Model small -Home2 "$env:RUNNER_TEMP\fb"
           & ./launcher/forge-bootstrap.ps1 -Only model -Model large -Home2 "$env:RUNNER_TEMP\fb"
           $n = (Get-ChildItem "$env:RUNNER_TEMP\fb\node" -Filter node.exe -Recurse | Select-Object -First 1).FullName
           if (-not $n) { $n = (Get-Command node).Source }

@@ -51,6 +51,18 @@ try {
   // The settings row is found by its .local-model-line, not by its title text, so a translated title cannot break it.
   const runChat = async (model, shot) => {
     try {
+      // Watch the network, not just the page: a reply that stops mid-sentence is a streaming defect in the app,
+      // and it must not look like a short answer.
+      const net = [];
+      const onResp = async (resp) => {
+        const u = resp.url();
+        if (!/chat\/completions|\/api\/chat/.test(u)) return;
+        try {
+          const body = await resp.text();
+          net.push({ url: u.replace(/^https?:\/\/[^/]+/, ''), status: resp.status(), bytes: body.length, finished: /\[DONE\]|"done":\s*true/.test(body), tail: body.slice(-60) });
+        } catch (e) { net.push({ url: u, err: String((e && e.message) || e).slice(0, 80) }); }
+      };
+      page.on('response', onResp);
       await page.click('#nav button[data-t="set"]');
       await page.waitForFunction(() => !!document.querySelector('.local-model-line'), null, { timeout: 60000 });
       await page.evaluate(() => {
@@ -67,6 +79,10 @@ try {
         return sel && sel.options.length > 1 ? sel.options.length : false;
       }, null, { timeout: 120000 }).then((h) => h.jsonValue()).catch((e) => 'none: ' + String(e.message || e).slice(0, 120));
       console.log('MODEL_OPTIONS ' + model + ' -> ' + optCount);
+      if (typeof optCount === 'string') {
+        const err = await page.evaluate(() => { const m = document.querySelector('.prov .msg2'); return m ? m.textContent.trim().slice(0, 200) : '(no .msg2 text)'; });
+        console.log('MODEL_LOAD_MESSAGE ' + err);
+      }
       await page.evaluate((m) => {
         const row = document.querySelector('.local-model-line').closest('.prov');
         const sel = row.querySelector('select.m');
@@ -77,14 +93,23 @@ try {
       await page.click('#nav button[data-t="chat"]');
       await page.fill('#inp', 'اكتب جملتين قصيرتين بالعربية الفصحى تشرحان ما هي البرمجة.');
       await page.click('#send');
+      // Wait for the reply to stop growing, not just to start: 8 polls of 500 ms with unchanged text means it settled.
       await page.waitForFunction(() => {
         const a = [...document.querySelectorAll('#log .msg.a')];
         const last = a[a.length - 1];
-        return !!last && ((last.textContent || '').match(/[\u0600-\u06FF]/g) || []).length >= 10;
-      }, null, { timeout: 420000 });
+        if (!last) return false;
+        const t = last.textContent || '';
+        if (window.__lastT === t) { window.__stable = (window.__stable || 0) + 1; } else { window.__lastT = t; window.__stable = 0; }
+        return window.__stable >= 8;
+      }, null, { timeout: 420000, polling: 500 });
+      await page.waitForTimeout(1500);
+      page.off('response', onResp);
+      console.log('NET_' + model + ' ' + JSON.stringify(net));
       const uiReply = await page.evaluate(() => { const a = [...document.querySelectorAll('#log .msg.a')]; return a.length ? a[a.length - 1].textContent.trim() : ''; });
       console.log('UI_REPLY_' + model + '_BEGIN\n' + uiReply + '\nUI_REPLY_' + model + '_END');
-      check('the app chat answers in Arabic on ' + model, ((uiReply.match(/[\u0600-\u06FF]/g) || []).length) >= 10, 'letters=' + ((uiReply.match(/[\u0600-\u06FF]/g) || []).length));
+      const letters = (uiReply.match(/[\u0600-\u06FF]/g) || []).length;
+      const finished = net.some((n) => n && n.finished === true);
+      check('the app chat answers in Arabic on ' + model + ' and the reply is whole', letters >= 40 && finished, 'letters=' + letters + ' stream_finished=' + finished);
       await page.screenshot({ path: OUT + '/' + shot });
       console.log('SHOT ' + OUT + '/' + shot);
     } catch (e) {
