@@ -57,6 +57,21 @@ async function post(path, body, timeoutMs) {
   }
 }
 
+// Ollama's own account of what it holds: /api/ps lists each loaded model with the bytes it occupies,
+// split between RAM and VRAM. This is the number that answers "how much memory does the model really take";
+// the process working set measured above is only ollama.exe itself and misses a runner child process.
+async function printLoaded(expected) {
+  try {
+    const ps = await (await fetch(BASE + '/api/ps')).json();
+    for (const m of ps.models || []) {
+      console.log('OLLAMA_PS_GB ' + m.name + ' size=' + gb(m.size) + ' vram=' + gb(m.size_vram || 0));
+    }
+    if (!(ps.models || []).length) console.log('OLLAMA_PS_GB ' + expected + ' none-loaded');
+  } catch (err) {
+    console.log('OLLAMA_PS_GB ' + expected + ' failed ' + (err && err.message ? err.message : String(err)));
+  }
+}
+
 async function main() {
   console.log('RUNNER_RAM_GB ' + gb(os.totalmem()));
   console.log('RUNNER_CORES ' + os.cpus().length);
@@ -70,7 +85,7 @@ async function main() {
     try {
       // Unload whatever is loaded, so the memory number belongs to this model alone.
       await post('/api/generate', { model, keep_alive: 0 }, 60000);
-      console.log('OLLAMA_MEM_GB_BEFORE_LOAD ' + gb(ollamaMemoryBytes()));
+      console.log('OLLAMA_PROC_GB_BEFORE_LOAD ' + gb(ollamaMemoryBytes()));
 
       for (let i = 0; i < QUESTIONS.length; i++) {
         const q = QUESTIONS[i];
@@ -91,7 +106,8 @@ async function main() {
         console.log('ANSWER_BEGIN');
         console.log((r.message && r.message.content) || '');
         console.log('ANSWER_END');
-        console.log('OLLAMA_MEM_GB_AFTER_Q' + (i + 1) + ' ' + gb(ollamaMemoryBytes()));
+        console.log('OLLAMA_PROC_GB_AFTER_Q' + (i + 1) + ' ' + gb(ollamaMemoryBytes()));
+        await printLoaded(model);
       }
     } catch (err) {
       failures++;
