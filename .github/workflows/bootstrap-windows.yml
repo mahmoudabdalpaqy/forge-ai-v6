@@ -79,6 +79,8 @@ jobs:
       - name: Only the app's own address may call Ollama (no wildcard)
         shell: powershell
         run: |
+          # Ollama started by an earlier step does not survive the step, so start it here the way the launcher does (model is already on disk).
+          & ./launcher/forge-bootstrap.ps1 -Only model -Model small -Home2 "$env:RUNNER_TEMP\fb"
           function Try-Origin($o) { try { $r = Invoke-WebRequest -UseBasicParsing -Uri http://127.0.0.1:11434/api/tags -Headers @{ Origin = $o }; return @{ code = [int]$r.StatusCode; acao = [string]$r.Headers['Access-Control-Allow-Origin'] } } catch { return @{ code = [int]$_.Exception.Response.StatusCode; acao = '' } } }
           $a = Try-Origin 'http://127.0.0.1:8787'; "app origin: HTTP $($a.code) ACAO='$($a.acao)'"
           $n = Try-Origin 'null'; "null origin: HTTP $($n.code) ACAO='$($n.acao)'"
