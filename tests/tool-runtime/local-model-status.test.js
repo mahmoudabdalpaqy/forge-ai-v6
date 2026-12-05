@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { describeLocalModel, localModelSentence, isLightModel, BYTES_PER_GB } from '../../packages/tool-runtime/local-model-status.js';
+import { describeLocalModel, localModelSentence, isLightModel, pickDefaultModel, defaultModelNote, BYTES_PER_GB } from '../../packages/tool-runtime/local-model-status.js';
 
 const GB = 1e9;
 
@@ -87,7 +87,22 @@ test('the light model is named as light, and its sentence carries the Arabic war
   assert.doesNotMatch(localModelSentence('ar', big), /أضعف/);
 });
 
-test('the default local model is the large one, so a fresh install does not start on the light model', () => {
+test('the default local model follows the RAM the machine reports, and an unknown number means the light one', () => {
+  assert.equal(pickDefaultModel(8), 'qwen2.5-coder:3b');
+  assert.equal(pickDefaultModel(4), 'qwen2.5-coder:3b');
+  assert.equal(pickDefaultModel(12), 'qwen2.5-coder:3b');
+  assert.equal(pickDefaultModel(16), 'qwen2.5-coder:7b');
+  assert.equal(pickDefaultModel(undefined), 'qwen2.5-coder:3b');
+  assert.equal(pickDefaultModel('nonsense'), 'qwen2.5-coder:3b');
+  const note = defaultModelNote('ar', 8);
+  assert.match(note, /8 جيجابايت/);
+  assert.match(note, /النموذج الخفيف/);
+  assert.match(note, /دقيقة ونصف/);
+  assert.equal(defaultModelNote('ar', 16), '');
+});
+
+test('the app starts a small machine on the light model, and says so on the line', () => {
   const src = fs.readFileSync(new URL('../../app.js', import.meta.url), 'utf8');
-  assert.match(src, /kind:'ollama',model:'qwen2\.5-coder:7b'/);
+  assert.match(src, /_ramGB>12\?'qwen2\.5-coder:7b':'qwen2\.5-coder:3b'/);
+  assert.match(src, /T\.defaultModelNote\(lang,_ramGB\)/);
 });

@@ -168,7 +168,9 @@
             }),
             signal: req.signal,
           },
-          config.timeoutMs || 15000
+          // A local model loads into RAM on the first request: 7b took 80.6 s for its first answer on an 8 GB Windows
+          // runner, and the old 15 s ceiling aborted the request and read as "the model failed" while it was working.
+          config.timeoutMs || 180000
         );
         if (!res || !res.ok) {
           throw Forge.errors.normalizeError(new Error(`${providerId} HTTP ${(res && res.status) || 0}`), 'MODEL_HTTP_ERROR', { providerId, status: res && res.status });

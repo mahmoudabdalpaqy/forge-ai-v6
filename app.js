@@ -12,7 +12,10 @@ const {copyText,downloadBlob}=Forge.dom;
 
 let cfg=J('forge.cfg',null);
 let _hadPersistedKeys=false;
-if(!cfg||!Array.isArray(cfg.eps)){cfg={eps:[{kind:'gemini',model:''},{kind:'groq',model:''},{kind:'openrouter',model:''},{kind:'ollama',model:'qwen2.5-coder:7b',on:false}]}}
+// How much memory this machine reports, read once. navigator.deviceMemory is capped at 8 by the browser spec, so in practice
+// every machine starts on the light model; a machine that reports more than 12 GB gets the large one. Never the other way round.
+const _ramGB=(()=>{try{const m=Number(navigator.deviceMemory);return Number.isFinite(m)&&m>0?m:8}catch(e){return 8}})();
+if(!cfg||!Array.isArray(cfg.eps)){cfg={eps:[{kind:'gemini',model:''},{kind:'groq',model:''},{kind:'openrouter',model:''},{kind:'ollama',model:(_ramGB>12?'qwen2.5-coder:7b':'qwen2.5-coder:3b'),on:false}]}}
 else{cfg.eps.forEach(e=>{if(e&&typeof e==='object'&&e.key){_hadPersistedKeys=true;delete e.key}});cfg=sanitizeCfgForStorage(cfg);S('forge.cfg',cfg)}
 let files=sanitizeFilesMap(J('forge.files',{})), hist=sanitizeHistList(J('forge.hist',[])), snaps=J('forge.snaps',[]);
 if(!Array.isArray(snaps))snaps=[];
@@ -199,7 +202,9 @@ function settings(){const b=$('#setbox');b.textContent='';
   if(e.kind==='ollama'){const ml=document.createElement('div');ml.className='small local-model-line';ml.setAttribute('role','status');d.appendChild(ml);
    const showLocal=async()=>{try{const T=window.ForgeToolRuntime;if(!T||!T.describeLocalModel)return;let tags={reachable:false,models:[]};
      try{const r=await fetch(base(e).replace(/\/v1$/,'')+'/api/tags');if(r.ok){const j=await r.json();tags={reachable:true,models:Array.isArray(j.models)?j.models:[]}}}catch(x){}
-     ml.textContent=T.localModelSentence(T.shellLang(window.localStorage),T.describeLocalModel(tags,e.model))}catch(x){ml.textContent=''}};
+     const st=T.describeLocalModel(tags,e.model);const lang=T.shellLang(window.localStorage);
+     const note=(st.state==='ready'&&st.name===T.pickDefaultModel(_ramGB))?T.defaultModelNote(lang,_ramGB):'';
+     ml.textContent=T.localModelSentence(lang,note?{...st,light:false}:st)+(note?' '+note:'')}catch(x){ml.textContent=''}};
    showLocal();lmBtn.addEventListener('click',()=>setTimeout(showLocal,1500));mSel.addEventListener('change',()=>showLocal())}
 
   chk.onchange=ev=>{e.on=ev.target.checked;save();$('#stat').textContent=statusLine()};

@@ -47,43 +47,52 @@ try {
   await page.screenshot({ path: OUT + '/settings-local-model.png' });
   console.log('SHOT ' + OUT + '/settings-local-model.png');
 
-  // Best effort, reported honestly either way: the app's own chat path, with the Ollama provider switched on,
-  // so the screenshot shows the Arabic reply inside the app rather than only the raw API answer above.
-  try {
-    await page.evaluate(() => {
-      const row = [...document.querySelectorAll('#setbox .prov')].find((r) => /Ollama/i.test(r.textContent || ''));
-      if (!row) throw new Error('no ollama row in settings');
-      const chk = row.querySelector('input[type=checkbox]');
-      if (chk && !chk.checked) chk.click();
-      const lm = row.querySelector('button.lm');
-      if (lm) lm.click();
-    });
-    await page.waitForFunction((m) => {
-      const row = [...document.querySelectorAll('#setbox .prov')].find((r) => /Ollama/i.test(r.textContent || ''));
-      const sel = row && row.querySelector('select.m');
-      return !!sel && [...sel.options].some((o) => o.value === m);
-    }, MODEL, { timeout: 120000 });
-    await page.evaluate((m) => {
-      const row = [...document.querySelectorAll('#setbox .prov')].find((r) => /Ollama/i.test(r.textContent || ''));
-      const sel = row.querySelector('select.m');
-      sel.value = m; sel.dispatchEvent(new Event('change'));
-    }, MODEL);
-    await page.click('#nav button[data-t="chat"]');
-    await page.fill('#inp', 'اكتب جملتين قصيرتين بالعربية الفصحى تشرحان ما هي البرمجة.');
-    await page.click('#send');
-    await page.waitForFunction(() => {
-      const a = [...document.querySelectorAll('#log .msg.a')];
-      const last = a[a.length - 1];
-      return !!last && ((last.textContent || '').match(/[\u0600-\u06FF]/g) || []).length >= 10;
-    }, null, { timeout: 420000 });
-    const uiReply = await page.evaluate(() => { const a = [...document.querySelectorAll('#log .msg.a')]; return a.length ? a[a.length - 1].textContent.trim() : ''; });
-    console.log('UI_REPLY_BEGIN\n' + uiReply + '\nUI_REPLY_END');
-    check('the app chat shows an Arabic reply from the local model', ((uiReply.match(/[\u0600-\u06FF]/g) || []).length) >= 10, 'letters=' + ((uiReply.match(/[\u0600-\u06FF]/g) || []).length));
-    await page.screenshot({ path: OUT + '/app-chat-arabic.png' });
-    console.log('SHOT ' + OUT + '/app-chat-arabic.png');
-  } catch (e) {
-    console.log('UI_SEND_FAILED ' + String((e && e.message) || e).slice(0, 300));
-  }
+  // The app's own chat, twice: the light model and the large one, same question, so the two replies can be compared by eye.
+  // The settings row is found by its .local-model-line, not by its title text, so a translated title cannot break it.
+  const runChat = async (model, shot) => {
+    try {
+      await page.click('#nav button[data-t="set"]');
+      await page.waitForFunction(() => !!document.querySelector('.local-model-line'), null, { timeout: 60000 });
+      await page.evaluate(() => {
+        const row = document.querySelector('.local-model-line').closest('.prov');
+        if (!row) throw new Error('the local-model line has no provider row');
+        const chk = row.querySelector('input[type=checkbox]');
+        if (chk && !chk.checked) chk.click();
+        const lm = row.querySelector('button.lm');
+        if (lm) lm.click();
+      });
+      const optCount = await page.waitForFunction(() => {
+        const row = document.querySelector('.local-model-line').closest('.prov');
+        const sel = row && row.querySelector('select.m');
+        return sel && sel.options.length > 1 ? sel.options.length : false;
+      }, null, { timeout: 120000 }).then((h) => h.jsonValue()).catch((e) => 'none: ' + String(e.message || e).slice(0, 120));
+      console.log('MODEL_OPTIONS ' + model + ' -> ' + optCount);
+      await page.evaluate((m) => {
+        const row = document.querySelector('.local-model-line').closest('.prov');
+        const sel = row.querySelector('select.m');
+        const opt = [...sel.options].find((o) => o.value === m);
+        if (!opt) throw new Error('the model ' + m + ' is not in the list: ' + [...sel.options].map((o) => o.value).join(','));
+        sel.value = m; sel.dispatchEvent(new Event('change'));
+      }, model);
+      await page.click('#nav button[data-t="chat"]');
+      await page.fill('#inp', 'اكتب جملتين قصيرتين بالعربية الفصحى تشرحان ما هي البرمجة.');
+      await page.click('#send');
+      await page.waitForFunction(() => {
+        const a = [...document.querySelectorAll('#log .msg.a')];
+        const last = a[a.length - 1];
+        return !!last && ((last.textContent || '').match(/[\u0600-\u06FF]/g) || []).length >= 10;
+      }, null, { timeout: 420000 });
+      const uiReply = await page.evaluate(() => { const a = [...document.querySelectorAll('#log .msg.a')]; return a.length ? a[a.length - 1].textContent.trim() : ''; });
+      console.log('UI_REPLY_' + model + '_BEGIN\n' + uiReply + '\nUI_REPLY_' + model + '_END');
+      check('the app chat answers in Arabic on ' + model, ((uiReply.match(/[\u0600-\u06FF]/g) || []).length) >= 10, 'letters=' + ((uiReply.match(/[\u0600-\u06FF]/g) || []).length));
+      await page.screenshot({ path: OUT + '/' + shot });
+      console.log('SHOT ' + OUT + '/' + shot);
+    } catch (e) {
+      console.log('UI_CHAT_FAILED ' + model + ' ' + String((e && e.message) || e).slice(0, 300));
+    }
+  };
+  await runChat('qwen2.5-coder:3b', 'app-chat-light.png');
+  await runChat('qwen2.5-coder:7b', 'app-chat-large.png');
 } catch (e) { check('probe ran', false, String(e && e.stack || e).slice(0, 400)); }
 await browser.close();
 console.log(failed ? 'REAL_PAGE_OLLAMA: FAIL' : 'REAL_PAGE_OLLAMA: PASS');
