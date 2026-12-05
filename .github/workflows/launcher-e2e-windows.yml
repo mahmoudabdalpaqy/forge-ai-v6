@@ -21,11 +21,11 @@ jobs:
         shell: powershell
         run: |
           $l = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, 8787); $l.Start()
-          $out = & ./launcher/forge-bootstrap.ps1 -Only port -Home2 "$env:RUNNER_TEMP\fb" 2>&1 | Out-String
+          $out = & ./launcher/forge-bootstrap.ps1 -Only port -Home2 "$env:RUNNER_TEMP\fb" *>&1 | Out-String
           $l.Stop()
           $out
           if ($out -notmatch 'APPPORT=8788') { throw 'the launcher did not move to 8788 while 8787 was busy' }
-          $out2 = & ./launcher/forge-bootstrap.ps1 -Only port -Home2 "$env:RUNNER_TEMP\fb" 2>&1 | Out-String
+          $out2 = & ./launcher/forge-bootstrap.ps1 -Only port -Home2 "$env:RUNNER_TEMP\fb" *>&1 | Out-String
           $out2
           if ($out2 -notmatch 'APPPORT=8787') { throw 'the launcher did not use 8787 when it was free' }
       - name: Start Ollama through the launcher, serve the app, test the real page
