@@ -35,30 +35,5 @@ jobs:
           [Console]::OutputEncoding = [Text.Encoding]::UTF8
           $OutputEncoding = [Text.Encoding]::UTF8
           & ./launcher/forge-bootstrap.ps1 -Only model -Model small -Home2 "$env:RUNNER_TEMP\fb" | Out-Null
-          $exe = (Get-ChildItem "$env:RUNNER_TEMP\fb\ollama" -Filter ollama.exe -Recurse | Select-Object -First 1).FullName
-          $qs = @(
-            'اشرح بجملتين بالعربية الفصحى ما هي البرمجة.',
-            'اكتب دالة بلغة بايثون تجمع رقمين، ثم اشرح بالعربية في جملتين كيف تعمل.',
-            'ما الفرق بين المتغير والثابت في البرمجة؟ أجب بالعربية في ثلاث جمل.'
-          )
-          function Mem { (Get-Process | Where-Object { $_.ProcessName -like 'ollama*' } | Measure-Object WorkingSet64 -Sum).Sum / 1GB }
-          foreach ($m in @('qwen2.5-coder:3b', 'qwen2.5-coder:7b', 'qwen2.5:3b')) {
-            "===== MODEL $m"
-            Invoke-RestMethod -Uri http://127.0.0.1:11434/api/generate -Method Post -Body ([Text.Encoding]::UTF8.GetBytes((@{ model = $m; keep_alive = 0 } | ConvertTo-Json))) -ContentType 'application/json; charset=utf-8' | Out-Null
-            "OLLAMA_MEM_GB_BEFORE_LOAD " + [math]::Round((Mem), 2)
-            $i = 0
-            foreach ($q in $qs) {
-              $i++
-              $body = @{ model = $m; stream = $false; options = @{ num_predict = 300; temperature = 0 }; messages = @(@{ role = 'user'; content = $q }) } | ConvertTo-Json -Depth 5
-              $sw = [Diagnostics.Stopwatch]::StartNew()
-              $r = Invoke-RestMethod -Uri http://127.0.0.1:11434/api/chat -Method Post -Body ([Text.Encoding]::UTF8.GetBytes($body)) -ContentType 'application/json; charset=utf-8' -TimeoutSec 900
-              $sw.Stop()
-              "--- Q$i : $q"
-              "SECONDS " + [math]::Round($sw.Elapsed.TotalSeconds, 1) + " EVAL_TOKENS " + $r.eval_count
-              "ANSWER_BEGIN"
-              $r.message.content
-              "ANSWER_END"
-              "OLLAMA_MEM_GB_AFTER_Q$i " + [math]::Round((Mem), 2)
-            }
-            & $exe ps
-          }
+          node scripts/model-compare.mjs
+          if ($LASTEXITCODE -ne 0) { "MODEL_COMPARE_STEP_FAILED " + $LASTEXITCODE; exit $LASTEXITCODE }
