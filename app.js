@@ -12,7 +12,7 @@ const {copyText,downloadBlob}=Forge.dom;
 
 let cfg=J('forge.cfg',null);
 let _hadPersistedKeys=false;
-if(!cfg||!Array.isArray(cfg.eps)){cfg={eps:[{kind:'gemini',model:''},{kind:'groq',model:''},{kind:'openrouter',model:''},{kind:'ollama',model:'',on:false}]}}
+if(!cfg||!Array.isArray(cfg.eps)){cfg={eps:[{kind:'gemini',model:''},{kind:'groq',model:''},{kind:'openrouter',model:''},{kind:'ollama',model:'qwen2.5-coder:7b',on:false}]}}
 else{cfg.eps.forEach(e=>{if(e&&typeof e==='object'&&e.key){_hadPersistedKeys=true;delete e.key}});cfg=sanitizeCfgForStorage(cfg);S('forge.cfg',cfg)}
 let files=sanitizeFilesMap(J('forge.files',{})), hist=sanitizeHistList(J('forge.hist',[])), snaps=J('forge.snaps',[]);
 if(!Array.isArray(snaps))snaps=[];

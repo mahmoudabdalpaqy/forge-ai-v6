@@ -2,7 +2,8 @@
 // Every sentence must be true in every state that produces it: "down" never claims a model is present, "none" never names one.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { describeLocalModel, localModelSentence, BYTES_PER_GB } from '../../packages/tool-runtime/local-model-status.js';
+import fs from 'node:fs';
+import { describeLocalModel, localModelSentence, isLightModel, BYTES_PER_GB } from '../../packages/tool-runtime/local-model-status.js';
 
 const GB = 1e9;
 
@@ -69,4 +70,24 @@ test('english sentences exist for every state', () => {
     const en = localModelSentence('en', { state: st, name: 'm:1b', sizeGB: '1.0' });
     assert.ok(en.length > 10);
   }
+});
+
+test('the light model is named as light, and its sentence carries the Arabic warning', () => {
+  assert.equal(isLightModel('qwen2.5-coder:3b'), true);
+  assert.equal(isLightModel('qwen2.5:3b'), true);
+  assert.equal(isLightModel('qwen2.5-coder:7b'), false);
+  assert.equal(isLightModel(''), false);
+  const light = describeLocalModel({ reachable: true, models: [{ name: 'qwen2.5-coder:3b', size: 1929912139 }] }, 'qwen2.5-coder:3b');
+  assert.equal(light.light, true);
+  const ar = localModelSentence('ar', light);
+  assert.match(ar, /جيجابايت/);
+  assert.match(ar, /عربيته أضعف/);
+  const big = describeLocalModel({ reachable: true, models: [{ name: 'qwen2.5-coder:7b', size: 4683087074 }] }, 'qwen2.5-coder:7b');
+  assert.equal(big.light, false);
+  assert.doesNotMatch(localModelSentence('ar', big), /أضعف/);
+});
+
+test('the default local model is the large one, so a fresh install does not start on the light model', () => {
+  const src = fs.readFileSync(new URL('../../app.js', import.meta.url), 'utf8');
+  assert.match(src, /kind:'ollama',model:'qwen2\.5-coder:7b'/);
 });

@@ -3199,22 +3199,30 @@ var ForgeV6Tools = (() => {
 
   // packages/tool-runtime/local-model-status.js
   var BYTES_PER_GB = 1e9;
+  var LIGHT_MODEL_PATTERN = /:(1\.5|3)b$/;
+  function isLightModel(name) {
+    return typeof name === "string" && LIGHT_MODEL_PATTERN.test(name.trim());
+  }
   function describeLocalModel(tags, chosen) {
     const want = typeof chosen === "string" ? chosen.trim() : "";
-    if (!tags || tags.reachable !== true) return { state: "down", name: "", sizeGB: "" };
+    if (!tags || tags.reachable !== true) return { state: "down", name: "", sizeGB: "", light: false };
     const list = Array.isArray(tags.models) ? tags.models.filter((m) => m && typeof m.name === "string" && m.name) : [];
-    if (!list.length) return { state: "none", name: "", sizeGB: "" };
+    if (!list.length) return { state: "none", name: "", sizeGB: "", light: false };
     const hit = want ? list.find((m) => m.name === want) : list[0];
-    if (!hit) return { state: "missing", name: want, sizeGB: "" };
+    if (!hit) return { state: "missing", name: want, sizeGB: "", light: isLightModel(want) };
     const size = typeof hit.size === "number" && hit.size > 0 ? (hit.size / BYTES_PER_GB).toFixed(1) : "";
     return { state: "ready", name: (
       /** @type {string} */
       hit.name
-    ), sizeGB: size };
+    ), sizeGB: size, light: isLightModel(
+      /** @type {string} */
+      hit.name
+    ) };
   }
   function localModelSentence(lang, s) {
     if (s.state === "ready") {
-      return s.sizeGB ? shellT(lang, "shell.local.ready", { name: s.name, size: s.sizeGB }) : shellT(lang, "shell.local.readyNoSize", { name: s.name });
+      const main = s.sizeGB ? shellT(lang, "shell.local.ready", { name: s.name, size: s.sizeGB }) : shellT(lang, "shell.local.readyNoSize", { name: s.name });
+      return s.light ? main + " " + shellT(lang, "shell.local.light") : main;
     }
     if (s.state === "missing") return shellT(lang, "shell.local.missing", { name: s.name });
     if (s.state === "none") return shellT(lang, "shell.local.none");
@@ -3446,6 +3454,7 @@ var ForgeV6Tools = (() => {
       "shell.local.ready": "\u0627\u0644\u0646\u0645\u0648\u0630\u062C \u0627\u0644\u0645\u062D\u0644\u064A \u0627\u0644\u0630\u064A \u064A\u0639\u0645\u0644: {name} (\u062D\u062C\u0645\u0647 \u062D\u0648\u0627\u0644\u064A {size} \u062C\u064A\u062C\u0627\u0628\u0627\u064A\u062A). \u064A\u0645\u0643\u0646\u0643 \u062A\u063A\u064A\u064A\u0631\u0647 \u0645\u0646 \u0627\u0644\u0642\u0627\u0626\u0645\u0629.",
       "shell.local.readyNoSize": "\u0627\u0644\u0646\u0645\u0648\u0630\u062C \u0627\u0644\u0645\u062D\u0644\u064A \u0627\u0644\u0630\u064A \u064A\u0639\u0645\u0644: {name}. \u064A\u0645\u0643\u0646\u0643 \u062A\u063A\u064A\u064A\u0631\u0647 \u0645\u0646 \u0627\u0644\u0642\u0627\u0626\u0645\u0629.",
       "shell.local.missing": "\u0627\u0644\u0646\u0645\u0648\u0630\u062C \u0627\u0644\u0645\u062E\u062A\u0627\u0631 {name} \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F \u0639\u0644\u0649 \u062C\u0647\u0627\u0632\u0643. \u0627\u062E\u062A\u0631 \u0646\u0645\u0648\u0630\u062C\u064B\u0627 \u0622\u062E\u0631 \u0645\u0646 \u0627\u0644\u0642\u0627\u0626\u0645\u0629 \u0623\u0648 \u0623\u0646\u0632\u0644\u0647 \u0623\u0648\u0644\u064B\u0627.",
+      "shell.local.light": "\u0647\u0630\u0627 \u0647\u0648 \u0627\u0644\u0646\u0645\u0648\u0630\u062C \u0627\u0644\u062E\u0641\u064A\u0641: \u0623\u0633\u0631\u0639 \u0648\u064A\u062D\u062A\u0627\u062C \u0630\u0627\u0643\u0631\u0629 \u0623\u0642\u0644\u060C \u0644\u0643\u0646 \u0639\u0631\u0628\u064A\u062A\u0647 \u0623\u0636\u0639\u0641\u060C \u0648\u0642\u062F \u064A\u0636\u0639 \u062D\u0631\u0648\u0641\u064B\u0627 \u0623\u062C\u0646\u0628\u064A\u0629 \u062F\u0627\u062E\u0644 \u0627\u0644\u062C\u0645\u0644\u0629 \u0623\u0648 \u064A\u0643\u0631\u0631 \u0643\u0644\u0645\u0629. \u0627\u0644\u0646\u0645\u0648\u0630\u062C \u0627\u0644\u0643\u0628\u064A\u0631 \u0623\u062F\u0642 \u0641\u064A \u0627\u0644\u0639\u0631\u0628\u064A\u0629.",
       "shell.set.addProvider": "+ \u0625\u0636\u0627\u0641\u0629 \u0645\u0632\u0648\u0651\u062F",
       "shell.kind.gemini": "Google Gemini",
       "shell.kind.groq": "Groq",
@@ -3933,6 +3942,7 @@ var ForgeV6Tools = (() => {
       "shell.local.ready": "The local model that runs: {name} (about {size} GB). You can change it from the list.",
       "shell.local.readyNoSize": "The local model that runs: {name}. You can change it from the list.",
       "shell.local.missing": "The chosen model {name} is not on your computer. Pick another from the list or download it first.",
+      "shell.local.light": "This is the light model: faster and needs less memory, but its Arabic is weaker. It can put foreign letters inside a sentence or repeat a word. The large model is more accurate in Arabic.",
       "shell.set.addProvider": "+ Add provider",
       "shell.kind.gemini": "Google Gemini",
       "shell.kind.groq": "Groq",

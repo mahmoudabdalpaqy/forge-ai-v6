@@ -10,7 +10,7 @@ import { chromium } from 'playwright-core';
 const URL_ = process.env.FORGE_APP_URL || 'http://127.0.0.1:8787/index.html';
 const CHANNEL = process.env.FORGE_BROWSER_CHANNEL || null;
 const OUT = process.env.FORGE_SHOT_DIR || 'shots';
-const MODEL = process.env.FORGE_MODEL || 'qwen2.5-coder:3b';
+const MODEL = process.env.FORGE_MODEL || 'qwen2.5-coder:7b';
 fs.mkdirSync(OUT, { recursive: true });
 const browser = await chromium.launch(CHANNEL ? { channel: CHANNEL, headless: true } : { headless: true });
 console.log('BROWSER ' + (CHANNEL || 'chromium') + ' ' + browser.version());
@@ -37,6 +37,53 @@ try {
   check('an Arabic question gets an answer containing Arabic letters', ans.status === 200 && arLetters >= 10, 'arabic letters=' + arLetters);
   await page.screenshot({ path: OUT + '/app-from-8787.png' });
   console.log('SHOT ' + OUT + '/app-from-8787.png');
+
+  // The settings panel must say, in Arabic, which local model runs and how big it is.
+  await page.click('#nav button[data-t="set"]');
+  await page.waitForFunction(() => { const el = document.querySelector('.local-model-line'); return !!el && el.textContent.trim().length > 0; }, null, { timeout: 60000 });
+  const line = await page.evaluate(() => document.querySelector('.local-model-line').textContent.trim());
+  console.log('LOCAL_MODEL_LINE ' + line);
+  check('the settings panel names the running local model and its size in Arabic', line.includes(MODEL) && /جيجابايت/.test(line), line);
+  await page.screenshot({ path: OUT + '/settings-local-model.png' });
+  console.log('SHOT ' + OUT + '/settings-local-model.png');
+
+  // Best effort, reported honestly either way: the app's own chat path, with the Ollama provider switched on,
+  // so the screenshot shows the Arabic reply inside the app rather than only the raw API answer above.
+  try {
+    await page.evaluate(() => {
+      const row = [...document.querySelectorAll('#setbox .prov')].find((r) => /Ollama/i.test(r.textContent || ''));
+      if (!row) throw new Error('no ollama row in settings');
+      const chk = row.querySelector('input[type=checkbox]');
+      if (chk && !chk.checked) chk.click();
+      const lm = row.querySelector('button.lm');
+      if (lm) lm.click();
+    });
+    await page.waitForFunction((m) => {
+      const row = [...document.querySelectorAll('#setbox .prov')].find((r) => /Ollama/i.test(r.textContent || ''));
+      const sel = row && row.querySelector('select.m');
+      return !!sel && [...sel.options].some((o) => o.value === m);
+    }, MODEL, { timeout: 120000 });
+    await page.evaluate((m) => {
+      const row = [...document.querySelectorAll('#setbox .prov')].find((r) => /Ollama/i.test(r.textContent || ''));
+      const sel = row.querySelector('select.m');
+      sel.value = m; sel.dispatchEvent(new Event('change'));
+    }, MODEL);
+    await page.click('#nav button[data-t="chat"]');
+    await page.fill('#inp', 'اكتب جملتين قصيرتين بالعربية الفصحى تشرحان ما هي البرمجة.');
+    await page.click('#send');
+    await page.waitForFunction(() => {
+      const a = [...document.querySelectorAll('#log .msg.a')];
+      const last = a[a.length - 1];
+      return !!last && ((last.textContent || '').match(/[\u0600-\u06FF]/g) || []).length >= 10;
+    }, null, { timeout: 420000 });
+    const uiReply = await page.evaluate(() => { const a = [...document.querySelectorAll('#log .msg.a')]; return a.length ? a[a.length - 1].textContent.trim() : ''; });
+    console.log('UI_REPLY_BEGIN\n' + uiReply + '\nUI_REPLY_END');
+    check('the app chat shows an Arabic reply from the local model', ((uiReply.match(/[\u0600-\u06FF]/g) || []).length) >= 10, 'letters=' + ((uiReply.match(/[\u0600-\u06FF]/g) || []).length));
+    await page.screenshot({ path: OUT + '/app-chat-arabic.png' });
+    console.log('SHOT ' + OUT + '/app-chat-arabic.png');
+  } catch (e) {
+    console.log('UI_SEND_FAILED ' + String((e && e.message) || e).slice(0, 300));
+  }
 } catch (e) { check('probe ran', false, String(e && e.stack || e).slice(0, 400)); }
 await browser.close();
 console.log(failed ? 'REAL_PAGE_OLLAMA: FAIL' : 'REAL_PAGE_OLLAMA: PASS');
