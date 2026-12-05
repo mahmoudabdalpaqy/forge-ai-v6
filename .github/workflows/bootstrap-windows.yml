@@ -76,11 +76,13 @@ jobs:
           $r = Invoke-RestMethod -Uri http://127.0.0.1:11434/api/chat -Method Post -Body $body -ContentType 'application/json' -TimeoutSec 600
           "chat reply: $($r.message.content)"
           if (-not $r.message.content) { throw 'the local model gave no answer' }
-      - name: The page can call Ollama (CORS for a file:// page, Origin null)
+      - name: Only the app's own address may call Ollama (no wildcard)
         shell: powershell
         run: |
-          $r = Invoke-WebRequest -UseBasicParsing -Uri http://127.0.0.1:11434/api/tags -Headers @{ Origin = 'null' }
-          "Access-Control-Allow-Origin: $($r.Headers['Access-Control-Allow-Origin'])"
-          if (-not $r.Headers['Access-Control-Allow-Origin']) { throw 'no CORS header for Origin null' }
-          $r2 = try { Invoke-WebRequest -UseBasicParsing -Uri http://127.0.0.1:11434/api/tags -Headers @{ Origin = 'https://example.com' } } catch { $null }
-          if ($r2) { "foreign origin: Access-Control-Allow-Origin = '$($r2.Headers['Access-Control-Allow-Origin'])'" } else { 'foreign origin refused' }
+          function Try-Origin($o) { try { $r = Invoke-WebRequest -UseBasicParsing -Uri http://127.0.0.1:11434/api/tags -Headers @{ Origin = $o }; return @{ code = [int]$r.StatusCode; acao = [string]$r.Headers['Access-Control-Allow-Origin'] } } catch { return @{ code = [int]$_.Exception.Response.StatusCode; acao = '' } } }
+          $a = Try-Origin 'http://127.0.0.1:8787'; "app origin: HTTP $($a.code) ACAO='$($a.acao)'"
+          $n = Try-Origin 'null'; "null origin: HTTP $($n.code) ACAO='$($n.acao)'"
+          $f = Try-Origin 'https://example.com'; "foreign origin: HTTP $($f.code) ACAO='$($f.acao)'"
+          if ($a.acao -ne 'http://127.0.0.1:8787') { throw 'the app origin did not get its CORS header' }
+          if ($f.acao) { throw 'a foreign origin got a CORS header' }
+          if ($n.acao) { throw 'the null origin got a CORS header' }

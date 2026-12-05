@@ -113,8 +113,8 @@ function Ensure-Ollama([bool]$Ask) {
 function Start-Ollama([string]$exe) {
   $env:OLLAMA_MODELS = Join-Path $Base 'models'
   $env:OLLAMA_HOST = '127.0.0.1:11434'
-  # Ollama refuses to start when the list contains 'null' (it panics: bad origin). A page opened from a file sends Origin: null, so '*' is the only value that serves it. Ollama listens on 127.0.0.1 only.
-  $env:OLLAMA_ORIGINS = '*'
+  # Ollama panics on an origin like 'null', so the app is served from this fixed local address (helperorge-serve.cjs) and only it is allowed.
+  $env:OLLAMA_ORIGINS = 'http://127.0.0.1:8787,http://localhost:8787'
   try { Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:11434/api/version' -TimeoutSec 2 | Out-Null; Say 'ollama already running'; return } catch { }
   $log = Join-Path $Base 'ollama.log'
   $p = Start-Process -FilePath $exe -ArgumentList 'serve' -WindowStyle Hidden -PassThru -RedirectStandardOutput $log -RedirectStandardError ($log + '.err')
@@ -190,5 +190,10 @@ if (-not $Root) {
 $helper = Join-Path (Split-Path -Parent $PSScriptRoot) 'helper\forge-helper.cjs'
 if (-not (Test-Path $helper)) { $helper = Join-Path $PSScriptRoot 'helper\forge-helper.cjs' }
 if (-not (Test-Path $helper)) { Fail 'لم أجد ملف الجزء المحلي داخل حزمة Forge. أعد فك الحزمة كاملة.' }
+$serve = Join-Path (Split-Path -Parent $helper) 'forge-serve.cjs'
+$appDir = Split-Path -Parent (Split-Path -Parent $helper)
+Start-Process -FilePath $node -ArgumentList ('"' + $serve + '" "' + $appDir + '" 8787') -WindowStyle Hidden | Out-Null
+Start-Sleep -Seconds 1
+if (-not $env:FORGE_NO_BROWSER) { Start-Process 'http://127.0.0.1:8787/' }
 Say 'Starting the Forge helper. Keep this window open; the pairing code appears below.'
-& $node $helper --root $Root
+& $node $helper --root $Root --origin 'http://127.0.0.1:8787'
