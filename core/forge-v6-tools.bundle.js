@@ -3198,6 +3198,7 @@ var ForgeV6Tools = (() => {
   ]);
 
   // packages/tool-runtime/local-model-status.js
+  var BYTES_PER_GB = 1e9;
   function describeLocalModel(tags, chosen) {
     const want = typeof chosen === "string" ? chosen.trim() : "";
     if (!tags || tags.reachable !== true) return { state: "down", name: "", sizeGB: "" };
@@ -3205,7 +3206,7 @@ var ForgeV6Tools = (() => {
     if (!list.length) return { state: "none", name: "", sizeGB: "" };
     const hit = want ? list.find((m) => m.name === want) : list[0];
     if (!hit) return { state: "missing", name: want, sizeGB: "" };
-    const size = typeof hit.size === "number" && hit.size > 0 ? (hit.size / 1e9).toFixed(1) : "";
+    const size = typeof hit.size === "number" && hit.size > 0 ? (hit.size / BYTES_PER_GB).toFixed(1) : "";
     return { state: "ready", name: (
       /** @type {string} */
       hit.name

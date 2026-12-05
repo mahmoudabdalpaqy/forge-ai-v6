@@ -2,9 +2,20 @@
 // Every sentence must be true in every state that produces it: "down" never claims a model is present, "none" never names one.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { describeLocalModel, localModelSentence } from '../../packages/tool-runtime/local-model-status.js';
+import { describeLocalModel, localModelSentence, BYTES_PER_GB } from '../../packages/tool-runtime/local-model-status.js';
 
 const GB = 1e9;
+
+test('the size is decimal gigabytes, the unit Ollama itself shows, not binary', () => {
+  assert.equal(BYTES_PER_GB, 1e9);
+  const one = describeLocalModel({ reachable: true, models: [{ name: 'a', size: 1e9 }] }, 'a');
+  assert.equal(one.sizeGB, '1.0', '1 GB is 10^9 bytes');
+  const binary = describeLocalModel({ reachable: true, models: [{ name: 'b', size: 1024 ** 3 }] }, 'b');
+  assert.equal(binary.sizeGB, '1.1', '2^30 bytes is 1.1 decimal GB; a binary calculation would print 1.0');
+  const sentence = localModelSentence('ar', one);
+  assert.match(sentence, /جيجابايت/);
+  assert.doesNotMatch(sentence, /GB/);
+});
 
 test('daemon not reachable: state down, no model named', () => {
   const s = describeLocalModel({ reachable: false, models: [] }, '');

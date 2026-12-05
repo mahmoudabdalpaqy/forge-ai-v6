@@ -3,6 +3,10 @@
 // missing (the chosen model is not on disk). A sentence never names a model unless it is on disk, or is the chosen one in state missing.
 import { shellT } from './shell.js';
 
+// The size is decimal gigabytes - 1 GB = 10^9 bytes - because that is the unit Ollama itself shows for the same model.
+// The sentence says "جيجابايت" and this constant is the only place the number is computed, so the two cannot drift.
+export const BYTES_PER_GB = 1e9;
+
 /** @param {{reachable?: boolean, models?: Array<{name?: unknown, size?: unknown}>}|null|undefined} tags @param {string} [chosen]
  * @returns {{state: 'down'|'none'|'ready'|'missing', name: string, sizeGB: string}} */
 export function describeLocalModel(tags, chosen) {
@@ -12,7 +16,7 @@ export function describeLocalModel(tags, chosen) {
   if (!list.length) return { state: 'none', name: '', sizeGB: '' };
   const hit = want ? list.find((m) => m.name === want) : list[0];
   if (!hit) return { state: 'missing', name: want, sizeGB: '' };
-  const size = typeof hit.size === 'number' && hit.size > 0 ? (hit.size / 1e9).toFixed(1) : '';
+  const size = typeof hit.size === 'number' && hit.size > 0 ? (hit.size / BYTES_PER_GB).toFixed(1) : '';
   return { state: 'ready', name: /** @type {string} */ (hit.name), sizeGB: size };
 }
 
