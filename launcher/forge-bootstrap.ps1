@@ -1,8 +1,22 @@
 ﻿# Forge launcher. Installs what is missing for THIS USER ONLY (no admin): portable Node.js, and with -WithGit portable MinGit.
-# Every download is checked against the publisher's own SHA-256 before it is unpacked. A download over 1 GB is announced first.
-# -Only node|git  : install just that tool and exit (used by the Windows CI test; no dialogs, no helper start).
+# Every tool is PINNED to one known version and one SHA-256 written below, so nothing changes at a user's PC unless we change this
+# file on purpose. Updating a pin is a decision: new version, new checksum from the publisher, a green bootstrap-windows run.
+# A download over 1 GB is announced (size, place, free space) before it starts and can be declined.
+# -Only node|git|ollama|model : install just that and exit (used by the Windows CI test; no dialogs, no helper start).
+# -Model small|large          : with -Only model, which model to pull.
 # -Root FOLDER    : project folder; when absent a folder picker opens.
-param([string]$Only = '', [string]$Root = '', [string]$Home2 = '', [switch]$WithGit, [switch]$NoPause)
+param([string]$Only = '', [string]$Root = '', [string]$Home2 = '', [string]$Model = 'small', [switch]$WithGit, [switch]$NoPause)
+
+# ---- pins (publisher checksums, read on 2026-12-05) ----
+$NodeVersion = 'v26.14.0'   # Node.js LTS "Lithium", released 2026-11-30
+$NodeSha = @{ x64 = '3a86e25cddbf8d669289f91130c59ba6b0d4a0f4726a5a1d85f26ea50806920c'; arm64 = '0ac064b041fe012ca8f95ee97f021f1d9538bb01b891d069a26a1874d1a17c20' }
+$GitVersion = '2.56.1.2'    # MinGit, git-for-windows release v2.56.1.windows.2
+$GitSha = @{ x64 = 'e9a9cad9be796c049d2bf709aadb728d85615011675b8e0c67548bda66f30d28'; arm64 = '84ae1d8b39131a6ad363004a3681cc9fa7490ce8eb82bc4f956fa047a2701caf' }
+$GitTag = 'v2.56.1.windows.2'
+$OllamaTag = 'v0.40.21'
+$OllamaZip = @{ x64 = @{ name = 'ollama-windows-amd64.zip'; size = 1742541101; sha = 'fa72024c5efea1161a595d09838e045f2a100feb8ab0c01f4d5b3c9d92c64130' }
+                arm64 = @{ name = 'ollama-windows-arm64.zip'; size = 463099856; sha = '6cd6e85c7a18a6d18bd16e0396bb920c8edadbdeda35b8cb021b8c4eb05a5d66' } }
+$Models = @{ small = @{ tag = 'qwen2.5-coder:3b'; size = 1929912139 }; large = @{ tag = 'qwen2.5-coder:7b'; size = 4683087074 } }
 $ErrorActionPreference = 'Stop'
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch { }
 $ProgressPreference = 'SilentlyContinue'
@@ -32,24 +46,17 @@ function Ensure-Node {
   $dir = Join-Path $Base 'node'
   $have = Get-ChildItem -Path $dir -Filter node.exe -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
   if ($have) { Say "portable node found: $($have.FullName)"; return $have.FullName }
-  Say 'Node.js is missing; installing a private copy for this user (no admin).'
-  $idx = (GetText 'https://nodejs.org/dist/index.json') | ConvertFrom-Json
+  Say "Node.js is missing; installing a private copy $NodeVersion for this user (no admin)."
   $arch = Arch
-  $rel = $idx | Where-Object { $_.lts -and ($_.files -contains "win-$arch-zip") } | Select-Object -First 1
-  if (-not $rel) { throw 'no LTS Node release with a Windows zip was listed by nodejs.org' }
-  $name = "node-$($rel.version)-win-$arch.zip"
-  $sums = GetText "https://nodejs.org/dist/$($rel.version)/SHASUMS256.txt"
-  $line = ($sums -split "`n") | Where-Object { $_ -match [regex]::Escape($name) } | Select-Object -First 1
-  if (-not $line) { throw "SHASUMS256.txt has no line for $name" }
-  $sha = ($line.Trim() -split '\s+')[0]
+  $name = "node-$NodeVersion-win-$arch.zip"
   New-Item -ItemType Directory -Force -Path $dir | Out-Null
   $zip = Join-Path $env:TEMP $name
-  Get-Verified "https://nodejs.org/dist/$($rel.version)/$name" $sha $zip
+  Get-Verified "https://nodejs.org/dist/$NodeVersion/$name" $NodeSha[$arch] $zip
   Expand-Archive -LiteralPath $zip -DestinationPath $dir -Force
   Remove-Item -LiteralPath $zip -Force
   $exe = Get-ChildItem -Path $dir -Filter node.exe -Recurse | Select-Object -First 1
   if (-not $exe) { throw 'node.exe was not found after unpacking' }
-  Say "installed $($rel.version) (checksum verified) at $($exe.FullName)"
+  Say "installed $NodeVersion (checksum verified) at $($exe.FullName)"
   return $exe.FullName
 }
 
@@ -60,28 +67,108 @@ function Ensure-Git {
   $have = Get-ChildItem -Path $dir -Filter git.exe -Recurse -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match '\\cmd\\git.exe$' } | Select-Object -First 1
   if ($have) { return $have.FullName }
   Say 'Git is missing; installing a private copy (MinGit) for this user (no admin).'
-  $rel = (GetText 'https://api.github.com/repos/git-for-windows/git/releases/latest') | ConvertFrom-Json
-  $pat = if ((Arch) -eq 'arm64') { '^MinGit-.*-arm64\.zip$' } else { '^MinGit-.*-64-bit\.zip$' }
-  $a = $rel.assets | Where-Object { $_.name -match $pat -and $_.name -notmatch 'busybox' } | Select-Object -First 1
-  if (-not $a -or -not $a.digest -or -not $a.digest.StartsWith('sha256:')) { throw 'the Git release lists no MinGit zip with a published SHA-256' }
+  $arch = Arch
+  $name = if ($arch -eq 'arm64') { "MinGit-$GitVersion-arm64.zip" } else { "MinGit-$GitVersion-64-bit.zip" }
   New-Item -ItemType Directory -Force -Path $dir | Out-Null
-  $zip = Join-Path $env:TEMP $a.name
-  Get-Verified $a.browser_download_url $a.digest.Substring(7) $zip
+  $zip = Join-Path $env:TEMP $name
+  Get-Verified "https://github.com/git-for-windows/git/releases/download/$GitTag/$name" $GitSha[$arch] $zip
   Expand-Archive -LiteralPath $zip -DestinationPath $dir -Force
   Remove-Item -LiteralPath $zip -Force
   $exe = Get-ChildItem -Path $dir -Filter git.exe -Recurse | Where-Object { $_.FullName -match '\\cmd\\git.exe$' } | Select-Object -First 1
   if (-not $exe) { throw 'git.exe was not found after unpacking' }
-  Say "installed MinGit $($a.name) (checksum verified) at $($exe.FullName)"
+  Say "installed MinGit $GitVersion (checksum verified) at $($exe.FullName)"
   return $exe.FullName
+}
+
+function GB([double]$b) { ([math]::Round($b / 1GB, 1)).ToString([Globalization.CultureInfo]::InvariantCulture) }
+function FreeGB([string]$path) { $di = New-Object IO.DriveInfo ([IO.Path]::GetPathRoot($path)); [math]::Round($di.AvailableFreeSpace / 1GB, 1) }
+function Ask([string]$text, [string]$buttons) { [System.Windows.Forms.MessageBox]::Show($text, 'Forge', $buttons, 'Question', 'Button1', 'RightAlign, RtlReading') }
+
+function Find-Ollama { $d = Join-Path $Base 'ollama'; $e = Get-ChildItem -Path $d -Filter ollama.exe -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1; if ($e) { $e.FullName } }
+
+function Ensure-Ollama([bool]$Ask) {
+  $have = Find-Ollama
+  if ($have) { Say "portable ollama found: $have"; return $have }
+  $z = $OllamaZip[(Arch)]
+  $free = FreeGB $Base
+  if ($free -lt ([math]::Ceiling($z.size * 2.2 / 1GB))) { throw "not enough free space on the drive of $Base ($free GB free, about $([math]::Ceiling($z.size * 2.2 / 1GB)) GB needed to download and unpack)" }
+  if ($Ask) {
+    $msg = "النموذج الذكي المحلي يحتاج برنامج Ollama. حجم التنزيل حوالي $(GB $z.size) جيجابايت، ويُخزَّن في:`n$Base`n(المساحة الفارغة على هذا القرص: $free جيجابايت). لا يحتاج صلاحيات مدير.`n`nهل أنزّله الآن؟ إن اخترت لا، يعمل Forge بدونه، لكن النموذج المحلي سيبقى ناقصا."
+    if ((Ask $msg 'YesNo') -ne 'Yes') { return $null }
+  }
+  Say "Downloading Ollama $OllamaTag ($(GB $z.size) GB) for this user (no admin)."
+  $dir = Join-Path $Base 'ollama'
+  New-Item -ItemType Directory -Force -Path $dir | Out-Null
+  $zip = Join-Path $Base $z.name
+  Get-Verified "https://github.com/ollama/ollama/releases/download/$OllamaTag/$($z.name)" $z.sha $zip
+  Expand-Archive -LiteralPath $zip -DestinationPath $dir -Force
+  Remove-Item -LiteralPath $zip -Force
+  $e = Find-Ollama
+  if (-not $e) { throw 'ollama.exe was not found after unpacking' }
+  Say "installed Ollama $OllamaTag (checksum verified) at $e"
+  return $e
+}
+
+function Start-Ollama([string]$exe) {
+  $env:OLLAMA_MODELS = Join-Path $Base 'models'
+  $env:OLLAMA_HOST = '127.0.0.1:11434'
+  $env:OLLAMA_ORIGINS = 'null,http://127.0.0.1:*,http://localhost:*'
+  try { Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:11434/api/version' -TimeoutSec 2 | Out-Null; Say 'ollama already running'; return } catch { }
+  Start-Process -FilePath $exe -ArgumentList 'serve' -WindowStyle Hidden | Out-Null
+  for ($i = 0; $i -lt 60; $i++) { Start-Sleep -Seconds 1; try { Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:11434/api/version' -TimeoutSec 2 | Out-Null; Say 'ollama is up'; return } catch { } }
+  throw 'ollama did not start within 60 seconds'
+}
+
+function Have-Model([string]$tag) {
+  try { $t = (Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:11434/api/tags' -TimeoutSec 5).Content | ConvertFrom-Json; return [bool]($t.models | Where-Object { $_.name -eq $tag }) } catch { return $false }
+}
+
+function Pull-Model([string]$tag) {
+  Say "Downloading model $tag (Ollama checks its own digests)."
+  $body = @{ name = $tag; stream = $false } | ConvertTo-Json
+  $r = Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:11434/api/pull' -Method Post -Body $body -ContentType 'application/json' -TimeoutSec 7200
+  $j = $r.Content | ConvertFrom-Json
+  if ($j.status -ne 'success') { throw "model pull ended with status '$($j.status)'" }
+  if (-not (Have-Model $tag)) { throw "the model $tag is not listed after the pull" }
+  Say "model $tag installed"
+}
+
+function Choose-Model {
+  $s = $Models.small; $l = $Models.large
+  $free = FreeGB $Base
+  $msg = "أي نموذج محلي تريد أن أنزّله؟`n`nنعم: نموذج صغير، حوالي $(GB $s.size) جيجابايت (الأسرع، الأنسب لمعظم الأجهزة)`nلا: نموذج كبير، حوالي $(GB $l.size) جيجابايت (أدق، يحتاج جهازا أقوى)`nإلغاء: ليس الآن (يعمل Forge، والنموذج المحلي ناقص حتى يُنزَّل)`n`nيُخزَّن في: $Base`nالمساحة الفارغة: $free جيجابايت"
+  switch (Ask $msg 'YesNoCancel') { 'Yes' { return 'small' } 'No' { return 'large' } default { return '' } }
 }
 
 try {
   $node = $null; $git = $null
   if (-not $Only -or $Only -eq 'node') { $node = Ensure-Node }
   if ($Only -eq 'git' -or $WithGit) { $git = Ensure-Git }
-  if ($Headless) { Say "BOOTSTRAP OK only=$Only node=$node git=$git"; exit 0 }
+  $oll = $null
+  if ($Only -eq 'ollama' -or $Only -eq 'model') { $oll = Ensure-Ollama $false }
+  if ($Only -eq 'model') { Start-Ollama $oll; $m = $Models[$Model]; if (-not $m) { throw "unknown model size '$Model'" }; if (-not (Have-Model $m.tag)) { Pull-Model $m.tag } }
+  if ($Headless) { Say "BOOTSTRAP OK only=$Only node=$node git=$git ollama=$oll"; exit 0 }
 } catch {
   Fail ("تعذّر تجهيز الأداة المطلوبة تلقائيا. تأكد من اتصال الإنترنت ثم أعد المحاولة. التفاصيل: " + $_.Exception.Message)
+}
+
+# Local model: ask once per launch while it is missing; "not now" continues without it.
+try {
+  $choicesFile = Join-Path $Base 'choices.json'
+  $oll = Find-Ollama
+  $hasAny = $false
+  if ($oll) { Start-Ollama $oll; $hasAny = (Have-Model $Models.small.tag) -or (Have-Model $Models.large.tag) }
+  if (-not $hasAny) {
+    $oll = Ensure-Ollama $true
+    if ($oll) {
+      Start-Ollama $oll
+      $pick = Choose-Model
+      if ($pick) { Pull-Model $Models[$pick].tag } else { Say 'Local model skipped for now.' }
+    } else { Say 'Ollama skipped for now.' }
+  }
+} catch {
+  Write-Host ("local model setup stopped: " + $_.Exception.Message)
+  [void][System.Windows.Forms.MessageBox]::Show("تعذّر تجهيز النموذج المحلي، وسيعمل Forge بدونه حاليا. السبب: " + $_.Exception.Message, 'Forge', 'OK', 'Warning', 'Button1', 'RightAlign, RtlReading')
 }
 
 if (-not $Root) {

@@ -8,7 +8,7 @@ on:
 jobs:
   bootstrap:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - name: Take node and git off the PATH (the runner image ships both)
@@ -35,8 +35,10 @@ jobs:
         run: |
           & ./launcher/forge-bootstrap.ps1 -Only node -Home2 "$env:RUNNER_TEMP\fb"
           $n = Get-ChildItem "$env:RUNNER_TEMP\fb\node" -Filter node.exe -Recurse | Select-Object -First 1
-          & $n.FullName --version
+          $v = & $n.FullName --version
+          $v
           if ($LASTEXITCODE -ne 0) { throw 'installed node does not run' }
+          if ($v -ne 'v26.14.0') { throw "the pinned Node version was not the one installed: $v" }
       - name: Launcher finds it again (second run, no download)
         shell: powershell
         run: ./launcher/forge-bootstrap.ps1 -Only node -Home2 "$env:RUNNER_TEMP\fb"
@@ -58,3 +60,27 @@ jobs:
           try { Get-Verified 'https://nodejs.org/dist/index.json' ('0' * 64) "$env:RUNNER_TEMP\bad.json" } catch { $threw = $true; Write-Host "refused: $($_.Exception.Message)" }
           if (-not $threw) { throw 'a wrong checksum was accepted' }
           if (Test-Path "$env:RUNNER_TEMP\bad.json") { throw 'the bad file was kept' }
+      - name: Launcher installs Ollama (1.7 GB, checksum pinned)
+        shell: powershell
+        run: |
+          & ./launcher/forge-bootstrap.ps1 -Only ollama -Home2 "$env:RUNNER_TEMP\fb"
+          $o = Get-ChildItem "$env:RUNNER_TEMP\fb\ollama" -Filter ollama.exe -Recurse | Select-Object -First 1
+          & $o.FullName --version
+      - name: Launcher starts Ollama and pulls the small model, then a real chat answers
+        shell: powershell
+        run: |
+          & ./launcher/forge-bootstrap.ps1 -Only model -Model small -Home2 "$env:RUNNER_TEMP\fb"
+          $tags = Invoke-RestMethod http://127.0.0.1:11434/api/tags
+          $tags.models | ForEach-Object { "model: $($_.name) $($_.size) bytes" }
+          $body = @{ model = 'qwen2.5-coder:3b'; stream = $false; options = @{ num_predict = 40; temperature = 0 }; messages = @(@{ role = 'user'; content = 'Reply with the single word: ready' }) } | ConvertTo-Json -Depth 5
+          $r = Invoke-RestMethod -Uri http://127.0.0.1:11434/api/chat -Method Post -Body $body -ContentType 'application/json' -TimeoutSec 600
+          "chat reply: $($r.message.content)"
+          if (-not $r.message.content) { throw 'the local model gave no answer' }
+      - name: The page can call Ollama (CORS for a file:// page, Origin null)
+        shell: powershell
+        run: |
+          $r = Invoke-WebRequest -UseBasicParsing -Uri http://127.0.0.1:11434/api/tags -Headers @{ Origin = 'null' }
+          "Access-Control-Allow-Origin: $($r.Headers['Access-Control-Allow-Origin'])"
+          if (-not $r.Headers['Access-Control-Allow-Origin']) { throw 'no CORS header for Origin null' }
+          $r2 = try { Invoke-WebRequest -UseBasicParsing -Uri http://127.0.0.1:11434/api/tags -Headers @{ Origin = 'https://example.com' } } catch { $null }
+          if ($r2) { "foreign origin: Access-Control-Allow-Origin = '$($r2.Headers['Access-Control-Allow-Origin'])'" } else { 'foreign origin refused' }
