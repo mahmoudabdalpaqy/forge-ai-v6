@@ -113,7 +113,8 @@ function Ensure-Ollama([bool]$Ask) {
 function Start-Ollama([string]$exe) {
   $env:OLLAMA_MODELS = Join-Path $Base 'models'
   $env:OLLAMA_HOST = '127.0.0.1:11434'
-  $env:OLLAMA_ORIGINS = 'null,http://127.0.0.1:*,http://localhost:*'
+  # Ollama refuses to start when the list contains 'null' (it panics: bad origin). A page opened from a file sends Origin: null, so '*' is the only value that serves it. Ollama listens on 127.0.0.1 only.
+  $env:OLLAMA_ORIGINS = '*'
   try { Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:11434/api/version' -TimeoutSec 2 | Out-Null; Say 'ollama already running'; return } catch { }
   $log = Join-Path $Base 'ollama.log'
   $p = Start-Process -FilePath $exe -ArgumentList 'serve' -WindowStyle Hidden -PassThru -RedirectStandardOutput $log -RedirectStandardError ($log + '.err')
