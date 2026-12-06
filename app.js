@@ -113,12 +113,19 @@ async function listModels(e){
 function pick(k,l){const pref=k==='gemini'?[/2\.5-flash$/,/flash/]:k==='groq'?[/llama-3\.3-70b/,/70b/,/qwen/]:k==='openrouter'?[/deepseek/,/nemotron-3-ultra/,/gemma-4-31b/,/qwen.*coder/,/llama.*70b/]:[/coder/,/qwen/,/llama/,/mistral/];for(const r of pref){const m=l.find(n=>r.test(n));if(m)return m}return l[0]}
 // Timeouts: no answer at all within FIRST ms, or silence for STALL ms mid-answer, counts as a failure so the chain moves on (was: waited forever).
 const FIRST_MS=()=>window.FORGE_FIRST_MS||30000,STALL_MS=()=>window.FORGE_STALL_MS||25000;
+// A model on the user's own PC has to be loaded into RAM before it can answer: measured 33.5 s for qwen2.5-coder:7b on an
+// 8 GB two-core Windows machine, longer on a cold start. The 30 s hosted-API watchdog aborted it, the failure was benched
+// as a 504 for two minutes, and the chat then said every provider was capped - a free local model has no cap. The rule
+// lives in provider-timing.js so it can be tested; the inline fallback repeats it for a page whose core bundle is missing.
+const LOCALK=k=>k==='ollama'||k==='lmstudio';
+const firstMsFor=k=>{const f=window.ForgeToolRuntime&&window.ForgeToolRuntime.firstTokenMs;if(typeof f==='function')return f(k,window.FORGE_FIRST_MS);return LOCALK(k)?180000:FIRST_MS()};
+const stallMsFor=k=>{const f=window.ForgeToolRuntime&&window.ForgeToolRuntime.stallMs;if(typeof f==='function')return f(k,window.FORGE_STALL_MS);return LOCALK(k)?180000:STALL_MS()};
 async function stream(e,messages,onTok,signal){
  const ac=new AbortController();let timedOut=false,tm=0;
  const arm=ms=>{clearTimeout(tm);tm=setTimeout(()=>{timedOut=true;ac.abort()},ms)};
  const onAbort=()=>ac.abort();
  if(signal){if(signal.aborted)ac.abort();else signal.addEventListener('abort',onAbort,{once:true})}
- arm(FIRST_MS());
+ arm(firstMsFor(e.kind));
  try{await _stream(e,messages,onTok,ac.signal,arm)}
  catch(x){if(timedOut&&x&&x.name==='AbortError'){const er=Forge.errors.normalizeError(new Error(epName(e)+': no answer (timed out)'),'PROVIDER_TIMEOUT',{kind:e.kind});er.status=504;er.text='timeout';throw er}throw x}
  finally{clearTimeout(tm);if(signal)signal.removeEventListener('abort',onAbort)}}
@@ -131,12 +138,14 @@ async function _stream(e,messages,onTok,signal,arm){
  let r;try{r=await fetch(url,{method:'POST',headers,body:JSON.stringify(body),signal})}catch(x){if(x.name==='AbortError')throw x;const er=Forge.errors.normalizeError(new Error(epName(e)+': cannot connect'+(/localhost|127\./.test(url)?' (is it running? CORS/origin allowed? see Settings)':' (network/CORS)')),'PROVIDER_NETWORK_ERROR',{kind:e.kind});er.status=0;throw er}
  if(!r.ok){let t='';try{t=redactSecrets((await r.text()).slice(0,300))}catch{}const er=Forge.errors.normalizeError(new Error(`${epName(e)} ${r.status}: ${t}`),'PROVIDER_HTTP_ERROR',{kind:e.kind,status:r.status});er.status=r.status;er.retryAfter=parseFloat(r.headers.get('retry-after'))||0;er.text=t;throw er}
  const rd=r.body.getReader(),dec=new TextDecoder();let buf='',got=false;
- for(;;){const{done,value}=await rd.read();if(done)break;arm(got?STALL_MS():FIRST_MS());buf+=dec.decode(value,{stream:true});const lines=buf.split('\n');buf=lines.pop();
+ for(;;){const{done,value}=await rd.read();if(done)break;arm(got?stallMsFor(e.kind):firstMsFor(e.kind));buf+=dec.decode(value,{stream:true});const lines=buf.split('\n');buf=lines.pop();
   for(const l of lines){if(!l.startsWith('data:'))continue;const d=l.slice(5).trim();if(!d||d==='[DONE]')continue;let j;try{j=JSON.parse(d)}catch{continue}
    const tok=e.kind==='gemini'?(j.candidates?.[0]?.content?.parts||[]).map(x=>x.text||'').join(''):(j.choices?.[0]?.delta?.content||'');
    if(j.error){const er=Forge.errors.normalizeError(new Error(j.error.message||'stream error'),'PROVIDER_STREAM_ERROR',{kind:e.kind});er.status=429;throw er}if(tok){got=true;onTok(tok)}}}
  if(!got)throw Forge.errors.normalizeError(new Error(epName(e)+': empty reply'),'PROVIDER_EMPTY_REPLY',{kind:e.kind})}
-function cool(e,err){let s=60;if(err.status===429||err.status===402){const t=(err.text||'').toLowerCase();s=err.retryAfter||(/day|daily|quota|exhaust/.test(t)?3600:60);if(s>7200)s=7200}else if(err.status>=500||err.status===0)s=120;else if(err.status===401||err.status===403){s=86400}else s=300;e.until=Date.now()+s*1000;e.why=err.status===429?'cap hit':err.status===401||err.status===403?'bad key':'error '+err.status}
+function coolSeconds(e,err){const f=window.ForgeToolRuntime&&window.ForgeToolRuntime.coolSecondsFor;if(typeof f==='function')return f(e.kind,err.status,err.retryAfter||0,err.text||'');
+ if(LOCALK(e.kind))return 0;let s=60;if(err.status===429||err.status===402){const t=(err.text||'').toLowerCase();s=err.retryAfter||(/day|daily|quota|exhaust/.test(t)?3600:60);if(s>7200)s=7200}else if(err.status>=500||err.status===0)s=120;else if(err.status===401||err.status===403){s=86400}else s=300;return s}
+function cool(e,err){const s=coolSeconds(e,err);if(!s){e.until=0;e.why='error '+(err.status||'network');return}e.until=Date.now()+s*1000;e.why=err.status===429?'cap hit':err.status===401||err.status===403?'bad key':'error '+err.status}
 const hhmm=t=>new Date(t).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
 function statusLine(){const on=cfg.eps.filter(ready);const cd=on.filter(e=>e.until>Date.now());const until=e=>{const n=epName(e).split(' ')[0];return sh('shell.providers.until',{name:n,time:hhmm(e.until)},n+' until '+hhmm(e.until))};return on.length?sh('shell.providers.available',{n:on.length-cd.length,m:on.length},`${on.length-cd.length}/${on.length} providers available`)+(cd.length?sh('shell.providers.capped',{list:cd.map(until).join(', ')},` · capped: ${cd.map(until).join(', ')}`):''):sh('shell.providers.none',null,'no provider set up (enter keys in Settings)')}
 // preview (accepts explicit fileMap so gateCheck never mutates global files)

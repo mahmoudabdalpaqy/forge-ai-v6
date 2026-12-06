@@ -11,6 +11,9 @@ import { t, readLang, keys, direction, MESSAGES, LANGS, DEFAULT_LANG, LANG_KEY }
 import { TOOL_RECORDS } from './records.generated.js';
 import { TOOL_LABELS, LATIN_LABEL_IDS, toolLabel, labelIds } from './labels.js';
 import { SHELL_STRINGS, shellT, shellKeys, applyShell, showSecondInstance, showStorageTooSmall, showFlushFailed, showImportBlocked, shellLang, describeLocalModel, localModelSentence, isLightModel, pickDefaultModel, defaultModelNote } from './shell.js';
+// A model on the user's own PC needs minutes for its first token; a hosted API needs seconds, and is the only kind that
+// is fair to bench for a while. The page reads both rules from here so they can be tested (provider-timing.js).
+import { LOCAL_KINDS, isLocalKind, firstTokenMs, stallMs, coolSecondsFor, stopAfterLocalFailure, waitNote } from './provider-timing.js';
 import { fixLoopLines, fixLoopText, attemptLabel, stopLabel } from '../fixloop/counter.js';
 import { createPageFixLoop } from '../fixloop/page.js';
 import { createProposer, MAX_CHARS, MAX_FILE_CHARS, NO_MODEL_CODES } from '../fixloop/propose.js';
@@ -29,7 +32,7 @@ import { createSettingsSurface } from '../approvals/settings.js';
 const root = /** @type {any} */ (typeof globalThis !== 'undefined' ? globalThis : {});
 
 root.ForgeToolStrings = Object.freeze({ t, readLang, keys, direction, MESSAGES, LANGS, DEFAULT_LANG, LANG_KEY });
-root.ForgeToolRuntime = Object.freeze({ installToolRuntime, renderPanel, panelText, FLAG, LANG_KEY, TOOL_RECORDS, TOOL_LABELS, LATIN_LABEL_IDS, toolLabel, labelIds, SHELL_STRINGS, shellT, shellKeys, applyShell, showSecondInstance, showStorageTooSmall, showFlushFailed, showImportBlocked, shellLang, describeLocalModel, localModelSentence, isLightModel, pickDefaultModel, defaultModelNote });
+root.ForgeToolRuntime = Object.freeze({ installToolRuntime, renderPanel, panelText, FLAG, LANG_KEY, TOOL_RECORDS, TOOL_LABELS, LATIN_LABEL_IDS, toolLabel, labelIds, SHELL_STRINGS, shellT, shellKeys, applyShell, showSecondInstance, showStorageTooSmall, showFlushFailed, showImportBlocked, shellLang, describeLocalModel, localModelSentence, isLightModel, pickDefaultModel, defaultModelNote, LOCAL_KINDS, isLocalKind, firstTokenMs, stallMs, coolSecondsFor, stopAfterLocalFailure, waitNote });
 // The snapshots: the same store slice 1 proved, the IndexedDB adapter under it, and the page's step boundary and restores.
 root.ForgeSnapshots = Object.freeze({
   openSnapshotDb, createSnapshotStore, createPageSnapshots, snapshotLines, ensureIds, messageId, reasonKey,

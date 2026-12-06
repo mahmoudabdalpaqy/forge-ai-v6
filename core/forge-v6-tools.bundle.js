@@ -4325,6 +4325,51 @@ var ForgeV6Tools = (() => {
     return readLang(store);
   }
 
+  // packages/tool-runtime/provider-timing.js
+  var LOCAL_KINDS = ["ollama", "lmstudio"];
+  var CLOUD_FIRST_MS = 3e4;
+  var LOCAL_FIRST_MS = 18e4;
+  var CLOUD_STALL_MS = 25e3;
+  var LOCAL_STALL_MS = 18e4;
+  function isLocalKind(kind) {
+    return LOCAL_KINDS.indexOf(String(kind == null ? "" : kind).toLowerCase()) !== -1;
+  }
+  function firstTokenMs(kind, override) {
+    const n = Number(override);
+    if (Number.isFinite(n) && n > 0) return n;
+    return isLocalKind(kind) ? LOCAL_FIRST_MS : CLOUD_FIRST_MS;
+  }
+  function stallMs(kind, override) {
+    const n = Number(override);
+    if (Number.isFinite(n) && n > 0) return n;
+    return isLocalKind(kind) ? LOCAL_STALL_MS : CLOUD_STALL_MS;
+  }
+  function coolSecondsFor(kind, status, retryAfterSeconds, text) {
+    if (isLocalKind(kind)) return 0;
+    const s = Number(status);
+    const t2 = String(text == null ? "" : text).toLowerCase();
+    const ra = Number(retryAfterSeconds);
+    if (s === 429 || s === 402) {
+      const base = Number.isFinite(ra) && ra > 0 ? ra : /day|daily|quota|exhaust/.test(t2) ? 3600 : 60;
+      return Math.min(base, 7200);
+    }
+    if (s >= 500 || s === 0) return 120;
+    if (s === 401 || s === 403) return 86400;
+    return 300;
+  }
+  function stopAfterLocalFailure(kind, chainLength) {
+    return isLocalKind(kind) && Number(chainLength) <= 1;
+  }
+  function waitNote(kind, hasNext, elapsedSeconds, windowSeconds, label) {
+    const e = Math.max(0, Math.round(Number(elapsedSeconds) || 0));
+    const w = Math.max(1, Math.round(Number(windowSeconds) || 0));
+    const head = `\u23F3 Waiting for ${label}\u2026 ${e}s.`;
+    if (isLocalKind(kind)) {
+      return hasNext ? `${head} The local model may still be loading into memory; it switches to the next model by itself after ${w}s. Tap Stop to cancel.` : `${head} The local model may still be loading into memory. Tap Stop to cancel.`;
+    }
+    return hasNext ? `${head} It switches to the next model by itself after ${w}s. Tap Stop to cancel.` : `${head} Tap Stop to cancel.`;
+  }
+
   // packages/quality/index.js
   var STATES2 = Object.freeze(["pass", "fail", "error", "not-run", "inconclusive"]);
   var KINDS = Object.freeze(["test", "typecheck", "lint", "build", "e2e", "click-test", "secret-scan", "dependency", "static-gate"]);
@@ -6816,7 +6861,7 @@ ${body}
     typeof globalThis !== "undefined" ? globalThis : {}
   );
   root.ForgeToolStrings = Object.freeze({ t, readLang, keys, direction, MESSAGES, LANGS, DEFAULT_LANG, LANG_KEY });
-  root.ForgeToolRuntime = Object.freeze({ installToolRuntime, renderPanel, panelText, FLAG, LANG_KEY, TOOL_RECORDS, TOOL_LABELS, LATIN_LABEL_IDS, toolLabel, labelIds, SHELL_STRINGS, shellT, shellKeys, applyShell, showSecondInstance, showStorageTooSmall, showFlushFailed, showImportBlocked, shellLang, describeLocalModel, localModelSentence, isLightModel, pickDefaultModel, defaultModelNote });
+  root.ForgeToolRuntime = Object.freeze({ installToolRuntime, renderPanel, panelText, FLAG, LANG_KEY, TOOL_RECORDS, TOOL_LABELS, LATIN_LABEL_IDS, toolLabel, labelIds, SHELL_STRINGS, shellT, shellKeys, applyShell, showSecondInstance, showStorageTooSmall, showFlushFailed, showImportBlocked, shellLang, describeLocalModel, localModelSentence, isLightModel, pickDefaultModel, defaultModelNote, LOCAL_KINDS, isLocalKind, firstTokenMs, stallMs, coolSecondsFor, stopAfterLocalFailure, waitNote });
   root.ForgeSnapshots = Object.freeze({
     openSnapshotDb,
     createSnapshotStore,

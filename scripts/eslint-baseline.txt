@@ -1,6 +1,6 @@
-app.js:149:162: no-undef: 'runPy' is not defined.
-app.js:239:76: no-undef: 'busy' is not defined.
+app.js:158:162: no-undef: 'runPy' is not defined.
+app.js:248:76: no-undef: 'busy' is not defined.
 app.js:54:174: no-undef: 'runPy' is not defined.
 app.js:54:372: no-undef: 'runJs' is not defined.
-app3.js:23:16: no-redeclare: 'ask' is already defined as a built-in global variable.
-app3.js:67:16: no-redeclare: 'postChecks' is already defined as a built-in global variable.
+app3.js:29:16: no-redeclare: 'ask' is already defined as a built-in global variable.
+app3.js:74:16: no-redeclare: 'postChecks' is already defined as a built-in global variable.

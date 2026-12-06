@@ -190,6 +190,12 @@ export default [
   {
     files: ["app3.js"],
     languageOptions: { globals: {
+        // Added by hand: app3.js reads two helpers app.js declares (the first-token window and the local-kind test).
+        // scripts/gen-eslint-config.mjs would emit these itself, but it is stale by ~639 lines against the sources;
+        // regenerating it is its own reviewable change (it also surfaces 9 pre-existing no-redeclare shadows in
+        // app2..app11). Re-run the generator and delete these two lines when that change lands.
+        "LOCALK": "writable",
+        "firstMsFor": "writable",
         "Forge": "writable",
         "$": "writable",
         "LS": "writable",

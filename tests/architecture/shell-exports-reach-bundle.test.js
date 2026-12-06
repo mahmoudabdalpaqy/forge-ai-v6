@@ -32,7 +32,8 @@ test('every export of shell.js reaches the runtime root the page uses', () => {
   const missing = [...exported].filter((n) => !onRoot.has(n));
   assert.deepEqual(missing, [], `shell.js exports ${missing.join(', ')} and browser-entry.js does not put it on ForgeToolRuntime, so the page cannot see it`);
   // describeLocalModel and localModelSentence come from local-model-status.js (re-exported by shell.js with 'export ... from', which the regex above does not see).
+  // The provider-timing names come from provider-timing.js the same way: the page reads its timing rules off the root.
   // The other direction: a name on the root that shell.js does not export is a typo that silently becomes undefined.
-  const phantom = [...onRoot].filter((n) => !exported.has(n) && !/^(installToolRuntime|renderPanel|panelText|FLAG|LANG_KEY|TOOL_RECORDS|TOOL_LABELS|LATIN_LABEL_IDS|toolLabel|labelIds|describeLocalModel|localModelSentence|isLightModel|pickDefaultModel|defaultModelNote|LIGHT_TAG|LARGE_TAG)$/.test(n));
+  const phantom = [...onRoot].filter((n) => !exported.has(n) && !/^(installToolRuntime|renderPanel|panelText|FLAG|LANG_KEY|TOOL_RECORDS|TOOL_LABELS|LATIN_LABEL_IDS|toolLabel|labelIds|describeLocalModel|localModelSentence|isLightModel|pickDefaultModel|defaultModelNote|LIGHT_TAG|LARGE_TAG|LOCAL_KINDS|isLocalKind|firstTokenMs|stallMs|coolSecondsFor|stopAfterLocalFailure|waitNote)$/.test(n));
   assert.deepEqual(phantom, [], `browser-entry.js puts ${phantom.join(', ')} on ForgeToolRuntime but shell.js does not export it`);
 });

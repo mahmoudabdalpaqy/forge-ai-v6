@@ -14,6 +14,12 @@ async function models(e){
  return[e.model]}
 async function chainList(){const L=[];for(const e of cfg.eps){if(!ready(e)||e.until>Date.now())continue;let ms;try{ms=await models(e)}catch{ms=[e.model]}
  for(const m of ms){if((e.mc&&e.mc[m]||0)>Date.now())continue;L.push({e,m,n:ms.length})}}return L}
+// The line shown while the first token is awaited, and the decision to stop when the only model is the local one.
+// Both come from provider-timing.js; the inline copies keep the page honest if the core bundle is missing.
+const waitLine=(kind,hasNext,elapsed,win,label)=>{const f=window.ForgeToolRuntime&&window.ForgeToolRuntime.waitNote;if(typeof f==='function')return f(kind,hasNext,elapsed,win,label);
+ const h=`⏳ Waiting for ${label}… ${elapsed}s.`;if(LOCALK(kind))return hasNext?`${h} The local model may still be loading into memory; it switches to the next model by itself after ${Math.round(win)}s. Tap Stop to cancel.`:`${h} The local model may still be loading into memory. Tap Stop to cancel.`;
+ return hasNext?`${h} It switches to the next model by itself after ${Math.round(win)}s. Tap Stop to cancel.`:`${h} Tap Stop to cancel.`};
+const stopLocal=(kind,n)=>{const f=window.ForgeToolRuntime&&window.ForgeToolRuntime.stopAfterLocalFailure;if(typeof f==='function')return f(kind,n);return LOCALK(kind)&&n<=1};
 function failIt(e,m,x,n){const t=(x.text||x.message||'').toLowerCase();
  if(x.status===401||x.status===403||x.status===0||n<=1||(e.kind==='openrouter'&&x.status===429&&/per-day|daily|free-models-per-day/.test(t))){cool(e,x);return}
  const s=x.status===429?(x.retryAfter||(/day|daily/.test(t)?3600:90)):(x.status>=500?120:600);(e.mc=e.mc||{})[m]=Date.now()+Math.min(s,3600)*1000;e.why='cap hit'}
@@ -30,10 +36,11 @@ async function ask(msgs,d,opt){opt=opt||{};let carry='',stopped=false;
    const label=epName(e).replace(/ \(.*\)/,'')+' · '+m;let got='';
    const mm=carry?msgs.concat([{role:'assistant',content:carry},{role:'user',content:CONT}]):msgs;
    d.textContent=carry;$('#stat').textContent='▶ '+label;
-   const t0=Date.now();const tick=setInterval(()=>{if(!got&&!carry){const s=Math.round((Date.now()-t0)/1000);d.dataset.wait='1';d.textContent=`⏳ Waiting for ${label}… ${s}s. It switches to the next model by itself after ${Math.round(FIRST_MS()/1000)}s. Tap Stop to cancel.`}},1000);
+   const t0=Date.now();const tick=setInterval(()=>{if(!got&&!carry){const s=Math.round((Date.now()-t0)/1000);d.dataset.wait='1';d.textContent=waitLine(e.kind,L.length>1,s,firstMsFor(e.kind)/1000,label)}},1000);
    try{await stream(Object.assign({},e,{model:m}),mm,t=>{got+=t;delete d.dataset.wait;d.textContent=carry+got;$('#log').scrollTop=1e9},ctl.signal);clearInterval(tick);e._f=0;
     e.model=e.pinned?e.model:e.model;lastWho={label,key:cfg.eps.indexOf(e)+'|'+m,ep:cfg.eps.indexOf(e)};return{out:carry+got,ok:true,stopped:false,who:label}}
    catch(x){clearInterval(tick);delete d.dataset.wait;if(x.name==='AbortError'){stopped=true;const o=carry+got;if(!o)d.textContent='(stopped)';return{out:o,ok:!!o,stopped:true}}
+    if(!got&&stopLocal(e.kind,L.length)){try{Forge.errors.record(x,'MODEL_CHAIN_FAIL',{label,status:x.status})}catch{}const o=carry+got;add('sys err',`${label} ${whyShort(x)}. It is the only model available, so there is nothing to switch to.`);d.textContent=o||'(stopped)';return{out:o,ok:!!o,stopped:true}}
     if((x.status>=500||x.status===429)&&!got){e._f=(e._f||0)+1;if(e._f>=3){e._f=0;cool(e,x)}}
     failIt(e,m,x,it.n||1);save();const fe=Forge.errors.record(x,'MODEL_CHAIN_FAIL',{label,status:x.status});
     if(got.length>40){carry=trimOpen(carry+got);d.textContent=carry;add('sys err',`🔁 ${label} stopped mid-answer (${x.status===429?'limit':'error '+(x.status||'network')}). Handing the work so far to the next model, which continues without restarting.`)}
