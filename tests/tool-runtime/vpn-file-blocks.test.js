@@ -1,0 +1,52 @@
+// The parser that turns a model's answer into files, tested against the shapes a real answer actually takes.
+// The point of the safe-path cases: the text being parsed is model output, so it must not be able to choose
+// where a write lands.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { parseFiles, safeRelPath } from '../../scripts/vpn-file-blocks.mjs';
+
+test('a fence whose info line is "language path" gives that path', () => {
+  const files = parseFiles(['Here you go.', '```python vpn/socks5.py', 'print(1)', '```', 'Done.'].join('\n'));
+  assert.equal(files.length, 1);
+  assert.equal(files[0].path, 'vpn/socks5.py');
+  assert.equal(files[0].content, 'print(1)');
+});
+
+test('a fence whose info line is only a path works too', () => {
+  const files = parseFiles(['```vpn/socks5.py', 'x = 1', '```'].join('\n'));
+  assert.deepEqual(files.map((f) => f.path), ['vpn/socks5.py']);
+  assert.equal(files[0].content, 'x = 1');
+});
+
+test('a heading directly above a bare fence names the file', () => {
+  const files = parseFiles(['### vpn/socks5.py', '```', 'y = 2', '```'].join('\n'));
+  assert.deepEqual(files.map((f) => f.path), ['vpn/socks5.py']);
+  assert.equal(files[0].content, 'y = 2');
+});
+
+test('several files come back in order, and a repeated path is kept once', () => {
+  const text = ['```python a/one.py', '1', '```', 'text', '```python b/two.py', '2', '```', '```python a/one.py', 'dup', '```'].join('\n');
+  const files = parseFiles(text);
+  assert.deepEqual(files.map((f) => f.path), ['a/one.py', 'b/two.py']);
+  assert.equal(files[0].content, '1');
+});
+
+test('a fence with no path at all is not a file', () => {
+  assert.equal(parseFiles(['```python', 'print(2)', '```'].join('\n')).length, 0);
+  assert.equal(parseFiles(['```', 'print(2)', '```'].join('\n')).length, 0);
+});
+
+test('model output cannot choose a path outside the output folder', () => {
+  for (const bad of ['../evil.py', '/etc/passwd', 'C:/Windows/x.py', 'a/../../b.py', './']) {
+    assert.equal(safeRelPath(bad), null, bad);
+  }
+  assert.equal(safeRelPath('.\\vpn\\socks5.py'), 'vpn/socks5.py');
+  const files = parseFiles(['```python ../../evil.py', 'boom', '```'].join('\n'));
+  assert.equal(files.length, 0);
+});
+
+test('an unclosed fence still yields its body rather than losing the file', () => {
+  const files = parseFiles(['```python vpn/socks5.py', 'print(3)'].join('\n'));
+  assert.equal(files.length, 1);
+  assert.equal(files[0].content, 'print(3)');
+});

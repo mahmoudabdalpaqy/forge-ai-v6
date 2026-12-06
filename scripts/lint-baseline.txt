@@ -1,11 +1,11 @@
-app.js(109,27): error TS2339: Property 'FORGE_FIRST_MS' does not exist on type 'Window & typeof globalThis'.
-app.js(109,69): error TS2339: Property 'FORGE_STALL_MS' does not exist on type 'Window & typeof globalThis'.
-app.js(141,50): error TS2339: Property '_last' does not exist on type '() => void'.
-app.js(146,17): error TS2339: Property 'JSZip' does not exist on type 'Window & typeof globalThis'.
-app.js(200,36): error TS2339: Property 'checked' does not exist on type 'EventTarget'.
-app.js(205,40): error TS2339: Property 'value' does not exist on type 'EventTarget'.
-app.js(33,339): error TS2339: Property '_last' does not exist on type '() => void'.
-app.js(34,68): error TS2339: Property 'click' does not exist on type 'Element'.
+app.js(115,27): error TS2339: Property 'FORGE_FIRST_MS' does not exist on type 'Window & typeof globalThis'.
+app.js(115,69): error TS2339: Property 'FORGE_STALL_MS' does not exist on type 'Window & typeof globalThis'.
+app.js(147,50): error TS2339: Property '_last' does not exist on type '() => void'.
+app.js(152,17): error TS2339: Property 'JSZip' does not exist on type 'Window & typeof globalThis'.
+app.js(215,36): error TS2339: Property 'checked' does not exist on type 'EventTarget'.
+app.js(220,40): error TS2339: Property 'value' does not exist on type 'EventTarget'.
+app.js(39,339): error TS2339: Property '_last' does not exist on type '() => void'.
+app.js(40,68): error TS2339: Property 'click' does not exist on type 'Element'.
 app10.js(25,1): error TS2630: Cannot assign to 'ctx' because it is a function.
 app11.js(14,1): error TS2630: Cannot assign to 'ask' because it is a function.
 app11.js(24,24): error TS2630: Cannot assign to 'postChecks' because it is a function.

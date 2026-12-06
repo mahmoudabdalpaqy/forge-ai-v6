@@ -16,7 +16,7 @@ let _hadPersistedKeys=false;
 // almost every real machine reports; the accurate local model is the default there, and only a machine below 8 GB falls back
 // to the light one. The threshold itself lives in the runtime (pickDefaultModel) so the two cannot drift; the literal is the
 // fallback for a page that loaded before the runtime.
-const _ramGB=(()=>{try{const m=Number(navigator.deviceMemory);return Number.isFinite(m)&&m>0?m:8}catch(e){return 8}})();
+const _ramGB=(()=>{try{const m=Number(/** @type {{deviceMemory?: number}} */ (navigator).deviceMemory);return Number.isFinite(m)&&m>0?m:8}catch(e){return 8}})();
 const _defaultLocalModel=(gb)=>{try{const T=window.ForgeToolRuntime;if(T&&typeof T.pickDefaultModel==='function')return T.pickDefaultModel(gb)}catch(e){}return gb>=8?'qwen2.5-coder:7b':'qwen2.5-coder:3b'};
 if(!cfg||!Array.isArray(cfg.eps)){cfg={eps:[{kind:'gemini',model:''},{kind:'groq',model:''},{kind:'openrouter',model:''},{kind:'ollama',model:_defaultLocalModel(_ramGB),on:false}]}}
 else{cfg.eps.forEach(e=>{if(e&&typeof e==='object'&&e.key){_hadPersistedKeys=true;delete e.key}});cfg=sanitizeCfgForStorage(cfg);S('forge.cfg',cfg)}

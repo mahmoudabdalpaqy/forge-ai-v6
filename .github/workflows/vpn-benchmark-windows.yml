@@ -1,0 +1,76 @@
+name: vpn-benchmark-windows
+
+# The real capability benchmark: on windows-latest, a real local model through the app's own gateway is asked, in the
+# real app page, to write a SOCKS5 tunnel; the answer's file is written to disk untouched and RUN, and three requests
+# must come back through the tunnel it opened. A broken stub runs first, so a checker that passes everything is caught.
+#
+# Limits, stated: a runner is a server image, not Mahmoud's laptop; this checks a userspace TCP tunnel, not a kernel
+# VPN (no TUN driver, no encryption, no administrator needed). Manual trigger only.
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: local model tag
+        default: qwen2.5-coder:7b
+
+jobs:
+  vpn:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+
+      - name: Install Ollama and the model through the launcher
+        shell: powershell
+        run: |
+          & ./launcher/forge-bootstrap.ps1 -Only model -Model large -Home2 "$env:RUNNER_TEMP\fb"
+
+      - name: The checker must FAIL a plausible-but-wrong program
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Force -Path broken-out\vpn | Out-Null
+          @'
+          import socket
+          s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+          s.bind(("127.0.0.1", 1080)); s.listen(16)
+          while True:
+              c, _ = s.accept()
+              try:
+                  c.recv(2); c.sendall(b"\x05\x00")
+                  c.recv(10); c.sendall(b"\x05\x00\x00\x01" + socket.inet_aton("0.0.0.0") + (0).to_bytes(2, "big"))
+                  c.recv(4096)
+              finally:
+                  c.close()
+          '@ | Set-Content -Encoding ascii broken-out\vpn\socks5.py
+          node scripts/vpn-benchmark.mjs broken-out | Out-String | Write-Host
+          if ($LASTEXITCODE -eq 0) { throw 'the checker passed a proxy that forwards nothing' }
+          Write-Host 'CHECKER_NEGATIVE_CONTROL ok: it failed the broken proxy'
+
+      - name: Serve the app and run the benchmark in the real page
+        shell: powershell
+        env:
+          FORGE_BROWSER_CHANNEL: msedge
+          FORGE_SHOT_DIR: shots
+          FORGE_MODEL: ${{ inputs.model }}
+        run: |
+          $n = (Get-ChildItem "$env:RUNNER_TEMP\fb\node" -Filter node.exe -Recurse | Select-Object -First 1).FullName
+          if (-not $n) { $n = (Get-Command node).Source }
+          $p = Start-Process -FilePath $n -ArgumentList ('"' + (Resolve-Path helper\forge-serve.cjs) + '" "' + (Get-Location) + '" 8787') -PassThru -WindowStyle Hidden
+          Start-Sleep -Seconds 2
+          node tests/browser/vpn-benchmark.playwright.mjs
+          $code = $LASTEXITCODE
+          Stop-Process -Id $p.Id -Force
+          exit $code
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vpn-benchmark
+          path: |
+            shots
+            vpn-out
