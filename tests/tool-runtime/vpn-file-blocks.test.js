@@ -3,7 +3,7 @@
 // where a write lands.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseFiles, safeRelPath, answerBubbles } from '../../scripts/vpn-file-blocks.mjs';
+import { parseFiles, safeRelPath, answerBubbles, answerFromBodies } from '../../scripts/vpn-file-blocks.mjs';
 
 test('a fence whose info line is "language path" gives that path', () => {
   const files = parseFiles(['Here you go.', '```python vpn/socks5.py', 'print(1)', '```', 'Done.'].join('\n'));
@@ -81,6 +81,29 @@ test('the app own status lines are dropped and the model words are kept, in orde
   assert.match(kept[0], /socks5/);
   const files = parseFiles(kept.join('\n\n'));
   assert.deepEqual(files.map((f) => f.path), ['vpn/socks5.py'], 'a file block in an earlier bubble still counts');
+});
+
+// Run 47642591008: the app renders a file block as a card ("vpn/socks5.py Copy Save Run" then the code), so the page text
+// has no fence left and the probe found files=0 on a complete answer. The model's own streamed text still has the fence, so
+// the answer is read from the response bodies. These are the three shapes a daemon sends.
+test('the answer is rebuilt from a streamed response body, in all three shapes', () => {
+  const openai = [
+    'data: {"choices":[{"delta":{"content":"```python vpn/socks5.py\\n"}}]}',
+    'data: {"choices":[{"delta":{"content":"print(1)\\n"}}]}',
+    'data: {"choices":[{"delta":{"content":"```"}}]}',
+    'data: [DONE]',
+  ].join('\n');
+  assert.equal(answerFromBodies([openai]), '```python vpn/socks5.py\nprint(1)\n```');
+  assert.deepEqual(parseFiles(answerFromBodies([openai])).map((f) => f.path), ['vpn/socks5.py'], 'and the fence survives, so the file is found');
+
+  const oneShot = JSON.stringify({ choices: [{ message: { content: 'hello' } }] });
+  assert.equal(answerFromBodies([oneShot]), 'hello');
+
+  const ollama = '{"message":{"content":"x = 1"},"done":true}';
+  assert.equal(answerFromBodies([ollama]), 'x = 1');
+
+  assert.equal(answerFromBodies([]), '');
+  assert.equal(answerFromBodies(['not json', '', 'data: [DONE]']), '', 'a body with no content yields no answer');
 });
 
 test('an answer with no status lines is returned as it is, and empty input gives an empty list', () => {

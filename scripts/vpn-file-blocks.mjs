@@ -75,3 +75,32 @@ export function answerBubbles(bubbles) {
     .map((t) => String(t == null ? '' : t).trim())
     .filter((t) => t.length > 0 && !APP_LINE.test(t));
 }
+
+/**
+ * The assistant text out of a chat response body: SSE `data:` lines for the OpenAI shape, one-shot JSON for the same shape,
+ * and Ollama's own /api/chat shape. Only the content fields are joined; nothing here interprets the model's words.
+ *
+ * Why it exists: the app renders a file block as a card ("vpn/socks5.py Copy Save Run" then the code), so the page text has
+ * no fence left. Run 47642591008 read a complete 3711-character answer off the page and found files=0 for exactly that
+ * reason. The streamed text still carries the fence, so the files are parsed from it.
+ * @param {unknown} bodies @returns {string}
+ */
+export function answerFromBodies(bodies) {
+  const out = [];
+  for (const body of Array.isArray(bodies) ? bodies : []) {
+    for (const line of String(body == null ? '' : body).split(/\r?\n/)) {
+      const t = line.trim();
+      if (!t || t === 'data: [DONE]') continue;
+      const payload = t.startsWith('data:') ? t.slice(5).trim() : t;
+      if (!payload.startsWith('{')) continue;
+      let j = null;
+      try { j = JSON.parse(payload); } catch { continue; }
+      const choice = Array.isArray(j.choices) ? j.choices[0] : null;
+      const c = (choice && choice.delta && typeof choice.delta.content === 'string' ? choice.delta.content : '')
+        || (choice && choice.message && typeof choice.message.content === 'string' ? choice.message.content : '')
+        || (j.message && typeof j.message.content === 'string' ? j.message.content : '');
+      if (c) out.push(c);
+    }
+  }
+  return out.join('');
+}

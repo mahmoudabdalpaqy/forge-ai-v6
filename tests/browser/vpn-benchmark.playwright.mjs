@@ -13,7 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { chromium } from 'playwright-core';
-import { parseFiles, answerBubbles } from '../../scripts/vpn-file-blocks.mjs';
+import { parseFiles, answerBubbles, answerFromBodies } from '../../scripts/vpn-file-blocks.mjs';
 
 const URL_ = process.env.FORGE_APP_URL || 'http://127.0.0.1:8787/index.html';
 const CHANNEL = process.env.FORGE_BROWSER_CHANNEL || null;
@@ -103,20 +103,29 @@ try {
   // daemon's own done marker is the authority; the text rule is only a fallback that says it fell back. The request body is
   // captured too, so the log shows the output cap and the context the app really asked the daemon for.
   const net = [];
-  const onResp = async (resp) => {
-    const u = resp.url();
-    if (!/chat\/completions|\/api\/chat/.test(u)) return;
+  const bodies = [];
+  const sentBodies = [];
+  // The request body is read on the request event, not from the response's request object: postData() came back null there
+  // in run 47642591008, which is why its NET line could not say what max_tokens or num_ctx the app asked for.
+  const onReq = (req) => {
+    if (!/chat\/completions|\/api\/chat/.test(req.url())) return;
     let sent = {};
-    try { sent = JSON.parse((resp.request() && resp.request().postData()) || '{}'); } catch { sent = {}; }
-    let done = false;
-    try { done = /\[DONE\]|"done":\s*true/.test(await resp.text()); } catch { done = false; }
-    net.push({
-      url: u.replace(/^https?:\/\/[^/]+/, ''), status: resp.status(), finished: done,
+    try { sent = JSON.parse(req.postData() || '{}'); } catch { sent = {}; }
+    sentBodies.push({
       max_tokens: sent.max_tokens == null ? null : sent.max_tokens,
       num_ctx: sent && sent.options ? (sent.options.num_ctx == null ? null : sent.options.num_ctx) : null,
       messages: Array.isArray(sent.messages) ? sent.messages.length : null,
     });
   };
+  const onResp = async (resp) => {
+    const u = resp.url();
+    if (!/chat\/completions|\/api\/chat/.test(u)) return;
+    let raw = '';
+    try { raw = await resp.text(); } catch { raw = ''; }
+    bodies.push(raw);
+    net.push({ url: u.replace(/^https?:\/\/[^/]+/, ''), status: resp.status(), bytes: raw.length, finished: /\[DONE\]|"done":\s*true/.test(raw) });
+  };
+  page.on('request', onReq);
   page.on('response', onResp);
   await page.click('#send');
   console.log('SENT the VPN task on ' + MODEL + ', waiting up to ' + Math.round(REPLY_TIMEOUT / 1000) + ' s for the stream to say it is done');
@@ -135,7 +144,9 @@ try {
     await page.waitForTimeout(500);
   }
   page.off('response', onResp);
+  page.off('request', onReq);
   console.log('NET ' + JSON.stringify(net));
+  console.log('REQ ' + JSON.stringify(sentBodies));
   check("the app's own stream reported the answer finished", finished,
     finished ? 'done marker seen' : (fellBack ? 'no done marker; fell back to 60 s of unchanged text' : 'no done marker before the timeout'));
   check('the answer settled instead of hanging', !!lastText, 'settled=' + !!lastText);
@@ -155,7 +166,17 @@ try {
   fs.writeFileSync(path.join(OUT, 'vpn-reply.txt'), reply, 'utf8');
   check('the answer is not empty', reply.length > 40, 'chars=' + reply.length);
 
-  const files = parseFiles(reply);
+  // Where the files come from. The app renders a file block as a card ("vpn/socks5.py Copy Save Run" then the code), so the
+  // DOM text has no fence left: run 47642591008 read 3711 characters of a complete answer and found files=0 because of that,
+  // while the app itself showed the file and wrote it. The model's own streamed text is the honest source, so the files are
+  // parsed from the response bodies and the DOM reply is only the fallback.
+  const streamText = answerFromBodies(bodies);
+  const fromStream = parseFiles(streamText);
+  const fromDom = parseFiles(reply);
+  const files = fromStream.length ? fromStream : fromDom;
+  console.log('STREAM_TEXT chars=' + streamText.length + ' files=' + fromStream.length);
+  console.log('FILES_SOURCE ' + (fromStream.length ? 'stream' : (fromDom.length ? 'dom' : 'none')));
+  fs.writeFileSync(path.join(OUT, 'vpn-stream.txt'), streamText, 'utf8');
   console.log('FILES ' + files.map((f) => f.path + '(' + f.content.length + (f.closed ? '' : ' CUT') + ')').join(' '));
   check('the answer carries a file with a path', files.length > 0, 'files=' + files.length);
   for (const f of files) {
