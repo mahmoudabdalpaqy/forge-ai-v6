@@ -72,6 +72,15 @@ jobs:
           FORGE_SHOT_DIR: shots
           FORGE_MODEL: ${{ inputs.model }}
         run: |
+          # Bring the daemon up inside THIS step, exactly as the e2e workflow does. Run 47634469348 installed both models
+          # ("ollama is up", two BOOTSTRAP OK lines) and then the page still got "Failed to fetch" from 127.0.0.1:11434,
+          # while the same commit's e2e job reached it. The one remaining difference is that the e2e page step starts the
+          # models itself, in the same step that drives the page.
+          & ./launcher/forge-bootstrap.ps1 -Only model -Model small -Home2 "$env:RUNNER_TEMP\fb"
+          & ./launcher/forge-bootstrap.ps1 -Only model -Model large -Home2 "$env:RUNNER_TEMP\fb"
+          # Print what the daemon actually answers, so a failure here names itself instead of showing up as a page error.
+          $tags = curl.exe -s -m 10 http://127.0.0.1:11434/api/tags
+          Write-Host ("OLLAMA_TAGS " + $tags.Substring(0, [Math]::Min(300, $tags.Length)))
           $n = (Get-ChildItem "$env:RUNNER_TEMP\fb\node" -Filter node.exe -Recurse | Select-Object -First 1).FullName
           if (-not $n) { $n = (Get-Command node).Source }
           $p = Start-Process -FilePath $n -ArgumentList ('"' + (Resolve-Path helper\forge-serve.cjs) + '" "' + (Get-Location) + '" 8787') -PassThru -WindowStyle Hidden
