@@ -51,6 +51,22 @@ test('#7 limits skip big or too many files; diff reports changes', () => {
   assert.equal(H.capReply(many, {}).dropped.length, 3);
   assert.deepEqual(J(H.diffFiles({ a: '1', b: '2', c: '3' }, { a: '1', b: 'x', d: '4' })), { added: ['d'], changed: ['b'], removed: ['c'] });
 });
+// "Files changed: 1 new (vpn/socks5.py)" next to "Undo this change" says something happened on the user's computer. A
+// reply changes the page's project, which lives in memory; only a helper write puts a byte on the disk. The note has to
+// say which one happened, and the undo button may only appear when there is something on the disk to undo.
+test('#7 the change note says where the file is, and undo only appears for a file on the disk', () => {
+  const diff = { added: ['vpn/socks5.py'], changed: [], removed: [] };
+  const memory = H.changeNote({ diff, onDisk: [], capNote: null });
+  assert.match(memory.text, /Files changed: 1 new \(vpn\/socks5\.py\)/);
+  assert.match(memory.text, /not written to your computer/);
+  assert.equal(memory.canUndo, false, 'nothing on the disk means nothing to undo there');
+  const disk = H.changeNote({ diff, onDisk: ['vpn/socks5.py'], capNote: null });
+  assert.match(disk.text, /written to your computer: vpn\/socks5\.py/);
+  assert.equal(disk.canUndo, true);
+  const none = H.changeNote({ diff: { added: [], changed: [], removed: [] }, onDisk: [], capNote: ['too big'] });
+  assert.doesNotMatch(none.text, /Files changed/);
+  assert.equal(none.canUndo, false);
+});
 test('#3 vendored JSZip is the exact file jsDelivr publishes for 3.10.1', () => {
   const h = crypto.createHash('sha256').update(fs.readFileSync('vendor/jszip-3.10.1.min.js', 'utf8').replace(/\n$/, '')).digest('base64'); // GitHub's web editor adds one final newline
   assert.equal(h, 'rMfkFFWoB2W1/Zx+4bgHim0WC7vKRVrq6FTeZclH1Z4=');
