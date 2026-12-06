@@ -1,1118 +1,1196 @@
 {
- "version": 1,
- "note": "P6 slice 7. One entry per V5 script (scripts/script-files.txt) and per global group (scripts/script-globals.txt). A mapped script names the test file that references it and an exact substring of a real test title; an unmapped entry names an owner and a reason. baseline.unmapped* may only shrink.",
- "baseline": {
-  "unmappedScripts": 28,
-  "unmappedGlobals": 0
- },
- "minimum": [
-  {
-   "id": "facade",
-   "owner": "core/forge-bus.js",
-   "test": "facade installs on the live V5 namespace and satisfies the whole contract"
-  },
-  {
-   "id": "state-write",
-   "owner": "core/forge-state.js",
-   "test": "a real IDE file save goes through the gated owned-state path"
-  },
-  {
-   "id": "storage-keys",
-   "owner": "core/forge-state.js",
-   "test": "every real V5 state key has exactly one declared owner"
-  },
-  {
-   "id": "app9-gate",
-   "owner": "app9.js",
-   "test": "gate: buildGateSnapshot merges over base and drops UNSAFE_KEYS paths"
-  },
-  {
-   "id": "app13-click",
-   "owner": "app13.js",
-   "test": "click-test wrapper: the REAL V5 clickErrors output (app13 in the V5 runtime)"
-  },
-  {
-   "id": "editor-save",
-   "owner": "editor/editor-state.js",
-   "test": "a real IDE file save goes through the gated owned-state path"
-  }
- ],
- "scripts": [
-  {
-   "script": "core/forge-bus.js",
-   "owner": "core/forge-bus.js",
-   "file": "tests/characterization/core-contracts.test.js",
-   "test": "bus: creates Forge namespace with version and contracts"
-  },
-  {
-   "script": "core/forge-storage.js",
-   "owner": "core/forge-storage.js",
-   "file": "tests/characterization/core-contracts.test.js",
-   "test": "storage: readJson/writeJson round trip and corrupt fallback"
-  },
-  {
-   "script": "core/forge-state.js",
-   "owner": "core/forge-state.js",
-   "file": "tests/characterization/state-gate.test.js",
-   "test": "state: setFiles sanitizes and emits files:changed"
-  },
-  {
-   "script": "core/forge-engine.js",
-   "owner": "core/forge-engine.js",
-   "file": "tests/engine/engine.test.js",
-   "test": "mode: planning stays planning"
-  },
-  {
-   "script": "core/forge-hardening.js",
-   "owner": "core/forge-hardening.js",
-   "file": "tests/engine/hardening.test.js",
-   "test": "#4 unsafe file paths are removed, safe ones stay"
-  },
-  {
-   "script": "core/forge-tools.js",
-   "owner": "core/forge-tools.js",
-   "file": "tests/engine/tools.test.js",
-   "test": "registry: bad tools are rejected, kill switches work at all three levels"
-  },
-  {
-   "script": "core/forge-agent.js",
-   "owner": "core/forge-agent.js",
-   "file": "tests/engine/tools.test.js",
-   "test": "agent: parse tool blocks, cap calls, bad JSON becomes an error, results are labelled as data"
-  },
-  {
-   "script": "core/forge-helper-client.js",
-   "owner": "core/forge-helper-client.js",
-   "file": "tests/engine/tools.test.js",
-   "test": "helper client: only localhost or your ts.net address is accepted"
-  },
-  {
-   "script": "core/forge-roles.js",
-   "owner": "core/forge-roles.js",
-   "file": "tests/engine/tools.test.js",
-   "test": "roles: plan picks the right specialists and real checks; kill switches remove roles"
-  },
-  {
-   "script": "tools/web-tools.js",
-   "owner": "tools/web-tools.js",
-   "file": "tests/engine/tools.test.js",
-   "test": "web tools: util.hash, json, diff, regex, base64 work; bad input is rejected"
-  },
-  {
-   "script": "tools/pc-tools.js",
-   "owner": "tools/pc-tools.js",
-   "file": "tests/engine/tools.test.js",
-   "test": "helper tools: arguments are checked, dash-leading values are refused, commands go to the helper"
-  },
-  {
-   "script": "tools/game-templates.js",
-   "owner": "tools/game-templates.js",
-   "file": "tests/engine/game.test.js",
-   "test": "four templates exist and every file is non-empty, no stock images or downloads inside"
-  },
-  {
-   "script": "tools/game-tools.js",
-   "owner": "tools/game-tools.js",
-   "file": "tests/engine/game.test.js",
-   "test": "web-canvas: game.js parses and index.html loads it"
-  },
-  {
-   "script": "app.js",
-   "owner": "app.js",
-   "file": "tests/architecture/state-write-path.test.js",
-   "test": "no new direct state writes outside the documented baseline"
-  },
-  {
-   "script": "app2.js",
-   "unmapped": {
-    "owner": "app2.js",
-    "reason": "no characterization test loads this script"
-   }
-  },
-  {
-   "script": "app3.js",
-   "unmapped": {
-    "owner": "app3.js",
-    "reason": "no characterization test loads this script"
-   }
-  },
-  {
-   "script": "app4.js",
-   "unmapped": {
-    "owner": "app4.js",
-    "reason": "no characterization test loads this script; only the state-write inventory names it"
-   }
-  },
-  {
-   "script": "app5.js",
-   "unmapped": {
-    "owner": "app5.js",
-    "reason": "no characterization test loads this script; only the state-write inventory names it"
-   }
-  },
-  {
-   "script": "app6.js",
-   "unmapped": {
-    "owner": "app6.js",
-    "reason": "no characterization test loads this script"
-   }
-  },
-  {
-   "script": "app7.js",
-   "unmapped": {
-    "owner": "app7.js",
-    "reason": "no characterization test loads this script; only the state-write inventory names it"
-   }
-  },
-  {
-   "script": "app8.js",
-   "unmapped": {
-    "owner": "app8.js",
-    "reason": "no characterization test loads this script"
-   }
-  },
-  {
-   "script": "app9.js",
-   "owner": "app9.js",
-   "file": "tests/characterization/state-gate.test.js",
-   "test": "gate: buildGateSnapshot merges over base and drops UNSAFE_KEYS paths"
-  },
-  {
-   "script": "app10.js",
-   "unmapped": {
-    "owner": "app10.js",
-    "reason": "no characterization test loads this script"
-   }
-  },
-  {
-   "script": "app11.js",
-   "unmapped": {
-    "owner": "app11.js",
-    "reason": "no characterization test loads this script"
-   }
-  },
-  {
-   "script": "app12.js",
-   "unmapped": {
-    "owner": "app12.js",
-    "reason": "no characterization test loads this script; only the state-write inventory names it"
-   }
-  },
-  {
-   "script": "app13.js",
-   "owner": "app13.js",
-   "file": "tests/quality/browser.test.js",
-   "test": "click-test wrapper: the REAL V5 clickErrors output (app13 in the V5 runtime)"
-  },
-  {
-   "script": "app14.js",
-   "unmapped": {
-    "owner": "app14.js",
-    "reason": "no characterization test loads this script"
-   }
-  },
-  {
-   "script": "editor/editor-state.js",
-   "owner": "editor/editor-state.js",
-   "file": "tests/editor/ide.test.js",
-   "test": "IDE opens files, switches tabs, preserves cursor/viewState"
-  },
-  {
-   "script": "editor/diagnostics.js",
-   "owner": "editor/diagnostics.js",
-   "file": "tests/editor/ide.test.js",
-   "test": "Diagnostics engine aggregates real static, Monaco, and runtime errors"
-  },
-  {
-   "script": "editor/monaco-adapter.js",
-   "owner": "editor/monaco-adapter.js",
-   "file": "tests/editor/ide.test.js",
-   "test": "IDE modules register cleanly and detect all 7 required languages"
-  },
-  {
-   "script": "editor/ide-shell.js",
-   "owner": "editor/ide-shell.js",
-   "file": "tests/editor/ide.test.js",
-   "test": "File Explorer CRUD: create file/folder, rename file/folder, reject unsafe paths"
-  },
-  {
-   "script": "brain/brain-contract.js",
-   "unmapped": {
-    "owner": "brain/brain-contract.js",
-    "reason": "no characterization test loads this V5 brain script; tests/brain exercise packages/brains (the V6 port), not this file"
-   }
-  },
-  {
-   "script": "brain/permission-guard.js",
-   "unmapped": {
-    "owner": "brain/permission-guard.js",
-    "reason": "no characterization test loads this V5 brain script; tests/brain exercise packages/brains (the V6 port), not this file"
-   }
-  },
-  {
-   "script": "brain/brain-memory.js",
-   "unmapped": {
-    "owner": "brain/brain-memory.js",
-    "reason": "no characterization test loads this V5 brain script; tests/brain exercise packages/brains (the V6 port), not this file"
-   }
-  },
-  {
-   "script": "brain/model-gateway.js",
-   "unmapped": {
-    "owner": "brain/model-gateway.js",
-    "reason": "no characterization test loads this V5 brain script; tests/brain exercise packages/brains (the V6 port), not this file"
-   }
-  },
-  {
-   "script": "brain/brain-registry.js",
-   "unmapped": {
-    "owner": "brain/brain-registry.js",
-    "reason": "no characterization test loads this V5 brain script; tests/brain exercise packages/brains (the V6 port), not this file"
-   }
-  },
-  {
-   "script": "brain/capability-system.js",
-   "unmapped": {
-    "owner": "brain/capability-system.js",
-    "reason": "no characterization test loads this V5 brain script; tests/brain exercise packages/brains (the V6 port), not this file"
-   }
-  },
-  {
-   "script": "brain/brain-manager.js",
-   "unmapped": {
-    "owner": "brain/brain-manager.js",
-    "reason": "no characterization test loads this V5 brain script; tests/brain exercise packages/brains (the V6 port), not this file"
-   }
-  },
-  {
-   "script": "brain/reference-brains.js",
-   "unmapped": {
-    "owner": "brain/reference-brains.js",
-    "reason": "no characterization test loads this V5 brain script; tests/brain exercise packages/brains (the V6 port), not this file"
-   }
-  },
-  {
-   "script": "brain/brain-workflow.js",
-   "unmapped": {
-    "owner": "brain/brain-workflow.js",
-    "reason": "no characterization test loads this V5 brain script; tests/brain exercise packages/brains (the V6 port), not this file"
-   }
-  },
-  {
-   "script": "brain/brains-ui.js",
-   "unmapped": {
-    "owner": "brain/brains-ui.js",
-    "reason": "no characterization test loads this V5 brain script; tests/brain exercise packages/brains (the V6 port), not this file"
-   }
-  },
-  {
-   "script": "brain/brain-factory.js",
-   "unmapped": {
-    "owner": "brain/brain-factory.js",
-    "reason": "no characterization test loads this V5 brain script; tests/brain exercise packages/brains (the V6 port), not this file"
-   }
-  },
-  {
-   "script": "brain/factory-ui.js",
-   "unmapped": {
-    "owner": "brain/factory-ui.js",
-    "reason": "no characterization test loads this V5 brain script; tests/brain exercise packages/brains (the V6 port), not this file"
-   }
-  },
-  {
-   "script": "brain/skill-registry.js",
-   "unmapped": {
-    "owner": "brain/skill-registry.js",
-    "reason": "no characterization test loads this V5 brain script; tests/brain exercise packages/brains (the V6 port), not this file"
-   }
-  },
-  {
-   "script": "brain/skills-ui.js",
-   "unmapped": {
-    "owner": "brain/skills-ui.js",
-    "reason": "no characterization test loads this V5 brain script; tests/brain exercise packages/brains (the V6 port), not this file"
-   }
-  },
-  {
-   "script": "app15.js",
-   "unmapped": {
-    "owner": "app15.js",
-    "reason": "no characterization test loads this script"
-   }
-  },
-  {
-   "script": "app16.js",
-   "unmapped": {
-    "owner": "app16.js",
-    "reason": "no characterization test loads this script"
-   }
-  },
-  {
-   "script": "visuals.js",
-   "unmapped": {
-    "owner": "visuals.js",
-    "reason": "no characterization test loads this script"
-   }
-  },
-  {
-   "script": "core/forge-v6-planning-ui.js",
-   "owner": "core/forge-v6-planning-ui.js",
-   "file": "tests/architecture/planning-ui-boundaries.test.js",
-   "test": "planning-ui: safe DOM only - no innerHTML, no string-built markup, no dynamic code"
-  }
- ],
- "globals": [
-  {
-   "global": "$",
-   "owner": "app.js"
-  },
-  {
-   "global": "ARCH_SYS",
-   "owner": "app8.js"
-  },
-  {
-   "global": "CAT",
-   "owner": "app3.js"
-  },
-  {
-   "global": "CONT",
-   "owner": "app3.js"
-  },
-  {
-   "global": "CPK",
-   "owner": "app9.js"
-  },
-  {
-   "global": "CPS",
-   "owner": "app9.js"
-  },
-  {
-   "global": "DANGEROUS_ACTION_RE",
-   "owner": "app13.js"
-  },
-  {
-   "global": "DANGEROUS_HANDLER_RE",
-   "owner": "app13.js"
-  },
-  {
-   "global": "DBG_SYS",
-   "owner": "app3.js"
-  },
-  {
-   "global": "EDIT_FMT",
-   "owner": "app8.js"
-  },
-  {
-   "global": "FIRST_MS",
-   "owner": "app.js"
-  },
-  {
-   "global": "Forge",
-   "owner": "brain/brain-contract.js"
-  },
-  {
-   "global": "GEM_DEFAULT",
-   "owner": "app6.js"
-  },
-  {
-   "global": "GEM_FREE",
-   "owner": "app6.js"
-  },
-  {
-   "global": "GOLDFISH_SYS",
-   "owner": "app13.js"
-  },
-  {
-   "global": "IDBN",
-   "owner": "app6.js"
-  },
-  {
-   "global": "J",
-   "owner": "app.js"
-  },
-  {
-   "global": "KINDS",
-   "owner": "app.js"
-  },
-  {
-   "global": "LS",
-   "owner": "app.js"
-  },
-  {
-   "global": "MAP_BUDGET",
-   "owner": "app10.js"
-  },
-  {
-   "global": "MAP_LIMIT",
-   "owner": "app10.js"
-  },
-  {
-   "global": "MSK",
-   "owner": "app12.js"
-  },
-  {
-   "global": "MST",
-   "owner": "app12.js"
-  },
-  {
-   "global": "NO",
-   "owner": "app3.js"
-  },
-  {
-   "global": "Q",
-   "owner": "app7.js"
-  },
-  {
-   "global": "QK",
-   "owner": "app7.js"
-  },
-  {
-   "global": "REVIEW_SYS",
-   "owner": "app2.js"
-  },
-  {
-   "global": "RUNK",
-   "owner": "app5.js"
-  },
-  {
-   "global": "S",
-   "owner": "app.js"
-  },
-  {
-   "global": "SAFE_CLICK_LIMITS",
-   "owner": "app13.js"
-  },
-  {
-   "global": "SAFE_CLICK_SELECTOR",
-   "owner": "app13.js"
-  },
-  {
-   "global": "SANDBOX_MSG_TYPES",
-   "owner": "app2.js"
-  },
-  {
-   "global": "SPEC_STAGES",
-   "owner": "app11.js"
-  },
-  {
-   "global": "STALL_MS",
-   "owner": "app.js"
-  },
-  {
-   "global": "SYS",
-   "owner": "app.js"
-  },
-  {
-   "global": "UNSAFE_KEYS",
-   "owner": "brain/brain-contract.js"
-  },
-  {
-   "global": "_ask11",
-   "owner": "app11.js"
-  },
-  {
-   "global": "_ask12",
-   "owner": "app12.js"
-  },
-  {
-   "global": "_ask13",
-   "owner": "app13.js"
-  },
-  {
-   "global": "_ask5",
-   "owner": "app5.js"
-  },
-  {
-   "global": "_ask8",
-   "owner": "app8.js"
-  },
-  {
-   "global": "_ask9",
-   "owner": "app9.js"
-  },
-  {
-   "global": "_cl12",
-   "owner": "app12.js"
-  },
-  {
-   "global": "_cl13",
-   "owner": "app13.js"
-  },
-  {
-   "global": "_ctx",
-   "owner": "app4.js"
-  },
-  {
-   "global": "_ctx10",
-   "owner": "app10.js"
-  },
-  {
-   "global": "_db",
-   "owner": "app6.js"
-  },
-  {
-   "global": "_fi12",
-   "owner": "app12.js"
-  },
-  {
-   "global": "_hadPersistedKeys",
-   "owner": "app.js"
-  },
-  {
-   "global": "_last6",
-   "owner": "app6.js"
-  },
-  {
-   "global": "_lm6",
-   "owner": "app6.js"
-  },
-  {
-   "global": "_pc11",
-   "owner": "app11.js"
-  },
-  {
-   "global": "_pk6",
-   "owner": "app6.js"
-  },
-  {
-   "global": "_rc13",
-   "owner": "app13.js"
-  },
-  {
-   "global": "_rs6",
-   "owner": "app6.js"
-  },
-  {
-   "global": "_save6",
-   "owner": "app6.js"
-  },
-  {
-   "global": "_send5",
-   "owner": "app5.js"
-  },
-  {
-   "global": "_ss13",
-   "owner": "app13.js"
-  },
-  {
-   "global": "_st12",
-   "owner": "app12.js"
-  },
-  {
-   "global": "_stream",
-   "owner": "app.js"
-  },
-  {
-   "global": "_t6",
-   "owner": "app6.js"
-  },
-  {
-   "global": "add",
-   "owner": "app.js"
-  },
-  {
-   "global": "applyEdits",
-   "owner": "app8.js"
-  },
-  {
-   "global": "applyOne",
-   "owner": "app8.js"
-  },
-  {
-   "global": "ask",
-   "owner": "app2.js"
-  },
-  {
-   "global": "assemble",
-   "owner": "app.js"
-  },
-  {
-   "global": "autoDepth",
-   "owner": "app2.js"
-  },
-  {
-   "global": "avoidKey",
-   "owner": "app13.js"
-  },
-  {
-   "global": "base",
-   "owner": "app.js"
-  },
-  {
-   "global": "buildGateSnapshot",
-   "owner": "app9.js"
-  },
-  {
-   "global": "buildProjectExport",
-   "owner": "app4.js"
-  },
-  {
-   "global": "busy",
-   "owner": "app2.js"
-  },
-  {
-   "global": "cfg",
-   "owner": "app.js"
-  },
-  {
-   "global": "chainList",
-   "owner": "app3.js"
-  },
-  {
-   "global": "cheapFirst",
-   "owner": "app12.js"
-  },
-  {
-   "global": "checkDeps",
-   "owner": "app2.js"
-  },
-  {
-   "global": "checkWeb",
-   "owner": "app2.js"
-  },
-  {
-   "global": "chips",
-   "owner": "app.js"
-  },
-  {
-   "global": "clearAllApiKeys",
-   "owner": "core/forge-storage.js"
-  },
-  {
-   "global": "clearApiKey",
-   "owner": "core/forge-storage.js"
-  },
-  {
-   "global": "clickErrors",
-   "owner": "app13.js"
-  },
-  {
-   "global": "clickScript",
-   "owner": "app13.js"
-  },
-  {
-   "global": "clickTest",
-   "owner": "app13.js"
-  },
-  {
-   "global": "collab",
-   "owner": "app3.js"
-  },
-  {
-   "global": "cool",
-   "owner": "app.js"
-  },
-  {
-   "global": "copyText",
-   "owner": "core/forge-storage.js"
-  },
-  {
-   "global": "cpDraw",
-   "owner": "app9.js"
-  },
-  {
-   "global": "cpMake",
-   "owner": "app9.js"
-  },
-  {
-   "global": "cpN",
-   "owner": "app9.js"
-  },
-  {
-   "global": "cpRevert",
-   "owner": "app9.js"
-  },
-  {
-   "global": "cpSave",
-   "owner": "app9.js"
-  },
-  {
-   "global": "ctl",
-   "owner": "app2.js"
-  },
-  {
-   "global": "ctx",
-   "owner": "app.js"
-  },
-  {
-   "global": "cur",
-   "owner": "app.js"
-  },
-  {
-   "global": "downloadBlob",
-   "owner": "core/forge-storage.js"
-  },
-  {
-   "global": "epKeyId",
-   "owner": "core/forge-storage.js"
-  },
-  {
-   "global": "epName",
-   "owner": "app.js"
-  },
-  {
-   "global": "escapeHtml",
-   "owner": "core/forge-storage.js"
-  },
-  {
-   "global": "failIt",
-   "owner": "app3.js"
-  },
-  {
-   "global": "fetch",
-   "owner": "app15.js"
-  },
-  {
-   "global": "files",
-   "owner": "app.js"
-  },
-  {
-   "global": "fill",
-   "owner": "app.js"
-  },
-  {
-   "global": "fmtFor",
-   "owner": "app8.js"
-  },
-  {
-   "global": "freshFrame",
-   "owner": "app.js"
-  },
-  {
-   "global": "gateCheck",
-   "owner": "app9.js"
-  },
-  {
-   "global": "getApiKey",
-   "owner": "core/forge-storage.js"
-  },
-  {
-   "global": "getPy",
-   "owner": "app2.js"
-  },
-  {
-   "global": "goto",
-   "owner": "app.js"
-  },
-  {
-   "global": "hasApiKey",
-   "owner": "core/forge-storage.js"
-  },
-  {
-   "global": "heldPatch",
-   "owner": "app9.js"
-  },
-  {
-   "global": "hhmm",
-   "owner": "app.js"
-  },
-  {
-   "global": "hist",
-   "owner": "app.js"
-  },
-  {
-   "global": "idb",
-   "owner": "app6.js"
-  },
-  {
-   "global": "idbGet",
-   "owner": "app6.js"
-  },
-  {
-   "global": "idbPut",
-   "owner": "app6.js"
-  },
-  {
-   "global": "isSafeClickTarget",
-   "owner": "app13.js"
-  },
-  {
-   "global": "isSafeHttpUrl",
-   "owner": "core/forge-storage.js"
-  },
-  {
-   "global": "isValidSandboxMessage",
-   "owner": "app2.js"
-  },
-  {
-   "global": "lastClick",
-   "owner": "app13.js"
-  },
-  {
-   "global": "lastWho",
-   "owner": "app3.js"
-  },
-  {
-   "global": "light",
-   "owner": "app3.js"
-  },
-  {
-   "global": "listModels",
-   "owner": "app.js"
-  },
-  {
-   "global": "loadScript",
-   "owner": "app2.js"
-  },
-  {
-   "global": "maskApiKey",
-   "owner": "core/forge-storage.js"
-  },
-  {
-   "global": "mem",
-   "owner": "app4.js"
-  },
-  {
-   "global": "mkey",
-   "owner": "app12.js"
-  },
-  {
-   "global": "models",
-   "owner": "app3.js"
-  },
-  {
-   "global": "mstSave",
-   "owner": "app12.js"
-  },
-  {
-   "global": "newSandboxSessionId",
-   "owner": "app2.js"
-  },
-  {
-   "global": "nextWake",
-   "owner": "app3.js"
-  },
-  {
-   "global": "noteOk",
-   "owner": "app12.js"
-  },
-  {
-   "global": "orModels",
-   "owner": "app2.js"
-  },
-  {
-   "global": "parseEdits",
-   "owner": "app8.js"
-  },
-  {
-   "global": "parseFiles",
-   "owner": "app.js"
-  },
-  {
-   "global": "parseTasks",
-   "owner": "app11.js"
-  },
-  {
-   "global": "pendingCarry",
-   "owner": "app5.js"
-  },
-  {
-   "global": "pick",
-   "owner": "app.js"
-  },
-  {
-   "global": "postChecks",
-   "owner": "app2.js"
-  },
-  {
-   "global": "pyo",
-   "owner": "app2.js"
-  },
-  {
-   "global": "qadd",
-   "owner": "app7.js"
-  },
-  {
-   "global": "qdraw",
-   "owner": "app7.js"
-  },
-  {
-   "global": "qgo",
-   "owner": "app7.js"
-  },
-  {
-   "global": "qkey",
-   "owner": "app7.js"
-  },
-  {
-   "global": "qnext",
-   "owner": "app7.js"
-  },
-  {
-   "global": "qrun",
-   "owner": "app7.js"
-  },
-  {
-   "global": "qsave",
-   "owner": "app7.js"
-  },
-  {
-   "global": "ready",
-   "owner": "app.js"
-  },
-  {
-   "global": "recentlyBad",
-   "owner": "app12.js"
-  },
-  {
-   "global": "redactSecrets",
-   "owner": "core/forge-storage.js"
-  },
-  {
-   "global": "redraw",
-   "owner": "app.js"
-  },
-  {
-   "global": "relevance",
-   "owner": "app10.js"
-  },
-  {
-   "global": "render",
-   "owner": "app.js"
-  },
-  {
-   "global": "repoMap",
-   "owner": "app10.js"
-  },
-  {
-   "global": "resumeBanner",
-   "owner": "app5.js"
-  },
-  {
-   "global": "routeHint",
-   "owner": "app12.js"
-  },
-  {
-   "global": "run",
-   "owner": "app13.js"
-  },
-  {
-   "global": "runCheck",
-   "owner": "app3.js"
-  },
-  {
-   "global": "runEp",
-   "owner": "app2.js"
-  },
-  {
-   "global": "runJs",
-   "owner": "app2.js"
-  },
-  {
-   "global": "runLight",
-   "owner": "app5.js"
-  },
-  {
-   "global": "runLoad",
-   "owner": "app5.js"
-  },
-  {
-   "global": "runPy",
-   "owner": "app2.js"
-  },
-  {
-   "global": "runSave",
-   "owner": "app5.js"
-  },
-  {
-   "global": "sandboxRun",
-   "owner": "app2.js"
-  },
-  {
-   "global": "sandboxTargetOrigin",
-   "owner": "app2.js"
-  },
-  {
-   "global": "sanitizeCfgForStorage",
-   "owner": "core/forge-storage.js"
-  },
-  {
-   "global": "sanitizeEndpointForStorage",
-   "owner": "core/forge-storage.js"
-  },
-  {
-   "global": "sanitizeFilesMap",
-   "owner": "core/forge-storage.js"
-  },
-  {
-   "global": "sanitizeHistList",
-   "owner": "core/forge-storage.js"
-  },
-  {
-   "global": "sanitizeProjectImport",
-   "owner": "core/forge-storage.js"
-  },
-  {
-   "global": "save",
-   "owner": "app.js"
-  },
-  {
-   "global": "send",
-   "owner": "app2.js"
-  },
-  {
-   "global": "setApiKey",
-   "owner": "core/forge-storage.js"
-  },
-  {
-   "global": "settings",
-   "owner": "app.js"
-  },
-  {
-   "global": "showCode",
-   "owner": "app.js"
-  },
-  {
-   "global": "snaps",
-   "owner": "app.js"
-  },
-  {
-   "global": "specStage",
-   "owner": "app11.js"
-  },
-  {
-   "global": "staticErrs",
-   "owner": "app9.js"
-  },
-  {
-   "global": "statusLine",
-   "owner": "app.js"
-  },
-  {
-   "global": "stream",
-   "owner": "app.js"
-  },
-  {
-   "global": "strength",
-   "owner": "app12.js"
-  },
-  {
-   "global": "stripCode",
-   "owner": "app.js"
-  },
-  {
-   "global": "symbolsOf",
-   "owner": "app10.js"
-  },
-  {
-   "global": "testProv",
-   "owner": "app4.js"
-  },
-  {
-   "global": "tick",
-   "owner": "app3.js"
-  },
-  {
-   "global": "trimOpen",
-   "owner": "app3.js"
-  },
-  {
-   "global": "whyShort",
-   "owner": "app3.js"
-  },
-  {
-   "global": "words",
-   "owner": "app10.js"
-  }
- ]
+  "version": 1,
+  "note": "P6 slice 7. One entry per V5 script (scripts/script-files.txt) and per global group (scripts/script-globals.txt). A mapped script names the test file that references it and an exact substring of a real test title; an unmapped entry names an owner and a reason. baseline.unmapped* may only shrink.",
+  "baseline": {
+    "unmappedScripts": 28,
+    "unmappedGlobals": 2
+  },
+  "minimum": [
+    {
+      "id": "facade",
+      "owner": "core/forge-bus.js",
+      "test": "facade installs on the live V5 namespace and satisfies the whole contract"
+    },
+    {
+      "id": "state-write",
+      "owner": "core/forge-state.js",
+      "test": "a real IDE file save goes through the gated owned-state path"
+    },
+    {
+      "id": "storage-keys",
+      "owner": "core/forge-state.js",
+      "test": "every real V5 state key has exactly one declared owner"
+    },
+    {
+      "id": "app9-gate",
+      "owner": "app9.js",
+      "test": "gate: buildGateSnapshot merges over base and drops UNSAFE_KEYS paths"
+    },
+    {
+      "id": "app13-click",
+      "owner": "app13.js",
+      "test": "click-test wrapper: the REAL V5 clickErrors output (app13 in the V5 runtime)"
+    },
+    {
+      "id": "editor-save",
+      "owner": "editor/editor-state.js",
+      "test": "a real IDE file save goes through the gated owned-state path"
+    }
+  ],
+  "scripts": [
+    {
+      "script": "core/forge-bus.js",
+      "owner": "core/forge-bus.js",
+      "file": "tests/characterization/core-contracts.test.js",
+      "test": "bus: creates Forge namespace with version and contracts"
+    },
+    {
+      "script": "core/forge-storage.js",
+      "owner": "core/forge-storage.js",
+      "file": "tests/characterization/core-contracts.test.js",
+      "test": "storage: readJson/writeJson round trip and corrupt fallback"
+    },
+    {
+      "script": "core/forge-state.js",
+      "owner": "core/forge-state.js",
+      "file": "tests/characterization/state-gate.test.js",
+      "test": "state: setFiles sanitizes and emits files:changed"
+    },
+    {
+      "script": "core/forge-engine.js",
+      "owner": "core/forge-engine.js",
+      "file": "tests/engine/engine.test.js",
+      "test": "mode: planning stays planning"
+    },
+    {
+      "script": "core/forge-hardening.js",
+      "owner": "core/forge-hardening.js",
+      "file": "tests/engine/hardening.test.js",
+      "test": "#4 unsafe file paths are removed, safe ones stay"
+    },
+    {
+      "script": "core/forge-tools.js",
+      "owner": "core/forge-tools.js",
+      "file": "tests/engine/tools.test.js",
+      "test": "registry: bad tools are rejected, kill switches work at all three levels"
+    },
+    {
+      "script": "core/forge-agent.js",
+      "owner": "core/forge-agent.js",
+      "file": "tests/engine/tools.test.js",
+      "test": "agent: parse tool blocks, cap calls, bad JSON becomes an error, results are labelled as data"
+    },
+    {
+      "script": "core/forge-helper-client.js",
+      "owner": "core/forge-helper-client.js",
+      "file": "tests/engine/tools.test.js",
+      "test": "helper client: only localhost or your ts.net address is accepted"
+    },
+    {
+      "script": "core/forge-roles.js",
+      "owner": "core/forge-roles.js",
+      "file": "tests/engine/tools.test.js",
+      "test": "roles: plan picks the right specialists and real checks; kill switches remove roles"
+    },
+    {
+      "script": "tools/web-tools.js",
+      "owner": "tools/web-tools.js",
+      "file": "tests/engine/tools.test.js",
+      "test": "web tools: util.hash, json, diff, regex, base64 work; bad input is rejected"
+    },
+    {
+      "script": "tools/pc-tools.js",
+      "owner": "tools/pc-tools.js",
+      "file": "tests/engine/tools.test.js",
+      "test": "helper tools: arguments are checked, dash-leading values are refused, commands go to the helper"
+    },
+    {
+      "script": "tools/game-templates.js",
+      "owner": "tools/game-templates.js",
+      "file": "tests/engine/game.test.js",
+      "test": "four templates exist and every file is non-empty, no stock images or downloads inside"
+    },
+    {
+      "script": "tools/game-tools.js",
+      "owner": "tools/game-tools.js",
+      "file": "tests/engine/game.test.js",
+      "test": "web-canvas: game.js parses and index.html loads it"
+    },
+    {
+      "script": "app.js",
+      "owner": "app.js",
+      "file": "tests/architecture/state-write-path.test.js",
+      "test": "no new direct state writes outside the documented baseline"
+    },
+    {
+      "script": "app2.js",
+      "unmapped": {
+        "owner": "app2.js",
+        "reason": "no characterization test loads this script"
+      }
+    },
+    {
+      "script": "app3.js",
+      "unmapped": {
+        "owner": "app3.js",
+        "reason": "no characterization test loads this script"
+      }
+    },
+    {
+      "script": "app4.js",
+      "unmapped": {
+        "owner": "app4.js",
+        "reason": "no characterization test loads this script; only the state-write inventory names it"
+      }
+    },
+    {
+      "script": "app5.js",
+      "unmapped": {
+        "owner": "app5.js",
+        "reason": "no characterization test loads this script; only the state-write inventory names it"
+      }
+    },
+    {
+      "script": "app6.js",
+      "unmapped": {
+        "owner": "app6.js",
+        "reason": "no characterization test loads this script"
+      }
+    },
+    {
+      "script": "app7.js",
+      "unmapped": {
+        "owner": "app7.js",
+        "reason": "no characterization test loads this script; only the state-write inventory names it"
+      }
+    },
+    {
+      "script": "app8.js",
+      "unmapped": {
+        "owner": "app8.js",
+        "reason": "no characterization test loads this script"
+      }
+    },
+    {
+      "script": "app9.js",
+      "owner": "app9.js",
+      "file": "tests/characterization/state-gate.test.js",
+      "test": "gate: buildGateSnapshot merges over base and drops UNSAFE_KEYS paths"
+    },
+    {
+      "script": "app10.js",
+      "unmapped": {
+        "owner": "app10.js",
+        "reason": "no characterization test loads this script"
+      }
+    },
+    {
+      "script": "app11.js",
+      "unmapped": {
+        "owner": "app11.js",
+        "reason": "no characterization test loads this script"
+      }
+    },
+    {
+      "script": "app12.js",
+      "unmapped": {
+        "owner": "app12.js",
+        "reason": "no characterization test loads this script; only the state-write inventory names it"
+      }
+    },
+    {
+      "script": "app13.js",
+      "owner": "app13.js",
+      "file": "tests/quality/browser.test.js",
+      "test": "click-test wrapper: the REAL V5 clickErrors output (app13 in the V5 runtime)"
+    },
+    {
+      "script": "app14.js",
+      "unmapped": {
+        "owner": "app14.js",
+        "reason": "no characterization test loads this script"
+      }
+    },
+    {
+      "script": "editor/editor-state.js",
+      "owner": "editor/editor-state.js",
+      "file": "tests/editor/ide.test.js",
+      "test": "IDE opens files, switches tabs, preserves cursor/viewState"
+    },
+    {
+      "script": "editor/diagnostics.js",
+      "owner": "editor/diagnostics.js",
+      "file": "tests/editor/ide.test.js",
+      "test": "Diagnostics engine aggregates real static, Monaco, and runtime errors"
+    },
+    {
+      "script": "editor/monaco-adapter.js",
+      "owner": "editor/monaco-adapter.js",
+      "file": "tests/editor/ide.test.js",
+      "test": "IDE modules register cleanly and detect all 7 required languages"
+    },
+    {
+      "script": "editor/ide-shell.js",
+      "owner": "editor/ide-shell.js",
+      "file": "tests/editor/ide.test.js",
+      "test": "File Explorer CRUD: create file/folder, rename file/folder, reject unsafe paths"
+    },
+    {
+      "script": "brain/brain-contract.js",
+      "unmapped": {
+        "owner": "brain/brain-contract.js",
+        "reason": "no characterization test loads this V5 brain script; tests/brain exercise packages/brains (the V6 port), not this file"
+      }
+    },
+    {
+      "script": "brain/permission-guard.js",
+      "unmapped": {
+        "owner": "brain/permission-guard.js",
+        "reason": "no characterization test loads this V5 brain script; tests/brain exercise packages/brains (the V6 port), not this file"
+      }
+    },
+    {
+      "script": "brain/brain-memory.js",
+      "unmapped": {
+        "owner": "brain/brain-memory.js",
+        "reason": "no characterization test loads this V5 brain script; tests/brain exercise packages/brains (the V6 port), not this file"
+      }
+    },
+    {
+      "script": "brain/model-gateway.js",
+      "unmapped": {
+        "owner": "brain/model-gateway.js",
+        "reason": "no characterization test loads this V5 brain script; tests/brain exercise packages/brains (the V6 port), not this file"
+      }
+    },
+    {
+      "script": "brain/brain-registry.js",
+      "unmapped": {
+        "owner": "brain/brain-registry.js",
+        "reason": "no characterization test loads this V5 brain script; tests/brain exercise packages/brains (the V6 port), not this file"
+      }
+    },
+    {
+      "script": "brain/capability-system.js",
+      "unmapped": {
+        "owner": "brain/capability-system.js",
+        "reason": "no characterization test loads this V5 brain script; tests/brain exercise packages/brains (the V6 port), not this file"
+      }
+    },
+    {
+      "script": "brain/brain-manager.js",
+      "unmapped": {
+        "owner": "brain/brain-manager.js",
+        "reason": "no characterization test loads this V5 brain script; tests/brain exercise packages/brains (the V6 port), not this file"
+      }
+    },
+    {
+      "script": "brain/reference-brains.js",
+      "unmapped": {
+        "owner": "brain/reference-brains.js",
+        "reason": "no characterization test loads this V5 brain script; tests/brain exercise packages/brains (the V6 port), not this file"
+      }
+    },
+    {
+      "script": "brain/brain-workflow.js",
+      "unmapped": {
+        "owner": "brain/brain-workflow.js",
+        "reason": "no characterization test loads this V5 brain script; tests/brain exercise packages/brains (the V6 port), not this file"
+      }
+    },
+    {
+      "script": "brain/brains-ui.js",
+      "unmapped": {
+        "owner": "brain/brains-ui.js",
+        "reason": "no characterization test loads this V5 brain script; tests/brain exercise packages/brains (the V6 port), not this file"
+      }
+    },
+    {
+      "script": "brain/brain-factory.js",
+      "unmapped": {
+        "owner": "brain/brain-factory.js",
+        "reason": "no characterization test loads this V5 brain script; tests/brain exercise packages/brains (the V6 port), not this file"
+      }
+    },
+    {
+      "script": "brain/factory-ui.js",
+      "unmapped": {
+        "owner": "brain/factory-ui.js",
+        "reason": "no characterization test loads this V5 brain script; tests/brain exercise packages/brains (the V6 port), not this file"
+      }
+    },
+    {
+      "script": "brain/skill-registry.js",
+      "unmapped": {
+        "owner": "brain/skill-registry.js",
+        "reason": "no characterization test loads this V5 brain script; tests/brain exercise packages/brains (the V6 port), not this file"
+      }
+    },
+    {
+      "script": "brain/skills-ui.js",
+      "unmapped": {
+        "owner": "brain/skills-ui.js",
+        "reason": "no characterization test loads this V5 brain script; tests/brain exercise packages/brains (the V6 port), not this file"
+      }
+    },
+    {
+      "script": "app15.js",
+      "unmapped": {
+        "owner": "app15.js",
+        "reason": "no characterization test loads this script"
+      }
+    },
+    {
+      "script": "app16.js",
+      "unmapped": {
+        "owner": "app16.js",
+        "reason": "no characterization test loads this script"
+      }
+    },
+    {
+      "script": "visuals.js",
+      "unmapped": {
+        "owner": "visuals.js",
+        "reason": "no characterization test loads this script"
+      }
+    },
+    {
+      "script": "core/forge-v6-planning-ui.js",
+      "owner": "core/forge-v6-planning-ui.js",
+      "file": "tests/architecture/planning-ui-boundaries.test.js",
+      "test": "planning-ui: safe DOM only - no innerHTML, no string-built markup, no dynamic code"
+    }
+  ],
+  "globals": [
+    {
+      "global": "$",
+      "owner": "app.js"
+    },
+    {
+      "global": "ARCH_SYS",
+      "owner": "app8.js"
+    },
+    {
+      "global": "CAT",
+      "owner": "app3.js"
+    },
+    {
+      "global": "CK",
+      "owner": "app3.js"
+    },
+    {
+      "global": "CONT",
+      "owner": "app3.js"
+    },
+    {
+      "global": "CPK",
+      "owner": "app9.js"
+    },
+    {
+      "global": "CPS",
+      "owner": "app9.js"
+    },
+    {
+      "global": "DANGEROUS_ACTION_RE",
+      "owner": "app13.js"
+    },
+    {
+      "global": "DANGEROUS_HANDLER_RE",
+      "owner": "app13.js"
+    },
+    {
+      "global": "DBG_SYS",
+      "owner": "app3.js"
+    },
+    {
+      "global": "EDIT_FMT",
+      "owner": "app8.js"
+    },
+    {
+      "global": "FIRST_MS",
+      "owner": "app.js"
+    },
+    {
+      "global": "Forge",
+      "owner": "brain/brain-contract.js"
+    },
+    {
+      "global": "ForgeOpenRestoreGate",
+      "unmapped": {
+        "owner": "core/forge-storage.js",
+        "reason": "pre-existing debt: core/forge-storage.js exposes it through an IIFE-local root.X assignment, not a top-level declaration, so the manifest's declaration map cannot see it. Follow-up: give it a real top-level declaration and map it, then lower baseline.unmappedGlobals back to 0."
+      }
+    },
+    {
+      "global": "ForgeRestoreGate",
+      "unmapped": {
+        "owner": "core/forge-storage.js",
+        "reason": "pre-existing debt: core/forge-storage.js exposes it through an IIFE-local root.X assignment, not a top-level declaration, so the manifest's declaration map cannot see it. Follow-up: give it a real top-level declaration and map it, then lower baseline.unmappedGlobals back to 0."
+      }
+    },
+    {
+      "global": "GEM_DEFAULT",
+      "owner": "app6.js"
+    },
+    {
+      "global": "GEM_FREE",
+      "owner": "app6.js"
+    },
+    {
+      "global": "GOLDFISH_SYS",
+      "owner": "app13.js"
+    },
+    {
+      "global": "IDBN",
+      "owner": "app6.js"
+    },
+    {
+      "global": "J",
+      "owner": "app.js"
+    },
+    {
+      "global": "KINDS",
+      "owner": "app.js"
+    },
+    {
+      "global": "LOCALK",
+      "owner": "app.js"
+    },
+    {
+      "global": "LS",
+      "owner": "app.js"
+    },
+    {
+      "global": "MAP_BUDGET",
+      "owner": "app10.js"
+    },
+    {
+      "global": "MAP_LIMIT",
+      "owner": "app10.js"
+    },
+    {
+      "global": "MSK",
+      "owner": "app12.js"
+    },
+    {
+      "global": "MST",
+      "owner": "app12.js"
+    },
+    {
+      "global": "NO",
+      "owner": "app3.js"
+    },
+    {
+      "global": "Q",
+      "owner": "app7.js"
+    },
+    {
+      "global": "QK",
+      "owner": "app7.js"
+    },
+    {
+      "global": "REVIEW_SYS",
+      "owner": "app2.js"
+    },
+    {
+      "global": "RUNK",
+      "owner": "app5.js"
+    },
+    {
+      "global": "S",
+      "owner": "app.js"
+    },
+    {
+      "global": "SAFE_CLICK_LIMITS",
+      "owner": "app13.js"
+    },
+    {
+      "global": "SAFE_CLICK_SELECTOR",
+      "owner": "app13.js"
+    },
+    {
+      "global": "SANDBOX_MSG_TYPES",
+      "owner": "app2.js"
+    },
+    {
+      "global": "SPEC_STAGES",
+      "owner": "app11.js"
+    },
+    {
+      "global": "STALL_MS",
+      "owner": "app.js"
+    },
+    {
+      "global": "SYS",
+      "owner": "app.js"
+    },
+    {
+      "global": "UNSAFE_KEYS",
+      "owner": "brain/brain-contract.js"
+    },
+    {
+      "global": "_ask11",
+      "owner": "app11.js"
+    },
+    {
+      "global": "_ask12",
+      "owner": "app12.js"
+    },
+    {
+      "global": "_ask13",
+      "owner": "app13.js"
+    },
+    {
+      "global": "_ask5",
+      "owner": "app5.js"
+    },
+    {
+      "global": "_ask8",
+      "owner": "app8.js"
+    },
+    {
+      "global": "_ask9",
+      "owner": "app9.js"
+    },
+    {
+      "global": "_cl12",
+      "owner": "app12.js"
+    },
+    {
+      "global": "_cl13",
+      "owner": "app13.js"
+    },
+    {
+      "global": "_ctx",
+      "owner": "app4.js"
+    },
+    {
+      "global": "_ctx10",
+      "owner": "app10.js"
+    },
+    {
+      "global": "_db",
+      "owner": "app6.js"
+    },
+    {
+      "global": "_defaultLocalModel",
+      "owner": "app.js"
+    },
+    {
+      "global": "_fi12",
+      "owner": "app12.js"
+    },
+    {
+      "global": "_hadPersistedKeys",
+      "owner": "app.js"
+    },
+    {
+      "global": "_last6",
+      "owner": "app6.js"
+    },
+    {
+      "global": "_lm6",
+      "owner": "app6.js"
+    },
+    {
+      "global": "_paint2",
+      "owner": "app2.js"
+    },
+    {
+      "global": "_paint5",
+      "owner": "app5.js"
+    },
+    {
+      "global": "_pc11",
+      "owner": "app11.js"
+    },
+    {
+      "global": "_pk6",
+      "owner": "app6.js"
+    },
+    {
+      "global": "_ramGB",
+      "owner": "app.js"
+    },
+    {
+      "global": "_rc13",
+      "owner": "app13.js"
+    },
+    {
+      "global": "_rs6",
+      "owner": "app6.js"
+    },
+    {
+      "global": "_save6",
+      "owner": "app6.js"
+    },
+    {
+      "global": "_send5",
+      "owner": "app5.js"
+    },
+    {
+      "global": "_ss13",
+      "owner": "app13.js"
+    },
+    {
+      "global": "_st12",
+      "owner": "app12.js"
+    },
+    {
+      "global": "_stream",
+      "owner": "app.js"
+    },
+    {
+      "global": "_t6",
+      "owner": "app6.js"
+    },
+    {
+      "global": "add",
+      "owner": "app.js"
+    },
+    {
+      "global": "applyEdits",
+      "owner": "app8.js"
+    },
+    {
+      "global": "applyOne",
+      "owner": "app8.js"
+    },
+    {
+      "global": "ask",
+      "owner": "app2.js"
+    },
+    {
+      "global": "assemble",
+      "owner": "app.js"
+    },
+    {
+      "global": "autoDepth",
+      "owner": "app2.js"
+    },
+    {
+      "global": "avoidKey",
+      "owner": "app13.js"
+    },
+    {
+      "global": "base",
+      "owner": "app.js"
+    },
+    {
+      "global": "buildGateSnapshot",
+      "owner": "app9.js"
+    },
+    {
+      "global": "buildProjectExport",
+      "owner": "app4.js"
+    },
+    {
+      "global": "busy",
+      "owner": "app2.js"
+    },
+    {
+      "global": "cfg",
+      "owner": "app.js"
+    },
+    {
+      "global": "chainList",
+      "owner": "app3.js"
+    },
+    {
+      "global": "cheapFirst",
+      "owner": "app12.js"
+    },
+    {
+      "global": "checkDeps",
+      "owner": "app2.js"
+    },
+    {
+      "global": "checkWeb",
+      "owner": "app2.js"
+    },
+    {
+      "global": "chips",
+      "owner": "app.js"
+    },
+    {
+      "global": "clearAllApiKeys",
+      "owner": "core/forge-storage.js"
+    },
+    {
+      "global": "clearApiKey",
+      "owner": "core/forge-storage.js"
+    },
+    {
+      "global": "clickErrors",
+      "owner": "app13.js"
+    },
+    {
+      "global": "clickScript",
+      "owner": "app13.js"
+    },
+    {
+      "global": "clickTest",
+      "owner": "app13.js"
+    },
+    {
+      "global": "collab",
+      "owner": "app3.js"
+    },
+    {
+      "global": "cool",
+      "owner": "app.js"
+    },
+    {
+      "global": "coolSeconds",
+      "owner": "app.js"
+    },
+    {
+      "global": "copyText",
+      "owner": "core/forge-storage.js"
+    },
+    {
+      "global": "cpDraw",
+      "owner": "app9.js"
+    },
+    {
+      "global": "cpMake",
+      "owner": "app9.js"
+    },
+    {
+      "global": "cpN",
+      "owner": "app9.js"
+    },
+    {
+      "global": "cpRevert",
+      "owner": "app9.js"
+    },
+    {
+      "global": "cpSave",
+      "owner": "app9.js"
+    },
+    {
+      "global": "ct",
+      "owner": "app3.js"
+    },
+    {
+      "global": "ctl",
+      "owner": "app2.js"
+    },
+    {
+      "global": "ctx",
+      "owner": "app.js"
+    },
+    {
+      "global": "cur",
+      "owner": "app.js"
+    },
+    {
+      "global": "downloadBlob",
+      "owner": "core/forge-storage.js"
+    },
+    {
+      "global": "epKeyId",
+      "owner": "core/forge-storage.js"
+    },
+    {
+      "global": "epName",
+      "owner": "app.js"
+    },
+    {
+      "global": "escapeHtml",
+      "owner": "core/forge-storage.js"
+    },
+    {
+      "global": "failIt",
+      "owner": "app3.js"
+    },
+    {
+      "global": "fetch",
+      "owner": "app15.js"
+    },
+    {
+      "global": "files",
+      "owner": "app.js"
+    },
+    {
+      "global": "fill",
+      "owner": "app.js"
+    },
+    {
+      "global": "firstMsFor",
+      "owner": "app.js"
+    },
+    {
+      "global": "fmtFor",
+      "owner": "app8.js"
+    },
+    {
+      "global": "freshFrame",
+      "owner": "app.js"
+    },
+    {
+      "global": "gateCheck",
+      "owner": "app9.js"
+    },
+    {
+      "global": "getApiKey",
+      "owner": "core/forge-storage.js"
+    },
+    {
+      "global": "getPy",
+      "owner": "app2.js"
+    },
+    {
+      "global": "goto",
+      "owner": "app.js"
+    },
+    {
+      "global": "hasApiKey",
+      "owner": "core/forge-storage.js"
+    },
+    {
+      "global": "heldPatch",
+      "owner": "app9.js"
+    },
+    {
+      "global": "hhmm",
+      "owner": "app.js"
+    },
+    {
+      "global": "hist",
+      "owner": "app.js"
+    },
+    {
+      "global": "idb",
+      "owner": "app6.js"
+    },
+    {
+      "global": "idbGet",
+      "owner": "app6.js"
+    },
+    {
+      "global": "idbPut",
+      "owner": "app6.js"
+    },
+    {
+      "global": "isSafeClickTarget",
+      "owner": "app13.js"
+    },
+    {
+      "global": "isSafeHttpUrl",
+      "owner": "core/forge-storage.js"
+    },
+    {
+      "global": "isValidSandboxMessage",
+      "owner": "app2.js"
+    },
+    {
+      "global": "kname",
+      "owner": "app.js"
+    },
+    {
+      "global": "lastClick",
+      "owner": "app13.js"
+    },
+    {
+      "global": "lastWho",
+      "owner": "app3.js"
+    },
+    {
+      "global": "light",
+      "owner": "app3.js"
+    },
+    {
+      "global": "listModels",
+      "owner": "app.js"
+    },
+    {
+      "global": "loadScript",
+      "owner": "app2.js"
+    },
+    {
+      "global": "maskApiKey",
+      "owner": "core/forge-storage.js"
+    },
+    {
+      "global": "mem",
+      "owner": "app4.js"
+    },
+    {
+      "global": "mkey",
+      "owner": "app12.js"
+    },
+    {
+      "global": "models",
+      "owner": "app3.js"
+    },
+    {
+      "global": "mstSave",
+      "owner": "app12.js"
+    },
+    {
+      "global": "newSandboxSessionId",
+      "owner": "app2.js"
+    },
+    {
+      "global": "nextWake",
+      "owner": "app3.js"
+    },
+    {
+      "global": "noT",
+      "owner": "app3.js"
+    },
+    {
+      "global": "noteOk",
+      "owner": "app12.js"
+    },
+    {
+      "global": "orModels",
+      "owner": "app2.js"
+    },
+    {
+      "global": "parseEdits",
+      "owner": "app8.js"
+    },
+    {
+      "global": "parseFiles",
+      "owner": "app.js"
+    },
+    {
+      "global": "parseTasks",
+      "owner": "app11.js"
+    },
+    {
+      "global": "pendingCarry",
+      "owner": "app5.js"
+    },
+    {
+      "global": "pick",
+      "owner": "app.js"
+    },
+    {
+      "global": "postChecks",
+      "owner": "app2.js"
+    },
+    {
+      "global": "pyo",
+      "owner": "app2.js"
+    },
+    {
+      "global": "qadd",
+      "owner": "app7.js"
+    },
+    {
+      "global": "qdraw",
+      "owner": "app7.js"
+    },
+    {
+      "global": "qgo",
+      "owner": "app7.js"
+    },
+    {
+      "global": "qkey",
+      "owner": "app7.js"
+    },
+    {
+      "global": "qnext",
+      "owner": "app7.js"
+    },
+    {
+      "global": "qrun",
+      "owner": "app7.js"
+    },
+    {
+      "global": "qsave",
+      "owner": "app7.js"
+    },
+    {
+      "global": "ready",
+      "owner": "app.js"
+    },
+    {
+      "global": "recentlyBad",
+      "owner": "app12.js"
+    },
+    {
+      "global": "redactSecrets",
+      "owner": "core/forge-storage.js"
+    },
+    {
+      "global": "redraw",
+      "owner": "app.js"
+    },
+    {
+      "global": "relevance",
+      "owner": "app10.js"
+    },
+    {
+      "global": "render",
+      "owner": "app.js"
+    },
+    {
+      "global": "repoMap",
+      "owner": "app10.js"
+    },
+    {
+      "global": "resumeBanner",
+      "owner": "app5.js"
+    },
+    {
+      "global": "routeHint",
+      "owner": "app12.js"
+    },
+    {
+      "global": "run",
+      "owner": "app13.js"
+    },
+    {
+      "global": "runCheck",
+      "owner": "app3.js"
+    },
+    {
+      "global": "runEp",
+      "owner": "app2.js"
+    },
+    {
+      "global": "runJs",
+      "owner": "app2.js"
+    },
+    {
+      "global": "runLight",
+      "owner": "app5.js"
+    },
+    {
+      "global": "runLoad",
+      "owner": "app5.js"
+    },
+    {
+      "global": "runPy",
+      "owner": "app2.js"
+    },
+    {
+      "global": "runSave",
+      "owner": "app5.js"
+    },
+    {
+      "global": "sandboxRun",
+      "owner": "app2.js"
+    },
+    {
+      "global": "sandboxTargetOrigin",
+      "owner": "app2.js"
+    },
+    {
+      "global": "sanitizeCfgForStorage",
+      "owner": "core/forge-storage.js"
+    },
+    {
+      "global": "sanitizeEndpointForStorage",
+      "owner": "core/forge-storage.js"
+    },
+    {
+      "global": "sanitizeFilesMap",
+      "owner": "core/forge-storage.js"
+    },
+    {
+      "global": "sanitizeHistList",
+      "owner": "core/forge-storage.js"
+    },
+    {
+      "global": "sanitizeProjectImport",
+      "owner": "core/forge-storage.js"
+    },
+    {
+      "global": "save",
+      "owner": "app.js"
+    },
+    {
+      "global": "send",
+      "owner": "app2.js"
+    },
+    {
+      "global": "setApiKey",
+      "owner": "core/forge-storage.js"
+    },
+    {
+      "global": "settings",
+      "owner": "app.js"
+    },
+    {
+      "global": "sh",
+      "owner": "app.js"
+    },
+    {
+      "global": "showCode",
+      "owner": "app.js"
+    },
+    {
+      "global": "snaps",
+      "owner": "app.js"
+    },
+    {
+      "global": "specStage",
+      "owner": "app11.js"
+    },
+    {
+      "global": "stallMsFor",
+      "owner": "app.js"
+    },
+    {
+      "global": "staticErrs",
+      "owner": "app9.js"
+    },
+    {
+      "global": "statusLine",
+      "owner": "app.js"
+    },
+    {
+      "global": "stopLocal",
+      "owner": "app3.js"
+    },
+    {
+      "global": "stream",
+      "owner": "app.js"
+    },
+    {
+      "global": "strength",
+      "owner": "app12.js"
+    },
+    {
+      "global": "stripCode",
+      "owner": "app.js"
+    },
+    {
+      "global": "symbolsOf",
+      "owner": "app10.js"
+    },
+    {
+      "global": "testProv",
+      "owner": "app4.js"
+    },
+    {
+      "global": "tick",
+      "owner": "app3.js"
+    },
+    {
+      "global": "trimOpen",
+      "owner": "app3.js"
+    },
+    {
+      "global": "waitLine",
+      "owner": "app3.js"
+    },
+    {
+      "global": "whyShort",
+      "owner": "app3.js"
+    },
+    {
+      "global": "whyT",
+      "owner": "app.js"
+    },
+    {
+      "global": "words",
+      "owner": "app10.js"
+    }
+  ]
 }
