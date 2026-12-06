@@ -49,10 +49,10 @@ ask=async function(msgs,d,opt){
  let errs=await gateCheck(fs,files,runCheck);
  if(!errs.length){finishGate(fs,msgs,r,gateBeh,false);return r}
  add('sys err',(()=>{const o={errs,ran:gateRan};try{const T=window.ForgeToolRuntime;if(T&&typeof T.gateLine==='function')return T.gateLine(o)}catch(e){}return gateRan==='runtime'?'🧪 Gate: the change fails on a temporary copy.':'🧪 Gate: the change has an error before anything was written.'})()+'\n'+errs.slice(0,4).join('\n').slice(0,400)+'\nAsking the model to fix it before anything is written.');
- const fm=msgs.concat([{role:'assistant',content:r.out},{role:'user',content:'Your change fails these checks:\n'+errs.slice(0,4).join('\n')+'\nFix the cause. Reply with the COMPLETE corrected files in file:PATH blocks, plus one line on what was wrong.'}]);
- const r2=await _ask9(fm,d,opt);
- if(r2&&r2.ok&&!r2.stopped){const f2=parseFiles(r2.out);if(f2.length){const m=new Map(fs.map(f=>[f.path,f]));f2.forEach(f=>m.set(f.path,f));fs=[...m.values()];errs=await gateCheck(fs,files,runCheck);
-   if(!errs.length||probeOnlyErrs(errs)){finishGate(fs,msgs,r2,gateBeh,errs.length>0);return r2}}}
+ const round=await gateFixRound(fs,msgs,r,errs,(m)=>_ask9(m,d,opt));
+ if(round.action!=='hold'){finishGate(round.fs,msgs,round.res,gateBeh,round.action==='write-failed');return round.res}
+ fs=round.fs;errs=round.errs;
+ // Nothing was written: V5 holds the patch and offers Apply anyway (unchanged behaviour for a real failure).
  heldPatch=fs.map(f=>({path:f.path,content:f.content}));Forge.state.heldPatch=heldPatch;
  const note=fs.map(f=>f.path).join(', ');
  Forge.events.emit('gate:held',{files:fs.map(f=>f.path),errors:errs.slice(0,4)});
@@ -62,7 +62,20 @@ ask=async function(msgs,d,opt){
  r.out=r.out.replace(/```file:([^\n`]+)\n[\s\S]*?\n```/g,(_,p)=>'[held, not written: '+p.trim()+']');
  return r};
 
-Forge.workflow.gateCheck=gateCheck;Forge.workflow.cpMake=cpMake;Forge.workflow.cpRevert=cpRevert;Forge.workflow.gateLastRan=()=>gateRan;Forge.workflow.gateLastBehaviour=()=>gateBeh;
+Forge.workflow.gateCheck=gateCheck;Forge.workflow.cpMake=cpMake;Forge.workflow.cpRevert=cpRevert;Forge.workflow.gateLastRan=()=>gateRan;Forge.workflow.gateLastBehaviour=()=>gateBeh;Forge.workflow.gateFixRound=gateFixRound;
+async function gateFixRound(fs,msgs,r,errs,askFn){
+ const fm=msgs.concat([{role:'assistant',content:r.out},{role:'user',content:'Your change fails these checks:\n'+errs.slice(0,4).join('\n')+'\nFix the cause. Reply with the COMPLETE corrected files in file:PATH blocks, plus one line on what was wrong.'}]);
+ const r2=await askFn(fm);
+ if(!(r2&&r2.ok&&!r2.stopped))return {action:'hold',fs:fs,res:r2,errs:errs};
+ const f2=parseFiles(r2.out);
+ if(!f2.length)return {action:'hold',fs:fs,res:r2,errs:errs};
+ const m=new Map(fs.map(f=>[f.path,f]));f2.forEach(f=>m.set(f.path,f));
+ const merged=[...m.values()];
+ const errs2=await gateCheck(merged,files,runCheck);
+ if(!errs2.length)return {action:'repaired',fs:merged,res:r2,errs:[]};
+ if(probeOnlyErrs(errs2))return {action:'write-failed',fs:merged,res:r2,errs:errs2};
+ return {action:'hold',fs:merged,res:r2,errs:errs2};
+}
 Forge.modules.register('app9',{layer:'workflow',responsibility:'Pre-write static and runtime test gate plus reversible project checkpoints',exports:['gateCheck','buildGateSnapshot','staticErrs','cpMake','cpRevert']});
 function probeErrText(beh){try{const T=window.ForgeToolRuntime;if(T&&typeof T.probeError==='function')return T.probeError(beh)}catch(e){}return 'behaviour: '+String((beh&&beh.reason)||'').slice(0,240)}
 function probeOnlyErrs(errs){try{const T=window.ForgeToolRuntime;if(T&&typeof T.probeOnly==='function')return T.probeOnly(errs)}catch(e){}return Array.isArray(errs)&&errs.length>0&&errs.every(x=>typeof x==='string'&&x.indexOf('behaviour: ')===0)}

@@ -123,10 +123,54 @@ try {
   assert.equal(absent.calls.filter((c) => c[0] === 'RUN').length, 0, 'nothing was run without a helper');
   assert.equal(absent.calls.filter((c) => c[0] === '/fs/write').length, 0, 'nothing was written without a helper');
   results.push(['no helper', 'executed']);
+  results.push(['fix round', 'executed']);
+
+  // The fix-round loop itself: the same function the app's ask() wrapper calls, with only the model stubbed.
+  const runRound = async ({ firstErrs, output, exit, reply }) => page.evaluate(async ({ files, firstErrs, output, exit, reply }) => {
+    window.__asks = 0;
+    window.__calls = [];
+    Forge.helper = {
+      connected: () => true,
+      call: async (p, b) => {
+        window.__calls.push([p, b && b.path ? b.path : '']);
+        if (p === '/info') return { roots: ['/tmp/forge-gate-test'] };
+        if (p === '/toolchains') return { tools: { python: '3.10.12', node: '20.0.0' } };
+        if (p === '/fs/write') return { undoId: 'u' + window.__calls.length };
+        if (p === '/fs/undo') return { ok: true };
+        return {};
+      },
+      run: async (program, args, cwd) => { window.__calls.push(['RUN', program]); return { output: output, exit: exit }; },
+    };
+    const fakeAsk = async () => { window.__asks++; return { ok: true, out: reply, who: 'stub' }; };
+    const round = await Forge.workflow.gateFixRound(files, [{ role: 'user', content: 'write a socks5 proxy' }], { ok: true, out: '```file:vpn/socks5.py\nbroken\n```' }, firstErrs, fakeAsk);
+    return { action: round.action, errs: round.errs, asks: window.__asks, files: round.fs.map((f) => f.path), writes: window.__calls.filter((c) => c[0] === '/fs/write').length };
+  }, { files: SOCKS, firstErrs, output, exit, reply });
+
+  const FIXED = 'Here is the fix.\n\n```file:vpn/socks5.py\nimport socket\n# SOCKS5 server, corrected\ns=socket.socket()\ns.bind((\'127.0.0.1\', 1080))\ns.listen(5)\n```';
+  const BROKEN = 'Still broken.\n\n```file:vpn/socks5.py\nimport socket\n# SOCKS5 server\ns=socket.socket()\n```';
+  const NO_FILES = 'I could not fix it, sorry.';
+
+  const repaired = await runRound({ firstErrs: ['behaviour: the proxy refused the no-auth method: 0501'], output: PASS_OUT, exit: 0, reply: FIXED });
+  assert.equal(repaired.action, 'repaired', 'a fixed program that passes the probe is repaired');
+  assert.equal(repaired.asks, 1, 'exactly one fix round is asked for');
+  assert.deepEqual(repaired.errs, []);
+
+  const stillBad = await runRound({ firstErrs: ['behaviour: the proxy refused the no-auth method: 0501'], output: FAIL_OUT, exit: 1, reply: BROKEN });
+  assert.equal(stillBad.action, 'write-failed', 'a program that still fails its probe is written, marked, not held');
+  assert.equal(stillBad.asks, 1, 'and it is still only one round');
+  assert.ok(stillBad.errs.every((e) => /^behaviour: /.test(e)), 'the remaining errors are probe errors');
+
+  const noFiles = await runRound({ firstErrs: ['behaviour: nope'], output: PASS_OUT, exit: 0, reply: NO_FILES });
+  assert.equal(noFiles.action, 'hold', 'an answer with no files is held, not written');
+  assert.equal(noFiles.asks, 1);
+
+  const realError = await runRound({ firstErrs: ['behaviour: nope'], output: PASS_OUT, exit: 0, reply: '```file:vpn/broken.js\nfunction ( {\n```' });
+  assert.equal(realError.action, 'hold', 'a real error after the round is held, not written over');
+  assert.ok(realError.errs.some((e) => !/^behaviour: /.test(e)), 'the real error survives the round');
 
   assert.deepEqual(pageErrors, [], 'the page threw nothing during the three flows');
   console.log('GATE_PROBE_BROWSER: PASS - ' + results.map(([n, s]) => `${n} ${s}`).join(', '));
-  console.log('GATE_PROBE_BROWSER: NOT COVERED - the fix-round loop inside ask() (needs a model response)');
+  console.log('GATE_PROBE_BROWSER: the fix-round loop is executed with only the model stubbed (repaired, write-failed, hold, hold-on-real-error)');
 } catch (e) {
   console.log('GATE_PROBE_BROWSER: FAIL - ' + String((e && e.message) || e).split('\n')[0]);
   process.exitCode = 1;
