@@ -26,8 +26,18 @@ export const ESTIMATE_LABEL = 'estimate';
 /** The named default table. Small on purpose: a profile is data, and an entry is added only with evidence. */
 export const PROFILE_TABLE = Object.freeze({
   'conservative-4k': Object.freeze({ contextWindow: 4096, maxOutput: 1024 }),
+  // A coding answer has to be able to finish the file it is writing. Run 47639634452 measured the old default's cost: with
+  // maxOutput 1024 the local model stopped mid-file at 2539 characters ("# Close" and nothing after it), so the program
+  // Forge wrote could never run. 3072 output tokens holds the 60-line file (about 800 estimated tokens) and the two-line
+  // Arabic explanation with room to spare; 8192 of window keeps a 5120-token prompt budget, above the 3072 the old entry
+  // left. The window is the affordability decision, so it stays modest: the KV cache for a 7B model is about 0.06 GB per
+  // 1000 tokens, so 8192 costs about 0.47 GB on top of the 4.68 GB the model itself holds.
+  'coding-8k': Object.freeze({ contextWindow: 8192, maxOutput: 3072 }),
 });
 export const DEFAULT_PROFILE_ID = 'conservative-4k';
+// The local gateway calls a model on the user's own machine with this entry: a file has to fit in one answer there, and the
+// machine has to hold the context. A cloud model keeps DEFAULT_PROFILE_ID.
+export const LOCAL_PROFILE_ID = 'coding-8k';
 
 const ROLES = Object.freeze(['system', 'user', 'assistant', 'tool']);
 

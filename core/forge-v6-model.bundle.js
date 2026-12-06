@@ -27,9 +27,11 @@ var ForgeV6Model = (() => {
     DEFAULT_ENDPOINTS: () => DEFAULT_ENDPOINTS,
     DEFAULT_ONLINE_BASE: () => DEFAULT_ONLINE_BASE,
     DEFAULT_ONLINE_MODEL: () => DEFAULT_ONLINE_MODEL,
+    DEFAULT_PROFILE_ID: () => DEFAULT_PROFILE_ID,
     DEFAULT_TIMEOUT_MS: () => DEFAULT_TIMEOUT_MS,
     EXPLANATIONS: () => EXPLANATIONS,
     LOCAL_KINDS: () => LOCAL_KINDS,
+    LOCAL_PROFILE_ID: () => LOCAL_PROFILE_ID,
     LOCAL_STOPPED: () => LOCAL_STOPPED,
     MODES: () => MODES,
     MODE_KEY: () => MODE_KEY,
@@ -38,6 +40,7 @@ var ForgeV6Model = (() => {
     NOTICE_SENT: () => NOTICE_SENT,
     ONLINE_PROFILE_ID: () => ONLINE_PROFILE_ID,
     ONLINE_PROVIDER_HOSTS: () => ONLINE_PROVIDER_HOSTS,
+    PROFILE_TABLE: () => PROFILE_TABLE,
     SECURITY_REFUSALS: () => SECURITY_REFUSALS,
     STATES: () => STATES,
     badgeLabel: () => badgeLabel,
@@ -329,9 +332,17 @@ var ForgeV6Model = (() => {
   var TRUNCATION_TOLERANCE = 0.25;
   var ESTIMATE_LABEL = "estimate";
   var PROFILE_TABLE = Object.freeze({
-    "conservative-4k": Object.freeze({ contextWindow: 4096, maxOutput: 1024 })
+    "conservative-4k": Object.freeze({ contextWindow: 4096, maxOutput: 1024 }),
+    // A coding answer has to be able to finish the file it is writing. Run 47639634452 measured the old default's cost: with
+    // maxOutput 1024 the local model stopped mid-file at 2539 characters ("# Close" and nothing after it), so the program
+    // Forge wrote could never run. 3072 output tokens holds the 60-line file (about 800 estimated tokens) and the two-line
+    // Arabic explanation with room to spare; 8192 of window keeps a 5120-token prompt budget, above the 3072 the old entry
+    // left. The window is the affordability decision, so it stays modest: the KV cache for a 7B model is about 0.06 GB per
+    // 1000 tokens, so 8192 costs about 0.47 GB on top of the 4.68 GB the model itself holds.
+    "coding-8k": Object.freeze({ contextWindow: 8192, maxOutput: 3072 })
   });
   var DEFAULT_PROFILE_ID = "conservative-4k";
+  var LOCAL_PROFILE_ID = "coding-8k";
   var ROLES = Object.freeze(["system", "user", "assistant", "tool"]);
   function isCjk(cp) {
     return cp >= 11904 && cp <= 40959 || cp >= 44032 && cp <= 55215 || cp >= 63744 && cp <= 64255 || cp >= 131072 && cp <= 196607;
@@ -673,7 +684,7 @@ var ForgeV6Model = (() => {
           );
           if (need.ok !== true) return Object.freeze({ ...need, attempts });
         }
-        const profile = resolveProfile({ modelId, capabilities: capabilities.capabilities, profileId: f.profileId, aliases });
+        const profile = resolveProfile({ modelId, capabilities: capabilities.capabilities, profileId: f.profileId || LOCAL_PROFILE_ID, aliases });
         const plan = (
           /** @type {any} */
           planChatRequest({ profile, adapter: entry.kind, messages: c.messages })

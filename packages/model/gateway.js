@@ -8,7 +8,7 @@
 
 import { served, refused, unavailable, unverified } from './contract.js';
 import { createOllamaAdapter, createLmStudioAdapter, requireCapabilities } from './adapters.js';
-import { resolveProfile, planChatRequest, checkTruncation, checkModelIdentity } from './profiles.js';
+import { resolveProfile, planChatRequest, checkTruncation, checkModelIdentity, LOCAL_PROFILE_ID } from './profiles.js';
 import { explainAttempt } from './explain.js';
 
 /** The only kinds this gateway knows. There is no cloud kind to name, which is what makes a cloud branch impossible. */
@@ -120,7 +120,7 @@ export function createGateway(input) {
         if (need.ok !== true) return Object.freeze({ ...need, attempts });
       }
 
-      const profile = resolveProfile({ modelId, capabilities: capabilities.capabilities, profileId: f.profileId, aliases });
+      const profile = resolveProfile({ modelId, capabilities: capabilities.capabilities, profileId: f.profileId || LOCAL_PROFILE_ID, aliases });
       const plan = /** @type {any} */ (planChatRequest({ profile, adapter: entry.kind, messages: c.messages }));
       if (plan.ok !== true) return Object.freeze({ ...plan, attempts });
 

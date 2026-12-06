@@ -97,19 +97,48 @@ try {
 
   await page.click('#nav button[data-t="chat"]');
   await page.fill('#inp', TASK);
-  await page.click('#send');
-  console.log('SENT the VPN task on ' + MODEL + ', waiting up to ' + Math.round(REPLY_TIMEOUT / 1000) + ' s for the answer to settle');
 
-  const settled = await page.waitForFunction(() => {
-    const a = [...document.querySelectorAll('#log .msg.a')];
-    const last = a[a.length - 1];
-    if (!last) return false;
-    const t = (last.textContent || '').trim();
-    if (!t) return false;
-    if (window.__lastT === t) { window.__stable = (window.__stable || 0) + 1; } else { window.__lastT = t; window.__stable = 0; }
-    return window.__stable >= 24; // 12 s of unchanged text at 500 ms polling
-  }, null, { timeout: REPLY_TIMEOUT, polling: 500 }).then(() => true).catch(() => false);
-  check('the answer settled instead of hanging', settled, 'settled=' + settled);
+  // Watch the network as well as the page. "The text stopped growing" is not a finished answer: a local model on a loaded
+  // runner can pause for longer than any fixed silence, and run 47639634452 read a 12-second pause as the whole reply. The
+  // daemon's own done marker is the authority; the text rule is only a fallback that says it fell back. The request body is
+  // captured too, so the log shows the output cap and the context the app really asked the daemon for.
+  const net = [];
+  const onResp = async (resp) => {
+    const u = resp.url();
+    if (!/chat\/completions|\/api\/chat/.test(u)) return;
+    let sent = {};
+    try { sent = JSON.parse((resp.request() && resp.request().postData()) || '{}'); } catch { sent = {}; }
+    let done = false;
+    try { done = /\[DONE\]|"done":\s*true/.test(await resp.text()); } catch { done = false; }
+    net.push({
+      url: u.replace(/^https?:\/\/[^/]+/, ''), status: resp.status(), finished: done,
+      max_tokens: sent.max_tokens == null ? null : sent.max_tokens,
+      num_ctx: sent && sent.options ? (sent.options.num_ctx == null ? null : sent.options.num_ctx) : null,
+      messages: Array.isArray(sent.messages) ? sent.messages.length : null,
+    });
+  };
+  page.on('response', onResp);
+  await page.click('#send');
+  console.log('SENT the VPN task on ' + MODEL + ', waiting up to ' + Math.round(REPLY_TIMEOUT / 1000) + ' s for the stream to say it is done');
+
+  const deadline = Date.now() + REPLY_TIMEOUT;
+  let lastText = null;
+  let stable = 0;
+  let finished = false;
+  let fellBack = false;
+  while (Date.now() < deadline) {
+    const t = await page.evaluate(() => { const a = [...document.querySelectorAll('#log .msg.a')]; const last = a[a.length - 1]; return last ? (last.textContent || '').trim() : ''; });
+    if (t && t === lastText) stable += 1; else { lastText = t; stable = 0; }
+    finished = net.some((n) => n && n.finished === true);
+    if (finished && stable >= 4) break;                          // the stream said done, and the text has been quiet 2 s
+    if (!finished && stable >= 120) { fellBack = true; break; }   // 60 s unchanged and no marker: read it, and say so
+    await page.waitForTimeout(500);
+  }
+  page.off('response', onResp);
+  console.log('NET ' + JSON.stringify(net));
+  check("the app's own stream reported the answer finished", finished,
+    finished ? 'done marker seen' : (fellBack ? 'no done marker; fell back to 60 s of unchanged text' : 'no done marker before the timeout'));
+  check('the answer settled instead of hanging', !!lastText, 'settled=' + !!lastText);
 
   // The last assistant bubble is NOT necessarily the model's answer: the app appends its own status lines to the same log
   // (the gate line and the second-opinion review). Run 47635785594 measured the review line - "Specialist review (Ollama ·
@@ -125,10 +154,9 @@ try {
   console.log('REPLY_BEGIN\n' + reply + '\nREPLY_END');
   fs.writeFileSync(path.join(OUT, 'vpn-reply.txt'), reply, 'utf8');
   check('the answer is not empty', reply.length > 40, 'chars=' + reply.length);
-  await page.screenshot({ path: path.join(OUT, 'vpn-chat.png') });
 
   const files = parseFiles(reply);
-  console.log('FILES ' + files.map((f) => f.path + '(' + f.content.length + ')').join(' '));
+  console.log('FILES ' + files.map((f) => f.path + '(' + f.content.length + (f.closed ? '' : ' CUT') + ')').join(' '));
   check('the answer carries a file with a path', files.length > 0, 'files=' + files.length);
   for (const f of files) {
     const dest = path.join(WORK, f.path);
@@ -142,6 +170,16 @@ try {
     console.log(r.stdout || '');
     if (r.stderr) console.log('CHECKER_STDERR ' + r.stderr.slice(0, 2000));
     check('the program Forge wrote really tunnels TCP', r.status === 0, 'checker exit=' + r.status);
+  }
+
+  // Evidence last, and never able to abort the run. Run 47639634452 died on "page.screenshot: Timeout 30000ms exceeded"
+  // placed before the file extraction, so a cosmetic step threw away the result the run existed to produce: no FILES line,
+  // no checker, nothing written.
+  try {
+    await page.screenshot({ path: path.join(OUT, 'vpn-chat.png'), timeout: 60000, animations: 'disabled' });
+    console.log('SHOT ' + path.join(OUT, 'vpn-chat.png'));
+  } catch (e) {
+    console.log('SHOT_FAILED ' + String((e && e.message) || e).slice(0, 160));
   }
 } catch (e) {
   check('the benchmark ran', false, String((e && e.stack) || e).slice(0, 600));

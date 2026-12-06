@@ -21,7 +21,10 @@ export function safeRelPath(p) {
   return parts.join('/');
 }
 
-/** @param {string} text @returns {Array<{path: string, content: string}>} */
+/**
+ * `closed` says whether the block's fence was closed. A false means the answer stopped mid-file - a cut by the app's
+ * output cap or by the daemon - so a caller can name that instead of leaving a checker failure to explain it.
+ * @param {string} text @returns {Array<{path: string, content: string, closed: boolean}>} */
 export function parseFiles(text) {
   const lines = String(text || '').split(/\r?\n/);
   const out = [];
@@ -43,7 +46,8 @@ export function parseFiles(text) {
       const body = [];
       i++;
       while (i < lines.length && !/^\s*```/.test(lines[i])) body.push(lines[i++]);
-      if (fromHeading && !seen.has(fromHeading)) { seen.add(fromHeading); out.push({ path: fromHeading, content: body.join('\n') }); }
+      const closed = i < lines.length;
+      if (fromHeading && !seen.has(fromHeading)) { seen.add(fromHeading); out.push({ path: fromHeading, content: body.join('\n'), closed }); }
       continue;
     }
     heading = null;
@@ -52,7 +56,8 @@ export function parseFiles(text) {
     const body = [];
     i++;
     while (i < lines.length && !/^\s*```/.test(lines[i])) body.push(lines[i++]);
-    if (rel && !seen.has(rel)) { seen.add(rel); out.push({ path: rel, content: body.join('\n') }); }
+    const closed = i < lines.length;
+    if (rel && !seen.has(rel)) { seen.add(rel); out.push({ path: rel, content: body.join('\n'), closed }); }
   }
   return out;
 }

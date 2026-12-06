@@ -45,6 +45,19 @@ test('model output cannot choose a path outside the output folder', () => {
   assert.equal(files.length, 0);
 });
 
+// Run 47639634452: the answer was cut off by the app's output cap, so the fence never closed and the file was a fragment.
+// The parser still returns it (a fragment that runs is a result), but it says so, so the log names the cut instead of
+// leaving a checker failure to explain it.
+test('a file block that never closes is marked as cut off, a closed one is not', () => {
+  const cut = parseFiles(['```python vpn/socks5.py', 'print(3)'].join('\n'));
+  assert.equal(cut.length, 1);
+  assert.equal(cut[0].closed, false, 'the block was never closed, so the answer was cut');
+  const whole = parseFiles(['```python vpn/socks5.py', 'print(3)', '```'].join('\n'));
+  assert.equal(whole[0].closed, true, 'a closed block is whole');
+  const headed = parseFiles(['### vpn/socks5.py', '```', 'y = 2', '```'].join('\n'));
+  assert.equal(headed[0].closed, true);
+});
+
 test('an unclosed fence still yields its body rather than losing the file', () => {
   const files = parseFiles(['```python vpn/socks5.py', 'print(3)'].join('\n'));
   assert.equal(files.length, 1);

@@ -87,6 +87,11 @@ jobs:
           Start-Sleep -Seconds 2
           node tests/browser/vpn-benchmark.playwright.mjs
           $code = $LASTEXITCODE
+          # What the daemon actually holds: SIZE is the model plus the context it was told to allocate. Printed after the run
+          # so the RAM cost of the context the app asks for is a measurement, not an estimate. The runner is a 16 GB server
+          # image, not his 8 GB laptop, so the number to read is the SIZE, not the headroom.
+          & "$env:RUNNER_TEMP\fb\ollama\ollama.exe" ps
+          Write-Host ("RUNNER_RAM_GB " + [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB, 1))
           Stop-Process -Id $p.Id -Force
           exit $code
 
