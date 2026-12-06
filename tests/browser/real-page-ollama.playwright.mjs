@@ -90,9 +90,18 @@ try {
         if (!opt) throw new Error('the model ' + m + ' is not in the list: ' + [...sel.options].map((o) => o.value).join(','));
         sel.value = m; sel.dispatchEvent(new Event('change'));
       }, model);
+      // Why the app would refuse to send: its own provider list and its own chain, read from the page.
+      const cfgDump = await page.evaluate(() => { try { return JSON.stringify(cfg.eps.map((e) => ({ kind: e.kind, on: e.on, model: e.model, untilInMs: (e.until || 0) - Date.now(), mc: e.mc || null, pinned: !!e.pinned, ready: ready(e) }))); } catch (e) { return 'ERR ' + e.message; } });
+      console.log('CFG_STATE_' + model + ' ' + cfgDump);
+      const chainDump = await page.evaluate(async () => { try { const L = await chainList(); return JSON.stringify(L.map((x) => x.e.kind + ':' + x.m)); } catch (e) { return 'ERR ' + e.message; } });
+      console.log('CHAIN_' + model + ' ' + chainDump);
+      console.log('STAT_BEFORE_' + model + ' ' + await page.evaluate(() => { const s = document.querySelector('#stat'); return s ? s.textContent.trim() : ''; }));
+      console.log('SEND_LABEL_BEFORE_' + model + ' ' + await page.evaluate(() => document.querySelector('#send').textContent.trim()));
       await page.click('#nav button[data-t="chat"]');
       await page.fill('#inp', 'اكتب جملتين قصيرتين بالعربية الفصحى تشرحان ما هي البرمجة.');
       await page.click('#send');
+      await page.waitForTimeout(4000);
+      console.log('STAT_AFTER_' + model + ' ' + await page.evaluate(() => { const s = document.querySelector('#stat'); return s ? s.textContent.trim() : ''; }) + ' | send_label=' + await page.evaluate(() => document.querySelector('#send').textContent.trim()));
       // Wait for the reply to stop growing, not just to start: 8 polls of 500 ms with unchanged text means it settled.
       await page.waitForFunction(() => {
         const a = [...document.querySelectorAll('#log .msg.a')];
@@ -112,6 +121,13 @@ try {
       check('the app chat answers in Arabic on ' + model + ' and the reply is whole', letters >= 40 && finished, 'letters=' + letters + ' stream_finished=' + finished);
       await page.screenshot({ path: OUT + '/' + shot });
       console.log('SHOT ' + OUT + '/' + shot);
+      // A message left queued keeps the button in Stop mode, which would make the next run's click a Stop.
+      const wasBusy = await page.evaluate(() => { try { return !!busy; } catch (e) { return null; } });
+      if (wasBusy) {
+        await page.click('#send');
+        await page.waitForFunction(() => { try { return !busy; } catch (e) { return true; } }, null, { timeout: 20000 }).catch(() => {});
+        console.log('QUEUE_STOPPED_' + model);
+      }
     } catch (e) {
       console.log('UI_CHAT_FAILED ' + model + ' ' + String((e && e.message) || e).slice(0, 300));
     }

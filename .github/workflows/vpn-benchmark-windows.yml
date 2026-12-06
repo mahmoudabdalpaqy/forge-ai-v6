@@ -47,9 +47,14 @@ jobs:
               finally:
                   c.close()
           '@ | Set-Content -Encoding ascii broken-out\vpn\socks5.py
-          node scripts/vpn-benchmark.mjs broken-out | Out-String | Write-Host
-          if ($LASTEXITCODE -eq 0) { throw 'the checker passed a proxy that forwards nothing' }
-          Write-Host 'CHECKER_NEGATIVE_CONTROL ok: it failed the broken proxy'
+          node scripts/vpn-benchmark.mjs broken-out > broken-out\checker.log 2>&1
+          $code = $LASTEXITCODE
+          Get-Content broken-out\checker.log | Write-Host
+          if ($code -eq 0) { throw 'the checker passed a proxy that forwards nothing' }
+          $txt = Get-Content broken-out\checker.log -Raw
+          # A failure for any other reason (a path mistake, no python, a busy port) proves nothing about the checker.
+          if ($txt -notmatch 'tunneled requests did not come back') { throw ('the checker failed the broken proxy for the wrong reason: ' + $txt) }
+          Write-Host 'CHECKER_NEGATIVE_CONTROL ok: it failed the broken proxy because nothing came back through the tunnel'
 
       - name: Serve the app and run the benchmark in the real page
         shell: powershell
@@ -71,6 +76,8 @@ jobs:
         if: always()
         with:
           name: vpn-benchmark
+          if-no-files-found: ignore
           path: |
             shots
             vpn-out
+            broken-out/checker.log

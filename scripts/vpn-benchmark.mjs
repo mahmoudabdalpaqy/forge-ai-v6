@@ -13,7 +13,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 
-const DIR = process.argv[2] || 'vpn-out';
+// Absolute, because the child is started with cwd=DIR and a relative DIR would then be joined twice.
+const DIR = path.resolve(process.argv[2] || 'vpn-out');
 const PORT = Number(process.env.VPN_PORT || 1080);
 const ENTRY_HINTS = (process.env.VPN_ENTRY || 'socks5.py').split(',');
 const BODY = 'FORGE-VPN-OK-' + Math.random().toString(36).slice(2, 10);
