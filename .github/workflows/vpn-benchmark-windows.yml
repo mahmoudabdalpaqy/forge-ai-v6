@@ -28,6 +28,11 @@ jobs:
       - name: Install Ollama and the model through the launcher
         shell: powershell
         run: |
+          # Both models, small first, exactly as the launcher-e2e workflow does it. Run 47632813731 asked for the large
+          # model alone and the page then found no Ollama at all ("FAIL the app page reaches Ollama through its own
+          # gateway", the model list timed out after 180 s), while the same commit passed all five tests in the e2e
+          # workflow. The launcher's small install is what brings the daemon and the lighter model up on a fresh home.
+          & ./launcher/forge-bootstrap.ps1 -Only model -Model small -Home2 "$env:RUNNER_TEMP\fb"
           & ./launcher/forge-bootstrap.ps1 -Only model -Model large -Home2 "$env:RUNNER_TEMP\fb"
 
       - name: The checker must FAIL a plausible-but-wrong program
