@@ -104,6 +104,23 @@ test('a declared port is used, otherwise the SOCKS default, and the port source 
   assert.equal(pickProbe({ 'a.py': 'import socket\n# socks\ns.listen(1081)\n' }).port, 1081);
 });
 
+// The gate found the port by looking for a number inside bind(...). When the program names its port as a constant
+// (HOST, PORT = "127.0.0.1", 1080 then s.bind((HOST, PORT))) that pattern misses, so it fell back to .listen(64) and took
+// the listen BACKLOG for the port. The probe then waited on 64 and told the user a working server did not accept a
+// connection. Measured on the same file tonight: PASS on 1080, FAIL on 64.
+test('a port held in a named constant is the port, and a listen backlog is never read as one', () => {
+  const named = { 'vpn/socks5.py': 'import socket\n# SOCKS5 server\nHOST, PORT = "127.0.0.1", 1080\ns = socket.socket()\ns.bind((HOST, PORT))\ns.listen(64)\n' };
+  const p = pickProbe(named);
+  assert.equal(p.port, 1080, 'the constant the bind uses is the port, not the 64 in listen(64)');
+  assert.equal(p.portSource, 'declared');
+  const solo = { 'vpn/socks5.py': 'import socket\n# SOCKS5\nPORT = 1080\ns = socket.socket()\ns.bind(("127.0.0.1", PORT))\ns.listen(5)\n' };
+  assert.equal(pickProbe(solo).port, 1080, 'a constant declared on its own line resolves the same way');
+  const unknown = { 'vpn/socks5.py': 'import socket\n# SOCKS5\nPORT = int(os.environ["PORT"])\ns = socket.socket()\ns.bind((HOST, PORT))\ns.listen(64)\n' };
+  assert.equal(pickProbe(unknown).port, 1080, 'a port Forge cannot read falls back to the default, never to the backlog');
+  assert.equal(pickProbe(unknown).portSource, 'default');
+  assert.equal(pickProbe({ 'vpn/socks5.py': 'const net=require("node:net");\n// socks\nnet.createServer().listen(1080);\n' }).port, 1080, 'a server that never binds still takes its port from listen()');
+});
+
 test('the probe verdict is read from its own line, and a missing verdict is never a pass', () => {
   assert.deepEqual(parseProbeResult('PROBE_RESULT PASS 3 of 3 tunneled requests came back\n', 0), { state: 'pass', reason: '3 of 3 tunneled requests came back' });
   assert.equal(parseProbeResult('PROBE_RESULT FAIL 3 of 3 tunneled requests did not come back: the proxy refused the no-auth method: 0501\n', 1).state, 'fail');
