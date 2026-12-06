@@ -10,6 +10,7 @@
 import { probePlan, parseProbeResult } from './probe.js';
 
 export const SCRATCH = '.forge-gate';
+export const PROBE_ERROR_TAG = 'behaviour: ';
 
 /**
  * @param {Record<string, string>} files the candidate file map (path -> content)
@@ -23,15 +24,15 @@ export const SCRATCH = '.forge-gate';
  *   python?: boolean|undefined,
  *   scratch?: string,
  * }} deps
- * @returns {Promise<{state: 'pass'|'fail'|'error'|'none', ran: boolean, reason: string, entry?: string|null, port?: number|null}>}
+ * @returns {Promise<{state: 'pass'|'fail'|'error'|'none', ran: boolean, applies: boolean, reason: string, entry?: string|null, port?: number|null}>}
  */
 export async function behaviourCheck(files, deps = {}) {
   const plan = (deps.probePlan || probePlan)(files);
-  if (!plan || !plan.applies) return { state: 'none', ran: false, reason: (plan && plan.reason) || 'no probe applies to this change', entry: null, port: null };
-  if (deps.helper !== 'connected') return { state: 'none', ran: false, reason: 'the computer helper is not connected, so Forge cannot run the program at all', entry: plan.entry, port: plan.port };
+  if (!plan || !plan.applies) return { state: 'none', ran: false, applies: false, reason: (plan && plan.reason) || 'no probe applies to this change', entry: null, port: null };
+  if (deps.helper !== 'connected') return { state: 'none', ran: false, applies: true, reason: 'the computer helper is not connected, so Forge cannot run the program at all', entry: plan.entry, port: plan.port };
   const isPython = /\.py$/i.test(String(plan.entry || ''));
-  if (isPython && deps.python === false) return { state: 'none', ran: false, reason: 'no Python was found on this computer, so Forge cannot run the program', entry: plan.entry, port: plan.port };
-  if (typeof deps.writeFile !== 'function' || typeof deps.run !== 'function') return { state: 'none', ran: false, reason: 'Forge has no way to run a program here (no helper writer or runner)', entry: plan.entry, port: plan.port };
+  if (isPython && deps.python === false) return { state: 'none', ran: false, applies: true, reason: 'no Python was found on this computer, so Forge cannot run the program', entry: plan.entry, port: plan.port };
+  if (typeof deps.writeFile !== 'function' || typeof deps.run !== 'function') return { state: 'none', ran: false, applies: true, reason: 'Forge has no way to run a program here (no helper writer or runner)', entry: plan.entry, port: plan.port };
 
   const scratch = String(deps.scratch || SCRATCH).replace(/\/+$/, '');
   const written = [];
@@ -48,11 +49,30 @@ export async function behaviourCheck(files, deps = {}) {
   } finally {
     if (typeof deps.undo === 'function') for (const id of written) { try { await deps.undo(id); } catch { /* the scratch file stays; it is not the user's work */ } }
   }
-  if (failure) return { state: 'none', ran: false, reason: `the helper could not run the probe: ${failure}`, entry: plan.entry, port: plan.port };
-  if (!out) return { state: 'none', ran: false, reason: 'the helper returned nothing for the probe', entry: plan.entry, port: plan.port };
-  if (out.timedOut) return { state: 'error', ran: true, reason: 'the probe timed out', entry: plan.entry, port: plan.port };
+  if (failure) return { state: 'none', ran: false, applies: true, reason: `the helper could not run the probe: ${failure}`, entry: plan.entry, port: plan.port };
+  if (!out) return { state: 'none', ran: false, applies: true, reason: 'the helper returned nothing for the probe', entry: plan.entry, port: plan.port };
+  if (out.timedOut) return { state: 'error', ran: true, applies: true, reason: 'the probe timed out', entry: plan.entry, port: plan.port };
   const verdict = (deps.parse || parseProbeResult)(out.output, Number.isInteger(out.exitCode) ? out.exitCode : null);
-  return { state: /** @type {'pass'|'fail'|'error'|'none'} */ (verdict.state), ran: verdict.state === 'pass' || verdict.state === 'fail' || verdict.state === 'error', reason: verdict.reason, entry: plan.entry, port: plan.port };
+  return { state: /** @type {'pass'|'fail'|'error'|'none'} */ (verdict.state), applies: true, ran: verdict.state === 'pass' || verdict.state === 'fail' || verdict.state === 'error', reason: verdict.reason, entry: plan.entry, port: plan.port };
+}
+
+/**
+ * A probe failure as a gate error string, so it can travel the same fix round as a syntax error, and be told apart from one.
+ * @param {{reason?: string}|null|undefined} result
+ * @returns {string}
+ */
+export function probeError(result) {
+  return PROBE_ERROR_TAG + String((result && result.reason) || 'the program did not do what was asked').slice(0, 240);
+}
+
+/** @param {unknown} err @returns {boolean} */
+export function isProbeError(err) {
+  return typeof err === 'string' && err.startsWith(PROBE_ERROR_TAG);
+}
+
+/** @param {unknown} errs @returns {boolean} true when the only errors left are probe failures */
+export function probeOnly(errs) {
+  return Array.isArray(errs) && errs.length > 0 && errs.every(isProbeError);
 }
 
 /**

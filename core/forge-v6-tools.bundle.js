@@ -3416,13 +3416,14 @@ main().catch((e) => finish(2, 'PROBE_RESULT ERROR ' + String((e && e.message) ||
 
   // packages/quality/behaviour.js
   var SCRATCH = ".forge-gate";
+  var PROBE_ERROR_TAG = "behaviour: ";
   async function behaviourCheck(files, deps = {}) {
     const plan = (deps.probePlan || probePlan)(files);
-    if (!plan || !plan.applies) return { state: "none", ran: false, reason: plan && plan.reason || "no probe applies to this change", entry: null, port: null };
-    if (deps.helper !== "connected") return { state: "none", ran: false, reason: "the computer helper is not connected, so Forge cannot run the program at all", entry: plan.entry, port: plan.port };
+    if (!plan || !plan.applies) return { state: "none", ran: false, applies: false, reason: plan && plan.reason || "no probe applies to this change", entry: null, port: null };
+    if (deps.helper !== "connected") return { state: "none", ran: false, applies: true, reason: "the computer helper is not connected, so Forge cannot run the program at all", entry: plan.entry, port: plan.port };
     const isPython = /\.py$/i.test(String(plan.entry || ""));
-    if (isPython && deps.python === false) return { state: "none", ran: false, reason: "no Python was found on this computer, so Forge cannot run the program", entry: plan.entry, port: plan.port };
-    if (typeof deps.writeFile !== "function" || typeof deps.run !== "function") return { state: "none", ran: false, reason: "Forge has no way to run a program here (no helper writer or runner)", entry: plan.entry, port: plan.port };
+    if (isPython && deps.python === false) return { state: "none", ran: false, applies: true, reason: "no Python was found on this computer, so Forge cannot run the program", entry: plan.entry, port: plan.port };
+    if (typeof deps.writeFile !== "function" || typeof deps.run !== "function") return { state: "none", ran: false, applies: true, reason: "Forge has no way to run a program here (no helper writer or runner)", entry: plan.entry, port: plan.port };
     const scratch = String(deps.scratch || SCRATCH).replace(/\/+$/, "");
     const written = [];
     let out = null;
@@ -3443,14 +3444,23 @@ main().catch((e) => finish(2, 'PROBE_RESULT ERROR ' + String((e && e.message) ||
         }
       }
     }
-    if (failure) return { state: "none", ran: false, reason: `the helper could not run the probe: ${failure}`, entry: plan.entry, port: plan.port };
-    if (!out) return { state: "none", ran: false, reason: "the helper returned nothing for the probe", entry: plan.entry, port: plan.port };
-    if (out.timedOut) return { state: "error", ran: true, reason: "the probe timed out", entry: plan.entry, port: plan.port };
+    if (failure) return { state: "none", ran: false, applies: true, reason: `the helper could not run the probe: ${failure}`, entry: plan.entry, port: plan.port };
+    if (!out) return { state: "none", ran: false, applies: true, reason: "the helper returned nothing for the probe", entry: plan.entry, port: plan.port };
+    if (out.timedOut) return { state: "error", ran: true, applies: true, reason: "the probe timed out", entry: plan.entry, port: plan.port };
     const verdict2 = (deps.parse || parseProbeResult)(out.output, Number.isInteger(out.exitCode) ? out.exitCode : null);
     return { state: (
       /** @type {'pass'|'fail'|'error'|'none'} */
       verdict2.state
-    ), ran: verdict2.state === "pass" || verdict2.state === "fail" || verdict2.state === "error", reason: verdict2.reason, entry: plan.entry, port: plan.port };
+    ), applies: true, ran: verdict2.state === "pass" || verdict2.state === "fail" || verdict2.state === "error", reason: verdict2.reason, entry: plan.entry, port: plan.port };
+  }
+  function probeError(result) {
+    return PROBE_ERROR_TAG + String(result && result.reason || "the program did not do what was asked").slice(0, 240);
+  }
+  function isProbeError(err2) {
+    return typeof err2 === "string" && err2.startsWith(PROBE_ERROR_TAG);
+  }
+  function probeOnly(errs) {
+    return Array.isArray(errs) && errs.length > 0 && errs.every(isProbeError);
   }
   function behaviourLine(result) {
     const why = String(result && result.reason || "").slice(0, 240);
@@ -7131,7 +7141,7 @@ ${body}
     typeof globalThis !== "undefined" ? globalThis : {}
   );
   root.ForgeToolStrings = Object.freeze({ t, readLang, keys, direction, MESSAGES, LANGS, DEFAULT_LANG, LANG_KEY });
-  root.ForgeToolRuntime = Object.freeze({ installToolRuntime, renderPanel, panelText, FLAG, LANG_KEY, TOOL_RECORDS, TOOL_LABELS, LATIN_LABEL_IDS, toolLabel, labelIds, SHELL_STRINGS, shellT, shellKeys, applyShell, showSecondInstance, showStorageTooSmall, showFlushFailed, showImportBlocked, shellLang, describeLocalModel, localModelSentence, isLightModel, pickDefaultModel, defaultModelNote, reviewNoChangeLine, gateLine, probePlan, behaviourCheck, behaviourLine, LOCAL_KINDS, isLocalKind, firstTokenMs, stallMs, coolSecondsFor, stopAfterLocalFailure, waitNote });
+  root.ForgeToolRuntime = Object.freeze({ installToolRuntime, renderPanel, panelText, FLAG, LANG_KEY, TOOL_RECORDS, TOOL_LABELS, LATIN_LABEL_IDS, toolLabel, labelIds, SHELL_STRINGS, shellT, shellKeys, applyShell, showSecondInstance, showStorageTooSmall, showFlushFailed, showImportBlocked, shellLang, describeLocalModel, localModelSentence, isLightModel, pickDefaultModel, defaultModelNote, reviewNoChangeLine, gateLine, probePlan, behaviourCheck, behaviourLine, probeError, probeOnly, LOCAL_KINDS, isLocalKind, firstTokenMs, stallMs, coolSecondsFor, stopAfterLocalFailure, waitNote });
   root.ForgeSnapshots = Object.freeze({
     openSnapshotDb,
     createSnapshotStore,

@@ -113,7 +113,7 @@
         var df = H.diffFiles(before, files), n = df.added.length + df.changed.length + df.removed.length;
         var lines = [];
         if (capNote) lines.push('Skipped (too big or too many): ' + capNote.join('; '));
-        if (n) lines.push('Files changed: ' + (df.added.length ? df.added.length + ' new (' + df.added.slice(0, 5).join(', ') + ') ' : '') + (df.changed.length ? df.changed.length + ' edited (' + df.changed.slice(0, 5).join(', ') + ') ' : '') + (df.removed.length ? df.removed.length + ' removed' : ''));
+        if (n) lines.push('Files changed: ' + (df.added.length ? df.added.length + ' new (' + df.added.slice(0, 5).join(', ') + ') ' : '') + (df.changed.length ? df.changed.length + ' edited (' + df.changed.slice(0, 5).join(', ') + ') ' : '') + (df.removed.length ? df.removed.length + ' removed' : '')) + (function(){var pf=Forge.workflow&&Forge.workflow.probeFailed;return pf&&pf.paths&&pf.paths.length?'\nProbe: '+pf.paths.join(', ')+' did not do what was asked - '+pf.reason:''})();
         if (lines.length) {
           var old = document.querySelector('#log .diffnote'); if (old) old.remove();
           var box = add('sys diffnote', lines.join('\n')); box.style.cssText += ';padding:8px;border:1px solid #2f4a78;border-radius:10px;white-space:pre-wrap';

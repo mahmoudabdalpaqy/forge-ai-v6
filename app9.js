@@ -29,16 +29,16 @@ function staticErrs(fs){const e=[];for(const[p,c]of Object.entries(fs)){
  return e}
 function buildGateSnapshot(fs,baseFiles=files){const tmp=sanitizeFilesMap(baseFiles);
  for(const f of (fs||[])){if(!f||typeof f.path!=='string'||UNSAFE_KEYS.has(f.path))continue;tmp[f.path]=f.content}
- return tmp}let gateRan='none';
+ return tmp}let gateRan='none',gateBeh=null;
 async function gateCheck(fs,baseFiles=files,checkFn=runCheck){
  const candidateFiles=buildGateSnapshot(fs,baseFiles);
  const proposedMap={};for(const f of (fs||[])){if(f&&f.path&&!UNSAFE_KEYS.has(f.path))proposedMap[f.path]=candidateFiles[f.path]}
  const errs=staticErrs(proposedMap);
- if(errs.length){gateRan='none';return errs}
+ if(errs.length){gateRan='none';gateBeh=null;return errs}
  let r=null;
  try{r=await checkFn(Object.assign({},candidateFiles))}
  catch(x){Forge.errors.record(x,'GATE_CHECK_ERROR');r=null}
- gateRan=Array.isArray(r)?'runtime':'none';return Array.isArray(r)?r:[]}
+ gateRan=Array.isArray(r)?'runtime':'none';gateBeh=await gateProbe(candidateFiles);return (Array.isArray(r)?r:[]).concat(gateBeh&&gateBeh.state==='fail'?[probeErrText(gateBeh)]:[])}
 let heldPatch=null;
 const _ask9=ask;
 ask=async function(msgs,d,opt){
@@ -47,12 +47,12 @@ ask=async function(msgs,d,opt){
  if(!main||(opt&&opt.list)||!r||!r.ok||r.stopped||$('#mode').value!=='build'||LS.getItem('forge.gate')==='off')return r;
  let fs=parseFiles(r.out);if(!fs.length)return r;
  let errs=await gateCheck(fs,files,runCheck);
- if(!errs.length){cpMake('before: '+((msgs[msgs.length-1].content||'').replace(/^\[MODE[^\]]*\]\s*/,'')),files);Forge.events.emit('gate:passed',{files:fs.map(f=>f.path),ran:gateRan});add('sys',(()=>{const o={errs:[],ran:gateRan};try{const T=window.ForgeToolRuntime;if(T&&typeof T.gateLine==='function')return T.gateLine(o)}catch(e){}return gateRan==='runtime'?'🧪 Gate passed: the file ran on a temporary copy and reported no error. That is not a check that it does what you asked.':'🧪 Gate: syntax checked only. Nothing in this change could be run on a temporary copy, so nothing here says it works.'})());return r}
+ if(!errs.length){finishGate(fs,msgs,r,gateBeh,false);return r}
  add('sys err',(()=>{const o={errs,ran:gateRan};try{const T=window.ForgeToolRuntime;if(T&&typeof T.gateLine==='function')return T.gateLine(o)}catch(e){}return gateRan==='runtime'?'🧪 Gate: the change fails on a temporary copy.':'🧪 Gate: the change has an error before anything was written.'})()+'\n'+errs.slice(0,4).join('\n').slice(0,400)+'\nAsking the model to fix it before anything is written.');
  const fm=msgs.concat([{role:'assistant',content:r.out},{role:'user',content:'Your change fails these checks:\n'+errs.slice(0,4).join('\n')+'\nFix the cause. Reply with the COMPLETE corrected files in file:PATH blocks, plus one line on what was wrong.'}]);
  const r2=await _ask9(fm,d,opt);
  if(r2&&r2.ok&&!r2.stopped){const f2=parseFiles(r2.out);if(f2.length){const m=new Map(fs.map(f=>[f.path,f]));f2.forEach(f=>m.set(f.path,f));fs=[...m.values()];errs=await gateCheck(fs,files,runCheck);
-   if(!errs.length){r2.out=fs.map(f=>'```file:'+f.path+'\n'+f.content+'\n```').join('\n\n')+'\n\n'+r2.out.replace(/```file:[^\n`]+\n[\s\S]*?\n```/g,'').trim();cpMake('before: '+(msgs[msgs.length-1].content||'').slice(0,60),files);Forge.events.emit('gate:passed',{files:fs.map(f=>f.path),repaired:true});add('sys','🧪 Gate passed after one automatic fix.');return r2}}}
+   if(!errs.length||probeOnlyErrs(errs)){finishGate(fs,msgs,r2,gateBeh,errs.length>0);return r2}}}
  heldPatch=fs.map(f=>({path:f.path,content:f.content}));Forge.state.heldPatch=heldPatch;
  const note=fs.map(f=>f.path).join(', ');
  Forge.events.emit('gate:held',{files:fs.map(f=>f.path),errors:errs.slice(0,4)});
@@ -64,5 +64,33 @@ ask=async function(msgs,d,opt){
 
 Forge.workflow.gateCheck=gateCheck;Forge.workflow.cpMake=cpMake;Forge.workflow.cpRevert=cpRevert;Forge.workflow.gateLastRan=()=>gateRan;
 Forge.modules.register('app9',{layer:'workflow',responsibility:'Pre-write static and runtime test gate plus reversible project checkpoints',exports:['gateCheck','buildGateSnapshot','staticErrs','cpMake','cpRevert']});
+function probeErrText(beh){try{const T=window.ForgeToolRuntime;if(T&&typeof T.probeError==='function')return T.probeError(beh)}catch(e){}return 'behaviour: '+String((beh&&beh.reason)||'').slice(0,240)}
+function probeOnlyErrs(errs){try{const T=window.ForgeToolRuntime;if(T&&typeof T.probeOnly==='function')return T.probeOnly(errs)}catch(e){}return Array.isArray(errs)&&errs.length>0&&errs.every(x=>typeof x==='string'&&x.indexOf('behaviour: ')===0)}
+function gateSentence(beh,failed){try{const T=window.ForgeToolRuntime;if(beh&&beh.applies&&T&&typeof T.behaviourLine==='function')return T.behaviourLine(beh);if(T&&typeof T.gateLine==='function')return T.gateLine({errs:[],ran:gateRan})}catch(e){}return failed?'🧪 Gate: this change was written but it failed its test.':(gateRan==='runtime'?'🧪 Gate passed: the file ran on a temporary copy and reported no error. That is not a check that it does what you asked.':'🧪 Gate: syntax checked only. Nothing in this change could be run on a temporary copy, so nothing here says it works.')}
+function finishGate(fs,msgs,res,beh,failed){
+ res.out=fs.map(f=>'```file:'+f.path+'\n'+f.content+'\n```').join('\n\n')+'\n\n'+res.out.replace(/```file:[^\n`]+\n[\s\S]*?\n```/g,'').trim();
+ cpMake('before: '+((msgs[msgs.length-1].content||'').replace(/^\[MODE[^\]]*\]\s*/,'').slice(0,60)),files);
+ const paths=fs.map(f=>f.path);
+ if(failed){Forge.workflow.probeFailed={paths:paths,reason:String((beh&&beh.reason)||'').slice(0,200)};Forge.events.emit('gate:probe-failed',{files:paths,reason:Forge.workflow.probeFailed.reason})}
+ else{Forge.workflow.probeFailed=null;Forge.events.emit('gate:passed',{files:paths,ran:gateRan,probe:(beh&&beh.state)||null})}
+ add(failed?'sys err':'sys',gateSentence(beh,failed));
+ return res}
+async function gateProbe(candidateFiles){
+ try{
+  const T=window.ForgeToolRuntime;
+  if(!T||typeof T.behaviourCheck!=='function')return null;
+  const H=Forge.helper;
+  if(!H||typeof H.connected!=='function'||!H.connected())return await T.behaviourCheck(candidateFiles,{helper:'absent'});
+  let root='';let py;
+  try{const i=await H.call('/info');root=(i&&i.roots&&i.roots[0])||''}catch(e){Forge.errors.record(e,'GATE_PROBE_INFO')}
+  try{const t=await H.call('/toolchains');const tl=(t&&t.tools)||{};py=!!(tl.python||tl.python3)}catch(e){Forge.errors.record(e,'GATE_PROBE_TOOLCHAINS')}
+  if(!root)return await T.behaviourCheck(candidateFiles,{helper:'absent'});
+  const base=String(root).replace(/[\\/]+$/,'');
+  return await T.behaviourCheck(candidateFiles,{helper:'connected',python:py,
+   writeFile:async function(p,c){return await H.call('/fs/write',{path:base+'/'+p,content:c})},
+   run:async function(argv,cwd){const r=await H.run(argv[0],argv.slice(1),base+'/'+cwd,120000,{fromContent:true});return{output:String((r&&(r.output||r.stdout))||''),exitCode:r&&Number.isInteger(r.exit)?r.exit:null,timedOut:false}},
+   undo:async function(id){await H.call('/fs/undo',{undoId:id})}});
+ }catch(e){return {state:'none',ran:false,applies:true,reason:'the behaviour check could not run: '+String((e&&e.message)||e).slice(0,120)}}
+}
 
 /* global sh */

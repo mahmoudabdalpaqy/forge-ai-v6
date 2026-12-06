@@ -4,7 +4,7 @@
 // pass and the line names what was missing, and a probe that failed still lets the file be written, marked.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { behaviourCheck, behaviourLine, SCRATCH } from '../../packages/quality/behaviour.js';
+import { behaviourCheck, behaviourLine, probeError, isProbeError, probeOnly, SCRATCH, PROBE_ERROR_TAG } from '../../packages/quality/behaviour.js';
 
 const SOCKS = { 'vpn/socks5.py': "import socket\n# socks\ns=socket.socket()\ns.bind(('127.0.0.1', 1080))\ns.listen(5)\n" };
 const PASS = 'PROBE_ORIGIN 127.0.0.1:5555\nPROBE_SERVER_UP true\nPROBE_CONNECT_1 ok 190 bytes through the tunnel\nPROBE_RESULT PASS 3 of 3 tunneled requests came back\n';
@@ -95,4 +95,22 @@ test('a JavaScript program is probed without asking about Python', async () => {
   const r = await behaviourCheck(js, deps);
   assert.equal(r.state, 'pass');
   assert.equal(seen.runs.length, 1);
+});
+
+test('a probe failure travels as a gate error and can be told apart from a syntax error', () => {
+  const err = probeError({ state: 'fail', reason: 'the proxy refused the no-auth method: 0501' });
+  assert.equal(err, PROBE_ERROR_TAG + 'the proxy refused the no-auth method: 0501');
+  assert.equal(isProbeError(err), true);
+  assert.equal(isProbeError('vpn/x.json: invalid JSON'), false);
+  assert.equal(probeOnly([err]), true);
+  assert.equal(probeOnly([err, 'vpn/x.json: invalid JSON']), false, 'a real error is not written over');
+  assert.equal(probeOnly([]), false);
+  assert.equal(probeOnly(undefined), false);
+});
+
+test('applies is false only when no probe exists for the change, so the line can stay about syntax', async () => {
+  const deps = { helper: 'connected', python: true, writeFile: async () => ({ undoId: 'u' }), run: async () => ({ output: PASS, exitCode: 0 }), undo: async () => {} };
+  assert.equal((await behaviourCheck(SOCKS, deps)).applies, true);
+  assert.equal((await behaviourCheck({ 'main.py': 'print(1)' }, deps)).applies, false);
+  assert.equal((await behaviourCheck(SOCKS, { ...deps, helper: 'absent' })).applies, true, 'a probe that exists but could not run still has to be reported');
 });
