@@ -20,6 +20,57 @@ const SOURCE = /\.(?:py|js|cjs|mjs)$/i;
 const NOT_A_PROGRAM = /(?:^|[\\/])(?:tests?|__tests__|spec)[\\/]|\.(?:test|spec)\./i;
 const BIND_PORT = /\.bind\s*\(\s*\(\s*['"][^'"]*['"]\s*,\s*(\d{2,5})\s*\)/;
 const LISTEN_PORT = /\.listen\s*\(\s*(\d{2,5})\s*[,)]/;
+
+// A port can be written three ways that matter here: a literal inside bind, a constant the bind names, or a bare
+// listen(port) on a server that never binds. When the program binds its own socket, the argument to listen() is a
+// BACKLOG, not a port, and reading it as one sends the probe to a port nothing listens on: a working program then comes
+// back as a failure. Measured tonight on one file: PASS on 1080, FAIL on 64, where 64 was s.listen(64). So a bind whose
+// port Forge cannot read falls back to the default and says so, rather than guessing from the backlog.
+const BIND_ARGS = /\.bind\s*\(\s*\(([^)]*,[^)]*)\)/;
+const ASSIGN = /^[ \t]*([A-Za-z_][\w \t,]*?)[ \t]*=(?!=)[ \t]*(.+)$/;
+
+/**
+ * Plain `NAME = 1080` and `HOST, PORT = "127.0.0.1", 1080` assignments, paired by position.
+ * @param {string} content
+ * @returns {Map<string, number>} name -> port, numeric assignments only
+ */
+function numericAssignments(content) {
+  const map = new Map();
+  for (const line of String(content == null ? '' : content).split(/\r?\n/)) {
+    const m = ASSIGN.exec(line);
+    if (!m) continue;
+    const names = m[1].split(',').map((s) => s.trim());
+    const vals = m[2].split(',').map((s) => s.trim());
+    if (names.length !== vals.length) continue;
+    names.forEach((name, i) => {
+      if (!/^[A-Za-z_]\w*$/.test(name)) return;
+      if (!/^\d{2,5}$/.test(vals[i])) return;
+      map.set(name, Number(vals[i]));
+    });
+  }
+  return map;
+}
+
+/**
+ * The port the program will listen on, read the way the program states it.
+ * @param {string} content
+ * @returns {{port: number, portSource: 'declared'|'default'}}
+ */
+export function declaredPort(content) {
+  const literal = BIND_PORT.exec(content);
+  if (literal) return { port: Number(literal[1]), portSource: 'declared' };
+  const bind = BIND_ARGS.exec(content);
+  if (bind) {
+    const names = numericAssignments(content);
+    for (const id of bind[1].match(/[A-Za-z_]\w*/g) || []) {
+      if (names.has(id)) return { port: names.get(id), portSource: 'declared' };
+    }
+    return { port: DEFAULT_SOCKS_PORT, portSource: 'default' };
+  }
+  const listen = LISTEN_PORT.exec(content);
+  if (listen) return { port: Number(listen[1]), portSource: 'declared' };
+  return { port: DEFAULT_SOCKS_PORT, portSource: 'default' };
+}
 const HOST_ANY = /\.bind\s*\(\s*\(\s*['"]([^'"]+)['"]\s*,/;
 
 /**
@@ -38,8 +89,8 @@ export function pickProbe(files) {
   if (host && !/^(?:127\.0\.0\.1|localhost|0\.0\.0\.0|::1|::)$/i.test(host[1])) {
     return { probe: null, entry, port: null, portSource: null, reason: `the program binds ${host[1]}, not a local address, and Forge does not open the network to test a program` };
   }
-  const declared = BIND_PORT.exec(content) || LISTEN_PORT.exec(content);
-  return { probe: 'socks5', entry, port: declared ? Number(declared[1]) : DEFAULT_SOCKS_PORT, portSource: declared ? 'declared' : 'default', reason: `the program is a socket server and says SOCKS, so Forge can drive a real SOCKS5 CONNECT through it on 127.0.0.1:${declared ? declared[1] : DEFAULT_SOCKS_PORT}` };
+  const chosen = declaredPort(content);
+  return { probe: 'socks5', entry, port: chosen.port, portSource: chosen.portSource, reason: `the program is a socket server and says SOCKS, so Forge can drive a real SOCKS5 CONNECT through it on 127.0.0.1:${chosen.port}` };
 }
 
 /**
