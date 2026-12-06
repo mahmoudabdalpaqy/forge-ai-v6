@@ -88,7 +88,28 @@
     return { added: added, changed: changed, removed: removed };
   }
 
-  var api = {  moveGeminiKey: moveGeminiKey, addCsp: addCsp, CSP: CSP, capReply: capReply, diffFiles: diffFiles, LIM: LIM, pathProblem: pathProblem, sanitizeReplyPaths: sanitizeReplyPaths, cleanFilesMap: cleanFilesMap, isLocalUrl: isLocalUrl };
+  // What the "Files changed" note says, and whether there is anything on the computer to undo. A reply changes the
+  // page's project, which lives in memory; only a helper write puts a byte on the disk. A note that says "Files changed"
+  // next to an Undo button tells the user something happened on their computer that did not happen.
+  function changeNote(input) {
+    var diff = (input && input.diff) || {};
+    var added = (diff.added || []).slice(), changed = (diff.changed || []).slice(), removed = (diff.removed || []).slice();
+    var n = added.length + changed.length + removed.length;
+    var onDisk = ((input && input.onDisk) || []).filter(function (p) { return typeof p === 'string' && p; });
+    var lines = [];
+    if (input && input.capNote && input.capNote.length) lines.push('Skipped (too big or too many): ' + input.capNote.join('; '));
+    if (n) {
+      var parts = '';
+      if (added.length) parts += added.length + ' new (' + added.slice(0, 5).join(', ') + ') ';
+      if (changed.length) parts += changed.length + ' edited (' + changed.slice(0, 5).join(', ') + ') ';
+      if (removed.length) parts += removed.length + ' removed';
+      var where = onDisk.length ? ' - written to your computer: ' + onDisk.slice(0, 5).join(', ') + '.' : ' - in the project only, not written to your computer.';
+      lines.push('Files changed: ' + parts.replace(/ +$/, '') + where);
+    }
+    if (input && input.probeNote) lines.push(input.probeNote);
+    return { text: lines.join('\n'), canUndo: onDisk.length > 0 };
+  }
+  var api = {  moveGeminiKey: moveGeminiKey, addCsp: addCsp, CSP: CSP, capReply: capReply, diffFiles: diffFiles, changeNote: changeNote, LIM: LIM, pathProblem: pathProblem, sanitizeReplyPaths: sanitizeReplyPaths, cleanFilesMap: cleanFilesMap, isLocalUrl: isLocalUrl };
   if (root.Forge) {
     root.Forge.hardening = api;
     if (root.Forge.modules && root.Forge.modules.register) root.Forge.modules.register('core/forge-hardening', { layer: 'core', responsibility: 'Pure safety helpers: path checks, strict local-URL check', exports: ['Forge.hardening'] });
