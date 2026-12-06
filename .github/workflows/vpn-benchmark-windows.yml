@@ -55,6 +55,10 @@ jobs:
           # A failure for any other reason (a path mistake, no python, a busy port) proves nothing about the checker.
           if ($txt -notmatch 'tunneled requests did not come back') { throw ('the checker failed the broken proxy for the wrong reason: ' + $txt) }
           Write-Host 'CHECKER_NEGATIVE_CONTROL ok: it failed the broken proxy because nothing came back through the tunnel'
+          # A non-zero exit code is the RESULT this step wanted, so it must not become the step's own exit code.
+          # The runner appends "exit $LASTEXITCODE" to every powershell step, and run 47630567350 died here with
+          # "##[error]Process completed with exit code 1" one line after the control printed the failure it wanted.
+          $global:LASTEXITCODE = 0
 
       - name: Serve the app and run the benchmark in the real page
         shell: powershell
