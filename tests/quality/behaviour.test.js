@@ -29,7 +29,8 @@ test('a passing probe is the only thing that produces a pass', async () => {
   assert.equal(seen.writes[0][0], `${SCRATCH}/forge-probe-socks5.cjs`);
   assert.deepEqual(seen.runs[0][0].slice(0, 2), ['node', 'forge-probe-socks5.cjs']);
   assert.equal(seen.runs[0][1], SCRATCH, 'the probe runs with the scratch folder as its cwd');
-  assert.deepEqual(seen.undos, ['u1'], 'the scratch file is removed afterwards');
+  assert.deepEqual(seen.undos, ['u1', 'u2'], 'both scratch files are removed afterwards');
+  assert.equal(seen.writes.length, 2, 'the probe and the candidate are both written');
   assert.match(behaviourLine(r), /came back through it/);
 });
 
@@ -38,7 +39,7 @@ test('a failing probe is a fail with the probe reason, and the scratch is still 
   const r = await behaviourCheck(SOCKS, deps);
   assert.equal(r.state, 'fail');
   assert.match(r.reason, /0501/);
-  assert.deepEqual(seen.undos, ['u1']);
+  assert.deepEqual(seen.undos, ['u1', 'u2']);
   const line = behaviourLine(r);
   assert.match(line, /did not do what you asked/);
   assert.match(line, /0501/);
@@ -71,7 +72,7 @@ test('a helper that throws is not a program failure and not a pass', async () =>
   const r = await behaviourCheck(SOCKS, deps);
   assert.equal(r.state, 'none');
   assert.match(r.reason, /could not run the probe: E_USER_DENIED/);
-  assert.deepEqual(seen.undos, ['u1'], 'the scratch file is removed even when the run throws');
+  assert.deepEqual(seen.undos, ['u1', 'u2'], 'the scratch files are removed even when the run throws');
 });
 
 test('the probe printing nothing is not a pass', async () => {

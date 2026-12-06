@@ -84,5 +84,11 @@ export function probePlan(files) {
   const pick = pickProbe(files);
   if (!pick.probe || !pick.entry || !pick.port) return { applies: false, reason: pick.reason, files: [], argv: [], entry: pick.entry, port: pick.port };
   const cmd = probeCommand({ entry: pick.entry, port: pick.port });
-  return { applies: true, reason: pick.reason, files: cmd.files, argv: cmd.argv, entry: pick.entry, port: pick.port };
+  // The candidate has to exist on disk for the probe to run it: the page keeps project files in memory, so every file in
+  // the change is written next to the probe (a program that imports a sibling needs it there). Paths that could escape the
+  // scratch folder are dropped rather than resolved.
+  const changed = Object.entries(files && typeof files === 'object' ? files : {})
+    .filter(([p, c]) => typeof c === 'string' && !/^[\\/]/.test(String(p)) && !/(?:^|[\\/])\.\.(?:[\\/]|$)/.test(String(p)))
+    .map(([p, c]) => ({ path: String(p), content: c }));
+  return { applies: true, reason: pick.reason, files: [...cmd.files, ...changed], argv: cmd.argv, entry: pick.entry, port: pick.port };
 }

@@ -62,7 +62,7 @@ ask=async function(msgs,d,opt){
  r.out=r.out.replace(/```file:([^\n`]+)\n[\s\S]*?\n```/g,(_,p)=>'[held, not written: '+p.trim()+']');
  return r};
 
-Forge.workflow.gateCheck=gateCheck;Forge.workflow.cpMake=cpMake;Forge.workflow.cpRevert=cpRevert;Forge.workflow.gateLastRan=()=>gateRan;
+Forge.workflow.gateCheck=gateCheck;Forge.workflow.cpMake=cpMake;Forge.workflow.cpRevert=cpRevert;Forge.workflow.gateLastRan=()=>gateRan;Forge.workflow.gateLastBehaviour=()=>gateBeh;
 Forge.modules.register('app9',{layer:'workflow',responsibility:'Pre-write static and runtime test gate plus reversible project checkpoints',exports:['gateCheck','buildGateSnapshot','staticErrs','cpMake','cpRevert']});
 function probeErrText(beh){try{const T=window.ForgeToolRuntime;if(T&&typeof T.probeError==='function')return T.probeError(beh)}catch(e){}return 'behaviour: '+String((beh&&beh.reason)||'').slice(0,240)}
 function probeOnlyErrs(errs){try{const T=window.ForgeToolRuntime;if(T&&typeof T.probeOnly==='function')return T.probeOnly(errs)}catch(e){}return Array.isArray(errs)&&errs.length>0&&errs.every(x=>typeof x==='string'&&x.indexOf('behaviour: ')===0)}

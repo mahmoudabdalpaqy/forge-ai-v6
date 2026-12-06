@@ -3411,7 +3411,8 @@ main().catch((e) => finish(2, 'PROBE_RESULT ERROR ' + String((e && e.message) ||
     const pick = pickProbe(files);
     if (!pick.probe || !pick.entry || !pick.port) return { applies: false, reason: pick.reason, files: [], argv: [], entry: pick.entry, port: pick.port };
     const cmd = probeCommand({ entry: pick.entry, port: pick.port });
-    return { applies: true, reason: pick.reason, files: cmd.files, argv: cmd.argv, entry: pick.entry, port: pick.port };
+    const changed = Object.entries(files && typeof files === "object" ? files : {}).filter(([p, c]) => typeof c === "string" && !/^[\\/]/.test(String(p)) && !/(?:^|[\\/])\.\.(?:[\\/]|$)/.test(String(p))).map(([p, c]) => ({ path: String(p), content: c }));
+    return { applies: true, reason: pick.reason, files: [...cmd.files, ...changed], argv: cmd.argv, entry: pick.entry, port: pick.port };
   }
 
   // packages/quality/behaviour.js
