@@ -104,5 +104,6 @@ test('the default local model follows the RAM the machine reports, and an unknow
 test('the app starts a small machine on the light model, and says so on the line', () => {
   const src = fs.readFileSync(new URL('../../app.js', import.meta.url), 'utf8');
   assert.match(src, /_ramGB>12\?'qwen2\.5-coder:7b':'qwen2\.5-coder:3b'/);
-  assert.match(src, /T\.defaultModelNote\(lang,_ramGB\)/);
+  assert.match(src, /noteFn\(lang,_ramGB\)/);
+  assert.match(src, /typeof T\.pickDefaultModel==='function'/);
 });

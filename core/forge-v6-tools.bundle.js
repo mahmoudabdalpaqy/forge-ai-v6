@@ -3200,6 +3200,18 @@ var ForgeV6Tools = (() => {
   // packages/tool-runtime/local-model-status.js
   var BYTES_PER_GB = 1e9;
   var LIGHT_MODEL_PATTERN = /:(1\.5|3)b$/;
+  var LIGHT_TAG = "qwen2.5-coder:3b";
+  var LARGE_TAG = "qwen2.5-coder:7b";
+  function pickDefaultModel(ramGB) {
+    const gb = Number(ramGB);
+    if (!Number.isFinite(gb) || gb <= 0) return LIGHT_TAG;
+    return gb > 12 ? LARGE_TAG : LIGHT_TAG;
+  }
+  function defaultModelNote(lang, ramGB) {
+    const gb = Number(ramGB);
+    if (pickDefaultModel(gb) === LARGE_TAG) return "";
+    return shellT(lang, "shell.local.ramLight", { ram: Number.isFinite(gb) && gb > 0 ? String(Math.round(gb)) : "8" });
+  }
   function isLightModel(name) {
     return typeof name === "string" && LIGHT_MODEL_PATTERN.test(name.trim());
   }
@@ -6801,7 +6813,7 @@ ${body}
     typeof globalThis !== "undefined" ? globalThis : {}
   );
   root.ForgeToolStrings = Object.freeze({ t, readLang, keys, direction, MESSAGES, LANGS, DEFAULT_LANG, LANG_KEY });
-  root.ForgeToolRuntime = Object.freeze({ installToolRuntime, renderPanel, panelText, FLAG, LANG_KEY, TOOL_RECORDS, TOOL_LABELS, LATIN_LABEL_IDS, toolLabel, labelIds, SHELL_STRINGS, shellT, shellKeys, applyShell, showSecondInstance, showStorageTooSmall, showFlushFailed, showImportBlocked, shellLang, describeLocalModel, localModelSentence });
+  root.ForgeToolRuntime = Object.freeze({ installToolRuntime, renderPanel, panelText, FLAG, LANG_KEY, TOOL_RECORDS, TOOL_LABELS, LATIN_LABEL_IDS, toolLabel, labelIds, SHELL_STRINGS, shellT, shellKeys, applyShell, showSecondInstance, showStorageTooSmall, showFlushFailed, showImportBlocked, shellLang, describeLocalModel, localModelSentence, isLightModel, pickDefaultModel, defaultModelNote });
   root.ForgeSnapshots = Object.freeze({
     openSnapshotDb,
     createSnapshotStore,

@@ -203,7 +203,9 @@ function settings(){const b=$('#setbox');b.textContent='';
    const showLocal=async()=>{try{const T=window.ForgeToolRuntime;if(!T||!T.describeLocalModel)return;let tags={reachable:false,models:[]};
      try{const r=await fetch(base(e).replace(/\/v1$/,'')+'/api/tags');if(r.ok){const j=await r.json();tags={reachable:true,models:Array.isArray(j.models)?j.models:[]}}}catch(x){}
      const st=T.describeLocalModel(tags,e.model);const lang=T.shellLang(window.localStorage);
-     const note=(st.state==='ready'&&st.name===T.pickDefaultModel(_ramGB))?T.defaultModelNote(lang,_ramGB):'';
+     // Feature-detect the helpers: a runtime bundle without them must leave a plain sentence, never an empty line.
+     const pick=typeof T.pickDefaultModel==='function'?T.pickDefaultModel:null,noteFn=typeof T.defaultModelNote==='function'?T.defaultModelNote:null;
+     const note=(pick&&noteFn&&st.state==='ready'&&st.name===pick(_ramGB))?noteFn(lang,_ramGB):'';
      ml.textContent=T.localModelSentence(lang,note?{...st,light:false}:st)+(note?' '+note:'')}catch(x){ml.textContent=''}};
    showLocal();lmBtn.addEventListener('click',()=>setTimeout(showLocal,1500));mSel.addEventListener('change',()=>showLocal())}
 
