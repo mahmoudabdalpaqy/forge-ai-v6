@@ -38,7 +38,9 @@ export function parseFiles(text) {
       if (h) heading = h[1].trim().replace(/^[`*_]+|[`*_]+$/g, '');
       continue;
     }
-    const info = fence[1].trim();
+    // The app's own contract names a file block "```file:<path>", and the model uses that form. The colon is not part of a
+    // path, so the prefix is stripped before the path pattern sees it; a bare "file:" with nothing after it stays no file.
+    const info = fence[1].trim().replace(/^file:\s*/i, '');
     if (info === '') {
       // A bare fence: the path can only come from the heading right above it.
       const fromHeading = heading ? safeRelPath(heading) : null;

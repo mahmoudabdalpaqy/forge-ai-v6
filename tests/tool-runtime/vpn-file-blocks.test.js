@@ -12,6 +12,18 @@ test('a fence whose info line is "language path" gives that path', () => {
   assert.equal(files[0].content, 'print(1)');
 });
 
+// Run 47644061054: the model wrote the app's own file-block form, a fence whose info line is "file:vpn/socks5.py", and the
+// parser's pattern rejected it because of the colon. The file was in the answer and the probe threw it away.
+test('the app file-block form "file:path" is a file', () => {
+  const files = parseFiles(['```file:vpn/socks5.py', 'print(1)', '```'].join('\n'));
+  assert.deepEqual(files.map((f) => f.path), ['vpn/socks5.py']);
+  assert.equal(files[0].content, 'print(1)');
+  assert.equal(files[0].closed, true);
+  const upper = parseFiles(['```FILE: vpn/socks5.py', 'print(2)', '```'].join('\n'));
+  assert.deepEqual(upper.map((f) => f.path), ['vpn/socks5.py'], 'the prefix is matched without case');
+  assert.equal(parseFiles(['```file:', 'print(3)', '```'].join('\n')).length, 0, 'a prefix with no path is not a file');
+});
+
 test('a fence whose info line is only a path works too', () => {
   const files = parseFiles(['```vpn/socks5.py', 'x = 1', '```'].join('\n'));
   assert.deepEqual(files.map((f) => f.path), ['vpn/socks5.py']);
