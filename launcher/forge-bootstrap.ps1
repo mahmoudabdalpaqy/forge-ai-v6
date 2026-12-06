@@ -162,9 +162,24 @@ function Choose-Model {
   $ram = 8
   try { $ram = [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB) } catch { }
   $bigDefault = $ram -ge 8
-  $defName = if ($bigDefault) { 'النموذج الكبير' } else { 'النموذج الخفيف' }
-  $msg = "أي نموذج محلي تريد أن أنزّله؟`n`nالجهاز فيه $ram جيجابايت رام، فالافتراضي هنا: $defName`n`nنعم: النموذج الخفيف، حوالي $(GB $s.size) جيجابايت (أسرع ويحتاج ذاكرة أقل، لكن عربيته أضعف: قد يضع حروفا أجنبية داخل الجملة أو يكرر كلمة)`nلا: النموذج الكبير، حوالي $(GB $l.size) جيجابايت (الأدق في العربية، وأول رد بعد فتح البرنامج هياخد دقيقة ونصف تقريبا على جهاز 8 جيجا)`nإلغاء: ليس الآن (يعمل Forge، والنموذج المحلي ناقص حتى يُنزَّل)`n`nيُخزَّن في: $Base`nالمساحة الفارغة: $free جيجابايت"
-  switch (Ask $msg 'YesNoCancel') { 'Yes' { return 'small' } 'No' { return 'large' } default { return '' } }
+  # "Yes" always means the default for THIS machine, so the buttons and the sentence above them cannot disagree.
+  $lightDesc = 'أسرع ويحتاج ذاكرة أقل، لكن عربيته أضعف: قد يضع حروفا أجنبية داخل الجملة أو يكرر كلمة'
+  $largeDesc = 'الأدق في العربية، وأول رد بعد فتح البرنامج هياخد دقيقة ونصف تقريبا على جهاز 8 جيجا'
+  if ($bigDefault) {
+    $defName = 'النموذج الكبير'; $otherName = 'النموذج الخفيف'
+    $defSize = GB $l.size; $otherSize = GB $s.size
+    $defDesc = $largeDesc; $otherDesc = $lightDesc
+  } else {
+    $defName = 'النموذج الخفيف'; $otherName = 'النموذج الكبير'
+    $defSize = GB $s.size; $otherSize = GB $l.size
+    $defDesc = $lightDesc; $otherDesc = $largeDesc
+  }
+  $msg = "أي نموذج محلي تريد أن أنزّله؟`n`nالجهاز فيه $ram جيجابايت رام، فالافتراضي هنا: $defName`n`nنعم: $defName، حوالي $defSize جيجابايت ($defDesc)`nلا: $otherName، حوالي $otherSize جيجابايت ($otherDesc)`nإلغاء: ليس الآن (يعمل Forge، والنموذج المحلي ناقص حتى يُنزَّل)`n`nيُخزَّن في: $Base`nالمساحة الفارغة: $free جيجابايت"
+  switch (Ask $msg 'YesNoCancel') {
+    'Yes' { if ($bigDefault) { return 'large' } else { return 'small' } }
+    'No'  { if ($bigDefault) { return 'small' } else { return 'large' } }
+    default { return '' }
+  }
 }
 
 try {

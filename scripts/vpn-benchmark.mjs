@@ -127,6 +127,9 @@ async function main() {
   const py = findPython();
   if (!py) fail('no python on this machine');
 
+  // Something else already on the port is an environment problem, not the program's fault: say which one it is.
+  if (await waitPort('127.0.0.1', PORT, 500)) fail('VPN_PORT_BUSY: something was already listening on 127.0.0.1:' + PORT + ' before the program started');
+
   const origin = http.createServer((req, res) => {
     res.writeHead(200, { 'content-type': 'text/plain', 'content-length': BODY.length, connection: 'close' });
     res.end(BODY);
