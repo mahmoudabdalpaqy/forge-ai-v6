@@ -83,7 +83,8 @@ test('the app own status lines are dropped and the model words are kept, in orde
   const bubbles = [
     '```python vpn/socks5.py\nprint(1)\n```',
     'شغّل الملف بالأمر: python vpn/socks5.py',
-    'Gate passed: the change ran clean on a temporary copy before being written.',
+    '\u{1F9EA} Gate passed: the file ran on a temporary copy and reported no error. That is not a check that it does what you asked.',
+    '\u{1F9EA} Gate: syntax checked only. Nothing in this change could be run on a temporary copy, so nothing here says it works.',
     'ℹ️ Review by Ollama · qwen2.5-coder:7b: read the files and asked for no changes. That is the reviewer model\'s opinion, not a test - nothing here checked that the program does what you asked. Run it and see for yourself.',
     'Files changed: 1 new (vpn/socks5.py)',
     'Undo this change',

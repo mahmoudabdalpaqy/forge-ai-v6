@@ -97,16 +97,32 @@ export function qualityGate(plan, pack, tree, opts = /** @type {any} */ ({})) {
   return verdict();
 }
 
-/** The V5 gate (app9 gateCheck) is preserved unchanged; its outcome becomes ONE input to the pack. Error TEXT is not recorded. */
+/**
+ * The V5 gate (app9 gateCheck) is preserved unchanged; its outcome becomes ONE input to the pack. Error TEXT is not recorded.
+ * `outcome.ran` says whether a runtime check actually executed ('runtime'), or whether nothing in the change could be run
+ * ('none'): the V5 runtime check knows an index.html and a root main.py, so a nested .py file runs nothing. Runs
+ * 47652633806/47652639003 measured the difference - the app claimed the change "ran clean on a temporary copy" for a file
+ * the gate never executed. A missing or unknown `ran` is read as nothing run, never as a run.
+ */
 export function v5GateToResult(outcome) {
   const base = { id: V5_GATE_ID, kind: 'static-gate', adapter: 'exit-only', source: 'declared' };
   if (outcome && outcome.off === true) return { ...base, state: 'not-run', cause: 'gate-not-invoked', reason: 'forge.gate is off: the V5 gate did not run on this change' };
   if (!outcome || !Array.isArray(outcome.errs)) return { ...base, state: 'inconclusive', reason: 'the V5 gate returned nothing usable', exitCode: 0 };
+  const ran = outcome.ran === 'runtime';
   const failed = outcome.errs.length;
-  const counts = { total: 1, passed: failed ? 0 : 1, failed: failed ? 1 : 0, skipped: 0, todo: 0, unit: 'gate rule evaluated' };
-  return failed
-    ? { ...base, state: 'fail', reason: `the V5 gate reported ${failed} problem(s) (text not recorded)`, exitCode: 1, counts }
-    : { ...base, state: 'pass', reason: 'the V5 gate ran the change on a temporary copy and found no problem', exitCode: 0, counts };
+  if (failed) return { ...base, state: 'fail', reason: `the V5 gate reported ${failed} problem(s) (text not recorded)`, exitCode: 1, counts: { total: 1, passed: 0, failed: 1, skipped: 0, todo: 0, unit: 'gate rule evaluated' } };
+  if (!ran) {
+    return {
+      ...base,
+      state: 'inconclusive',
+      cap: 'syntax-only',
+      reason: 'the V5 gate checked syntax only: nothing in the change could be run on a temporary copy (its runtime check knows an index.html and a root main.py), so this is not evidence that the change works',
+      exitCode: 0,
+      counts: { total: 1, passed: 0, failed: 0, skipped: 1, todo: 0, unit: 'gate rule evaluated' },
+      findings: [{ kind: 'gate-syntax-only', message: 'the gate executed nothing: a syntax check is not a behavioural check' }],
+    };
+  }
+  return { ...base, state: 'pass', reason: 'the V5 gate ran the change on a temporary copy and it reported no error; that is not a check that it does what was asked', exitCode: 0, counts: { total: 1, passed: 1, failed: 0, skipped: 0, todo: 0, unit: 'gate rule evaluated' } };
 }
 
 /**

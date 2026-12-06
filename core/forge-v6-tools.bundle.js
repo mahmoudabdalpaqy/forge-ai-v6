@@ -3205,6 +3205,19 @@ var ForgeV6Tools = (() => {
     }
   ]);
 
+  // packages/quality/gate-line.js
+  function gateLine(outcome) {
+    const errs = outcome && Array.isArray(outcome.errs) ? outcome.errs : [];
+    const ran = !!outcome && outcome.ran === "runtime";
+    if (errs.length) {
+      return ran ? "\u{1F9EA} Gate: the change fails on a temporary copy." : "\u{1F9EA} Gate: the change has an error before anything was written.";
+    }
+    if (ran) {
+      return "\u{1F9EA} Gate passed: the file ran on a temporary copy and reported no error. That is not a check that it does what you asked.";
+    }
+    return "\u{1F9EA} Gate: syntax checked only. Nothing in this change could be run on a temporary copy, so nothing here says it works.";
+  }
+
   // packages/tool-runtime/local-model-status.js
   var BYTES_PER_GB = 1e9;
   var LIGHT_MODEL_PATTERN = /:(1\.5|3)b$/;
@@ -4392,7 +4405,7 @@ var ForgeV6Tools = (() => {
   var NOT_RUN_CAUSES = Object.freeze(["no-command-detected", "policy-refusal", "estop", "tool-missing", "gate-not-invoked"]);
   var PARSER_EVIDENCE = Object.freeze(["real-output", "unverified-against-real-tool", "none"]);
   var ADAPTERS = Object.freeze(["node-tap", "go-json", "py-unittest", "tsc", "eslint-json", "exit-only", "browser-e2e", "v5-click-test", "unverified-pytest", "unverified-cargo", "unverified-dotnet", "unrecognised"]);
-  var RESULT_CAPS = Object.freeze(["unverified-parser", "artifact-missing"]);
+  var RESULT_CAPS = Object.freeze(["unverified-parser", "artifact-missing", "syntax-only"]);
   var DECISIONS = Object.freeze(["pass", "fail", "incomplete"]);
   var UNITS = Object.freeze({
     test: "executed test",
@@ -6875,7 +6888,7 @@ ${body}
     typeof globalThis !== "undefined" ? globalThis : {}
   );
   root.ForgeToolStrings = Object.freeze({ t, readLang, keys, direction, MESSAGES, LANGS, DEFAULT_LANG, LANG_KEY });
-  root.ForgeToolRuntime = Object.freeze({ installToolRuntime, renderPanel, panelText, FLAG, LANG_KEY, TOOL_RECORDS, TOOL_LABELS, LATIN_LABEL_IDS, toolLabel, labelIds, SHELL_STRINGS, shellT, shellKeys, applyShell, showSecondInstance, showStorageTooSmall, showFlushFailed, showImportBlocked, shellLang, describeLocalModel, localModelSentence, isLightModel, pickDefaultModel, defaultModelNote, reviewNoChangeLine, LOCAL_KINDS, isLocalKind, firstTokenMs, stallMs, coolSecondsFor, stopAfterLocalFailure, waitNote });
+  root.ForgeToolRuntime = Object.freeze({ installToolRuntime, renderPanel, panelText, FLAG, LANG_KEY, TOOL_RECORDS, TOOL_LABELS, LATIN_LABEL_IDS, toolLabel, labelIds, SHELL_STRINGS, shellT, shellKeys, applyShell, showSecondInstance, showStorageTooSmall, showFlushFailed, showImportBlocked, shellLang, describeLocalModel, localModelSentence, isLightModel, pickDefaultModel, defaultModelNote, reviewNoChangeLine, gateLine, LOCAL_KINDS, isLocalKind, firstTokenMs, stallMs, coolSecondsFor, stopAfterLocalFailure, waitNote });
   root.ForgeSnapshots = Object.freeze({
     openSnapshotDb,
     createSnapshotStore,

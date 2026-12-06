@@ -120,7 +120,10 @@ test('Q13 gate not invoked: a not-run gate and forge.gate off are unverified; th
   assert.equal(off.pack.label, 'unverified');
   assert.ok(off.gate.reasons.some((x) => /forge\.gate off/.test(x)));
   assert.deepEqual([v5GateToResult({ off: true }).state, v5GateToResult({ off: true }).cause], ['not-run', 'gate-not-invoked']);
-  assert.equal(v5GateToResult({ errs: [] }).state, 'pass');
+  // Changed deliberately: an outcome with no `ran` executed nothing, so it is inconclusive with the syntax-only cap. The
+  // app passes ran:'runtime' only when its runtime check actually ran (runs 47652633806/47652639003: it did not).
+  assert.deepEqual([v5GateToResult({ errs: [] }).state, v5GateToResult({ errs: [] }).cap], ['inconclusive', 'syntax-only']);
+  assert.equal(v5GateToResult({ errs: [], ran: 'runtime' }).state, 'pass');
   const f = v5GateToResult({ errs: ['SyntaxError: ' + KEY] });
   assert.equal(f.state, 'fail');
   assert.ok(!JSON.stringify(f).includes(KEY), 'V5 error text is not recorded');

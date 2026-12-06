@@ -70,7 +70,10 @@ export function parseFiles(text) {
 // reply (run 47635785594: 127 characters, files=0) while the answer itself, with its file block, sat above it.
 // \u2139 is the reviewer line's own marker: since run 47648982162 it says the reviewer asked for no changes and that this
 // is not a test, but it is still the app speaking, not the model, so a probe must not read it as the answer.
-const APP_LINE = /^(?:\u2713|\u2139|Gate passed|Files changed|Undo this change)/;
+// The marker is part of the bubble the app writes (the gate line starts with \u{1F9EA}), so the prefix allows one leading
+// pictograph. 'Gate:' covers the forms the gate line now has besides 'Gate passed': syntax-only and the two failures
+// (runs 47652633806/47652639003: the gate says what it did, and it did not always run anything).
+const APP_LINE = /^(?:\p{Extended_Pictographic}\ufe0f?\s*)?(?:\u2713|\u2139|Gate passed|Gate:|Files changed|Undo this change)/u;
 
 /** @param {unknown} bubbles @returns {string[]} the bubbles the model wrote, in order, blanks removed */
 export function answerBubbles(bubbles) {

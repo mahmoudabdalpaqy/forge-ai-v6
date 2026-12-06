@@ -13,7 +13,8 @@ export const PARSER_EVIDENCE = Object.freeze(['real-output', 'unverified-against
 // (the tool is not installed on the builder) and can never produce a pass; `unrecognised` has no parser and is inconclusive.
 export const ADAPTERS = Object.freeze(['node-tap', 'go-json', 'py-unittest', 'tsc', 'eslint-json', 'exit-only', 'browser-e2e', 'v5-click-test', 'unverified-pytest', 'unverified-cargo', 'unverified-dotnet', 'unrecognised']);
 // A result may be LOWERED from a clean pass to inconclusive only for a named reason (never raised).
-export const RESULT_CAPS = Object.freeze(['unverified-parser', 'artifact-missing']);
+// 'syntax-only': the V5 gate executed nothing (runs 47652633806/47652639003), so its pass covers syntax and nothing else.
+export const RESULT_CAPS = Object.freeze(['unverified-parser', 'artifact-missing', 'syntax-only']);
 export const PACK_SCHEMA_VERSION = 1;
 export const DECISIONS = Object.freeze(['pass', 'fail', 'incomplete']);
 
