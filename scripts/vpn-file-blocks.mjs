@@ -68,7 +68,9 @@ export function parseFiles(text) {
 // answer: after the model finishes, the app appends its gate line, the second-opinion review and the change summary. A
 // probe that took the last bubble measured "✓ Specialist review (Ollama · qwen2.5-coder:7b) found no issues." as the
 // reply (run 47635785594: 127 characters, files=0) while the answer itself, with its file block, sat above it.
-const APP_LINE = /^(?:\u2713|Gate passed|Files changed|Undo this change)/;
+// \u2139 is the reviewer line's own marker: since run 47648982162 it says the reviewer asked for no changes and that this
+// is not a test, but it is still the app speaking, not the model, so a probe must not read it as the answer.
+const APP_LINE = /^(?:\u2713|\u2139|Gate passed|Files changed|Undo this change)/;
 
 /** @param {unknown} bubbles @returns {string[]} the bubbles the model wrote, in order, blanks removed */
 export function answerBubbles(bubbles) {

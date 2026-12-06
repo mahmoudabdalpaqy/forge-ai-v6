@@ -1127,3 +1127,6 @@ export function shellLang(store) {
 
 // The local-model sentences are built in local-model-status.js (it reads this table through shellT); re-exported so the page's root has one surface.
 export { describeLocalModel, localModelSentence, isLightModel, pickDefaultModel, defaultModelNote, LIGHT_TAG, LARGE_TAG } from './local-model-status.js';
+// The review line the app may show after the second-opinion reviewer asks for no changes. Re-exported here so the page
+// reaches it the same way it reaches the local-model sentences, and so the export guard above can see it.
+export { reviewNoChangeLine } from './review-line.js';

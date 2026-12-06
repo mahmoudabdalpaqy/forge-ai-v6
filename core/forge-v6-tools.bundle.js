@@ -56,6 +56,7 @@ var ForgeV6Tools = (() => {
     readPreset: () => readPreset,
     reasonKey: () => reasonKey,
     renderPanel: () => renderPanel,
+    reviewNoChangeLine: () => reviewNoChangeLine,
     runFixLoop: () => runFixLoop,
     snapshotLines: () => snapshotLines,
     stopLabel: () => stopLabel,
@@ -3247,6 +3248,12 @@ var ForgeV6Tools = (() => {
     if (s.state === "missing") return shellT(lang, "shell.local.missing", { name: s.name });
     if (s.state === "none") return shellT(lang, "shell.local.none");
     return shellT(lang, "shell.local.down");
+  }
+
+  // packages/tool-runtime/review-line.js
+  function reviewNoChangeLine(who) {
+    const name = typeof who === "string" && who.trim() ? who.trim() : "the reviewer model";
+    return "\u2139\uFE0F Review by " + name + ": read the files and asked for no changes. That is the reviewer model's opinion, not a test - nothing here checked that the program does what you asked. Run it and see for yourself.";
   }
 
   // packages/tool-runtime/shell.js
@@ -6868,7 +6875,7 @@ ${body}
     typeof globalThis !== "undefined" ? globalThis : {}
   );
   root.ForgeToolStrings = Object.freeze({ t, readLang, keys, direction, MESSAGES, LANGS, DEFAULT_LANG, LANG_KEY });
-  root.ForgeToolRuntime = Object.freeze({ installToolRuntime, renderPanel, panelText, FLAG, LANG_KEY, TOOL_RECORDS, TOOL_LABELS, LATIN_LABEL_IDS, toolLabel, labelIds, SHELL_STRINGS, shellT, shellKeys, applyShell, showSecondInstance, showStorageTooSmall, showFlushFailed, showImportBlocked, shellLang, describeLocalModel, localModelSentence, isLightModel, pickDefaultModel, defaultModelNote, LOCAL_KINDS, isLocalKind, firstTokenMs, stallMs, coolSecondsFor, stopAfterLocalFailure, waitNote });
+  root.ForgeToolRuntime = Object.freeze({ installToolRuntime, renderPanel, panelText, FLAG, LANG_KEY, TOOL_RECORDS, TOOL_LABELS, LATIN_LABEL_IDS, toolLabel, labelIds, SHELL_STRINGS, shellT, shellKeys, applyShell, showSecondInstance, showStorageTooSmall, showFlushFailed, showImportBlocked, shellLang, describeLocalModel, localModelSentence, isLightModel, pickDefaultModel, defaultModelNote, reviewNoChangeLine, LOCAL_KINDS, isLocalKind, firstTokenMs, stallMs, coolSecondsFor, stopAfterLocalFailure, waitNote });
   root.ForgeSnapshots = Object.freeze({
     openSnapshotDb,
     createSnapshotStore,

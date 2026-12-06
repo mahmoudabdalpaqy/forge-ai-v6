@@ -75,7 +75,7 @@ async function postChecks(fs,mode,auto){
  const tail=hist[hist.length-1];const rd=add('a','🔍 Specialist review...');
  const rm=[{role:'system',content:REVIEW_SYS},{role:'user',content:fs.map(f=>`--- ${f.path} ---\n${f.content}`).join('\n\n').slice(0,60000)}];
  const r=await ask(rm,rd);
- if(r.ok){if(/NO ISSUES FOUND/i.test(r.out)&&!parseFiles(r.out).length){rd.textContent='✓ Specialist review ('+r.who+') found no issues. (This lowers errors but cannot guarantee zero. Always test.)'}
+ if(r.ok){if(/NO ISSUES FOUND/i.test(r.out)&&!parseFiles(r.out).length){rd.textContent=(()=>{try{const T=window.ForgeToolRuntime;if(T&&typeof T.reviewNoChangeLine==='function')return T.reviewNoChangeLine(r.who)}catch(e){}return '\u2139\ufe0f Review by '+((r.who&&String(r.who).trim())||'the reviewer model')+": read the files and asked for no changes. That is an opinion from the reviewer model, not a test - nothing here checked that the program does what you asked. Run it and see for yourself."})()}
   else{const fx=parseFiles(r.out);if(fx.length){snaps.push(JSON.parse(JSON.stringify(files)));for(const f of fx)files[f.path]=f.content}fill(rd,'🔍 Specialist review by '+r.who+' (fixes applied to the files below):\n'+r.out);if(tail&&tail.role==='assistant')tail.content+='\n\n[Reviewer fixes]\n'+r.out}}
  else if(!r.stopped)rd.textContent='(review skipped: no provider answered)';
  save();if(r.stopped||mode!=='build')return;
