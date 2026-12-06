@@ -56,3 +56,17 @@ export function parseFiles(text) {
   }
   return out;
 }
+
+// The chat log holds the app's own status lines in the same list as the model's words, and the last one is usually not the
+// answer: after the model finishes, the app appends its gate line, the second-opinion review and the change summary. A
+// probe that took the last bubble measured "✓ Specialist review (Ollama · qwen2.5-coder:7b) found no issues." as the
+// reply (run 47635785594: 127 characters, files=0) while the answer itself, with its file block, sat above it.
+const APP_LINE = /^(?:\u2713|Gate passed|Files changed|Undo this change)/;
+
+/** @param {unknown} bubbles @returns {string[]} the bubbles the model wrote, in order, blanks removed */
+export function answerBubbles(bubbles) {
+  if (!Array.isArray(bubbles)) return [];
+  return bubbles
+    .map((t) => String(t == null ? '' : t).trim())
+    .filter((t) => t.length > 0 && !APP_LINE.test(t));
+}

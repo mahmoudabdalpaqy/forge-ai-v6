@@ -13,7 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { chromium } from 'playwright-core';
-import { parseFiles } from '../../scripts/vpn-file-blocks.mjs';
+import { parseFiles, answerBubbles } from '../../scripts/vpn-file-blocks.mjs';
 
 const URL_ = process.env.FORGE_APP_URL || 'http://127.0.0.1:8787/index.html';
 const CHANNEL = process.env.FORGE_BROWSER_CHANNEL || null;
@@ -111,7 +111,15 @@ try {
   }, null, { timeout: REPLY_TIMEOUT, polling: 500 }).then(() => true).catch(() => false);
   check('the answer settled instead of hanging', settled, 'settled=' + settled);
 
-  const reply = await page.evaluate(() => { const a = [...document.querySelectorAll('#log .msg.a')]; return a.length ? a[a.length - 1].textContent.trim() : ''; });
+  // The last assistant bubble is NOT necessarily the model's answer: the app appends its own status lines to the same log
+  // (the gate line and the second-opinion review). Run 47635785594 measured the review line - "Specialist review (Ollama ·
+  // qwen2.5-coder:7b) found no issues." - as the reply, 127 characters, and then reported files=0 while the screenshot of
+  // that same run showed the SOCKS5 code, the Arabic run instructions and "Files changed: 1 new (vpn/socks5.py)". So the
+  // probe looked at the wrong node. Drop the app's own lines, keep what the model wrote, and print every bubble's tail so
+  // the next run shows what the log actually held.
+  const bubbles = await page.evaluate(() => [...document.querySelectorAll('#log .msg.a')].map((n) => (n.textContent || '').trim()).filter(Boolean));
+  for (const [i, t] of bubbles.entries()) console.log('BUBBLE ' + i + ' len=' + t.length + ' tail=' + JSON.stringify(t.slice(-60)));
+  const reply = answerBubbles(bubbles).join('\n\n');
   const approved = await page.evaluate(() => { try { clearInterval(window.__approveTimer); } catch { /* none */ } return window.__approved || []; });
   console.log('APPROVED ' + JSON.stringify(approved));
   console.log('REPLY_BEGIN\n' + reply + '\nREPLY_END');

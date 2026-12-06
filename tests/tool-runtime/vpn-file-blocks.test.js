@@ -3,7 +3,7 @@
 // where a write lands.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseFiles, safeRelPath } from '../../scripts/vpn-file-blocks.mjs';
+import { parseFiles, safeRelPath, answerBubbles } from '../../scripts/vpn-file-blocks.mjs';
 
 test('a fence whose info line is "language path" gives that path', () => {
   const files = parseFiles(['Here you go.', '```python vpn/socks5.py', 'print(1)', '```', 'Done.'].join('\n'));
@@ -49,4 +49,30 @@ test('an unclosed fence still yields its body rather than losing the file', () =
   const files = parseFiles(['```python vpn/socks5.py', 'print(3)'].join('\n'));
   assert.equal(files.length, 1);
   assert.equal(files[0].content, 'print(3)');
+});
+
+// The chat log holds the app's own status lines in the same list as the model's words, and the last one is not the answer.
+// Run 47635785594 measured the review line as the reply (127 characters) and then reported files=0, while its own
+// screenshot showed the SOCKS5 code, the Arabic run instructions and "Files changed: 1 new (vpn/socks5.py)".
+test('the app own status lines are dropped and the model words are kept, in order', () => {
+  const bubbles = [
+    '```python vpn/socks5.py\nprint(1)\n```',
+    'شغّل الملف بالأمر: python vpn/socks5.py',
+    'Gate passed: the change ran clean on a temporary copy before being written.',
+    '✓ Specialist review (Ollama · qwen2.5-coder:7b) found no issues. (This lowers errors but cannot guarantee zero. Always test.)',
+    'Files changed: 1 new (vpn/socks5.py)',
+    'Undo this change',
+  ];
+  const kept = answerBubbles(bubbles);
+  assert.equal(kept.length, 2, 'only the two bubbles the model wrote survive');
+  assert.match(kept[0], /socks5/);
+  const files = parseFiles(kept.join('\n\n'));
+  assert.deepEqual(files.map((f) => f.path), ['vpn/socks5.py'], 'a file block in an earlier bubble still counts');
+});
+
+test('an answer with no status lines is returned as it is, and empty input gives an empty list', () => {
+  assert.deepEqual(answerBubbles(['a', 'b']), ['a', 'b']);
+  assert.deepEqual(answerBubbles([]), []);
+  assert.deepEqual(answerBubbles(['  ', '']), [], 'blank bubbles are not an answer');
+  assert.deepEqual(answerBubbles(null), []);
 });
