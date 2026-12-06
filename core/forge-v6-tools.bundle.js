@@ -3218,6 +3218,249 @@ var ForgeV6Tools = (() => {
     return "\u{1F9EA} Gate: syntax checked only. Nothing in this change could be run on a temporary copy, so nothing here says it works.";
   }
 
+  // packages/quality/probes/socks5-probe-source.js
+  var SOCKS5_PROBE_SOURCE = String.raw`'use strict';
+const net = require('node:net');
+const http = require('node:http');
+const path = require('node:path');
+const { spawn } = require('node:child_process');
+
+const BODY = Buffer.from('FORGE-PROBE-OK ' + 'x'.repeat(48));
+const args = process.argv.slice(2);
+const opt = (name, dflt) => { const i = args.indexOf('--' + name); return i >= 0 && args[i + 1] !== undefined ? args[i + 1] : dflt; };
+const entry = opt('entry');
+const port = Number(opt('port', '1080'));
+const interpreter = opt('interpreter');
+const START_MS = Number(opt('start-ms', '20000'));
+const CONNECT_MS = Number(opt('timeout-ms', '15000'));
+
+function say(line) { process.stdout.write(line + '\n'); }
+function finish(code, line) { say(line); process.exit(code); }
+
+const waitPort = (host, p, ms) => new Promise((resolve) => {
+  const deadline = Date.now() + ms;
+  const tick = () => {
+    const s = net.connect({ host, port: p });
+    s.once('connect', () => { s.destroy(); resolve(true); });
+    s.once('error', () => { s.destroy(); if (Date.now() > deadline) resolve(false); else setTimeout(tick, 200); });
+  };
+  tick();
+});
+
+function portFree(host, p) {
+  return new Promise((resolve) => {
+    const s = net.connect({ host, port: p });
+    s.once('connect', () => { s.destroy(); resolve(false); });
+    s.once('error', () => { s.destroy(); resolve(true); });
+  });
+}
+
+// One SOCKS5 CONNECT, then the payload over the tunnel. Resolves with what the origin sent back.
+function throughProxy(payload, originPort) {
+  return new Promise((resolve, reject) => {
+    const sock = net.connect({ host: '127.0.0.1', port });
+    let stage = 'greeting';
+    let buf = Buffer.alloc(0);
+    let out = Buffer.alloc(0);
+    const timer = setTimeout(() => { sock.destroy(); reject(new Error('timeout in stage ' + stage)); }, CONNECT_MS);
+    const done = (err) => { clearTimeout(timer); sock.destroy(); err ? reject(err) : resolve({ out }); };
+    sock.on('connect', () => sock.write(Buffer.from([5, 1, 0])));
+    sock.on('error', (e) => done(e));
+    sock.on('end', () => done(stage === 'tunnel' ? null : new Error('the proxy closed during ' + stage)));
+    sock.on('close', () => done(stage === 'tunnel' ? null : new Error('the proxy closed during ' + stage)));
+    sock.on('data', (chunk) => {
+      if (stage === 'tunnel') { out = Buffer.concat([out, chunk]); return; }
+      buf = Buffer.concat([buf, chunk]);
+      if (stage === 'greeting') {
+        if (buf.length < 2) return;
+        if (buf[0] !== 5 || buf[1] !== 0) return done(new Error('the proxy refused the no-auth method: ' + buf.slice(0, 2).toString('hex')));
+        buf = buf.slice(2);
+        sock.write(Buffer.from([5, 1, 0, 1, 127, 0, 0, 1, (originPort >> 8) & 0xff, originPort & 0xff]));
+        stage = 'reply';
+      }
+      if (stage === 'reply') {
+        if (buf.length < 4) return;
+        const rep = buf[1];
+        if (rep !== 0) return done(new Error('CONNECT was refused, reply code ' + rep));
+        const at = buf[3];
+        let need;
+        if (at === 1) need = 10;
+        else if (at === 4) need = 22;
+        else if (at === 3) need = 4 + 1 + (buf[4] || 0) + 2;
+        else return done(new Error('unknown address type in the reply: ' + at));
+        if (buf.length < need) return;
+        buf = buf.slice(need);
+        stage = 'tunnel';
+        sock.write(payload);
+        if (buf.length) out = Buffer.concat([out, buf]);
+      }
+    });
+  });
+}
+
+function spawnProgram() {
+  const ext = path.extname(entry).toLowerCase();
+  const tries = interpreter ? [[interpreter, [entry]]] : ext === '.py' ? [['python3', [entry]], ['python', [entry]]] : [['node', [entry]]];
+  let idx = 0;
+  let child = null;
+  let output = '';
+  const start = () => {
+    if (idx >= tries.length) return null;
+    const [program, argv] = tries[idx];
+    try { child = spawn(program, argv, { cwd: process.cwd(), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }); }
+    catch (e) { idx++; return start(); }
+    child.stdout.on('data', (d) => { output += String(d); });
+    child.stderr.on('data', (d) => { output += String(d); });
+    child.on('error', () => { idx++; child = start(); });
+    return child;
+  };
+  start();
+  return { get child() { return child; }, get output() { return output; }, tried: () => tries.slice(0, idx + 1).map((t) => t[0]) };
+}
+
+async function main() {
+  if (!entry) finish(2, 'PROBE_RESULT ERROR no entry file was given');
+  if (!Number.isInteger(port) || port <= 0 || port > 65535) finish(2, 'PROBE_RESULT ERROR no usable port was given');
+  if (!(await portFree('127.0.0.1', port))) finish(2, 'PROBE_RESULT ERROR port ' + port + ' was already in use before the program started (not the program\'s fault)');
+
+  const origin = http.createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/plain', 'content-length': BODY.length, connection: 'close' });
+    res.end(BODY);
+  });
+  await new Promise((r) => origin.listen(0, '127.0.0.1', r));
+  const originPort = origin.address().port;
+  say('PROBE_ORIGIN 127.0.0.1:' + originPort);
+
+  const prog = spawnProgram();
+  const up = await waitPort('127.0.0.1', port, START_MS);
+  if (!up) {
+    const tail = prog.output.trim().split('\n').slice(-3).join(' | ').slice(0, 300);
+    if (prog.child) { try { prog.child.kill(); } catch (e) {} }
+    origin.close();
+    finish(1, 'PROBE_RESULT FAIL the program never accepted a connection on 127.0.0.1:' + port + (tail ? ' (it printed: ' + tail + ')' : ''));
+  }
+  say('PROBE_SERVER_UP true');
+
+  let ok = 0;
+  const reasons = [];
+  for (let i = 1; i <= 3; i++) {
+    try {
+      const r = await throughProxy(Buffer.from('GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n'), originPort);
+      if (r.out.includes(BODY)) { ok++; say('PROBE_CONNECT_' + i + ' ok ' + r.out.length + ' bytes through the tunnel'); }
+      else { const why = 'the tunnel came back without the origin body (' + r.out.length + ' bytes)'; reasons.push(why); say('PROBE_CONNECT_' + i + ' error=' + why); }
+    } catch (e) {
+      const why = String((e && e.message) || e).slice(0, 200);
+      reasons.push(why);
+      say('PROBE_CONNECT_' + i + ' error=' + why);
+    }
+  }
+  if (prog.child) { try { prog.child.kill(); } catch (e) {} }
+  origin.close();
+  if (ok === 3) finish(0, 'PROBE_RESULT PASS 3 of 3 tunneled requests came back');
+  finish(1, 'PROBE_RESULT FAIL ' + (3 - ok) + ' of 3 tunneled requests did not come back' + (reasons.length ? ': ' + reasons[0] : ''));
+}
+
+main().catch((e) => finish(2, 'PROBE_RESULT ERROR ' + String((e && e.message) || e).slice(0, 200)));
+`;
+
+  // packages/quality/probe.js
+  var PROBE_KINDS = Object.freeze(["socks5"]);
+  var PROBE_FILE = "forge-probe-socks5.cjs";
+  var DEFAULT_SOCKS_PORT = 1080;
+  var SOCKET_HINT = /(?:socket\.socket|\.bind\s*\(|\.listen\s*\(|createServer|listen\s*\()/;
+  var SOCKS_HINT = /socks/i;
+  var SOURCE = /\.(?:py|js|cjs|mjs)$/i;
+  var NOT_A_PROGRAM = /(?:^|[\\/])(?:tests?|__tests__|spec)[\\/]|\.(?:test|spec)\./i;
+  var BIND_PORT = /\.bind\s*\(\s*\(\s*['"][^'"]*['"]\s*,\s*(\d{2,5})\s*\)/;
+  var LISTEN_PORT = /\.listen\s*\(\s*(\d{2,5})\s*[,)]/;
+  var HOST_ANY = /\.bind\s*\(\s*\(\s*['"]([^'"]+)['"]\s*,/;
+  function pickProbe(files) {
+    const entries = Object.entries(files && typeof files === "object" ? files : {}).filter(([p, c]) => SOURCE.test(String(p)) && !NOT_A_PROGRAM.test(String(p)) && typeof c === "string");
+    const socketed = entries.filter(([, c]) => SOCKET_HINT.test(c));
+    if (!entries.length) return { probe: null, entry: null, port: null, portSource: null, reason: "the change has no program file (.py/.js) to run" };
+    if (!socketed.length) return { probe: null, entry: null, port: null, portSource: null, reason: "nothing in this change opens a socket, and Forge has no behavioural probe for anything else yet" };
+    const socks = socketed.filter(([p, c]) => SOCKS_HINT.test(String(p)) || SOCKS_HINT.test(c));
+    if (!socks.length) return { probe: null, entry: null, port: null, portSource: null, reason: "this change opens a socket but nothing in it says which protocol, so Forge has no probe for it" };
+    const [entry, content] = socks[0];
+    const host = HOST_ANY.exec(content);
+    if (host && !/^(?:127\.0\.0\.1|localhost|0\.0\.0\.0|::1|::)$/i.test(host[1])) {
+      return { probe: null, entry, port: null, portSource: null, reason: `the program binds ${host[1]}, not a local address, and Forge does not open the network to test a program` };
+    }
+    const declared = BIND_PORT.exec(content) || LISTEN_PORT.exec(content);
+    return { probe: "socks5", entry, port: declared ? Number(declared[1]) : DEFAULT_SOCKS_PORT, portSource: declared ? "declared" : "default", reason: `the program is a socket server and says SOCKS, so Forge can drive a real SOCKS5 CONNECT through it on 127.0.0.1:${declared ? declared[1] : DEFAULT_SOCKS_PORT}` };
+  }
+  function probeCommand(plan) {
+    const extra = plan.timeoutMs ? ["--timeout-ms", String(plan.timeoutMs)] : [];
+    return {
+      files: [{ path: PROBE_FILE, content: SOCKS5_PROBE_SOURCE }],
+      argv: ["node", PROBE_FILE, "--entry", String(plan.entry), "--port", String(plan.port), ...extra]
+    };
+  }
+  function parseProbeResult(text, exitCode) {
+    const body = String(text == null ? "" : text);
+    const pass = /^PROBE_RESULT PASS (.+)$/m.exec(body);
+    if (pass) return exitCode === 0 || exitCode === null ? { state: "pass", reason: pass[1].trim() } : { state: "none", reason: "the probe printed PASS but exited " + exitCode };
+    const fail2 = /^PROBE_RESULT FAIL (.+)$/m.exec(body);
+    if (fail2) return { state: "fail", reason: fail2[1].trim() };
+    const err2 = /^PROBE_RESULT ERROR (.+)$/m.exec(body);
+    if (err2) return { state: "error", reason: err2[1].trim() };
+    const connects = body.split("\n").filter((l) => /^PROBE_CONNECT_\d/.test(l)).slice(0, 3);
+    return { state: "none", reason: "the probe printed no verdict" + (connects.length ? " (it got as far as: " + connects.join("; ").slice(0, 200) + ")" : "") };
+  }
+  function probePlan(files) {
+    const pick = pickProbe(files);
+    if (!pick.probe || !pick.entry || !pick.port) return { applies: false, reason: pick.reason, files: [], argv: [], entry: pick.entry, port: pick.port };
+    const cmd = probeCommand({ entry: pick.entry, port: pick.port });
+    return { applies: true, reason: pick.reason, files: cmd.files, argv: cmd.argv, entry: pick.entry, port: pick.port };
+  }
+
+  // packages/quality/behaviour.js
+  var SCRATCH = ".forge-gate";
+  async function behaviourCheck(files, deps = {}) {
+    const plan = (deps.probePlan || probePlan)(files);
+    if (!plan || !plan.applies) return { state: "none", ran: false, reason: plan && plan.reason || "no probe applies to this change", entry: null, port: null };
+    if (deps.helper !== "connected") return { state: "none", ran: false, reason: "the computer helper is not connected, so Forge cannot run the program at all", entry: plan.entry, port: plan.port };
+    const isPython = /\.py$/i.test(String(plan.entry || ""));
+    if (isPython && deps.python === false) return { state: "none", ran: false, reason: "no Python was found on this computer, so Forge cannot run the program", entry: plan.entry, port: plan.port };
+    if (typeof deps.writeFile !== "function" || typeof deps.run !== "function") return { state: "none", ran: false, reason: "Forge has no way to run a program here (no helper writer or runner)", entry: plan.entry, port: plan.port };
+    const scratch = String(deps.scratch || SCRATCH).replace(/\/+$/, "");
+    const written = [];
+    let out = null;
+    let failure = null;
+    try {
+      for (const f of plan.files) {
+        const w = await deps.writeFile(scratch + "/" + f.path, f.content);
+        if (w && w.undoId) written.push(w.undoId);
+      }
+      out = await deps.run(plan.argv, scratch);
+    } catch (e) {
+      failure = String(e && e.message || e).slice(0, 200);
+    } finally {
+      if (typeof deps.undo === "function") for (const id of written) {
+        try {
+          await deps.undo(id);
+        } catch {
+        }
+      }
+    }
+    if (failure) return { state: "none", ran: false, reason: `the helper could not run the probe: ${failure}`, entry: plan.entry, port: plan.port };
+    if (!out) return { state: "none", ran: false, reason: "the helper returned nothing for the probe", entry: plan.entry, port: plan.port };
+    if (out.timedOut) return { state: "error", ran: true, reason: "the probe timed out", entry: plan.entry, port: plan.port };
+    const verdict2 = (deps.parse || parseProbeResult)(out.output, Number.isInteger(out.exitCode) ? out.exitCode : null);
+    return { state: (
+      /** @type {'pass'|'fail'|'error'|'none'} */
+      verdict2.state
+    ), ran: verdict2.state === "pass" || verdict2.state === "fail" || verdict2.state === "error", reason: verdict2.reason, entry: plan.entry, port: plan.port };
+  }
+  function behaviourLine(result) {
+    const why = String(result && result.reason || "").slice(0, 240);
+    const state = result && result.state;
+    if (state === "pass") return "\u{1F9EA} Gate passed: the program ran and a real SOCKS5 client greeting and CONNECT came back through it.";
+    if (state === "fail") return `\u{1F9EA} Gate: the program ran and did not do what you asked - ${why}. It is written below, marked as failing.`;
+    if (state === "error") return `\u{1F9EA} Gate: Forge could not test this program (${why}), so nothing here says it works.`;
+    return `\u{1F9EA} Gate: Forge could not test whether this program works: ${why}. Nothing here says it works.`;
+  }
+
   // packages/tool-runtime/local-model-status.js
   var BYTES_PER_GB = 1e9;
   var LIGHT_MODEL_PATTERN = /:(1\.5|3)b$/;
@@ -6888,7 +7131,7 @@ ${body}
     typeof globalThis !== "undefined" ? globalThis : {}
   );
   root.ForgeToolStrings = Object.freeze({ t, readLang, keys, direction, MESSAGES, LANGS, DEFAULT_LANG, LANG_KEY });
-  root.ForgeToolRuntime = Object.freeze({ installToolRuntime, renderPanel, panelText, FLAG, LANG_KEY, TOOL_RECORDS, TOOL_LABELS, LATIN_LABEL_IDS, toolLabel, labelIds, SHELL_STRINGS, shellT, shellKeys, applyShell, showSecondInstance, showStorageTooSmall, showFlushFailed, showImportBlocked, shellLang, describeLocalModel, localModelSentence, isLightModel, pickDefaultModel, defaultModelNote, reviewNoChangeLine, gateLine, LOCAL_KINDS, isLocalKind, firstTokenMs, stallMs, coolSecondsFor, stopAfterLocalFailure, waitNote });
+  root.ForgeToolRuntime = Object.freeze({ installToolRuntime, renderPanel, panelText, FLAG, LANG_KEY, TOOL_RECORDS, TOOL_LABELS, LATIN_LABEL_IDS, toolLabel, labelIds, SHELL_STRINGS, shellT, shellKeys, applyShell, showSecondInstance, showStorageTooSmall, showFlushFailed, showImportBlocked, shellLang, describeLocalModel, localModelSentence, isLightModel, pickDefaultModel, defaultModelNote, reviewNoChangeLine, gateLine, probePlan, behaviourCheck, behaviourLine, LOCAL_KINDS, isLocalKind, firstTokenMs, stallMs, coolSecondsFor, stopAfterLocalFailure, waitNote });
   root.ForgeSnapshots = Object.freeze({
     openSnapshotDb,
     createSnapshotStore,
