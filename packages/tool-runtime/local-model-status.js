@@ -11,23 +11,28 @@ export const BYTES_PER_GB = 1e9;
 // same three questions: foreign letters inside an Arabic sentence, and repeated words. The sentence says so, once.
 export const LIGHT_MODEL_PATTERN = /:(1\.5|3)b$/;
 
-// Which local model a machine should start on, from the RAM the page reports. 7b holds 5.07 GB while loaded, which on an
-// 8 GB Windows machine leaves too little for Windows, the browser and the app; only a machine above 12 GB gets it by default.
+// Which local model a machine should start on, from the RAM the page reports. The large model is the default at 8 GB and
+// above: measured on an 8 GB two-core Windows runner it held 5.07 GB while loaded and answered nine questions with no error,
+// so it fits a machine like Mahmoud's. The light model is the fallback below 8 GB, because its Arabic is measurably broken -
+// foreign letters inside a sentence and repeated words - and that is the wrong first impression of the product.
+// navigator.deviceMemory is capped at 8 by the browser spec, so 8 is what almost every real machine reports; the page's own
+// fallback for an unknown value is 8 as well, and this function treats an unknown value the same way.
 export const LIGHT_TAG = 'qwen2.5-coder:3b';
 export const LARGE_TAG = 'qwen2.5-coder:7b';
 
 /** @param {unknown} ramGB @returns {string} */
 export function pickDefaultModel(ramGB) {
   const gb = Number(ramGB);
-  if (!Number.isFinite(gb) || gb <= 0) return LIGHT_TAG;
-  return gb > 12 ? LARGE_TAG : LIGHT_TAG;
+  const effective = Number.isFinite(gb) && gb > 0 ? gb : 8;
+  return effective >= 8 ? LARGE_TAG : LIGHT_TAG;
 }
 
-/** @param {unknown} ramGB @returns {string} the note, or '' when the large model is the default anyway */
+/** @param {unknown} ramGB @returns {string} the sentence that explains which model is the default on this machine */
 export function defaultModelNote(lang, ramGB) {
   const gb = Number(ramGB);
-  if (pickDefaultModel(gb) === LARGE_TAG) return '';
-  return shellT(lang, 'shell.local.ramLight', { ram: Number.isFinite(gb) && gb > 0 ? String(Math.round(gb)) : '8' });
+  const ram = Number.isFinite(gb) && gb > 0 ? String(Math.round(gb)) : '8';
+  const key = pickDefaultModel(gb) === LARGE_TAG ? 'shell.local.ramLarge' : 'shell.local.ramLight';
+  return shellT(lang, key, { ram });
 }
 
 /** @param {string} name @returns {boolean} */

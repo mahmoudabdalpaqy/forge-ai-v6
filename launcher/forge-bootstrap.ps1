@@ -156,11 +156,12 @@ function Pull-Model([string]$tag) {
 function Choose-Model {
   $s = $Models.small; $l = $Models.large
   $free = FreeGB $Base
-  # The RAM this machine really has decides which model is the default: the large one holds 5.07 GB while loaded,
-  # which on an 8 GB Windows machine leaves too little for Windows, the browser and the app.
+  # The RAM this machine really has decides which model is the default. The large one is the default at 8 GB and above:
+  # it held 5.07 GB while loaded on an 8 GB two-core Windows runner and answered nine questions with no error, and its Arabic
+  # is sound where the light model's is not. Only a machine below 8 GB falls back to the light model.
   $ram = 8
   try { $ram = [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB) } catch { }
-  $bigDefault = $ram -gt 12
+  $bigDefault = $ram -ge 8
   $defName = if ($bigDefault) { 'النموذج الكبير' } else { 'النموذج الخفيف' }
   $msg = "أي نموذج محلي تريد أن أنزّله؟`n`nالجهاز فيه $ram جيجابايت رام، فالافتراضي هنا: $defName`n`nنعم: النموذج الخفيف، حوالي $(GB $s.size) جيجابايت (أسرع ويحتاج ذاكرة أقل، لكن عربيته أضعف: قد يضع حروفا أجنبية داخل الجملة أو يكرر كلمة)`nلا: النموذج الكبير، حوالي $(GB $l.size) جيجابايت (الأدق في العربية، وأول رد بعد فتح البرنامج هياخد دقيقة ونصف تقريبا على جهاز 8 جيجا)`nإلغاء: ليس الآن (يعمل Forge، والنموذج المحلي ناقص حتى يُنزَّل)`n`nيُخزَّن في: $Base`nالمساحة الفارغة: $free جيجابايت"
   switch (Ask $msg 'YesNoCancel') { 'Yes' { return 'small' } 'No' { return 'large' } default { return '' } }

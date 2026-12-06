@@ -12,10 +12,13 @@ const {copyText,downloadBlob}=Forge.dom;
 
 let cfg=J('forge.cfg',null);
 let _hadPersistedKeys=false;
-// How much memory this machine reports, read once. navigator.deviceMemory is capped at 8 by the browser spec, so in practice
-// every machine starts on the light model; a machine that reports more than 12 GB gets the large one. Never the other way round.
+// How much memory this machine reports, read once. navigator.deviceMemory is capped at 8 by the browser spec, so 8 is what
+// almost every real machine reports; the accurate local model is the default there, and only a machine below 8 GB falls back
+// to the light one. The threshold itself lives in the runtime (pickDefaultModel) so the two cannot drift; the literal is the
+// fallback for a page that loaded before the runtime.
 const _ramGB=(()=>{try{const m=Number(navigator.deviceMemory);return Number.isFinite(m)&&m>0?m:8}catch(e){return 8}})();
-if(!cfg||!Array.isArray(cfg.eps)){cfg={eps:[{kind:'gemini',model:''},{kind:'groq',model:''},{kind:'openrouter',model:''},{kind:'ollama',model:(_ramGB>12?'qwen2.5-coder:7b':'qwen2.5-coder:3b'),on:false}]}}
+const _defaultLocalModel=(gb)=>{try{const T=window.ForgeToolRuntime;if(T&&typeof T.pickDefaultModel==='function')return T.pickDefaultModel(gb)}catch(e){}return gb>=8?'qwen2.5-coder:7b':'qwen2.5-coder:3b'};
+if(!cfg||!Array.isArray(cfg.eps)){cfg={eps:[{kind:'gemini',model:''},{kind:'groq',model:''},{kind:'openrouter',model:''},{kind:'ollama',model:_defaultLocalModel(_ramGB),on:false}]}}
 else{cfg.eps.forEach(e=>{if(e&&typeof e==='object'&&e.key){_hadPersistedKeys=true;delete e.key}});cfg=sanitizeCfgForStorage(cfg);S('forge.cfg',cfg)}
 let files=sanitizeFilesMap(J('forge.files',{})), hist=sanitizeHistList(J('forge.hist',[])), snaps=J('forge.snaps',[]);
 if(!Array.isArray(snaps))snaps=[];

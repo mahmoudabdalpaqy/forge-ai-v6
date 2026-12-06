@@ -87,23 +87,40 @@ test('the light model is named as light, and its sentence carries the Arabic war
   assert.doesNotMatch(localModelSentence('ar', big), /أضعف/);
 });
 
-test('the default local model follows the RAM the machine reports, and an unknown number means the light one', () => {
-  assert.equal(pickDefaultModel(8), 'qwen2.5-coder:3b');
+test('the default local model is the accurate one at 8 GB, and the light one only below 8 GB', () => {
+  // 8 GB is Mahmoud's machine, and the measured fit is why it gets the large model: 5.07 GB loaded on an 8 GB runner.
+  assert.equal(pickDefaultModel(8), 'qwen2.5-coder:7b');
+  assert.equal(pickDefaultModel(7.9), 'qwen2.5-coder:3b');
   assert.equal(pickDefaultModel(4), 'qwen2.5-coder:3b');
-  assert.equal(pickDefaultModel(12), 'qwen2.5-coder:3b');
+  assert.equal(pickDefaultModel(0.5), 'qwen2.5-coder:3b');
+  assert.equal(pickDefaultModel(12), 'qwen2.5-coder:7b');
   assert.equal(pickDefaultModel(16), 'qwen2.5-coder:7b');
-  assert.equal(pickDefaultModel(undefined), 'qwen2.5-coder:3b');
-  assert.equal(pickDefaultModel('nonsense'), 'qwen2.5-coder:3b');
-  const note = defaultModelNote('ar', 8);
-  assert.match(note, /8 جيجابايت/);
-  assert.match(note, /النموذج الخفيف/);
-  assert.match(note, /دقيقة ونصف/);
-  assert.equal(defaultModelNote('ar', 16), '');
+  // An unknown number is treated as 8, the page's own fallback, so the two never disagree.
+  assert.equal(pickDefaultModel(undefined), 'qwen2.5-coder:7b');
+  assert.equal(pickDefaultModel('nonsense'), 'qwen2.5-coder:7b');
+  assert.equal(pickDefaultModel(null), 'qwen2.5-coder:7b');
 });
 
-test('the app starts a small machine on the light model, and says so on the line', () => {
+test('the note explains the default on this machine, in both directions', () => {
+  const big = defaultModelNote('ar', 8);
+  assert.match(big, /8 جيجابايت/);
+  assert.match(big, /النموذج الأدق/);
+  assert.match(big, /دقيقة ونصف/);
+  assert.match(big, /النموذج الخفيف/);
+  assert.doesNotMatch(big, /فالافتراضي النموذج الخفيف/);
+  const small = defaultModelNote('ar', 4);
+  assert.match(small, /4 جيجابايت/);
+  assert.match(small, /فالافتراضي النموذج الخفيف/);
+  assert.match(small, /النموذج الكبير/);
+  // Both languages must carry the large-machine sentence, or an English page shows an empty note.
+  assert.match(defaultModelNote('en', 8), /more accurate model/);
+  assert.match(defaultModelNote('en', 4), /light model is the default/);
+});
+
+test('the app asks the runtime which local model to start on, and says so on the line', () => {
   const src = fs.readFileSync(new URL('../../app.js', import.meta.url), 'utf8');
-  assert.match(src, /_ramGB>12\?'qwen2\.5-coder:7b':'qwen2\.5-coder:3b'/);
+  assert.match(src, /gb>=8\?'qwen2\.5-coder:7b':'qwen2\.5-coder:3b'/);
+  assert.match(src, /model:_defaultLocalModel\(_ramGB\)/);
   assert.match(src, /noteFn\(lang,_ramGB\)/);
   assert.match(src, /typeof T\.pickDefaultModel==='function'/);
 });
