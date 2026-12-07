@@ -12,6 +12,9 @@ jobs:
           node-version: 22
       - run: npm ci
       - run: node scripts/check-syntax.mjs
+      # Two bench-checker tests build sales.xlsx with openpyxl. Without it they skip, which is honest but weak, so the
+      # runner installs it and the checkers really run here.
+      - run: python3 -m pip install --quiet --disable-pip-version-check openpyxl
       # The test output is written to a file first and only its tail is printed. GitHub's log capture cuts a
       # long step log, and it was cutting this one before the failing test and the "# fail" summary, which left
       # a red gate with no visible cause for hours. The summary lines are printed first so they survive any cut,
