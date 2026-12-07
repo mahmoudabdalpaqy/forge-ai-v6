@@ -106,16 +106,24 @@
     var i = 0, lastProse = '';
     while (i < lines.length) {
       var ln = lines[i];
-      var m = ln.match(/^\s{0,3}```\s*([^\n`]*)$/);
+      // A fence may be indented (a model often indents its block under a numbered sentence), and it may be written with
+      // four or more backticks or with tildes. All of those are well-formed answers, so all of them open a block here.
+      var m = ln.match(/^([ \t]*)(`{3,}|~{3,})[ \t]*([^\n]*)$/);
+      if (m && m[2].charAt(0) === '`' && m[3].indexOf('`') >= 0) m = null;
       if (!m) { out.push(ln); if (ln.trim()) lastProse = ln; i++; continue; }
-      var info = m[1].trim();
+      var indent = m[1].length, mchar = m[2].charAt(0), mlen = m[2].length;
+      var info = m[3].trim();
+      // The closing fence must use the same character and be at least as long as the opening one, which is what lets a
+      // four-backtick block hold a three-backtick block inside it.
+      var closing = new RegExp('^[ \\t]*' + (mchar === '`' ? '`' : '~') + '{' + mlen + ',}[ \\t]*$');
       var j = i + 1, body = [];
-      while (j < lines.length && !/^\s{0,3}```\s*$/.test(lines[j])) { body.push(lines[j]); j++; }
+      while (j < lines.length && !closing.test(lines[j])) { body.push(indent ? lines[j].replace(new RegExp('^[ \\t]{0,' + indent + '}'), '') : lines[j]); j++; }
       var closed = j < lines.length;
       var isFile = /^file:/i.test(info);
       var path = '';
       if (isFile) {
-        path = cleanPath(info.replace(/^file:/i, ''));
+        // The path is the first word after file:, so a trailing comment or a note does not become part of the name.
+        path = cleanPath(info.replace(/^file:/i, '').trim().split(/\s+/)[0] || '');
         if (path) used[path] = 1;
         out.push(FENCE + 'file:' + (path || info.replace(/^file:/i, '').trim()));
       } else if (allowLoose && body.length >= 2) {
