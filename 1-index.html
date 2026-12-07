@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Forge - free AI engineer</title>
+<meta name="description" content="Browser-based multi-provider AI software engineer (Phase 1A security hardened).">
+<meta property="og:title" content="Forge - free AI engineer">
+<meta property="og:description" content="Browser-based multi-provider AI software engineer (Phase 1A security hardened).">
+<meta property="og:type" content="website">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+<header><b>⚒ Forge</b><span class="sp"></span>
+<select id="mode"><option value="discuss" data-i18n="shell.mode.discuss">Discuss / plan</option><option value="architect" data-i18n="shell.mode.architect">Architect / step-by-step</option><option value="build" data-i18n="shell.mode.build">Build</option></select>
+<button id="newp" title="New project" data-i18n="shell.new" data-i18n-title="shell.new.title">New</button></header>
+<div id="stat" class="small" style="padding:3px 10px;background:#12151b;border-bottom:1px solid #2a3040;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">&nbsp;</div><nav id="nav"><button data-t="chat" class="on" data-i18n="shell.nav.chat">Chat</button><button data-t="prev" data-i18n="shell.nav.prev">Preview</button><button data-t="code" data-i18n="shell.nav.code">Files</button><button data-t="brains" data-i18n="shell.nav.brains">Brains</button><button data-t="factory" data-i18n="shell.nav.factory">Factory</button><button data-t="skills" data-i18n="shell.nav.skills">Skills</button><button data-t="plan" style="padding-left:2px;padding-right:2px;font-size:12px" data-i18n="shell.nav.plan">Plan</button><button data-t="set" data-i18n="shell.nav.set">Settings</button></nav>
+<div id="second-instance" role="status" aria-live="polite" hidden><span data-i18n="shell.secondInstance">The app is open in another window</span><span class="hint" data-i18n="shell.secondInstance.hint">This window becomes writable when the other window closes.</span></div>
+<div id="storage-too-small" role="alert" aria-live="polite" hidden><span data-i18n="shell.storageTooSmall">Storage is full or too small for this project</span><span class="hint" data-i18n="shell.storageTooSmall.hint">Your work is safe in the file you open yourself; changes cannot be saved until space is freed.</span></div>
+<div id="flush-failed" role="alert" aria-live="polite" hidden><span data-i18n="shell.flushFailed">The last change could not be saved</span><span class="hint" data-i18n="shell.flushFailed.hint">Your work is still on this page; we try again every few seconds, and you can export the file.</span></div>
+<div id="restored" role="status" aria-live="polite" hidden><span data-i18n="shell.restored">Your project was restored</span><span class="hint" data-i18n="shell.restored.hint">The copy was saved on {time}, and anything you change now is saved as usual.</span></div>
+<div id="import-blocked" role="alert" aria-live="polite" hidden><span data-i18n="shell.importBlocked">The project import did not finish</span><span class="hint" data-i18n="shell.importBlocked.hint">We could not put the project back as it was, and we have not written over your work. export the file and use your backup before you try again.</span></div>
+<main>
+<section class="tab on" id="t-chat"><div id="log"></div>
+<div id="bar"><textarea id="inp" dir="auto" rows="1" placeholder="I want a website / game / app..." data-i18n-placeholder="shell.placeholder"></textarea><button class="pri" id="send" data-i18n="shell.send">Send</button></div></section>
+<section class="tab" id="t-prev"><div class="row"><button id="reload">Reload</button><button id="runpy">Run Python</button><button id="dl">Download .zip</button><button id="undo">Undo last build</button></div><iframe id="frame" sandbox="allow-scripts allow-modals allow-forms allow-pointer-lock" referrerpolicy="no-referrer"></iframe><pre id="pyout" style="flex:0 0 22%;display:none"></pre></section>
+<section class="tab" id="t-code"><div id="files"></div><pre id="src">No files yet.</pre></section>
+<section class="tab" id="t-brains"><div class="pad" id="brains-root"></div></section>
+<section class="tab" id="t-factory"><div class="pad" id="factory-root"></div></section>
+<section class="tab" id="t-skills"><div class="pad" id="skills-root"></div></section>
+<section class="tab" id="t-plan"><div class="pad" id="plan-host"></div></section>
+<section class="tab" id="t-set"><div class="pad" id="setbox"></div></section>
+</main>
+</div>
+<script src="core/forge-bus.js"></script><script src="core/forge-storage.js"></script><script src="core/forge-state.js"></script><script src="core/forge-engine.js"></script><script src="core/forge-hardening.js"></script><script src="core/forge-tools.js"></script><script src="core/forge-broker.js"></script><script src="core/forge-helper-paths.js"></script><script src="core/forge-agent.js"></script><script src="core/forge-helper-client.js"></script><script src="core/forge-exec-token.js"></script><script src="core/forge-sandbox.js"></script><script src="core/forge-helper-trust.js"></script><script src="core/forge-policy.js"></script><script src="core/forge-roles.js"></script><script src="tools/web-tools.js"></script><script src="tools/pc-tools.js"></script><script src="tools/game-templates.js"></script><script src="tools/game-tools.js"></script><script src="app.js"></script><script src="app2.js"></script><script src="app3.js"></script><script src="app4.js"></script><script src="app5.js"></script><script src="app6.js"></script><script src="app7.js"></script><script src="app8.js"></script><script src="app10.js"></script><script src="app11.js"></script><script src="app12.js"></script><script src="app13.js"></script><script src="app14.js"></script><script src="editor/editor-state.js"></script><script src="editor/diagnostics.js"></script><script src="editor/monaco-adapter.js"></script><script src="editor/ide-shell.js"></script><script src="brain/brain-contract.js"></script><script src="brain/permission-guard.js"></script><script src="brain/brain-memory.js"></script><script src="brain/model-gateway.js"></script><script src="brain/brain-registry.js"></script><script src="core/forge-v6-brains.bundle.js"></script><script src="core/forge-brains.js"></script><script src="core/forge-v6-model.bundle.js"></script><script src="core/forge-model-port.js"></script><script src="core/forge-v6-tools.bundle.js"></script><script src="core/forge-tools-ui.js"></script><script src="core/forge-v6-collab.bundle.js"></script><script src="core/forge-handoff.js"></script><script src="core/forge-harness.js"></script><script src="brain/capability-system.js"></script><script src="brain/brain-manager.js"></script><script src="brain/reference-brains.js"></script><script src="brain/brain-workflow.js"></script><script src="brain/brains-ui.js"></script><script src="brain/brain-factory.js"></script><script src="brain/factory-ui.js"></script><script src="brain/skill-registry.js"></script><script src="brain/skills-ui.js"></script><script src="app15.js"></script><script src="app9.js"></script><script src="vendor/sqlite/sql-wasm.js"></script><script src="vendor/sqlite/sql-wasm-b64.js"></script><script src="core/forge-v6-persistence.bundle.js"></script><script src="core/forge-persistence-boot.js"></script><script src="app16.js"></script>
+<script src="visuals.js"></script>
+<script src="core/forge-v6-core.bundle.js"></script><script src="core/forge-v6-loader.js"></script><script src="core/forge-v6-planning.bundle.js"></script><script src="core/forge-v6-planning-ui.js"></script>
+</body>
+</html>
