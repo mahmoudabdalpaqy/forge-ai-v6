@@ -36,6 +36,20 @@ test('a heading directly above a bare fence names the file', () => {
   assert.equal(files[0].content, 'y = 2');
 });
 
+// Run 47930709023 (vpn-benchmark-linux #4, qwen2.5-coder:3b): the model named the file on the line ABOVE the fence and
+// then opened a plain ```python fence. The head of that answer, verbatim: "file:vpn/socks5.py\n```python\nimport socket".
+// The parser only looked for the path in the fence's own info line or in a markdown heading, so it reported files=0 on an
+// answer that had a complete file in it. The path line is unambiguous, so it counts, and only a real path does.
+test('a path line directly above a language fence names the file', () => {
+  const head = ['file:vpn/socks5.py', '```python', 'import socket', 'print(1)', '```'].join('\n');
+  assert.deepEqual(parseFiles(head).map((f) => f.path), ['vpn/socks5.py']);
+  assert.equal(parseFiles(head)[0].content, 'import socket\nprint(1)');
+  const bare = ['vpn/socks5.py', '```python', 'x = 1', '```'].join('\n');
+  assert.deepEqual(parseFiles(bare).map((f) => f.path), ['vpn/socks5.py']);
+  assert.equal(parseFiles(['Here is the program:', '```python', 'y = 2', '```'].join('\n')).length, 0);
+  assert.equal(parseFiles(['I wrote it for you', '```python', 'z = 3', '```'].join('\n')).length, 0);
+});
+
 test('several files come back in order, and a repeated path is kept once', () => {
   const text = ['```python a/one.py', '1', '```', 'text', '```python b/two.py', '2', '```', '```python a/one.py', 'dup', '```'].join('\n');
   const files = parseFiles(text);
