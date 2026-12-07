@@ -1,0 +1,54 @@
+name: real-model-check-windows
+
+# Runs real-model-check.cjs on a windows-latest runner with a real local model: the real app page, the helper, the gate and
+# the behavioural probe, and prints the three lines the script prints (gate line, probe reason, Files changed note).
+#
+# Limits, stated: a runner is a server image, not Mahmoud's laptop; it is an administrator, has no antivirus scanning the
+# profile and no OEM disk drivers. The script approves the gate's own probe command for you. Manual trigger only.
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: local model tag
+        default: qwen2.5-coder:7b
+
+jobs:
+  check:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+
+      - name: Install Ollama and the model through the launcher
+        shell: powershell
+        run: |
+          & ./launcher/forge-bootstrap.ps1 -Only model -Model small -Home2 "$env:RUNNER_TEMP\fb"
+          & ./launcher/forge-bootstrap.ps1 -Only model -Model large -Home2 "$env:RUNNER_TEMP\fb"
+
+      - name: Run the three-line check
+        shell: powershell
+        env:
+          MODEL: ${{ inputs.model }}
+          WAIT_MIN: '30'
+        run: |
+          # Bring the daemon up in this step, as the benchmark workflow does.
+          & ./launcher/forge-bootstrap.ps1 -Only model -Model small -Home2 "$env:RUNNER_TEMP\fb"
+          & ./launcher/forge-bootstrap.ps1 -Only model -Model large -Home2 "$env:RUNNER_TEMP\fb"
+          node scripts/build-v6-core.mjs
+          npm run build
+          node real-model-check.cjs 2>&1 | Tee-Object -FilePath check-out.txt
+          $code = $LASTEXITCODE
+          & "$env:RUNNER_TEMP\fb\ollama\ollama.exe" ps
+          exit $code
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: real-model-check
+          if-no-files-found: ignore
+          path: check-out.txt
