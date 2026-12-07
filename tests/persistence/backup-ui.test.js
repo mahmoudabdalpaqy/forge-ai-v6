@@ -2,7 +2,10 @@
 // The backup block in Settings draws what the model says and offers nothing the model did not say it can honour.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { renderBackupPanel } from '../../packages/persistence/backup-ui.js';
+import { renderBackupPanel, retentionWarning, RETENTION_KEPT } from '../../packages/persistence/backup-ui.js';
+import { createHash } from 'node:crypto';
+import { runFold, listBackups, restoreBackup, removeBackup } from '../../packages/persistence/snapshot-fold.js';
+import { memoryTarget, memorySource } from '../../packages/persistence/snapshot-fold-targets.js';
 import { shellT } from '../../packages/tool-runtime/shell.js';
 
 function fakeDoc() {
@@ -220,4 +223,186 @@ test('the listing draws a sentence for EVERY refused reason in the table (no thr
       assert.ok(texts(n).length >= 3, `${lang} ${why}: a reason line is drawn`);
     }
   }
+});
+
+
+// ---- retention: a warning and one manual delete per item, never a cap ----------------------------------------------------------
+
+const many = (n) => Array.from({ length: n }, (_, i) => ok('b' + i, { bytes: 1000 }));
+const byId = (n, id) => walk(n).find((x) => x.id === id);
+
+test('retention: past the number the app states it keeps, one warning line says how many, how big, and that nothing is automatic', () => {
+  for (const lang of ['ar', 'en']) {
+    const n = draw({ fold: 'done', own: null, backups: many(5), rollback: null }, { lang });
+    const line = byId(n, 'backup-retention');
+    assert.ok(line, (lang + ': the warning is drawn'));
+    assert.equal(line.attrs.dir, 'auto');
+    const digits = (n) => Number(n).toLocaleString(lang === 'ar' ? 'ar-EG' : 'en-US', { useGrouping: false });
+    assert.ok(line.textContent.includes(digits(5)), (lang + ': the count is in the line, in its own numerals'));
+    assert.ok(line.textContent.includes(digits(4)), (lang + ': and the number it keeps'));
+    assert.ok(line.textContent.length > 40, (lang + ': it is a sentence'));
+  }
+});
+
+test('retention: at or below that number there is no warning line at all', () => {
+  const n = draw({ fold: 'done', own: null, backups: many(4), rollback: null });
+  assert.ok(!byId(n, 'backup-retention'), 'no warning line at four');
+});
+
+test('retention: each item has its own delete button, and the FIRST press only asks - it deletes nothing', () => {
+  const asked = []; const confirmed = [];
+  const n = draw({ fold: 'done', own: null, backups: [ok('b1', { bytes: 10 }), ok('b2', { bytes: 20 })], rollback: null },
+    { onRemoveAsk: (id) => asked.push(id), onRemoveConfirm: (id) => confirmed.push(id) });
+  const del = buttons(n).filter((b) => b.attrs['data-backup-remove']);
+  assert.deepEqual(del.map((b) => b.attrs['data-backup-remove']), ['b1', 'b2'], 'one per item, naming its own backup');
+  assert.ok(del.every((b) => b.disabled === false));
+  del[0].handlers.click();
+  assert.deepEqual(asked, ['b1']);
+  assert.deepEqual(confirmed, [], 'nothing is confirmed by the first press');
+});
+
+test('retention: the second press is the only one that confirms, and the other button cancels', () => {
+  const confirmed = []; let cancelled = 0;
+  const n = draw({ fold: 'done', own: null, backups: [ok('b1', { bytes: 10 })], rollback: null, removeAsk: 'b1' },
+    { removeAsk: 'b1', onRemoveConfirm: (id) => confirmed.push(id), onRemoveCancel: () => { cancelled += 1; } });
+  assert.ok(texts(n).includes(shellT('ar', 'shell.backup.remove.ask')), 'the question is in words');
+  const yes = buttons(n).find((b) => b.attrs['data-backup-remove-yes']);
+  const no = buttons(n).find((b) => b.attrs['data-backup-remove-no']);
+  assert.ok(yes && no, 'both answers are offered');
+  yes.handlers.click();
+  assert.deepEqual(confirmed, ['b1']);
+  no.handlers.click();
+  assert.equal(cancelled, 1);
+});
+
+test('retention: the backup that holds the way back is never offered for deletion, and the reason is in words', () => {
+  const n = draw({ fold: 'done', own: 'b1', backups: [ok('b1', { bytes: 10 }), ok('b2', { bytes: 20 })], rollback: null });
+  const del = buttons(n).filter((b) => b.attrs['data-backup-remove']);
+  assert.deepEqual(del.map((b) => b.attrs['data-backup-remove']), ['b2'], 'only the other one is offered');
+  assert.ok(texts(n).includes(shellT('ar', 'shell.backup.blocked.manifest-backup')), 'and the blocked reason is said');
+});
+
+test('retention: a damaged backup CAN be deleted, because keeping an unreadable copy protects nothing', () => {
+  const damaged = { id: 'd1', kind: 'pre-fold', at: Date.UTC(2026, 11, 3, 8, 0), state: 'damaged', reason: 'checksum', restorable: false, counts: { snapshots: 0, restoreLog: 0 }, bytes: 900 };
+  const n = draw({ fold: 'done', own: null, backups: [damaged], rollback: null });
+  const del = buttons(n).filter((b) => b.attrs['data-backup-remove']);
+  assert.deepEqual(del.map((b) => b.attrs['data-backup-remove']), ['d1']);
+});
+
+test('retention: a removal that happened is said as a removal, not as a failure', () => {
+  for (const lang of ['ar', 'en']) {
+    const n = draw({ fold: 'done', own: null, backups: [], rollback: null }, { lang, result: { state: 'removed' } });
+    const line = byId(n, 'backup-result');
+    assert.equal(line.textContent, shellT(lang, 'shell.backup.removed'));
+    assert.match(line.className, /backup-good/);
+  }
+});
+
+// ---- the retention rule itself (no database, no document) --------------------------------------------------------------------
+
+test('retention rule: nothing to say at or below the number of copies the launcher states it keeps', () => {
+  const four = Array.from({ length: RETENTION_KEPT }, (_, i) => ({ id: 'b' + i, bytes: 1000 }));
+  assert.equal(retentionWarning(four), null);
+  assert.equal(retentionWarning([]), null);
+});
+
+test('retention rule: over that number it says how many there are, how many past the line, and how big together', () => {
+  const five = Array.from({ length: RETENTION_KEPT + 1 }, (_, i) => ({ id: 'b' + i, bytes: 1000 }));
+  const w = retentionWarning(five);
+  assert.ok(w);
+  assert.equal(w.count, RETENTION_KEPT + 1);
+  assert.equal(w.bytes, (RETENTION_KEPT + 1) * 1000);
+  assert.equal(w.over, 1);
+});
+
+test('retention rule: a backup with no readable size still counts, and the total ignores only that one', () => {
+  const list = Array.from({ length: RETENTION_KEPT + 1 }, (_, i) => ({ id: 'b' + i, bytes: i === 0 ? undefined : 500 }));
+  const w = retentionWarning(list);
+  assert.equal(w.count, RETENTION_KEPT + 1);
+  assert.equal(w.bytes, RETENTION_KEPT * 500);
+});
+
+// ---- removeBackup: one backup at a time, by hand, and never the one the way back needs ----------------------------------------
+
+const hashOf = (t) => createHash('sha256').update(t, 'utf8').digest('hex');
+const textA = 'alpha content';
+const hA = hashOf(textA);
+const foldFixture = () => ({
+  blobs: [{ id: hA, sha256: hA, text: textA, bytes: Buffer.byteLength(textA) }],
+  snapshots: [{ id: 'step-1', stepId: 'step-1', at: 1111, order: 1, entries: [{ path: 'a.js', sha256: hA, bytes: 13, status: 'captured' }], written: null, deleted: null, created: null, kind: 'step', boundary: null, conversation: null, status: 'complete' }],
+  journal: [],
+  meta: [{ id: 'usage', bytes: 13, order: 1 }],
+});
+const rwLock = { mode: 'read-write' };
+const tick = () => { let t = 10000; return () => { t += 1; return t; }; };
+async function foldRig() {
+  const target = memoryTarget();
+  await target.transaction((tx) => tx.put('meta', { key: 'migration', value: JSON.stringify({ state: 'complete' }) }));
+  const source = memorySource(foldFixture());
+  const go = (extra = {}) => runFold({ source, target, hash: hashOf, lock: rwLock, cutover: async () => {}, now: tick(), ...extra });
+  return { target, go };
+}
+// the names the moved tests use
+const rig = foldRig;
+const hash = hashOf;
+const lock = rwLock;
+const clock = tick;
+const backupRows = async (target) => (await target.all('meta')).filter((r) => typeof r.key === 'string' && r.key.startsWith('backup:')).length;
+
+test('removeBackup: the fold own copy is refused, because it is the way back to before the move', async () => {
+  const r = await rig();
+  const res = await r.go();
+  assert.equal(res.state, 'done', JSON.stringify(res));
+  const before = await listBackups({ target: r.target, hash });
+  assert.equal(before.backups.length, 1);
+  const id = before.backups[0].id;
+  const out = await removeBackup({ target: r.target, hash, id, lock });
+  assert.deepEqual([out.state, out.reason], ['refused', 'manifest-backup']);
+  assert.equal(await backupRows(r.target), 1, 'nothing was deleted');
+});
+
+test('removeBackup: a safety copy can be removed, exactly one, and the rest stay', async () => {
+  const r = await rig();
+  await r.go();
+  const first = (await listBackups({ target: r.target, hash })).backups[0];
+  const restored = await restoreBackup({ target: r.target, hash, id: first.id, lock, now: clock() });
+  assert.equal(restored.state, 'restored', JSON.stringify(restored));
+  const view = await listBackups({ target: r.target, hash });
+  assert.ok(view.backups.length >= 2, 'the restore left a safety copy next to the original');
+  const safety = view.backups.find((b) => b.id !== first.id);
+  const out = await removeBackup({ target: r.target, hash, id: safety.id, lock });
+  assert.equal(out.state, 'removed', JSON.stringify(out));
+  assert.equal(out.id, safety.id);
+  const after = await listBackups({ target: r.target, hash });
+  assert.equal(after.backups.length, view.backups.length - 1, 'exactly one row is gone');
+  assert.ok(after.backups.some((b) => b.id === first.id), 'the other backup is still there');
+});
+
+test('removeBackup: an id that is not there is refused, not thrown', async () => {
+  const r = await rig();
+  await r.go();
+  const out = await removeBackup({ target: r.target, hash, id: 'no-such-backup', lock });
+  assert.deepEqual([out.state, out.reason], ['refused', 'no-such-backup']);
+});
+
+test('removeBackup: a reader may not remove anything, and nothing is touched', async () => {
+  const r = await rig();
+  await r.go();
+  const view = await listBackups({ target: r.target, hash });
+  const rowsBefore = await backupRows(r.target);
+  const out = await removeBackup({ target: r.target, hash, id: view.backups[0].id, lock: { mode: 'read-only' } });
+  assert.deepEqual([out.state, out.reason], ['refused', 'not-the-writer']);
+  assert.equal(await backupRows(r.target), rowsBefore, 'a refused removal writes nothing');
+});
+
+test('nothing in the app deletes a backup by itself: listing and restoring leave the count where it was', async () => {
+  const r = await rig();
+  await r.go();
+  const rowsAfterFold = await backupRows(r.target);
+  await listBackups({ target: r.target, hash });
+  await listBackups({ target: r.target, hash });
+  assert.equal(await backupRows(r.target), rowsAfterFold, 'listing deletes nothing');
+  const first = (await listBackups({ target: r.target, hash })).backups[0];
+  await restoreBackup({ target: r.target, hash, id: first.id, lock, now: clock() });
+  assert.ok(await backupRows(r.target) > rowsAfterFold, 'a restore ADDS a safety copy, it never removes one');
 });

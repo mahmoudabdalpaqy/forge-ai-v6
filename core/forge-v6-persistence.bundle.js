@@ -34,6 +34,7 @@ var ForgeV6Persistence = (() => {
     MANIFEST_PREFIX: () => MANIFEST_PREFIX,
     PersistenceError: () => PersistenceError,
     REFUSAL_REASONS: () => REFUSAL_REASONS,
+    RETENTION_KEPT: () => RETENTION_KEPT,
     RunRecordError: () => RunRecordError,
     SNAPSHOT_PREFIX: () => SNAPSHOT_PREFIX,
     STAGE_PREFIX: () => STAGE_PREFIX,
@@ -70,9 +71,11 @@ var ForgeV6Persistence = (() => {
     readMarker: () => readMarker,
     recordChecksum: () => recordChecksum,
     refusalOf: () => refusalOf,
+    removeBackup: () => removeBackup,
     renderBackupPanel: () => renderBackupPanel,
     renderCopyStatus: () => renderCopyStatus,
     restoreBackup: () => restoreBackup,
+    retentionWarning: () => retentionWarning,
     runFold: () => runFold,
     runImport: () => runImport,
     splitChunks: () => splitChunks,
@@ -2240,7 +2243,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     }
   };
   var BACKUP_REASONS = Object.freeze({
-    refused: Object.freeze({ notWriter: "not-the-writer", noSuchBackup: "no-such-backup", foldRunning: "fold-running", backupDamaged: "backup-damaged", notRestorable: "not-restorable", predatesFold: "rollback-predates-fold", writeFailed: "write-failed", alreadyRunning: "already-running", sourceMissing: "source-missing", stepsSince: "steps-written-since-move" }),
+    refused: Object.freeze({ notWriter: "not-the-writer", noSuchBackup: "no-such-backup", foldRunning: "fold-running", backupDamaged: "backup-damaged", notRestorable: "not-restorable", predatesFold: "rollback-predates-fold", writeFailed: "write-failed", alreadyRunning: "already-running", sourceMissing: "source-missing", stepsSince: "steps-written-since-move", manifestBackup: "manifest-backup" }),
     damaged: Object.freeze({ unreadable: "unreadable", checksum: "checksum", manifest: "manifest", pin: "pin" })
   });
   var strictReasons = (t, label) => new Proxy(t, { get(o, k) {
@@ -2272,6 +2275,9 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
   }
   async function restoreBackup(...a) {
     return assertBackupReasons(await restoreBackupRaw(...a), "restoreBackup");
+  }
+  async function removeBackup(...a) {
+    return assertBackupReasons(await removeBackupRaw(...a), "removeBackup");
   }
   var fail = (code, message) => {
     throw new FoldError(code, message);
@@ -2919,6 +2925,25 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     const offered = fold === "done" && ownId ? backups.find((b) => b.id === ownId) : null;
     return { fold, own: ownId || null, backups, rollback: offered && offered.restorable ? { id: offered.id, offered: true } : null };
   }
+  async function removeBackupRaw(input) {
+    const { target, hash, id } = input;
+    if (!input.lock || input.lock.mode !== "read-write") return { state: "refused", reason: RR.notWriter };
+    if (RUNNING.has(target)) return { state: "refused", reason: RR.alreadyRunning };
+    RUNNING.add(target);
+    try {
+      const view = await listBackupsRaw({ target, hash });
+      const item = view.backups.find((b) => b.id === id);
+      if (!item) return { state: "refused", reason: RR.noSuchBackup };
+      if (view.fold === "running") return { state: "refused", reason: RR.foldRunning };
+      if (view.own && view.own === id) return { state: "refused", reason: RR.manifestBackup };
+      await target.transaction(async (tx) => {
+        await tx.delete("meta", BACKUP_PREFIX + id);
+      });
+      return { state: "removed", id };
+    } finally {
+      RUNNING.delete(target);
+    }
+  }
   async function restoreBackupRaw(input) {
     const { target, hash, id } = input;
     const now = input.now || (() => Date.now());
@@ -3142,239 +3167,6 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       }
     };
     return api;
-  }
-
-  // packages/persistence/backup-ui.js
-  var REFUSAL_REASONS = Object.values(BACKUP_REASONS.refused);
-  function refusalOf(err2) {
-    if (err2 && err2.code === "fold:already-running") return "already-running";
-    if (err2 && err2.reason === "write-failed") return "write-failed";
-    return "failed";
-  }
-  function tryT(t, key) {
-    try {
-      const v = t(key);
-      return typeof v === "string" && v !== key ? v : null;
-    } catch {
-      return null;
-    }
-  }
-  var num = (lang, n) => Number(n).toLocaleString(lang === "ar" ? "ar-EG" : "en-US", { maximumFractionDigits: 1, useGrouping: false });
-  function sizeText(t, lang, bytes) {
-    if (bytes >= 1048576) return `${num(lang, bytes / 1048576)} ${t("shell.backup.unit.mb")}`;
-    if (bytes >= 1024) return `${num(lang, bytes / 1024)} ${t("shell.backup.unit.kb")}`;
-    return `${num(lang, bytes)} ${t("shell.backup.unit.b")}`;
-  }
-  function stepsLine(t, lang, n) {
-    if (n === 0) return t("shell.backup.steps.zero");
-    const form = lang === "ar" ? n === 1 ? "one" : n === 2 ? "two" : n >= 3 && n <= 10 ? "few" : "many" : n === 1 ? "one" : "few";
-    return t(`shell.backup.steps.${form}`, { n: num(lang, n) });
-  }
-  var KINDS = { "pre-fold": "shell.backup.kind.preFold", "before-restore": "shell.backup.kind.beforeRestore" };
-  function renderBackupPanel(options) {
-    const { doc, box, t, lang, view } = options;
-    if (!doc || !box || !view) return null;
-    const canWrite = options.canWrite !== false;
-    const node = doc.createElement("div");
-    node.id = "backup-panel";
-    node.className = "backup-panel";
-    const line = (cls, text, id) => {
-      const el2 = doc.createElement("div");
-      el2.className = cls;
-      el2.textContent = text;
-      if (typeof el2.setAttribute === "function") el2.setAttribute("dir", "auto");
-      if (id) el2.id = id;
-      return el2;
-    };
-    const button = (label, enabled, attrs, onClick) => {
-      const el2 = doc.createElement("button");
-      el2.textContent = label;
-      if (typeof el2.setAttribute === "function") {
-        el2.setAttribute("type", "button");
-        for (const [k, v] of Object.entries(attrs)) el2.setAttribute(k, v);
-      }
-      if (!enabled || options.busy) {
-        el2.disabled = true;
-        if (typeof el2.setAttribute === "function") el2.setAttribute("disabled", "disabled");
-      } else if (typeof onClick === "function" && typeof el2.addEventListener === "function") el2.addEventListener("click", onClick);
-      return el2;
-    };
-    node.appendChild(line("backup-title", t("shell.backup.title")));
-    if (view.backups.length) {
-      const total = view.backups.reduce((sum, b) => sum + (typeof b.bytes === "number" ? b.bytes : 0), 0);
-      node.appendChild(line("backup-total", t("shell.backup.total", { n: num(lang, view.backups.length), size: sizeText(t, lang, total) })));
-    }
-    if (view.fold === "running") node.appendChild(line("backup-note", t("shell.backup.blocked.fold-running"), "backup-running"));
-    if (!view.backups.length) node.appendChild(line("backup-line", t("shell.backup.empty"), "backup-empty"));
-    for (const b of view.backups) {
-      const item = doc.createElement("div");
-      item.className = "backup-item";
-      if (typeof item.setAttribute === "function") {
-        item.setAttribute("data-backup-id", b.id);
-        item.setAttribute("data-state", b.state);
-      }
-      node.appendChild(item);
-      item.appendChild(line("backup-item-title", t(KINDS[b.kind] || "shell.backup.kind.other")));
-      const when = copyTime(b.at, lang);
-      const steps = b.state === "ok" ? stepsLine(t, lang, b.counts ? b.counts.snapshots : 0) : "";
-      item.appendChild(line("backup-item-meta", when && steps ? `${when} - ${steps}` : when || steps));
-      if (b.state !== "ok") {
-        item.appendChild(line("backup-item-state backup-bad", t("shell.backup.state.bad")));
-        item.appendChild(line("backup-item-reason", t(`shell.backup.reason.${b.reason || "unreadable"}`)));
-        continue;
-      }
-      item.appendChild(line("backup-item-state backup-good", t("shell.backup.state.ok")));
-      const can = !!b.restorable && canWrite;
-      item.appendChild(button(t("shell.backup.restore"), can, { "data-backup-restore": b.id }, () => options.onRestore && options.onRestore(b.id)));
-      if (!can) {
-        const why = !canWrite && b.restorable ? "not-the-writer" : b.why || "not-restorable";
-        item.appendChild(line("backup-item-reason", tryT(t, `shell.backup.blocked.${why}`) || tryT(t, `shell.backup.refused.${why}`) || t("shell.backup.blocked.not-restorable")));
-      }
-    }
-    if (view.fold === "done") {
-      const section = doc.createElement("div");
-      section.className = "backup-rollback";
-      if (typeof section.setAttribute === "function") section.setAttribute("data-backup-rollback", view.rollback ? "offered" : "unavailable");
-      section.appendChild(line("backup-item-title", t("shell.backup.rollback.title")));
-      section.appendChild(line("backup-warning", t("shell.backup.rollback.warn")));
-      const can = !!view.rollback && canWrite;
-      section.appendChild(button(t("shell.backup.rollback.button"), can, { "data-backup-rollback-go": "1" }, () => options.onRollback && options.onRollback()));
-      if (!can) section.appendChild(line("backup-item-reason", t(!canWrite && view.rollback ? "shell.backup.blocked.not-the-writer" : "shell.backup.rollback.gone")));
-      node.appendChild(section);
-    }
-    const fr = options.foldRefusal;
-    if (fr && fr.reason === "unknown-store" && Array.isArray(fr.stores) && fr.stores.length) {
-      const section = doc.createElement("div");
-      section.className = "backup-unknown";
-      if (typeof section.setAttribute === "function") section.setAttribute("data-fold-refusal", "unknown-store");
-      const names = fr.stores.map((n) => `\u2068${String(n)}\u2069`).join(lang === "ar" ? "\u060C " : ", ");
-      section.appendChild(line("backup-warning", t("shell.backup.unknown.found", { stores: names })));
-      section.appendChild(line("backup-line", t("shell.backup.unknown.nothing")));
-      section.appendChild(line("backup-line", t("shell.backup.unknown.choice")));
-      const can = canWrite;
-      section.appendChild(button(t("shell.backup.unknown.button"), can, { "data-fold-keep-unknown": "1" }, () => options.onKeepUnknown && options.onKeepUnknown()));
-      if (!can) section.appendChild(line("backup-item-reason", t("shell.backup.blocked.not-the-writer")));
-      node.appendChild(section);
-    }
-    const result = options.result;
-    if (result) {
-      const own = tryT(t, `shell.backup.refused.${result.reason}`) || tryT(t, `shell.backup.blocked.${result.reason}`);
-      const text = result.state === "restored" ? t("shell.backup.done") : t("shell.backup.refused", { why: own || t("shell.backup.refused.failed") });
-      node.appendChild(line(`backup-result ${result.state === "restored" ? "backup-good" : "backup-bad"}`, text, "backup-result"));
-    }
-    box.appendChild(node);
-    return node;
-  }
-
-  // packages/planning-ui/sha256.js
-  var K = new Uint32Array([
-    1116352408,
-    1899447441,
-    3049323471,
-    3921009573,
-    961987163,
-    1508970993,
-    2453635748,
-    2870763221,
-    3624381080,
-    310598401,
-    607225278,
-    1426881987,
-    1925078388,
-    2162078206,
-    2614888103,
-    3248222580,
-    3835390401,
-    4022224774,
-    264347078,
-    604807628,
-    770255983,
-    1249150122,
-    1555081692,
-    1996064986,
-    2554220882,
-    2821834349,
-    2952996808,
-    3210313671,
-    3336571891,
-    3584528711,
-    113926993,
-    338241895,
-    666307205,
-    773529912,
-    1294757372,
-    1396182291,
-    1695183700,
-    1986661051,
-    2177026350,
-    2456956037,
-    2730485921,
-    2820302411,
-    3259730800,
-    3345764771,
-    3516065817,
-    3600352804,
-    4094571909,
-    275423344,
-    430227734,
-    506948616,
-    659060556,
-    883997877,
-    958139571,
-    1322822218,
-    1537002063,
-    1747873779,
-    1955562222,
-    2024104815,
-    2227730452,
-    2361852424,
-    2428436474,
-    2756734187,
-    3204031479,
-    3329325298
-  ]);
-  function sha256(text) {
-    const data = new TextEncoder().encode(String(text));
-    const len = data.length;
-    const padded = new Uint8Array(len + 9 + 63 >> 6 << 6);
-    padded.set(data);
-    padded[len] = 128;
-    const dv = new DataView(padded.buffer);
-    dv.setUint32(padded.length - 8, Math.floor(len * 8 / 4294967296));
-    dv.setUint32(padded.length - 4, len * 8 >>> 0);
-    const h = new Uint32Array([1779033703, 3144134277, 1013904242, 2773480762, 1359893119, 2600822924, 528734635, 1541459225]);
-    const w = new Uint32Array(64);
-    const rotr = (x, n) => x >>> n | x << 32 - n;
-    for (let off = 0; off < padded.length; off += 64) {
-      for (let i = 0; i < 16; i += 1) w[i] = dv.getUint32(off + i * 4);
-      for (let i = 16; i < 64; i += 1) {
-        const s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ w[i - 15] >>> 3;
-        const s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ w[i - 2] >>> 10;
-        w[i] = w[i - 16] + s0 + w[i - 7] + s1 >>> 0;
-      }
-      let [a, b, c, d, e, f, g, hh] = h;
-      for (let i = 0; i < 64; i += 1) {
-        const t1 = hh + (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) + (e & f ^ ~e & g) + K[i] + w[i] >>> 0;
-        const t2 = (rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) + (a & b ^ a & c ^ b & c) >>> 0;
-        hh = g;
-        g = f;
-        f = e;
-        e = d + t1 >>> 0;
-        d = c;
-        c = b;
-        b = a;
-        a = t1 + t2 >>> 0;
-      }
-      h[0] += a;
-      h[1] += b;
-      h[2] += c;
-      h[3] += d;
-      h[4] += e;
-      h[5] += f;
-      h[6] += g;
-      h[7] += hh;
-    }
-    return [...h].map((x) => x.toString(16).padStart(8, "0")).join("");
   }
 
   // packages/persistence/step-store-states.js
@@ -4149,6 +3941,14 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       "shell.fold.reason.fold:unstable": "\u0644\u0645 \u064A\u0633\u062A\u0642\u0631 \u0627\u0644\u0646\u0642\u0644: \u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621 \u0623\u062B\u0646\u0627\u0621 \u0627\u0644\u0646\u0642\u0644\u060C \u0641\u064A \u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u0642\u062F\u064A\u0645 \u0623\u0648 \u0641\u064A \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u062C\u062F\u064A\u062F\u0629\u060C \u0648\u0631\u0628\u0645\u0627 \u062A\u0643\u062A\u0628 \u0646\u0627\u0641\u0630\u0629 \u0623\u062E\u0631\u0649 \u0644\u0647\u0630\u0627 \u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0627\u0644\u0622\u0646. \u062A\u0648\u0642\u0651\u0641 \u0627\u0644\u0646\u0642\u0644 \u0642\u0628\u0644 \u0623\u0646 \u064A\u0643\u062A\u0645\u0644 \u0648\u0644\u0645 \u064A\u064F\u062D\u0630\u0641 \u0634\u064A\u0621. \u0623\u063A\u0644\u0642 \u0627\u0644\u0646\u0648\u0627\u0641\u0630 \u0627\u0644\u0623\u062E\u0631\u0649 \u062B\u0645 \u0623\u0639\u062F \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629.",
       "shell.fold.reason.old-lost-rows": "\u0641\u0642\u062F \u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u0642\u062F\u064A\u0645 \u0628\u0639\u0636 \u062E\u0637\u0648\u0627\u062A\u0647 \u0642\u0628\u0644 \u0623\u0646 \u064A\u0643\u062A\u0645\u0644 \u0627\u0644\u0646\u0642\u0644\u060C \u0641\u0644\u0645 \u064A\u0643\u062A\u0645\u0644 \u0627\u0644\u0646\u0642\u0644 \u0648\u0644\u0645 \u064A\u064F\u062D\u0630\u0641 \u0634\u064A\u0621 \u0648\u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621 \u0641\u064A \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u062C\u062F\u064A\u062F\u0629.",
       "shell.backup.total": "\u0639\u062F\u062F \u0627\u0644\u0646\u0633\u062E: {n}\u060C \u0648\u062D\u062C\u0645\u0647\u0627 \u0645\u0639\u064B\u0627 \u0646\u062D\u0648 {size}.",
+      "shell.backup.retention.warn": "\u0627\u0644\u0646\u0633\u062E \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629 \u0635\u0627\u0631\u062A {n}\u060C \u0623\u0643\u062B\u0631 \u0645\u0646 {kept} \u0627\u0644\u062A\u064A \u064A\u064F\u0628\u0642\u064A\u0647\u0627 \u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0639\u0627\u062F\u0629\u064B\u060C \u0648\u062D\u062C\u0645\u0647\u0627 \u0645\u0639\u064B\u0627 \u0646\u062D\u0648 {size}. \u0644\u0627 \u064A\u064F\u062D\u0630\u0641 \u0645\u0646\u0647\u0627 \u0634\u064A\u0621 \u062A\u0644\u0642\u0627\u0626\u064A\u064B\u0627 \u0623\u0628\u062F\u064B\u0627: \u0625\u0646 \u0623\u0631\u062F\u062A \u062A\u0642\u0644\u064A\u0644\u0647\u0627\u060C \u0627\u062D\u0630\u0641 \u0646\u0633\u062E\u0629 \u0648\u0627\u062D\u062F\u0629 \u0628\u064A\u062F\u0643 \u0645\u0646 \u0627\u0644\u0642\u0627\u0626\u0645\u0629 \u0623\u062F\u0646\u0627\u0647.",
+      "shell.backup.remove": "\u062D\u0630\u0641 \u0647\u0630\u0647 \u0627\u0644\u0646\u0633\u062E\u0629",
+      "shell.backup.remove.ask": "\u062D\u0630\u0641 \u0647\u0630\u0647 \u0627\u0644\u0646\u0633\u062E\u0629\u061F \u0627\u0644\u062D\u0630\u0641 \u0644\u0627 \u064A\u064F\u0633\u062A\u0639\u0627\u062F\u060C \u0648\u0644\u0646 \u062A\u064F\u062D\u0630\u0641 \u063A\u064A\u0631\u0647\u0627.",
+      "shell.backup.remove.yes": "\u0646\u0639\u0645\u060C \u0627\u062D\u0630\u0641\u0647\u0627",
+      "shell.backup.remove.no": "\u0644\u0627\u060C \u0627\u062A\u0631\u0643\u0647\u0627",
+      "shell.backup.removed": "\u062D\u064F\u0630\u0641\u062A \u0627\u0644\u0646\u0633\u062E\u0629. \u0627\u0644\u0646\u0633\u062E \u0627\u0644\u0623\u062E\u0631\u0649 \u0643\u0645\u0627 \u0647\u064A.",
+      "shell.backup.blocked.manifest-backup": "\u0647\u0630\u0647 \u0627\u0644\u0646\u0633\u062E\u0629 \u0647\u064A \u0637\u0631\u064A\u0642 \u0627\u0644\u0631\u062C\u0648\u0639 \u0625\u0644\u0649 \u0645\u0627 \u0642\u0628\u0644 \u0627\u0644\u0646\u0642\u0644\u060C \u0641\u0644\u0627 \u062A\u064F\u062D\u0630\u0641 \u0645\u0646 \u0647\u0646\u0627.",
+      "shell.backup.refused.manifest-backup": "\u0647\u0630\u0647 \u0627\u0644\u0646\u0633\u062E\u0629 \u0647\u064A \u0637\u0631\u064A\u0642 \u0627\u0644\u0631\u062C\u0648\u0639 \u0625\u0644\u0649 \u0645\u0627 \u0642\u0628\u0644 \u0627\u0644\u0646\u0642\u0644\u060C \u0641\u0644\u0627 \u062A\u064F\u062D\u0630\u0641. \u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621.",
       "shell.backup.unit.b": "\u0628\u0627\u064A\u062A",
       "shell.backup.unit.kb": "\u0643\u064A\u0644\u0648\u0628\u0627\u064A\u062A",
       "shell.backup.unit.mb": "\u0645\u064A\u063A\u0627\u0628\u0627\u064A\u062A",
@@ -4644,6 +4444,14 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       "shell.fold.reason.fold:unstable": "The move did not settle: something changed during it, in the old step history or in the new copy, and another window of this app may be writing right now. The move stopped before finishing and nothing was deleted. Close any other windows, then try again.",
       "shell.fold.reason.old-lost-rows": "The old step history lost some of its steps before the move finished, so the move did not finish, nothing was deleted and the new copy was not changed.",
       "shell.backup.total": "Backups: {n}, about {size} in all.",
+      "shell.backup.retention.warn": "There are {n} backups now, more than the {kept} this app usually keeps, about {size} in all. Nothing is ever deleted automatically: if you want fewer, delete one at a time by hand from the list below.",
+      "shell.backup.remove": "Delete this backup",
+      "shell.backup.remove.ask": "Delete this backup? A delete cannot be undone, and no other backup is touched.",
+      "shell.backup.remove.yes": "Yes, delete it",
+      "shell.backup.remove.no": "No, keep it",
+      "shell.backup.removed": "Deleted. The other backups are untouched.",
+      "shell.backup.blocked.manifest-backup": "This is the backup that holds the way back to before the move, so it cannot be deleted here.",
+      "shell.backup.refused.manifest-backup": "This is the backup that holds the way back to before the move, so it was not deleted. Nothing changed.",
       "shell.backup.unit.b": "bytes",
       "shell.backup.unit.kb": "KB",
       "shell.backup.unit.mb": "MB",
@@ -4974,7 +4782,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
   var BACKUP_FACTOR = 1.31;
   var BACKUPS_KEPT = 4;
   var MOVE_ACTIONS = /* @__PURE__ */ new Set(["start", "continue", "reset", "resume-reset", "finish-abort", "retry-store"]);
-  function sizeText2(lang, bytes) {
+  function sizeText(lang, bytes) {
     const n = Number.isFinite(bytes) && bytes > 0 ? bytes : 0;
     if (n >= 1024 * MB) return `${Math.ceil(n / (1024 * MB) * 10) / 10} ${shellT(lang, "shell.launcher.unit.gb")}`;
     return `${Math.max(1, Math.ceil(n / MB))} ${shellT(lang, "shell.launcher.unit.mb")}`;
@@ -5038,7 +4846,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
           for (const store of ["blobs", "snapshots", "journal", "meta"]) bytes += enc2.encode(JSON.stringify(await i.source.readStore(store))).length;
           costBytes = bytes;
         }
-        return shellT(lang(), "shell.launcher.cost", { size: sizeText2(lang(), costBytes * BACKUP_FACTOR * BACKUPS_KEPT) });
+        return shellT(lang(), "shell.launcher.cost", { size: sizeText(lang(), costBytes * BACKUP_FACTOR * BACKUPS_KEPT) });
       } catch {
         return null;
       }
@@ -5179,6 +4987,265 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       return view();
     }
     return { view, act, open, store: () => sw.which(), db: sw.db, reasons: SWITCH_REASONS, facts: () => lastFacts };
+  }
+
+  // packages/persistence/backup-ui.js
+  var RETENTION_KEPT = BACKUPS_KEPT;
+  function retentionWarning(backups) {
+    const list = Array.isArray(backups) ? backups : [];
+    if (list.length <= RETENTION_KEPT) return null;
+    let bytes = 0;
+    for (const b of list) bytes += b && typeof b.bytes === "number" && Number.isFinite(b.bytes) ? b.bytes : 0;
+    return { count: list.length, bytes, over: list.length - RETENTION_KEPT };
+  }
+  var REFUSAL_REASONS = Object.values(BACKUP_REASONS.refused);
+  function refusalOf(err2) {
+    if (err2 && err2.code === "fold:already-running") return "already-running";
+    if (err2 && err2.reason === "write-failed") return "write-failed";
+    return "failed";
+  }
+  function tryT(t, key) {
+    try {
+      const v = t(key);
+      return typeof v === "string" && v !== key ? v : null;
+    } catch {
+      return null;
+    }
+  }
+  var num = (lang, n) => Number(n).toLocaleString(lang === "ar" ? "ar-EG" : "en-US", { maximumFractionDigits: 1, useGrouping: false });
+  function sizeText2(t, lang, bytes) {
+    if (bytes >= 1048576) return `${num(lang, bytes / 1048576)} ${t("shell.backup.unit.mb")}`;
+    if (bytes >= 1024) return `${num(lang, bytes / 1024)} ${t("shell.backup.unit.kb")}`;
+    return `${num(lang, bytes)} ${t("shell.backup.unit.b")}`;
+  }
+  function stepsLine(t, lang, n) {
+    if (n === 0) return t("shell.backup.steps.zero");
+    const form = lang === "ar" ? n === 1 ? "one" : n === 2 ? "two" : n >= 3 && n <= 10 ? "few" : "many" : n === 1 ? "one" : "few";
+    return t(`shell.backup.steps.${form}`, { n: num(lang, n) });
+  }
+  var KINDS = { "pre-fold": "shell.backup.kind.preFold", "before-restore": "shell.backup.kind.beforeRestore" };
+  function renderBackupPanel(options) {
+    const { doc, box, t, lang, view } = options;
+    if (!doc || !box || !view) return null;
+    const canWrite = options.canWrite !== false;
+    const node = doc.createElement("div");
+    node.id = "backup-panel";
+    node.className = "backup-panel";
+    const line = (cls, text, id) => {
+      const el2 = doc.createElement("div");
+      el2.className = cls;
+      el2.textContent = text;
+      if (typeof el2.setAttribute === "function") el2.setAttribute("dir", "auto");
+      if (id) el2.id = id;
+      return el2;
+    };
+    const button = (label, enabled, attrs, onClick) => {
+      const el2 = doc.createElement("button");
+      el2.textContent = label;
+      if (typeof el2.setAttribute === "function") {
+        el2.setAttribute("type", "button");
+        for (const [k, v] of Object.entries(attrs)) el2.setAttribute(k, v);
+      }
+      if (!enabled || options.busy) {
+        el2.disabled = true;
+        if (typeof el2.setAttribute === "function") el2.setAttribute("disabled", "disabled");
+      } else if (typeof onClick === "function" && typeof el2.addEventListener === "function") el2.addEventListener("click", onClick);
+      return el2;
+    };
+    const removeArea = (item, b) => {
+      const mayRemove = canWrite && view.fold !== "running";
+      if (view.own && view.own === b.id) {
+        item.appendChild(line("backup-item-reason", t("shell.backup.blocked.manifest-backup")));
+        return;
+      }
+      if (options.removeAsk && options.removeAsk === b.id) {
+        item.appendChild(line("backup-item-reason", t("shell.backup.remove.ask")));
+        item.appendChild(button(t("shell.backup.remove.yes"), mayRemove, { "data-backup-remove-yes": b.id }, () => options.onRemoveConfirm && options.onRemoveConfirm(b.id)));
+        item.appendChild(button(t("shell.backup.remove.no"), true, { "data-backup-remove-no": b.id }, () => options.onRemoveCancel && options.onRemoveCancel()));
+        return;
+      }
+      item.appendChild(button(t("shell.backup.remove"), mayRemove, { "data-backup-remove": b.id }, () => options.onRemoveAsk && options.onRemoveAsk(b.id)));
+    };
+    node.appendChild(line("backup-title", t("shell.backup.title")));
+    if (view.backups.length) {
+      const total = view.backups.reduce((sum, b) => sum + (typeof b.bytes === "number" ? b.bytes : 0), 0);
+      node.appendChild(line("backup-total", t("shell.backup.total", { n: num(lang, view.backups.length), size: sizeText2(t, lang, total) })));
+      const warn = retentionWarning(view.backups);
+      if (warn) node.appendChild(line("backup-warning", t("shell.backup.retention.warn", { n: num(lang, warn.count), kept: num(lang, RETENTION_KEPT), size: sizeText2(t, lang, warn.bytes) }), "backup-retention"));
+    }
+    if (view.fold === "running") node.appendChild(line("backup-note", t("shell.backup.blocked.fold-running"), "backup-running"));
+    if (!view.backups.length) node.appendChild(line("backup-line", t("shell.backup.empty"), "backup-empty"));
+    for (const b of view.backups) {
+      const item = doc.createElement("div");
+      item.className = "backup-item";
+      if (typeof item.setAttribute === "function") {
+        item.setAttribute("data-backup-id", b.id);
+        item.setAttribute("data-state", b.state);
+      }
+      node.appendChild(item);
+      item.appendChild(line("backup-item-title", t(KINDS[b.kind] || "shell.backup.kind.other")));
+      const when = copyTime(b.at, lang);
+      const steps = b.state === "ok" ? stepsLine(t, lang, b.counts ? b.counts.snapshots : 0) : "";
+      item.appendChild(line("backup-item-meta", when && steps ? `${when} - ${steps}` : when || steps));
+      if (b.state !== "ok") {
+        item.appendChild(line("backup-item-state backup-bad", t("shell.backup.state.bad")));
+        item.appendChild(line("backup-item-reason", t(`shell.backup.reason.${b.reason || "unreadable"}`)));
+        removeArea(item, b);
+        continue;
+      }
+      item.appendChild(line("backup-item-state backup-good", t("shell.backup.state.ok")));
+      const can = !!b.restorable && canWrite;
+      item.appendChild(button(t("shell.backup.restore"), can, { "data-backup-restore": b.id }, () => options.onRestore && options.onRestore(b.id)));
+      if (!can) {
+        const why = !canWrite && b.restorable ? "not-the-writer" : b.why || "not-restorable";
+        item.appendChild(line("backup-item-reason", tryT(t, `shell.backup.blocked.${why}`) || tryT(t, `shell.backup.refused.${why}`) || t("shell.backup.blocked.not-restorable")));
+      }
+      removeArea(item, b);
+    }
+    if (view.fold === "done") {
+      const section = doc.createElement("div");
+      section.className = "backup-rollback";
+      if (typeof section.setAttribute === "function") section.setAttribute("data-backup-rollback", view.rollback ? "offered" : "unavailable");
+      section.appendChild(line("backup-item-title", t("shell.backup.rollback.title")));
+      section.appendChild(line("backup-warning", t("shell.backup.rollback.warn")));
+      const can = !!view.rollback && canWrite;
+      section.appendChild(button(t("shell.backup.rollback.button"), can, { "data-backup-rollback-go": "1" }, () => options.onRollback && options.onRollback()));
+      if (!can) section.appendChild(line("backup-item-reason", t(!canWrite && view.rollback ? "shell.backup.blocked.not-the-writer" : "shell.backup.rollback.gone")));
+      node.appendChild(section);
+    }
+    const fr = options.foldRefusal;
+    if (fr && fr.reason === "unknown-store" && Array.isArray(fr.stores) && fr.stores.length) {
+      const section = doc.createElement("div");
+      section.className = "backup-unknown";
+      if (typeof section.setAttribute === "function") section.setAttribute("data-fold-refusal", "unknown-store");
+      const names = fr.stores.map((n) => `\u2068${String(n)}\u2069`).join(lang === "ar" ? "\u060C " : ", ");
+      section.appendChild(line("backup-warning", t("shell.backup.unknown.found", { stores: names })));
+      section.appendChild(line("backup-line", t("shell.backup.unknown.nothing")));
+      section.appendChild(line("backup-line", t("shell.backup.unknown.choice")));
+      const can = canWrite;
+      section.appendChild(button(t("shell.backup.unknown.button"), can, { "data-fold-keep-unknown": "1" }, () => options.onKeepUnknown && options.onKeepUnknown()));
+      if (!can) section.appendChild(line("backup-item-reason", t("shell.backup.blocked.not-the-writer")));
+      node.appendChild(section);
+    }
+    const result = options.result;
+    if (result) {
+      const own = tryT(t, `shell.backup.refused.${result.reason}`) || tryT(t, `shell.backup.blocked.${result.reason}`);
+      const text = result.state === "restored" ? t("shell.backup.done") : result.state === "removed" ? t("shell.backup.removed") : t("shell.backup.refused", { why: own || t("shell.backup.refused.failed") });
+      node.appendChild(line(`backup-result ${result.state === "restored" || result.state === "removed" ? "backup-good" : "backup-bad"}`, text, "backup-result"));
+    }
+    box.appendChild(node);
+    return node;
+  }
+
+  // packages/planning-ui/sha256.js
+  var K = new Uint32Array([
+    1116352408,
+    1899447441,
+    3049323471,
+    3921009573,
+    961987163,
+    1508970993,
+    2453635748,
+    2870763221,
+    3624381080,
+    310598401,
+    607225278,
+    1426881987,
+    1925078388,
+    2162078206,
+    2614888103,
+    3248222580,
+    3835390401,
+    4022224774,
+    264347078,
+    604807628,
+    770255983,
+    1249150122,
+    1555081692,
+    1996064986,
+    2554220882,
+    2821834349,
+    2952996808,
+    3210313671,
+    3336571891,
+    3584528711,
+    113926993,
+    338241895,
+    666307205,
+    773529912,
+    1294757372,
+    1396182291,
+    1695183700,
+    1986661051,
+    2177026350,
+    2456956037,
+    2730485921,
+    2820302411,
+    3259730800,
+    3345764771,
+    3516065817,
+    3600352804,
+    4094571909,
+    275423344,
+    430227734,
+    506948616,
+    659060556,
+    883997877,
+    958139571,
+    1322822218,
+    1537002063,
+    1747873779,
+    1955562222,
+    2024104815,
+    2227730452,
+    2361852424,
+    2428436474,
+    2756734187,
+    3204031479,
+    3329325298
+  ]);
+  function sha256(text) {
+    const data = new TextEncoder().encode(String(text));
+    const len = data.length;
+    const padded = new Uint8Array(len + 9 + 63 >> 6 << 6);
+    padded.set(data);
+    padded[len] = 128;
+    const dv = new DataView(padded.buffer);
+    dv.setUint32(padded.length - 8, Math.floor(len * 8 / 4294967296));
+    dv.setUint32(padded.length - 4, len * 8 >>> 0);
+    const h = new Uint32Array([1779033703, 3144134277, 1013904242, 2773480762, 1359893119, 2600822924, 528734635, 1541459225]);
+    const w = new Uint32Array(64);
+    const rotr = (x, n) => x >>> n | x << 32 - n;
+    for (let off = 0; off < padded.length; off += 64) {
+      for (let i = 0; i < 16; i += 1) w[i] = dv.getUint32(off + i * 4);
+      for (let i = 16; i < 64; i += 1) {
+        const s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ w[i - 15] >>> 3;
+        const s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ w[i - 2] >>> 10;
+        w[i] = w[i - 16] + s0 + w[i - 7] + s1 >>> 0;
+      }
+      let [a, b, c, d, e, f, g, hh] = h;
+      for (let i = 0; i < 64; i += 1) {
+        const t1 = hh + (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) + (e & f ^ ~e & g) + K[i] + w[i] >>> 0;
+        const t2 = (rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) + (a & b ^ a & c ^ b & c) >>> 0;
+        hh = g;
+        g = f;
+        f = e;
+        e = d + t1 >>> 0;
+        d = c;
+        c = b;
+        b = a;
+        a = t1 + t2 >>> 0;
+      }
+      h[0] += a;
+      h[1] += b;
+      h[2] += c;
+      h[3] += d;
+      h[4] += e;
+      h[5] += f;
+      h[6] += g;
+      h[7] += hh;
+    }
+    return [...h].map((x) => x.toString(16).padStart(8, "0")).join("");
   }
 
   // packages/persistence/fold-panel.js
@@ -5330,7 +5397,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       }
       const nodes = [
         el2("p", "kept-title", say2("shell.keptcopy.title")),
-        el2("p", "kept-line", say2("shell.keptcopy.line", { n: copy.keys.length, size: sizeText2(lang(), copy.total) }))
+        el2("p", "kept-line", say2("shell.keptcopy.line", { n: copy.keys.length, size: sizeText(lang(), copy.total) }))
       ];
       const button = doc.createElement("button");
       button.type = "button";

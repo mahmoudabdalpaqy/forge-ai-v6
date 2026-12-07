@@ -3728,6 +3728,14 @@ main().catch((e) => finish(2, 'PROBE_RESULT ERROR ' + String((e && e.message) ||
       "shell.fold.reason.fold:unstable": "\u0644\u0645 \u064A\u0633\u062A\u0642\u0631 \u0627\u0644\u0646\u0642\u0644: \u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621 \u0623\u062B\u0646\u0627\u0621 \u0627\u0644\u0646\u0642\u0644\u060C \u0641\u064A \u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u0642\u062F\u064A\u0645 \u0623\u0648 \u0641\u064A \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u062C\u062F\u064A\u062F\u0629\u060C \u0648\u0631\u0628\u0645\u0627 \u062A\u0643\u062A\u0628 \u0646\u0627\u0641\u0630\u0629 \u0623\u062E\u0631\u0649 \u0644\u0647\u0630\u0627 \u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0627\u0644\u0622\u0646. \u062A\u0648\u0642\u0651\u0641 \u0627\u0644\u0646\u0642\u0644 \u0642\u0628\u0644 \u0623\u0646 \u064A\u0643\u062A\u0645\u0644 \u0648\u0644\u0645 \u064A\u064F\u062D\u0630\u0641 \u0634\u064A\u0621. \u0623\u063A\u0644\u0642 \u0627\u0644\u0646\u0648\u0627\u0641\u0630 \u0627\u0644\u0623\u062E\u0631\u0649 \u062B\u0645 \u0623\u0639\u062F \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629.",
       "shell.fold.reason.old-lost-rows": "\u0641\u0642\u062F \u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u0642\u062F\u064A\u0645 \u0628\u0639\u0636 \u062E\u0637\u0648\u0627\u062A\u0647 \u0642\u0628\u0644 \u0623\u0646 \u064A\u0643\u062A\u0645\u0644 \u0627\u0644\u0646\u0642\u0644\u060C \u0641\u0644\u0645 \u064A\u0643\u062A\u0645\u0644 \u0627\u0644\u0646\u0642\u0644 \u0648\u0644\u0645 \u064A\u064F\u062D\u0630\u0641 \u0634\u064A\u0621 \u0648\u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621 \u0641\u064A \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u062C\u062F\u064A\u062F\u0629.",
       "shell.backup.total": "\u0639\u062F\u062F \u0627\u0644\u0646\u0633\u062E: {n}\u060C \u0648\u062D\u062C\u0645\u0647\u0627 \u0645\u0639\u064B\u0627 \u0646\u062D\u0648 {size}.",
+      "shell.backup.retention.warn": "\u0627\u0644\u0646\u0633\u062E \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629 \u0635\u0627\u0631\u062A {n}\u060C \u0623\u0643\u062B\u0631 \u0645\u0646 {kept} \u0627\u0644\u062A\u064A \u064A\u064F\u0628\u0642\u064A\u0647\u0627 \u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0639\u0627\u062F\u0629\u064B\u060C \u0648\u062D\u062C\u0645\u0647\u0627 \u0645\u0639\u064B\u0627 \u0646\u062D\u0648 {size}. \u0644\u0627 \u064A\u064F\u062D\u0630\u0641 \u0645\u0646\u0647\u0627 \u0634\u064A\u0621 \u062A\u0644\u0642\u0627\u0626\u064A\u064B\u0627 \u0623\u0628\u062F\u064B\u0627: \u0625\u0646 \u0623\u0631\u062F\u062A \u062A\u0642\u0644\u064A\u0644\u0647\u0627\u060C \u0627\u062D\u0630\u0641 \u0646\u0633\u062E\u0629 \u0648\u0627\u062D\u062F\u0629 \u0628\u064A\u062F\u0643 \u0645\u0646 \u0627\u0644\u0642\u0627\u0626\u0645\u0629 \u0623\u062F\u0646\u0627\u0647.",
+      "shell.backup.remove": "\u062D\u0630\u0641 \u0647\u0630\u0647 \u0627\u0644\u0646\u0633\u062E\u0629",
+      "shell.backup.remove.ask": "\u062D\u0630\u0641 \u0647\u0630\u0647 \u0627\u0644\u0646\u0633\u062E\u0629\u061F \u0627\u0644\u062D\u0630\u0641 \u0644\u0627 \u064A\u064F\u0633\u062A\u0639\u0627\u062F\u060C \u0648\u0644\u0646 \u062A\u064F\u062D\u0630\u0641 \u063A\u064A\u0631\u0647\u0627.",
+      "shell.backup.remove.yes": "\u0646\u0639\u0645\u060C \u0627\u062D\u0630\u0641\u0647\u0627",
+      "shell.backup.remove.no": "\u0644\u0627\u060C \u0627\u062A\u0631\u0643\u0647\u0627",
+      "shell.backup.removed": "\u062D\u064F\u0630\u0641\u062A \u0627\u0644\u0646\u0633\u062E\u0629. \u0627\u0644\u0646\u0633\u062E \u0627\u0644\u0623\u062E\u0631\u0649 \u0643\u0645\u0627 \u0647\u064A.",
+      "shell.backup.blocked.manifest-backup": "\u0647\u0630\u0647 \u0627\u0644\u0646\u0633\u062E\u0629 \u0647\u064A \u0637\u0631\u064A\u0642 \u0627\u0644\u0631\u062C\u0648\u0639 \u0625\u0644\u0649 \u0645\u0627 \u0642\u0628\u0644 \u0627\u0644\u0646\u0642\u0644\u060C \u0641\u0644\u0627 \u062A\u064F\u062D\u0630\u0641 \u0645\u0646 \u0647\u0646\u0627.",
+      "shell.backup.refused.manifest-backup": "\u0647\u0630\u0647 \u0627\u0644\u0646\u0633\u062E\u0629 \u0647\u064A \u0637\u0631\u064A\u0642 \u0627\u0644\u0631\u062C\u0648\u0639 \u0625\u0644\u0649 \u0645\u0627 \u0642\u0628\u0644 \u0627\u0644\u0646\u0642\u0644\u060C \u0641\u0644\u0627 \u062A\u064F\u062D\u0630\u0641. \u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621.",
       "shell.backup.unit.b": "\u0628\u0627\u064A\u062A",
       "shell.backup.unit.kb": "\u0643\u064A\u0644\u0648\u0628\u0627\u064A\u062A",
       "shell.backup.unit.mb": "\u0645\u064A\u063A\u0627\u0628\u0627\u064A\u062A",
@@ -4223,6 +4231,14 @@ main().catch((e) => finish(2, 'PROBE_RESULT ERROR ' + String((e && e.message) ||
       "shell.fold.reason.fold:unstable": "The move did not settle: something changed during it, in the old step history or in the new copy, and another window of this app may be writing right now. The move stopped before finishing and nothing was deleted. Close any other windows, then try again.",
       "shell.fold.reason.old-lost-rows": "The old step history lost some of its steps before the move finished, so the move did not finish, nothing was deleted and the new copy was not changed.",
       "shell.backup.total": "Backups: {n}, about {size} in all.",
+      "shell.backup.retention.warn": "There are {n} backups now, more than the {kept} this app usually keeps, about {size} in all. Nothing is ever deleted automatically: if you want fewer, delete one at a time by hand from the list below.",
+      "shell.backup.remove": "Delete this backup",
+      "shell.backup.remove.ask": "Delete this backup? A delete cannot be undone, and no other backup is touched.",
+      "shell.backup.remove.yes": "Yes, delete it",
+      "shell.backup.remove.no": "No, keep it",
+      "shell.backup.removed": "Deleted. The other backups are untouched.",
+      "shell.backup.blocked.manifest-backup": "This is the backup that holds the way back to before the move, so it cannot be deleted here.",
+      "shell.backup.refused.manifest-backup": "This is the backup that holds the way back to before the move, so it was not deleted. Nothing changed.",
       "shell.backup.unit.b": "bytes",
       "shell.backup.unit.kb": "KB",
       "shell.backup.unit.mb": "MB",
@@ -5716,7 +5732,7 @@ ${body}
     }
   };
   var BACKUP_REASONS = Object.freeze({
-    refused: Object.freeze({ notWriter: "not-the-writer", noSuchBackup: "no-such-backup", foldRunning: "fold-running", backupDamaged: "backup-damaged", notRestorable: "not-restorable", predatesFold: "rollback-predates-fold", writeFailed: "write-failed", alreadyRunning: "already-running", sourceMissing: "source-missing", stepsSince: "steps-written-since-move" }),
+    refused: Object.freeze({ notWriter: "not-the-writer", noSuchBackup: "no-such-backup", foldRunning: "fold-running", backupDamaged: "backup-damaged", notRestorable: "not-restorable", predatesFold: "rollback-predates-fold", writeFailed: "write-failed", alreadyRunning: "already-running", sourceMissing: "source-missing", stepsSince: "steps-written-since-move", manifestBackup: "manifest-backup" }),
     damaged: Object.freeze({ unreadable: "unreadable", checksum: "checksum", manifest: "manifest", pin: "pin" })
   });
   var strictReasons = (t2, label) => new Proxy(t2, { get(o, k) {
