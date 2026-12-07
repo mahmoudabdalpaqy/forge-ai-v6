@@ -59,6 +59,10 @@ jobs:
           if (Test-Path check-out.txt) {
             Get-Content check-out.txt -Encoding UTF8 | Where-Object { $_ -match '^[1-4]\. ' } | ForEach-Object { Write-Host ("::notice title=real-model-check::" + ($_ -replace "`r", '')) }
           }
+          # The page log tail goes on the summary too: without it a run that carries no gate line cannot be explained.
+          if (Test-Path check-dump.txt) {
+            Get-Content check-dump.txt -Encoding UTF8 -Tail 30 | Where-Object { $_ -match '\S' } | ForEach-Object { Write-Host ("::notice title=page-log::" + ($_ -replace "`r", '')) }
+          }
           & "$env:RUNNER_TEMP\fb\ollama\ollama.exe" ps
           exit $code
 
