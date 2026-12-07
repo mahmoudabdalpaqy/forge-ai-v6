@@ -44,7 +44,7 @@ const _ask9=ask;
 ask=async function(msgs,d,opt){
  const main=msgs&&msgs[0]&&typeof msgs[0].content==='string'&&msgs[0].content.startsWith(SYS.slice(0,60));
  const r=await _ask9(msgs,d,opt);
- const skip=(!main||(opt&&opt.list))?null:(!r?'there was no reply':!r.ok?'the reply was an error':r.stopped?'the reply was stopped before it finished':$('#mode').value!=='build'?'the chat is not in Build mode':LS.getItem('forge.gate')==='off'?'the gate is switched off':null); if(skip){try{if(r&&r.ok&&r.out&&parseFiles(r.out).length)add('sys err','🧪 Gate: not run - '+skip+'. The files below were written but nothing checked them.')}catch(e){}return r}
+ const skip=(!main?'this reply was not the main chat turn':(opt&&opt.list)?'the reply was a list request':(!r?'there was no reply':!r.ok?'the reply was an error':r.stopped?'the reply was stopped before it finished':$('#mode').value!=='build'?'the chat is not in Build mode':LS.getItem('forge.gate')==='off'?'the gate is switched off':null)); if(skip){try{if(r&&r.ok&&r.out&&parseFiles(r.out).length)add('sys err','🧪 Gate: not run - '+skip+'. The files below were written but nothing checked them.')}catch(e){}return r}
  let fs=parseFiles(r.out);if(!fs.length)return r;
  let errs=await gateCheck(fs,files,runCheck);
  if(!errs.length){finishGate(fs,msgs,r,gateBeh,false);return r}
