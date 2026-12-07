@@ -3258,7 +3258,7 @@ var ForgeV6Tools = (() => {
   }
   function refusalSentence(info) {
     const model = info && info.model || "the model";
-    const objection = String(info && info.objection || "").replace(/\s+/g, " ").trim().slice(0, 200) || "it declined the task";
+    const objection = String(info && info.objection || "").replace(/\s+/g, " ").trim().replace(/[.\u3002\u061F!]+$/, "").slice(0, 200).replace(/[.\u3002]+$/, "") || "it declined the task";
     return model + " declined the task: " + objection + ". Pick another model in the model menu, or ask again and it will retry once with a firmer instruction.";
   }
 
