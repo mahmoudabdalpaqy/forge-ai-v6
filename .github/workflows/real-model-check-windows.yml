@@ -98,7 +98,7 @@ jobs:
           exit $code
 
       - name: Accountant task
-        if: ${{ inputs.task != 'none' }}
+        if: ${{ always() && inputs.task != 'none' }}
         shell: powershell
         env:
           MODEL: ${{ inputs.model }}
