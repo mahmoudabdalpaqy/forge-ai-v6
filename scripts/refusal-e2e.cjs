@@ -106,14 +106,15 @@ async function runVariant(variant) {
   const page = dump + '\n' + out;
   const second = fake.seen[1];
   const nudged = !!(second && JSON.stringify(second.messages || []).includes(NUDGE_MARK));
+  const childTail = String(out || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean).slice(-3).join(' | ');
   if (variant === 'convert') {
-    if (fake.served < 2) return done(variant, false, 'only ' + fake.served + ' chat request(s): the retry never happened');
+    if (fake.served < 2) return done(variant, false, 'only ' + fake.served + ' chat request(s): the retry never happened; check said: ' + childTail);
     if (!nudged) return done(variant, false, 'a second request was sent but it did not carry the nudge');
     if (!/socks5\.py/.test(page)) return done(variant, false, 'the nudge was sent but the page shows no socks5.py');
     return done(variant, true, 'refusal classified, nudge sent, file produced (' + fake.served + ' chat requests)');
   }
   const m = page.match(/[^\n.]{0,120}declined the task:[^\n]{0,200}/);
-  if (!m) return done(variant, false, 'no refusal sentence on the page (requests: ' + fake.served + ')');
+  if (!m) return done(variant, false, 'no refusal sentence on the page (requests: ' + fake.served + '); check said: ' + childTail);
   return done(variant, true, 'sentence shown: ' + m[0].trim());
 }
 
