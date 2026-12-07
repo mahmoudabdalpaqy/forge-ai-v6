@@ -119,3 +119,14 @@ test('every helper the page reads from the runtime root is actually put there', 
     assert.ok(line.includes(name), `browser-entry.js must put ${name} on the runtime root`);
   }
 });
+
+// A model that has to be read off the disk before it answers takes longer the bigger it is. The 180 s local wait was set
+// from a 7B model measured at 33.5 s; a 20 GB model on the same disk gets more room instead of being called a hang.
+test('a bigger local model gets a longer first-token wait, and a small one keeps the old one', async () => {
+  const { localFirstTokenMs } = await import('../../packages/tool-runtime/provider-timing.js');
+  assert.equal(localFirstTokenMs(4), 180000);
+  assert.equal(localFirstTokenMs(9), 210000);
+  assert.equal(localFirstTokenMs(19), 510000);
+  assert.equal(localFirstTokenMs(60), 900000, 'the wait is capped so a dead daemon is still noticed');
+  assert.equal(localFirstTokenMs(null), 180000);
+});
