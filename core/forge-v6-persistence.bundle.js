@@ -28,6 +28,7 @@ var ForgeV6Persistence = (() => {
     FoldError: () => FoldError,
     IMPORT_MARKER_KEY: () => IMPORT_MARKER_KEY,
     JOURNAL_KEY: () => JOURNAL_KEY,
+    KEPT_PREFIX: () => KEPT_PREFIX,
     KeyStoreError: () => KeyStoreError,
     MANIFEST_COUNTER_KEY: () => MANIFEST_COUNTER_KEY,
     MANIFEST_PREFIX: () => MANIFEST_PREFIX,
@@ -44,6 +45,7 @@ var ForgeV6Persistence = (() => {
     copyTime: () => copyTime,
     createFoldLauncher: () => createFoldLauncher,
     foldSentenceOf: () => sentenceOf,
+    keptCopyPayload: () => keptCopyPayload,
     keyStoreTarget: () => keyStoreTarget,
     listBackups: () => listBackups,
     mapRecord: () => mapRecord,
@@ -52,6 +54,7 @@ var ForgeV6Persistence = (() => {
     memoryKeyStore: () => memoryKeyStore,
     mountFoldPanel: () => mountFoldPanel,
     mountImportEntry: () => mountImportEntry,
+    mountKeptCopyPanel: () => mountKeptCopyPanel,
     openArtifacts: () => openArtifacts,
     openDatabase: () => openDatabase,
     openImportGate: () => openImportGate,
@@ -63,6 +66,7 @@ var ForgeV6Persistence = (() => {
     probeStorage: () => probeStorage,
     projectIsGone: () => projectIsGone,
     readImage: () => readImage,
+    readKeptCopy: () => readKeptCopy,
     readMarker: () => readMarker,
     recordChecksum: () => recordChecksum,
     refusalOf: () => refusalOf,
@@ -4116,6 +4120,11 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       "shell.steps.state.17.unfinished": "\u0644\u0645 \u064A\u0643\u062A\u0645\u0644 \u0625\u0631\u062C\u0627\u0639 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0625\u0644\u0649 \u0627\u0644\u0645\u0643\u0627\u0646 \u0627\u0644\u0642\u062F\u064A\u0645\u060C \u0648\u0642\u062F \u064A\u0643\u0648\u0646 \u0627\u0644\u0633\u062C\u0644\u0651 \u0627\u0644\u0642\u062F\u064A\u0645 \u0645\u0627 \u0632\u0627\u0644 \u0645\u063A\u0644\u0642\u064B\u0627\u060C \u0641\u062A\u0648\u0642\u0651\u0641 \u062D\u0641\u0638 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u062C\u062F\u064A\u062F\u0629. \u0627\u0636\u063A\u0637 \u0625\u0643\u0645\u0627\u0644 \u0627\u0644\u0625\u0631\u062C\u0627\u0639.",
       "shell.steps.state.18": "\u062A\u063A\u064A\u0651\u0631 \u0645\u0643\u0627\u0646 \u062D\u0641\u0638 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0623\u062B\u0646\u0627\u0621 \u0641\u062A\u062D \u0627\u0644\u062A\u0637\u0628\u064A\u0642. \u0623\u0639\u062F \u0641\u062A\u062D \u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0644\u064A\u0639\u0645\u0644 \u0628\u0627\u0644\u0645\u0643\u0627\u0646 \u0627\u0644\u0635\u062D\u064A\u062D.",
       "shell.steps.state.19": "\u0643\u064F\u062A\u0628\u062A \u062E\u0637\u0648\u0627\u062A \u0628\u0625\u0635\u062F\u0627\u0631 \u0623\u0642\u062F\u0645 \u0645\u0646 \u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0648\u0628\u0642\u064A\u062A \u0641\u064A \u0627\u0644\u0633\u062C\u0644\u0651 \u0627\u0644\u0642\u062F\u064A\u0645 \u062F\u0648\u0646 \u0646\u0642\u0644\u0647\u0627 \u0625\u0644\u0649 \u0627\u0644\u0645\u0643\u0627\u0646 \u0627\u0644\u062C\u062F\u064A\u062F\u060C \u0648\u0639\u062F\u062F\u0647\u0627 {n}. \u0644\u0645 \u064A\u064F\u062D\u0630\u0641 \u0634\u064A\u0621.",
+      "shell.keptcopy.title": "\u0646\u0633\u062E\u0629 \u0645\u0646 \u0645\u0634\u0631\u0648\u0639\u0643 \u0645\u062D\u0641\u0648\u0638\u0629 \u062C\u0627\u0646\u0628\u064B\u0627",
+      "shell.keptcopy.line": "\u062D\u064F\u0641\u0638\u062A {n} \u0645\u0641\u0627\u062A\u064A\u062D ({size}) \u0644\u0623\u0646 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629 \u062A\u0639\u0630\u0651\u0631\u062A \u0642\u0631\u0627\u0621\u062A\u0647\u0627. \u0644\u0645 \u062A\u064F\u0633\u062A\u0628\u062F\u0644 \u0648\u0644\u0645 \u062A\u064F\u062D\u0630\u0641. \u0627\u062D\u0641\u0638\u0647\u0627 \u0641\u064A \u0645\u0644\u0641 \u0644\u062A\u062D\u062A\u0641\u0638 \u0628\u0647\u0627 \u0623\u0648 \u0644\u062A\u0631\u0633\u0644\u0647\u0627.",
+      "shell.keptcopy.save": "\u0627\u062D\u0641\u0638 \u0646\u0633\u062E\u0629 \u0645\u0646\u0647\u0627 \u0641\u064A \u0645\u0644\u0641",
+      "shell.keptcopy.saved": "\u062D\u064F\u0641\u0638 \u0627\u0644\u0645\u0644\u0641. \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629 \u062C\u0627\u0646\u0628\u064B\u0627 \u0644\u0645 \u062A\u062A\u063A\u064A\u0651\u0631.",
+      "shell.keptcopy.failed": "\u062A\u0639\u0630\u0651\u0631\u062A \u0642\u0631\u0627\u0621\u0629 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629 \u062C\u0627\u0646\u0628\u064B\u0627 \u0627\u0644\u0622\u0646\u060C \u0641\u0644\u0645 \u064A\u064F\u062D\u0641\u0638 \u0645\u0644\u0641. \u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621.",
       "shell.fold.reason.reset-in-progress": "\u0625\u0639\u0627\u062F\u0629 \u0627\u0644\u0646\u0642\u0644 \u0645\u0646 \u0627\u0644\u0628\u062F\u0627\u064A\u0629 \u0644\u0645 \u062A\u0646\u062A\u0647\u0650 \u0628\u0639\u062F\u060C \u0641\u0644\u0627 \u064A\u0628\u062F\u0623 \u0646\u0642\u0644 \u0622\u062E\u0631 \u062D\u062A\u0649 \u062A\u0643\u062A\u0645\u0644.",
       "shell.fold.reason.steps-written-since-move": "\u062D\u064F\u0641\u0638\u062A \u062E\u0637\u0648\u0627\u062A \u0628\u0639\u062F \u0627\u0644\u0646\u0642\u0644\u060C \u0641\u0644\u0627 \u064A\u0645\u0643\u0646 \u0627\u0644\u0631\u062C\u0648\u0639 \u0625\u0644\u0649 \u0645\u0627 \u0642\u0628\u0644\u0647 \u0648\u0644\u0627 \u0627\u0633\u062A\u0639\u0627\u062F\u0629 \u0646\u0633\u062E\u0629 \u0627\u062D\u062A\u064A\u0627\u0637\u064A\u0629 \u0641\u064A \u0647\u0630\u0627 \u0627\u0644\u0645\u062A\u0635\u0641\u062D \u062D\u062A\u0649 \u064A\u062A\u0648\u0641\u0631 \u062F\u0645\u062C \u0627\u0644\u062E\u0637\u0648\u0627\u062A. \u062E\u0637\u0648\u0627\u062A\u0643 \u0627\u0644\u062D\u0627\u0644\u064A\u0629 \u0643\u0645\u0627 \u0647\u064A.",
       "shell.fold.reason.reset-backup-failed": "\u062A\u0639\u0630\u0651\u0631 \u062D\u0641\u0638 \u0646\u0633\u062E\u0629 \u0627\u062D\u062A\u064A\u0627\u0637\u064A\u0629 \u0645\u0646 \u062E\u0637\u0648\u0627\u062A\u0643 \u0627\u0644\u062D\u0627\u0644\u064A\u0629\u060C \u0641\u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621 \u0648\u0644\u0645 \u062A\u0628\u062F\u0623 \u0625\u0639\u0627\u062F\u0629 \u0627\u0644\u0646\u0642\u0644.",
@@ -4606,6 +4615,11 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       "shell.steps.state.17.unfinished": "Moving the steps back to the old place did not finish, and the old history may still be closed, so saving new steps is paused. Press finish moving back.",
       "shell.steps.state.18": "The place where steps are kept changed while the app was open. Reopen the app so it uses the right place.",
       "shell.steps.state.19": "Steps written by an older version of the app stayed in the old history and were not brought across. Their number: {n}. Nothing was deleted.",
+      "shell.keptcopy.title": "A copy of your project is kept aside",
+      "shell.keptcopy.line": "It holds {n} keys ({size}) because the saved copy could not be opened. It was not replaced and not deleted. Save it to a file to keep it or to send it on.",
+      "shell.keptcopy.save": "Save a copy to a file",
+      "shell.keptcopy.saved": "The file was saved. The kept-aside copy is unchanged.",
+      "shell.keptcopy.failed": "The kept-aside copy could not be read just now, so no file was saved. Nothing changed.",
       "shell.fold.reason.reset-in-progress": "Starting the move again from the beginning has not finished, so no other move starts until it does.",
       "shell.fold.reason.steps-written-since-move": "Steps were saved after the move, so going back to before it or restoring a backup is not possible in this browser until steps can be merged. Your current steps are as they were.",
       "shell.fold.reason.reset-backup-failed": "A backup of your current steps could not be saved, so nothing changed and starting again did not begin.",
@@ -5239,6 +5253,130 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
         for (const n of nodes) root.appendChild(n);
       }
       return v;
+    }
+    return { draw };
+  }
+
+  // packages/persistence/kept-copy.js
+  var KEPT_PREFIX = "forge.unreadable.";
+  function byteLength(text) {
+    let n = 0;
+    for (const ch of String(text)) {
+      const cp = ch.codePointAt(0) || 0;
+      n += cp < 128 ? 1 : cp < 2048 ? 2 : cp < 65536 ? 3 : 4;
+    }
+    return n;
+  }
+  async function readKeptCopy(store) {
+    const none = (why) => ({ available: false, why, keys: [], total: 0 });
+    if (!store || store.available !== true || typeof store.keys !== "function" || typeof store.get !== "function") return none("no-store");
+    let names;
+    try {
+      names = await store.keys();
+    } catch {
+      return none("read-failed");
+    }
+    const mine = (Array.isArray(names) ? names : []).filter((k) => typeof k === "string" && k.startsWith(KEPT_PREFIX) && k.length > KEPT_PREFIX.length).sort();
+    const keys = [];
+    let total = 0;
+    for (const name of mine) {
+      let text;
+      try {
+        text = await store.get(name);
+      } catch {
+        return none("read-failed");
+      }
+      if (typeof text !== "string") continue;
+      const bytes = byteLength(text);
+      keys.push({ name, text, bytes });
+      total += bytes;
+    }
+    return { available: true, why: null, keys, total };
+  }
+  function keptCopyPayload(copy, at) {
+    const keys = {};
+    for (const k of copy && copy.keys || []) keys[k.name] = k.text;
+    return JSON.stringify({ app: "forge", kind: "kept-copy", at: String(at), keys }, null, 2);
+  }
+  function mountKeptCopyPanel(input) {
+    const { doc, root } = input;
+    const storeNow = () => typeof input.store === "function" ? input.store() : input.store;
+    const lang = () => (typeof input.lang === "function" ? input.lang() : input.lang) === "en" ? "en" : "ar";
+    const now = typeof input.now === "function" ? input.now : () => /* @__PURE__ */ new Date();
+    const say2 = (key, params) => {
+      try {
+        return shellT(lang(), key, params);
+      } catch {
+        return "";
+      }
+    };
+    const el2 = (tag, cls, text) => {
+      const node = doc.createElement(tag);
+      if (cls) node.className = cls;
+      node.setAttribute("dir", "auto");
+      node.textContent = text;
+      return node;
+    };
+    const hide = () => {
+      root.hidden = true;
+      root.setAttribute("data-kept-copy", "none");
+      if (typeof root.replaceChildren === "function") root.replaceChildren();
+    };
+    async function draw(resultSentence) {
+      const copy = await readKeptCopy(storeNow());
+      if (!copy.available || !copy.keys.length) {
+        hide();
+        return copy;
+      }
+      const nodes = [
+        el2("p", "kept-title", say2("shell.keptcopy.title")),
+        el2("p", "kept-line", say2("shell.keptcopy.line", { n: copy.keys.length, size: sizeText2(lang(), copy.total) }))
+      ];
+      const button = doc.createElement("button");
+      button.type = "button";
+      button.className = "kept-save";
+      button.textContent = say2("shell.keptcopy.save");
+      let busy = false;
+      button.addEventListener("click", async () => {
+        if (busy) return;
+        busy = true;
+        button.disabled = true;
+        let said = "";
+        try {
+          const fresh = await readKeptCopy(storeNow());
+          if (!fresh.available || !fresh.keys.length) throw new Error("gone");
+          const text = keptCopyPayload(fresh, now().toISOString());
+          const view = doc.defaultView;
+          const blob = new view.Blob([text], { type: "application/json" });
+          const url = view.URL.createObjectURL(blob);
+          const a = doc.createElement("a");
+          a.href = url;
+          a.download = "forge-kept-copy-" + now().toISOString().slice(0, 19).replace(/[:T]/g, "-") + ".json";
+          doc.body.appendChild(a);
+          a.click();
+          doc.body.removeChild(a);
+          try {
+            view.URL.revokeObjectURL(url);
+          } catch {
+          }
+          said = say2("shell.keptcopy.saved");
+        } catch {
+          said = say2("shell.keptcopy.failed");
+        }
+        busy = false;
+        button.disabled = false;
+        await draw(said);
+      });
+      nodes.push(button);
+      if (resultSentence) nodes.push(el2("p", "kept-result", resultSentence));
+      root.hidden = false;
+      root.setAttribute("data-kept-copy", "on");
+      if (typeof root.replaceChildren === "function") root.replaceChildren(...nodes);
+      else {
+        root.textContent = "";
+        for (const n of nodes) root.appendChild(n);
+      }
+      return copy;
     }
     return { draw };
   }

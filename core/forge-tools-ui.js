@@ -138,6 +138,7 @@
       } : null,
     });
     mountFoldHost(el, keepHost);
+    mountKeptHost(el, el.querySelector ? el.querySelector('#forge-kept-host') : null);
   }
   // The Steps-move panel. Mounted only over a launcher the page was handed (root.ForgeStepsLauncher); the page builds none itself, so
   // with no launcher nothing is drawn and no step is ever moved. A panel that throws never takes the page down. A host that
@@ -162,6 +163,26 @@
       var drawn = draw();
       if (drawn && typeof drawn.then === 'function') drawn.then(null, function () {});
     } catch (e) { /* the page keeps its panel */ }
+  }
+
+  // The kept-aside copy. When a saved project could not be opened, the boot keeps every work key under forge.unreadable.<key>;
+  // this host is the only place that reads them, and it offers one thing: save them to a file. It is empty and hidden unless
+  // there is a copy to show, so a page that never hit an unreadable copy draws exactly what it drew before.
+  function mountKeptHost(el, existing) {
+    var P = root.ForgeV6Persistence;
+    if (!P || typeof P.mountKeptCopyPanel !== 'function' || !root.document) return;
+    try {
+      var host = existing || root.document.createElement('div');
+      if (!host.getAttribute || !host.getAttribute('id')) host.setAttribute('id', 'forge-kept-host');
+      var draw = host.__keptDraw;
+      if (typeof draw !== 'function') {
+        draw = P.mountKeptCopyPanel({ doc: root.document, root: host, store: function () { return root.ForgeKeyStore; }, lang: lang }).draw;
+        host.__keptDraw = draw;
+      }
+      if (typeof el.appendChild === 'function') el.appendChild(host);
+      var drawn = draw();
+      if (drawn && typeof drawn.then === 'function') drawn.then(null, function () {});
+    } catch (e) { /* the panel is the page's, not the other way round */ }
   }
 
   var drawFixLoop = drawPanel;
