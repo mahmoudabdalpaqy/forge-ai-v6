@@ -17,6 +17,8 @@ on:
         default: summary
       check:
         description: run the four-line VPN check before the accountant task (on = yes, off = skip it)
+      refusal:
+        description: prove the refusal path with a scripted model (on = yes, off = skip it)
         default: 'on'
 
 jobs:
@@ -131,6 +133,20 @@ jobs:
           }
           exit $code
 
+      - name: Prove the refusal path end to end with a scripted model
+        if: ${{ inputs.refusal == 'on' }}
+        shell: powershell
+        run: |
+          # A scripted model stands in for Ollama: the first reply is the Arabic prose refusal a live 14b gave (run
+          # 47854383710), the second is the file. This proves the classifier, the nudge, the retry and the sentence a user
+          # sees on the real page. It proves nothing about a live model's willingness, and the notice says so.
+          node scripts/refusal-e2e.cjs 2>&1 | Tee-Object -FilePath refusal-out.txt
+          $code = $LASTEXITCODE
+          if (Test-Path refusal-out.txt) {
+            Get-Content refusal-out.txt -Encoding UTF8 | Where-Object { $_ -match '^REFUSAL_E2E ' } | ForEach-Object { Write-Host ("::notice title=refusal::" + ($_ -replace "`r", '')) }
+          }
+          exit $code
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -141,4 +157,5 @@ jobs:
             check-dump.txt
             task-out.txt
             bench-out.txt
+
 
