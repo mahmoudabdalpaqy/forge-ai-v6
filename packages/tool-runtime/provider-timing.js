@@ -27,6 +27,21 @@ export function firstTokenMs(kind, override) {
   return isLocalKind(kind) ? LOCAL_FIRST_MS : CLOUD_FIRST_MS;
 }
 
+/**
+ * How long to wait for the first token from a model on the user's own machine, given how big it is. 180 s is the floor,
+ * set from a 7B model measured at 33.5 s to load on an 8 GB two-core Windows machine; every GB over 8 adds 30 s, and the
+ * whole wait is capped at 15 minutes so a daemon that died is still noticed. The 30 s per GB is an assumption (a bigger
+ * model is more bytes to read), not a measurement: the only measured point is the 7B one.
+ * @param {unknown} sizeGB @param {unknown} [override] @returns {number}
+ */
+export function localFirstTokenMs(sizeGB, override) {
+  const n = Number(override);
+  if (Number.isFinite(n) && n > 0) return n;
+  const gb = Number(sizeGB);
+  if (!Number.isFinite(gb) || gb <= 8) return LOCAL_FIRST_MS;
+  return Math.min(900000, LOCAL_FIRST_MS + Math.round((gb - 8) * 30000));
+}
+
 /** @param {unknown} kind @param {unknown} [override] @returns {number} ms of silence allowed mid-answer */
 export function stallMs(kind, override) {
   const n = Number(override);
