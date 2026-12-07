@@ -12,6 +12,9 @@ on:
       model:
         description: local model tag
         default: qwen2.5-coder:7b
+      task:
+        description: accountant task (summary = monthly Excel summary, vat = VAT function with tests, none = skip)
+        default: summary
 
 jobs:
   check:
@@ -63,6 +66,17 @@ jobs:
           if (Test-Path check-dump.txt) {
             Get-Content check-dump.txt -Encoding UTF8 | Where-Object { $_ -match 'Gate|Files changed|not written|Held|behaviour|cut off|probe' } | Select-Object -Last 25 | ForEach-Object { Write-Host ("::notice title=page-log::" + ($_ -replace "`r", '')) }
           }
+          # The whole page log goes on the step summary. A run where the model's reply produced no file can only be
+          # explained from this text, and the job log viewer does not render a long step's tail.
+          if (Test-Path check-dump.txt) {
+            $raw = Get-Content check-dump.txt -Raw -Encoding UTF8
+            $m = [regex]::Match($raw, '(?s)DUMP_LOG_BEGIN\r?\n(.*?)\r?\nDUMP_LOG_END')
+            if ($m.Success) {
+              "PAGE_LOG_BEGIN" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+              $m.Groups[1].Value | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+              "PAGE_LOG_END" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+            }
+          }
           # A small, fixed-size record of the file the gate was given: character count, sha256, and the first and last
           # 120 characters. It goes on the step summary, not an annotation: GitHub shows at most 10 annotations per step
           # and the four-line verdict plus the ollama list already use them, so an extra annotation is silently dropped.
@@ -83,6 +97,29 @@ jobs:
           & "$env:RUNNER_TEMP\fb\ollama\ollama.exe" ps
           exit $code
 
+      - name: Accountant task
+        if: ${{ inputs.task != 'none' }}
+        shell: powershell
+        env:
+          MODEL: ${{ inputs.model }}
+          TASK: ${{ inputs.task }}
+          WAIT_MIN: '25'
+        run: |
+          # One accountant task, checked by the figures and hidden tests in bench/accountant.cjs. The verdict line comes
+          # from the checker, not from the gate: the gate's behavioural probe only knows socket programs, so for these two
+          # tasks it falls back to a syntax check.
+          python -m pip install --quiet --disable-pip-version-check openpyxl
+          "PIP_EXIT " + $LASTEXITCODE
+          $exe = (Get-ChildItem "$env:RUNNER_TEMP\fb\ollama" -Filter ollama.exe -Recurse | Select-Object -First 1).FullName
+          $env:OLLAMA_MODELS = "$env:RUNNER_TEMP\fb\models"
+          & $exe list | ForEach-Object { Write-Host ("::notice title=ollama-list::" + $_) }
+          node bench/real-model-task.cjs 2>&1 | Tee-Object -FilePath task-out.txt
+          $code = $LASTEXITCODE
+          if (Test-Path task-out.txt) {
+            Get-Content task-out.txt -Encoding UTF8 | Where-Object { $_ -match '^(TASK|RESULT|FILES) ' } | ForEach-Object { Write-Host ("::notice title=accountant::" + ($_ -replace "`r", '')) }
+          }
+          exit $code
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -91,3 +128,5 @@ jobs:
           path: |
             check-out.txt
             check-dump.txt
+            task-out.txt
+            bench-out.txt
