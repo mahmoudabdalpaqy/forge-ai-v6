@@ -38,7 +38,7 @@ async function gateCheck(fs,baseFiles=files,checkFn=runCheck){
  let r=null;
  try{r=await checkFn(Object.assign({},candidateFiles))}
  catch(x){Forge.errors.record(x,'GATE_CHECK_ERROR');r=null}
- gateRan=Array.isArray(r)?'runtime':'none';gateBeh=await gateProbe(candidateFiles);return (Array.isArray(r)?r:[]).concat(gateBeh&&gateBeh.state==='fail'?[probeErrText(gateBeh)]:[])}
+ gateRan=Array.isArray(r)?'runtime':'none';gateBeh=await gateProbe(candidateFiles);if(gateBeh&&gateBeh.ran)gateRan='runtime';return (Array.isArray(r)?r:[]).concat(gateBeh&&gateBeh.state==='fail'?[probeErrText(gateBeh)]:[])}
 let heldPatch=null;
 const _ask9=ask;
 ask=async function(msgs,d,opt){
@@ -47,7 +47,7 @@ ask=async function(msgs,d,opt){
  const skip=(!main?'this reply was not the main chat turn':(opt&&opt.list)?'the reply was a list request':(!r?'there was no reply':!r.ok?'the reply was an error':r.stopped?'the reply was stopped before it finished':$('#mode').value!=='build'?'the chat is not in Build mode':LS.getItem('forge.gate')==='off'?'the gate is switched off':null)); if(skip){try{if(r&&r.ok&&r.out&&parseFiles(r.out).length)add('sys err','🧪 Gate: not run - '+skip+'. The files below were written but nothing checked them.')}catch(e){}return r}
  let fs=parseFiles(r.out);
  if(!fs.length){const T=(typeof window!=='undefined'&&window.ForgeToolRuntime)||null;const ref=(T&&typeof T.refusalKind==='function')?T.refusalKind(r.out):{refusal:false,objection:''};if(!ref.refusal)return r;
-  const mdl=(Forge.state&&Forge.state.cfg&&Forge.state.cfg.model)||'';
+  const mdl=(Forge.state&&Forge.state.cfg&&(Forge.state.cfg.model||((Forge.state.cfg.eps||[])[0]||{}).model))||'';
   const task=String((msgs[msgs.length-1]&&msgs[msgs.length-1].content)||'');
   const nudge=(typeof T.refusalNudge==='function')?T.refusalNudge(task):'Write the file now, complete, in one file block with its path.';
   const r2=await _ask9(msgs.concat([{role:'assistant',content:String(r.out||'')},{role:'user',content:nudge}]),d);
@@ -59,7 +59,7 @@ ask=async function(msgs,d,opt){
 
  let errs=await gateCheck(fs,files,runCheck);
  if(!errs.length){finishGate(fs,msgs,r,gateBeh,false);return r}
- add('sys err',(()=>{const o={errs,ran:gateRan};try{const T=window.ForgeToolRuntime;if(T&&typeof T.gateLine==='function')return T.gateLine(o)}catch(e){}return gateRan==='runtime'?'🧪 Gate: the change fails on a temporary copy.':'🧪 Gate: the change has an error before anything was written.'})()+'\n'+errs.slice(0,4).join('\n').slice(0,400)+'\nAsking the model to fix it (up to 3 attempts) before anything is written.');
+ add('sys err',gateHead(errs)+'\n'+errs.slice(0,4).join('\n').slice(0,400)+'\nAsking the model to fix it (up to 3 attempts) before anything is written.');
  const round=await gateFixRound(fs,msgs,r,errs,(m)=>_ask9(m,d,opt));
  if(round.action!=='hold'){finishGate(round.fs,msgs,round.res,gateBeh,round.action==='write-failed');return round.res}
  fs=round.fs;errs=round.errs;
@@ -67,13 +67,31 @@ ask=async function(msgs,d,opt){
  heldPatch=fs.map(f=>({path:f.path,content:f.content}));Forge.state.heldPatch=heldPatch;
  const note=fs.map(f=>f.path).join(', ');
  Forge.events.emit('gate:held',{files:fs.map(f=>f.path),errors:errs.slice(0,4)});
- const hold=add('sys err','⛔ Not written: the change still fails ('+errs.slice(0,2).join(' | ').slice(0,200)+'). Your project is unchanged. Held files: '+note);
+ if(probeOnlyErrs(errs))Forge.workflow.probeFailed={paths:fs.map(f=>f.path),reason:String(errs[0]).replace(/^behaviour: /,'').slice(0,200)};
+ const hold=add('sys err',finalSentence({beh:gateBeh,errs:errs,attempts:round.attempts})+'. Your project is unchanged. Held files: '+note);
  const b=document.createElement('button');b.textContent='Apply anyway';b.onclick=()=>{if(!heldPatch)return;cpMake('before held patch',files);snaps.push(JSON.parse(JSON.stringify(files)));heldPatch.forEach(f=>{if(!UNSAFE_KEYS.has(f.path))files[f.path]=f.content});files=Forge.v6write('patches','setFiles',files,'held-patch');heldPatch=null;Forge.state.heldPatch=null;save();render();if(typeof showCode==='function')showCode();Forge.events.emit('gate:held-applied',{});b.disabled=true;b.textContent='Applied'};
  hold.appendChild(document.createElement('br'));hold.appendChild(b);
  r.out=r.out.replace(/```file:([^\n`]+)\n[\s\S]*?\n```/g,(_,p)=>'[held, not written: '+p.trim()+']');
  return r};
 
-Forge.workflow.gateCheck=gateCheck;Forge.workflow.cpMake=cpMake;Forge.workflow.cpRevert=cpRevert;Forge.workflow.gateLastRan=()=>gateRan;Forge.workflow.gateLastBehaviour=()=>gateBeh;Forge.workflow.gateFixRound=gateFixRound;
+// The line the gate opens the repair round with. A probe verdict is the most actionable thing the gate knows, so it is
+// said in the probe's own words; a static error keeps the V5 sentence.
+function gateHead(errs){
+ if(gateBeh&&gateBeh.state==='fail')return '🧪 Gate: the program ran and did not do what you asked - '+String(gateBeh.reason||'').slice(0,240)+'.';
+ try{const T=window.ForgeToolRuntime;if(T&&typeof T.gateLine==='function')return T.gateLine({errs:errs,ran:gateRan})}catch(e){}
+ return gateRan==='runtime'?'🧪 Gate: the change fails on a temporary copy.':'🧪 Gate: the change has an error before anything was written.'}
+// One plain sentence after the repair loop gives up: what the check found, how many attempts were made, and what the user
+// can do now. True in both shapes, a probe verdict and a plain error, and it never says the change was fine.
+function finalSentence(o){
+ const errs=(o&&Array.isArray(o.errs))?o.errs:[];const max=(o&&o.max)||3;
+ const n=Math.max(1,Math.min(max,(o&&o.attempts)||max));const beh=o&&o.beh;
+ let why='';
+ if(beh&&beh.state==='fail'&&beh.reason)why=String(beh.reason).slice(0,240);
+ else if(errs.length)why=String(errs[0]).replace(/^behaviour: /,'').slice(0,240);
+ else why='the model sent no file that could be checked';
+ return '⛔ Not written after '+n+' attempt'+(n===1?'':'s')+': '+why+'. Next: ask again with another model in the model menu, or press Apply anyway to keep this file and fix it yourself.';
+}
+Forge.workflow.gateCheck=gateCheck;Forge.workflow.cpMake=cpMake;Forge.workflow.cpRevert=cpRevert;Forge.workflow.gateLastRan=()=>gateRan;Forge.workflow.gateLastBehaviour=()=>gateBeh;Forge.workflow.gateFixRound=gateFixRound;Forge.workflow.finalSentence=finalSentence;Forge.workflow.gateHead=gateHead;
 async function gateFixRound(fs,msgs,r,errs,askFn){
  const MAX=3;let cur=fs,lastRes=r,lastErrs=errs;
  for(let attempt=1;attempt<=MAX;attempt++){
@@ -86,7 +104,7 @@ async function gateFixRound(fs,msgs,r,errs,askFn){
   cur=[...m.values()];
   const errs2=await gateCheck(cur,files,runCheck);
   if(!errs2.length)return {action:'repaired',fs:cur,res:r2,errs:[],attempts:attempt};
-  if(attempt===MAX)return {action:probeOnlyErrs(errs2)?'write-failed':'hold',fs:cur,res:r2,errs:errs2,attempts:attempt};
+  if(attempt===MAX)return {action:'hold',fs:cur,res:r2,errs:errs2,attempts:attempt};
   lastRes=r2;lastErrs=errs2;
  }
  return {action:'hold',fs:cur,res:lastRes,errs:lastErrs,attempts:MAX};
