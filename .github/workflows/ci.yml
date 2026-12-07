@@ -19,8 +19,8 @@ jobs:
       - name: npm test
         run: |
           set -o pipefail
-          npm test > test-output.log 2>&1
-          code=$?
+          code=0
+          npm test > test-output.log 2>&1 || code=$?
           echo "---- failing tests and summary ----"
           grep -E '^(not ok|# (tests|pass|fail|cancelled|skipped|todo))' test-output.log | tail -40 || true
           echo "---- last 150 KB of the test log ----"
