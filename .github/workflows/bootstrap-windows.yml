@@ -76,6 +76,12 @@ jobs:
           if (-not $found -or $found -eq 'none') { throw 'an Ollama at the per-user install path was not detected' }
           if ($found.StartsWith($home2)) { throw "detection fell back to Forge's own folder instead of the real install: $found" }
           if ($found -notlike '*ollama.exe') { throw "the detected path is not an ollama executable: $found" }
+          # The stub must not outlive this step: the next step installs the real copy and would find the stub instead.
+          Remove-Item -LiteralPath $fake -Recurse -Force
+          $again = & ./launcher/forge-bootstrap.ps1 -Only detect -Home2 $home2
+          $again
+          $none = ($again | Where-Object { $_ -like 'OLLAMA_FOUND=*' }) -replace '^OLLAMA_FOUND=', ''
+          if ($none -ne 'none') { throw "the stub was not removed, or detection kept it: $none" }
       - name: Launcher installs Ollama (1.7 GB, checksum pinned)
         shell: powershell
         run: |
