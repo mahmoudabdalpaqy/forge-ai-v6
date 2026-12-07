@@ -15,6 +15,9 @@ on:
       task:
         description: accountant task (summary = monthly Excel summary, vat = VAT function with tests, none = skip)
         default: summary
+      check:
+        description: run the four-line VPN check before the accountant task (on = yes, off = skip it)
+        default: 'on'
 
 jobs:
   check:
@@ -35,6 +38,7 @@ jobs:
           & ./launcher/forge-bootstrap.ps1 -Only model -Model large -Home2 "$env:RUNNER_TEMP\fb"
 
       - name: Run the four-line check
+        if: ${{ inputs.check != 'off' }}
         shell: powershell
         env:
           MODEL: ${{ inputs.model }}
