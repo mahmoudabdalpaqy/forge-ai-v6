@@ -63,6 +63,16 @@ jobs:
           if (Test-Path check-dump.txt) {
             Get-Content check-dump.txt -Encoding UTF8 | Where-Object { $_ -match 'Gate|Files changed|not written|Held|behaviour|cut off|probe' } | Select-Object -Last 25 | ForEach-Object { Write-Host ("::notice title=page-log::" + ($_ -replace "`r", '')) }
           }
+          # The exact bytes of the first file the gate was given, base64, so the gate's input can be compared across
+          # runs instead of guessed from a byte count.
+          if (Test-Path check-dump.txt) {
+            $raw = Get-Content check-dump.txt -Raw -Encoding UTF8
+            $m = [regex]::Match($raw, '(?s)DUMP_FILE_BEGIN ([^\r\n]*)\r?\n(.*?)\r?\nDUMP_FILE_END')
+            if ($m.Success) {
+              "::notice title=file-head::" + $m.Groups[1].Value
+              "::notice title=file-b64::" + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($m.Groups[2].Value))
+            }
+          }
           & "$env:RUNNER_TEMP\fb\ollama\ollama.exe" ps
           exit $code
 
