@@ -19,7 +19,17 @@ function createScripted(input) {
   const seen = [];
   const paths = [];
   let served = 0;
+  const CORS = {
+    'access-control-allow-origin': '*',
+    'access-control-allow-methods': 'GET, POST, OPTIONS',
+    'access-control-allow-headers': 'content-type, authorization',
+  };
   const server = http.createServer((req, res) => {
+    // The page is served from another origin (127.0.0.1:8787) and calls this daemon at 127.0.0.1:11434, so without CORS
+    // headers the browser blocks every response and the page reports "Forge could not list the Ollama models" - which is
+    // exactly what run 47885404295 showed, with /api/tags and /v1/models both asked for and neither usable.
+    for (const [k, v] of Object.entries(CORS)) res.setHeader(k, v);
+    if (String(req.method || '').toUpperCase() === 'OPTIONS') { res.writeHead(204); res.end(); return; }
     let body = '';
     req.on('data', (c) => { body += c; });
     req.on('end', () => {
