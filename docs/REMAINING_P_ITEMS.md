@@ -17,39 +17,33 @@ qualification (EXCEPTION-001, his message 2026-12-01 07:49:27); it is not tested
 | P5 | policy layer, isolation, escape suite | CLOSED (rounds 1-2 applied) | every enforcement flag is off by default, so the shipped configuration enforces none of it; the OS sandbox adapter waits for Windows (ADR-P5-06) |
 | P6 | quality model, checks, evidence pack, gate | closed (slices 1-7) | no in-app caller of the gate or the pack; the helper-side real-browser requirement (ADR-P6-04) unbuilt; no Quality and Delivery UI |
 | P7 | local model runtime, tool runtime, egress, approvals | closed through slice 10(d) and the post-10 ideas 2, 3, 4 | the approval floor is live only with `forge.toolruntime.enforce` on; a pre-install `Forge.tools.run` reference and a tool that ignores the configured fetch are known boundaries (IDEA-4 section 10) |
-| **P8** | **persistence and recovery** | **design accepted, no code** - slice 1 accepted at 692c013 (r4 design, ADR-P8-02..07 accepted, ADR-P8-01 blocked), no code, and the engine choice is with the user | the whole phase: slices 2-8 of the design |
-| **P9** | **Windows productization** | **NOT STARTED** - deferred by the user to the end | the whole phase |
+| **P8** | **persistence and recovery** | **BUILT, through the step-history switch** - the fold engine, the key store, the V5 import, the launcher, the decider table and the in-session switch are in the tree and wired at boot; measured at 9ca95b2: tests/persistence 746 tests (741 pass, 5 skipped, 0 fail), tests/snapshots 110 (all pass) | the way back for a kept-aside unreadable copy, backup retention, two real tabs, reload freshness |
+| **P9** | **Windows productization** | **NOT STARTED** - deferred by the user to the end. The step-history switch its own design describes is built and wired (see the P8 row) | the whole phase: the desktop shell decision, installer, uninstaller, update package, local assets, diagnostics, clean install and uninstall and offline startup on Windows, the requirements note |
 | **P10** | **qualification and stable release** | **NOT STARTED** - after P0-P9 by the spec's own order | the whole phase |
 
 Stale line, named so nobody is misled by it: `docs/IMPLEMENTATION_STATUS.md` still titles P4 "broker wiring NOT done". That
 describes slice 4; slices 5 and 6 built the broker wrapper and closed the bypasses, and the P4 CLOSED section later in the
 same document governs. Nothing in this list treats that header as current.
 
-## P8 - Persistence and recovery (the next unbuilt phase)
+## P8 - Persistence and recovery (built; the holes that remain, named)
 
-Design state: **slice 1 accepted** at commit 692c013, tag `p8-design-r3`: `docs/P8_DESIGN.md` (now r4 with the acceptance
-conditions written in), ADR-P8-02..07 ACCEPTED, and ADR-P8-01 BLOCKED on the user's engine answer (IndexedDB as proposed, or a
-wasm SQLite file over OPFS). Four conditions travel into later slices: access shape per key (slice 3), the importer's identity
-and a bounded `not-state` (slice 3), the fold's dual-write closed against asymmetric failure (slice 6), and the declined
-migration state (slice 4). The measured key inventory is `docs/P8_V5_KEYS.md`: 58 literals in scope, 9 of them not keys, 49 key
-entries = 44 single keys + 5 prefix families, 19 keys reached through an accessor with a literal, 18 entries carried by the
-import and 3 of those dual-written. The shipped first open is designed as: verified backup, then the migration's preview
-summary, then one confirmation, then the run with a rollback on failure. No P8 code exists yet.
+Corrected 2026-12-07 against the tree, not against an older note. The row above used to read "no code"; that was true when it was written and is not true now.
 
-What the spec asks for, in its own items: SQLite migrations, repositories and transactions; an idempotent migration of V5
-settings, brains, skills, templates and state; an event journal, an artifact store and checkpoint manifests; backup and
-restore, a migration preview and a rollback strategy; kill/restart tests at every critical point with no lost state. The
-phase's exit is "reliable recovery with V5 data intact".
+What exists and is wired:
+- `packages/persistence/snapshot-fold.js` - the fold engine: an atomic key-store target, the seal, the real IndexedDB source, `keepOld` recorded in the complete row so the delete step cannot run on the launcher path, and the resumable reset that refuses a rollback once a step was saved after the move (R7, `steps-written-since-move`).
+- `packages/persistence/key-store.js`, `packages/snapshots/kv-adapter.js`, `packages/snapshots/switch.js` - the new store, the first-step marker written in the same transaction as the step, and the in-session switch.
+- `packages/persistence/step-store-states.js` - the decider: 19 states and 5 variants, every one with an Arabic and an English sentence.
+- `packages/persistence/fold-launcher.js` and `fold-panel.js` - the one-button move, mounted from `core/forge-tools-ui.js`.
+- `core/forge-persistence-boot.js` - creates the launcher at boot, registers the backups panel in the same commit, and sets aside an unreadable saved copy.
 
-What exists to build on, verified in this tree:
-- `packages/planning/journal.js` - an append-only hash-chained journal over injected storage, with torn-tail repair and
-  replay. It is the journal the spec asks for, one phase early, and it is pure.
-- `packages/snapshots/idb.js` + `packages/snapshots/store.js` - a real IndexedDB adapter with transactions, quota-abort
-  handling, and a per-step snapshot store. The browser has no SQLite; this is the storage engine the product can actually
-  ship, and the spec's SQLite wording is met in the only way a page can meet it (the desktop shell in P9 is where a real
-  SQLite file becomes possible).
-- `core/forge-storage.js` - V5's own storage, sanitisation and memory-only key vault, untouched and preserved.
-- `docs/V5_FEATURE_INVENTORY.md` lists the storage keys that a migration has to carry.
+Measured at 9ca95b2: `node --test tests/persistence/*.test.js` 746 tests, 741 pass, 5 skipped, 0 fail; `node --test tests/snapshots/*.test.js` 110 tests, all pass.
+
+Still open, with where each is stated:
+- **No way back for a kept-aside unreadable copy.** `setAsideUnreadable` copies every work key to `forge.unreadable.<key>` and verifies the copy; nothing in the product reads it (`docs/P8_SLICE7_SEAL_NOTES.md`, Part 5g). The work is preserved and unreachable.
+- **Backup retention.** No cap and no pruning: one full copy of the log per distinct state restored from. A cap would delete the person's own backups, so it is his decision (`P8_SLICE7_SEAL_NOTES.md`, "Backup growth").
+- **Two real tabs** and **reload freshness** are unverified (`docs/P9_SWITCH_DESIGN.md`, checks 3 and 4). No sentence tells anyone to reload until the second is run against a real host.
+- **Known limits, recorded and not fixed:** integrity once a step was saved after the move, and the acknowledgement covering step ids rather than their content (end of `P9_SWITCH_DESIGN.md`).
+- The carried-forward P1 and P3 items above are unchanged.
 
 ## P9 - Windows productization (waits for the user)
 
@@ -83,10 +77,10 @@ P10 cannot be claimed from this box - it is measured on his device, or it is lab
 
 ## Order I will follow
 
-1. **P8**, one slice at a time: design and ADRs first, then repositories over the existing IndexedDB adapter for one real
+1. **P8's remaining holes**, in the order the evidence puts them: the way back for a kept-aside unreadable copy first (data exists and cannot be reached), then the two-tab and reload-freshness checks, then the retention decision, which is his.
    store, then the event journal and artifact store wiring, then backup/restore with a migration preview and rollback, then
    the kill/restart tests. Each slice gets its own gate and independent review, as P4-P7 did.
-2. **P9** stays last, because the user tests Windows at the end and because it depends on a desktop shell decision.
+2. **P9** stays last: the Windows phase is his to test at the end, and the desktop shell decision is his.
 3. **P10** after P8 and P9, with its benchmark and soak claims made only where the evidence can be produced.
 4. The register pass (panel strings to Fusha, Arabic tool labels, `project.write` staying Latin) is queued as its own
    strings-only slice and touches no behaviour.
