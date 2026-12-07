@@ -1156,3 +1156,4 @@ export { describeLocalModel, localModelSentence, isLightModel, pickDefaultModel,
 // The review line the app may show after the second-opinion reviewer asks for no changes. Re-exported here so the page
 // reaches it the same way it reaches the local-model sentences, and so the export guard above can see it.
 export { reviewNoChangeLine } from './review-line.js';
+export { localFailureLine, localFailureReason, localFailureNext } from './local-failure-line.js';
