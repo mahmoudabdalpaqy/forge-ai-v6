@@ -17,12 +17,14 @@ function createScripted(input) {
   const replies = (input && input.replies) || [];
   const model = (input && input.model) || 'scripted:1b';
   const seen = [];
+  const paths = [];
   let served = 0;
   const server = http.createServer((req, res) => {
     let body = '';
     req.on('data', (c) => { body += c; });
     req.on('end', () => {
       const url = String(req.url || '').split('?')[0];
+      paths.push(String(req.method || 'GET') + ' ' + url);
       const json = (code, obj) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(obj)); };
       // Two models, because the page only offers a model picker when it sees more than one (real-model-check.cjs waits
       // for a select with options.length > 1 and reports "Forge could not list the Ollama models" otherwise).
@@ -50,6 +52,7 @@ function createScripted(input) {
   return {
     server,
     seen,
+    paths,
     get served() { return served; },
     listen(port, host) {
       return new Promise((resolve, reject) => {
