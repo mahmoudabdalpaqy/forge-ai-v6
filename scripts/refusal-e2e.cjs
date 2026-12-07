@@ -15,7 +15,7 @@
 // That is a fact about the model on the machine it runs on, and it is measured separately.
 const fs = require('fs');
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { spawn } = require('child_process');
 const { createScripted } = require('./scripted-ollama.cjs');
 
 const REPO = process.cwd();
@@ -93,14 +93,21 @@ async function runVariant(variant) {
   } catch (e) {
     return done(variant, false, 'could not listen on 127.0.0.1:' + PORT + ' (' + e.message + ')');
   }
-  const r = spawnSync(process.execPath, [path.join(REPO, 'real-model-check.cjs')], {
-    cwd: REPO,
-    encoding: 'utf8',
-    timeout: 10 * 60 * 1000,
-    env: { ...process.env, OLLAMA: 'http://127.0.0.1:' + PORT, MODEL: 'scripted:1b', WAIT_MIN: '5' },
+  // The child is started with spawn and awaited, never with spawnSync: spawnSync blocks this process's event loop, and
+  // the daemon the child has to talk to lives in this process, so a blocking wait deadlocks it. That is exactly what the
+  // first two attempts did - "Ollama is not answering ... aborted due to timeout" with zero chat requests.
+  const out = await new Promise((resolve) => {
+    const child = spawn(process.execPath, [path.join(REPO, 'real-model-check.cjs')], {
+      cwd: REPO,
+      env: { ...process.env, OLLAMA: 'http://127.0.0.1:' + PORT, MODEL: 'scripted:1b', WAIT_MIN: '5' },
+    });
+    let acc = '';
+    child.stdout.on('data', (d) => { acc += d; });
+    child.stderr.on('data', (d) => { acc += d; });
+    const timer = setTimeout(() => { try { child.kill(); } catch (e) { /* ignore */ } }, 10 * 60 * 1000);
+    child.on('close', () => { clearTimeout(timer); resolve(acc); });
   });
   await fake.close();
-  const out = String(r.stdout || '') + String(r.stderr || '');
   let dump = '';
   try { dump = fs.readFileSync(path.join(REPO, 'check-dump.txt'), 'utf8'); } catch (e) { dump = ''; }
   const page = dump + '\n' + out;
