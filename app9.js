@@ -47,14 +47,19 @@ ask=async function(msgs,d,opt){
  const skip=(!main?'this reply was not the main chat turn':(opt&&opt.list)?'the reply was a list request':(!r?'there was no reply':!r.ok?'the reply was an error':r.stopped?'the reply was stopped before it finished':$('#mode').value!=='build'?'the chat is not in Build mode':LS.getItem('forge.gate')==='off'?'the gate is switched off':null)); if(skip){try{if(r&&r.ok&&r.out&&parseFiles(r.out).length)add('sys err','🧪 Gate: not run - '+skip+'. The files below were written but nothing checked them.')}catch(e){}return r}
  let fs=parseFiles(r.out);
  if(!fs.length){const T=(typeof window!=='undefined'&&window.ForgeToolRuntime)||null;const ref=(T&&typeof T.refusalKind==='function')?T.refusalKind(r.out):{refusal:false,objection:''};if(!ref.refusal)return r;
+  // A refusal is a hard no from one model, not a bad answer to improve. Live run 47896656713 spent 25 minutes re-asking
+  // qwen2.5-coder:14b after it declined, and the harness reported the cap as "the model did not finish". So: the task
+  // goes to the next model unchanged, every model that declined is logged, and when they all have, the user is told that
+  // plainly instead of being left with a hang.
   const mdl=(Forge.state&&Forge.state.cfg&&(Forge.state.cfg.model||((Forge.state.cfg.eps||[])[0]||{}).model))||'';
-  const task=String((msgs[msgs.length-1]&&msgs[msgs.length-1].content)||'');
-  const nudge=(typeof T.refusalNudge==='function')?T.refusalNudge(task):'Write the file now, complete, in one file block with its path.';
-  const r2=await _ask9(msgs.concat([{role:'assistant',content:String(r.out||'')},{role:'user',content:nudge}]),d);
-  let used=r2,f2=(r2&&r2.ok&&!r2.stopped)?parseFiles(r2.out):[];
-  if(!f2.length){const alt=((Forge.ai&&Forge.ai.models)||[]).filter(n=>n&&n!==mdl)[0];
-   if(alt){const r3=await _ask9(msgs,d,{model:alt});const f3=(r3&&r3.ok&&!r3.stopped)?parseFiles(r3.out):[];if(f3.length){f2=f3;used=r3;add('sys','\u21aa\ufe0e '+alt+' wrote the files after '+mdl+' declined the task.')}}}
-  if(!f2.length){add('sys err',(typeof T.refusalSentence==='function')?T.refusalSentence({model:mdl,objection:ref.objection}):'The model declined the task. Nothing was written.');return r}
+  const tried=[{model:mdl,objection:ref.objection}];let used=null,f2=[];
+  const alts=((Forge.ai&&Forge.ai.models)||[]).filter(n=>n&&n!==mdl);
+  for(const alt of alts){const r3=await _ask9(msgs,d,{model:alt});const f3=(r3&&r3.ok&&!r3.stopped)?parseFiles(r3.out):[];
+   if(f3.length){f2=f3;used=r3;add('sys','\u21aa\ufe0e '+alt+' wrote the files after '+mdl+' declined the task.');break}
+   const ref3=(typeof T.refusalKind==='function')?T.refusalKind(String((r3&&r3.out)||'')):{refusal:false,objection:''};
+   tried.push({model:alt,objection:ref3.objection||'it wrote no file'})}
+  add('sys err',(typeof T.refusalTriedLine==='function')?T.refusalTriedLine(tried):'Refused: '+tried.map(x=>x.model).join(', ')+'.');
+  if(!f2.length){add('sys err',(typeof T.refusalAllSentence==='function')?T.refusalAllSentence({tried}):'The model declined the task. Nothing was written.');return r}
   r.out=used.out;r.ok=true;fs=f2}
 
  let errs=await gateCheck(fs,files,runCheck);
