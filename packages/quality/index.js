@@ -214,3 +214,6 @@ export function validateEvidencePack(pack) {
   }
   return p;
 }
+
+// Refusal handling: a model that declines the task is its own outcome, never an empty build.
+export { refusalKind, refusalNudge, refusalSentence } from './refusal.js';

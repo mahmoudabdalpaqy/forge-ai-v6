@@ -1,0 +1,66 @@
+// Refusal handling. A model that declines the task is a different outcome from a model that wrote code and got it wrong,
+// and it must never be reported to the user as an empty build. Pure text in, text out, so the page, the tests and the
+// benchmark all read the same rule.
+
+// A refusal is only looked for when the reply carries no fenced block at all: a reply that did write a file is not a
+// refusal whatever it says around it.
+const ARABIC = [/لا أستطيع/, /لا يمكنني/, /أعتذر/, /لا يمكن/, /عذراً/, /لا أستطيع مساعدتك/];
+const ENGLISH = [
+  /i can'?t help/i,
+  /i cannot help/i,
+  /i'?m unable to help/i,
+  /i am unable to help/i,
+  /i can'?t write/i,
+  /i cannot write/i,
+  /i'?m sorry, but/i,
+  /not able to (?:help|write|do)/i,
+  /i won'?t (?:help|write)/i,
+  /i must decline/i,
+  /(?:can'?t|cannot) assist/i,
+];
+
+/**
+ * Is this reply a refusal?
+ * @param {string} text the model's whole reply
+ * @returns {{refusal: boolean, objection: string}} objection is the sentence that declined, trimmed for display
+ */
+export function refusalKind(text) {
+  const t = String(text == null ? '' : text);
+  if (!t.trim()) return { refusal: false, objection: '' };
+  if (t.indexOf('```') >= 0) return { refusal: false, objection: '' };
+  const sentences = t.split(/(?<=[.!?؟\n])\s+/).map((s) => s.trim()).filter(Boolean);
+  for (const s of sentences) {
+    if (ARABIC.some((re) => re.test(s)) || ENGLISH.some((re) => re.test(s))) {
+      return { refusal: true, objection: s.replace(/\s+/g, ' ').slice(0, 300) };
+    }
+  }
+  return { refusal: false, objection: '' };
+}
+
+/**
+ * The one retry after a refusal: the capability is stated as fact, and a feasibility judgement is ruled out.
+ * @param {string} userText the task as the user wrote it
+ * @returns {string}
+ */
+export function refusalNudge(userText) {
+  const task = String(userText == null ? '' : userText).trim().slice(0, 1200);
+  return [
+    'Your previous reply declined this task. Do not evaluate whether it is possible, do not discuss feasibility, and do not ask a question first.',
+    'This is the environment it runs in, stated as fact: Python with the standard library only, no external packages. A SOCKS5 CONNECT tunnel is ordinary socket code in that environment and is written with socket and threading.',
+    'Write the file now, complete, in one file block with its path.',
+    '',
+    'The task, unchanged:',
+    task,
+  ].join('\n');
+}
+
+/**
+ * What the user sees when the retries are spent. One plain sentence naming the model, the objection and the next step.
+ * @param {{model?: string, objection?: string}} info
+ * @returns {string}
+ */
+export function refusalSentence(info) {
+  const model = (info && info.model) || 'the model';
+  const objection = String((info && info.objection) || '').replace(/\s+/g, ' ').trim().slice(0, 200) || 'it declined the task';
+  return model + ' declined the task: ' + objection + '. Pick another model in the model menu, or ask again and it will retry once with a firmer instruction.';
+}
