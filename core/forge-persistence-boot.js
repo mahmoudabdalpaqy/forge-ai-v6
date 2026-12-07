@@ -174,7 +174,7 @@
   // store `forge-snapshots`, never the key store this panel restores into. A launcher wired to this panel alone would move the history
   // into the key store, delete `forge-snapshots`, and leave his Steps list empty with no way back through this panel. Any launcher must
   // ship in the SAME commit as the switch that makes the snapshot store read the key store after a done fold. See docs/P8_SLICE7_SEAL_NOTES.md Part 5.
-  var backupState = { result: null, busy: false };
+  var backupState = { result: null, busy: false, removeAsk: null };
 
   // The Steps-move launcher, created in boot once BOTH the database handle and the key store exist, whichever arrives first.
   // The old snapshot adapter is opened here as the switch's initial store; core/forge-tools-ui.js builds the snapshot store over
@@ -299,6 +299,11 @@
               doc: g.document, box: host, t: t, lang: lang, view: view, canWrite: canWrite, busy: backupState.busy, result: backupState.result,
               onRestore: function (id) { run(function () { return P.restoreBackup({ target: target, hash: P.backupHash, id: id, lock: lock }); }); },
               onRollback: function () { run(function () { return P.listBackups({ target: target, hash: P.backupHash }).then(function (v) { return v.rollback ? P.restoreBackup({ target: target, hash: P.backupHash, id: v.rollback.id, lock: lock }) : { state: 'refused', reason: 'not-restorable' }; }); }); },
+              // Retention: one backup at a time, by hand. The first press asks, the second removes that one row and nothing else.
+              removeAsk: backupState.removeAsk,
+              onRemoveAsk: function (id) { backupState.removeAsk = id; draw(); },
+              onRemoveCancel: function () { backupState.removeAsk = null; draw(); },
+              onRemoveConfirm: function (id) { backupState.removeAsk = null; run(function () { return P.removeBackup({ target: target, hash: P.backupHash, id: id, lock: lock }); }); },
             });
           }, function () { /* a listing that cannot be read draws nothing rather than an empty list */ });
         };
