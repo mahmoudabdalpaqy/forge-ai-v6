@@ -14,11 +14,17 @@ const PATH_RE = /^(?:[\w.+-]+\s+)?([\w./\\-]+\.[A-Za-z0-9]{1,8})$/;
 // A path on its own line, which is how a model sometimes names the file just above a plain ```python fence:
 // "file:vpn/socks5.py" then "```python" (run 47930709023, qwen2.5-coder:3b). It must look like a path - a name with an
 // extension - so ordinary prose above a fence cannot become a filename.
-const ABOVE_RE = /^[\w./\\-]+\.[A-Za-z0-9]{1,8}$/;
+const PATH_TOKEN = /[A-Za-z0-9_\-./\\]*\.[A-Za-z]{1,8}(?![A-Za-z0-9_.])/;
 const stripFilePrefix = (t) => String(t || '').trim().replace(/^file:\s*/i, '').trim();
-const pathAbove = (t) => {
-  const s = stripFilePrefix(t);
-  return ABOVE_RE.test(s) ? safeRelPath(s) : null;
+// The first path-like token in a heading or in the line above a fence: "vpn/socks5.py", "file:vpn/socks5.py",
+// "### الملف: vpn/socks5.py". Exactly one dot and an alphabetic extension, so an IP address ("127.0.0.1") or a heading
+// that is just words ("Install required packages") is not a filename.
+const pathIn = (t) => {
+  const s = stripFilePrefix(String(t || '').trim().replace(/^#{1,6}\s*/, ''));
+  const m = s.match(PATH_TOKEN);
+  if (!m) return null;
+  if ((m[0].match(/\./g) || []).length !== 1) return null;
+  return safeRelPath(m[0]);
 };
 
 /** @param {string} p @returns {string|null} a relative path inside the output folder, or null when the path is not safe */
@@ -55,7 +61,7 @@ export function parseFiles(text) {
     const info = fence[1].trim().replace(/^file:\s*/i, '');
     if (info === '') {
       // A bare fence: the path can only come from the heading or the path line right above it.
-      const fromHeading = (heading ? safeRelPath(heading) : null) || pathAbove(above);
+      const fromHeading = (heading ? pathIn(heading) : null) || pathIn(above);
       heading = null;
       above = '';
       const body = [];
@@ -65,10 +71,11 @@ export function parseFiles(text) {
       if (fromHeading && !seen.has(fromHeading)) { seen.add(fromHeading); out.push({ path: fromHeading, content: body.join('\n'), closed }); }
       continue;
     }
-    heading = null;
     const m = info.match(PATH_RE);
-    // The path can also sit on the line above a language-only fence ("file:vpn/socks5.py" then "```python").
-    const rel = (m ? safeRelPath(m[1]) : null) || pathAbove(above);
+    // The path can also sit on the line above a language-only fence ("file:vpn/socks5.py" then "```python") or in a
+    // heading above it ("### الملف: vpn/socks5.py" then "```python"), which is how run 47941066002's 1.5b answer named it.
+    const rel = (m ? safeRelPath(m[1]) : null) || pathIn(above) || (heading ? pathIn(heading) : null);
+    heading = null;
     above = '';
     const body = [];
     i++;
