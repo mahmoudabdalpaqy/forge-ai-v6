@@ -106,7 +106,13 @@ function sh(cmd, args) {
     const opt = [...sel.options].find((o) => o.value === m); if (!opt) return false;
     sel.value = opt.value; sel.dispatchEvent(new Event('change')); return true;
   }, MODEL);
-  if (!picked) fail('Forge did not offer the model ' + MODEL);
+  if (!picked) {
+    const offered = await page.evaluate(() => {
+      const row = document.querySelector('.local-model-line').closest('.prov'); const sel = row && row.querySelector('select.m');
+      return sel ? [...sel.options].map((o) => o.value) : [];
+    });
+    fail('Forge did not offer the model ' + MODEL + ' (Forge offered: ' + (offered.length ? offered.join(', ') : 'no model at all') + ')');
+  }
 
   // 6. the task
   const TASK = [
