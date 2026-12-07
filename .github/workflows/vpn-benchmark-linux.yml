@@ -13,8 +13,8 @@ on:
   workflow_dispatch:
     inputs:
       models:
-        description: comma-separated ollama tags to run, one job each
-        default: 'qwen2.5-coder:1.5b,qwen2.5-coder:3b,qwen2.5-coder:7b'
+        description: 'JSON array of ollama tags, one job each (a bare list is not valid here: GitHub expressions have no split, and a comma list silently became a matrix expression that the runner rejected at line 69 of the first dispatch)'
+        default: '["qwen2.5-coder:1.5b","qwen2.5-coder:3b","qwen2.5-coder:7b"]'
 
 permissions:
   contents: read
@@ -66,7 +66,7 @@ jobs:
       fail-fast: false
       max-parallel: 3
       matrix:
-        model: ${{ fromJSON(format('["{0}"]', join(split(inputs.models, ','), '","'))) }}
+        model: ${{ fromJSON(inputs.models) }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
