@@ -12,4 +12,17 @@ jobs:
           node-version: 22
       - run: npm ci
       - run: node scripts/check-syntax.mjs
-      - run: npm test
+      # The test output is written to a file first and only its tail is printed. GitHub's log capture cuts a
+      # long step log, and it was cutting this one before the failing test and the "# fail" summary, which left
+      # a red gate with no visible cause for hours. The summary lines are printed first so they survive any cut,
+      # and the exit code is the test run's own, not the printer's.
+      - name: npm test
+        run: |
+          set -o pipefail
+          npm test > test-output.log 2>&1
+          code=$?
+          echo "---- failing tests and summary ----"
+          grep -E '^(not ok|# (tests|pass|fail|cancelled|skipped|todo))' test-output.log | tail -40 || true
+          echo "---- last 150 KB of the test log ----"
+          tail -c 150000 test-output.log
+          exit $code
