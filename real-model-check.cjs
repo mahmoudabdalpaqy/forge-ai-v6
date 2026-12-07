@@ -145,9 +145,14 @@ function sh(cmd, args) {
     const t = await page.evaluate(() => { const n = document.querySelector('#log'); return n ? n.innerText : ''; });
     if (t !== last) { last = t; lastChange = Date.now(); }
     const quiet = Date.now() - lastChange;
-    const done = /Files changed|had an error|had no files|this reply had no files|Gate passed|Gate:/i.test(t);
+    // A gate failure now starts a repair round, so a "Gate:" line alone is not the end: while the log says the model is
+    // being asked to fix the change, the run is still going. "Not written after N attempts" is the loop's own end.
+    const lastAsk = t.lastIndexOf('Asking the model to fix it');
+    const lastVerdict = Math.max(t.lastIndexOf('Gate:'), t.lastIndexOf('Gate passed'), t.lastIndexOf('Not written after'));
+    const repairing = lastAsk > lastVerdict;
+    const done = !repairing && /Files changed|had an error|had no files|this reply had no files|Gate passed|Gate:|Not written after/i.test(t);
     if (done && quiet > 25000) break;
-    if (!done && quiet > 180000 && Date.now() - t0 > 120000) break;
+    if (!done && quiet > 600000 && Date.now() - t0 > 120000) break;
     if (Date.now() - t0 > WAIT_MS) { timedOut = true; break; }
     await page.waitForTimeout(1500);
   }
