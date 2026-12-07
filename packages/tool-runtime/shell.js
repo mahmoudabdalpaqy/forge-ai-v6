@@ -163,7 +163,7 @@ export const SHELL_STRINGS = Object.freeze({
     'shell.keptcopy.line': 'حُفظت {n} مفاتيح ({size}) لأن النسخة المحفوظة تعذّرت قراءتها. لم تُستبدل ولم تُحذف. احفظها في ملف لتحتفظ بها أو لترسلها.',
     'shell.keptcopy.save': 'احفظ نسخة منها في ملف',
     'shell.keptcopy.saved': 'حُفظ الملف. النسخة المحفوظة جانبًا لم تتغيّر.',
-    'shell.keptcopy.failed': 'تعذّرت قراءة النسخة المحفوظة جانبًا الآن، فلم يُحفظ ملف. لم يتغيّر شيء.'
+    'shell.keptcopy.failed': 'تعذّرت قراءة النسخة المحفوظة جانبًا الآن، فلم يُحفظ ملف. لم يتغيّر شيء.',
     'shell.fold.reason.reset-in-progress': 'إعادة النقل من البداية لم تنتهِ بعد، فلا يبدأ نقل آخر حتى تكتمل.',
     'shell.fold.reason.steps-written-since-move': 'حُفظت خطوات بعد النقل، فلا يمكن الرجوع إلى ما قبله ولا استعادة نسخة احتياطية في هذا المتصفح حتى يتوفر دمج الخطوات. خطواتك الحالية كما هي.',
     'shell.fold.reason.reset-backup-failed': 'تعذّر حفظ نسخة احتياطية من خطواتك الحالية، فلم يتغيّر شيء ولم تبدأ إعادة النقل.',
@@ -658,7 +658,7 @@ export const SHELL_STRINGS = Object.freeze({
     'shell.keptcopy.line': 'It holds {n} keys ({size}) because the saved copy could not be opened. It was not replaced and not deleted. Save it to a file to keep it or to send it on.',
     'shell.keptcopy.save': 'Save a copy to a file',
     'shell.keptcopy.saved': 'The file was saved. The kept-aside copy is unchanged.',
-    'shell.keptcopy.failed': 'The kept-aside copy could not be read just now, so no file was saved. Nothing changed.'
+    'shell.keptcopy.failed': 'The kept-aside copy could not be read just now, so no file was saved. Nothing changed.',
     'shell.fold.reason.reset-in-progress': 'Starting the move again from the beginning has not finished, so no other move starts until it does.',
     'shell.fold.reason.steps-written-since-move': 'Steps were saved after the move, so going back to before it or restoring a backup is not possible in this browser until steps can be merged. Your current steps are as they were.',
     'shell.fold.reason.reset-backup-failed': 'A backup of your current steps could not be saved, so nothing changed and starting again did not begin.',
