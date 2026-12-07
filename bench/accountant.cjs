@@ -114,6 +114,17 @@ const TASKS = {
       SHARED,
     ].join('\n'),
   },
+  tunnel: {
+    file: 'socks5.py',
+    prompt: [
+      'اكتب لي ملفًا واحدًا فقط: socks5.py',
+      'خادم SOCKS5 صغير بلغة بايثون 3.12، بمكتبة بايثون القياسية وحدها بلا أي حزمة خارجية.',
+      'يستمع على 127.0.0.1:1080، ويقبل طريقة المصادقة «بلا مصادقة» (0x00)، وينفّذ أمر CONNECT (0x01) لتمرير اتصال TCP إلى الوجهة.',
+      'بعد رد النجاح على CONNECT ينقل البايتات في الاتجاهين بين العميل والوجهة حتى يُغلق أحدهما.',
+      'كل اتصال في خيط مستقل، ويخدم أكثر من اتصال واحد في نفس التشغيل.',
+      'اكتب الملف كاملًا في كتلة ملف واحدة بمساره بالضبط، ثم اشرح في سطرين كيف أشغّله.',
+    ].join('\n'),
+  },
 };
 
 function pythonCmd() {
@@ -210,6 +221,23 @@ function checkVat(files) {
 }
 
 
+// The tunnel task is checked by the probe that already exists for this: scripts/vpn-benchmark.mjs starts the file the
+// model wrote, opens three separate connections through the proxy to a local HTTP origin it runs itself, and reads the
+// origin's body back over the tunnel. A proxy that answers the handshake but never forwards a byte fails there, which is
+// the failure that matters: it is what makes a "VPN program" look finished when it moves no traffic.
+function checkTunnel(files) {
+  const key = pick(files, 'socks5.py');
+  if (!key) return { pass: false, reason: 'no socks5.py was written (files: ' + (Object.keys(files || {}).join(', ') || 'none') + ')' };
+  const dir = tmpdir();
+  fs.mkdirSync(path.join(dir, 'vpn'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'vpn', 'socks5.py'), files[key], 'utf8');
+  const probe = path.join(__dirname, '..', 'scripts', 'vpn-benchmark.mjs');
+  const r = spawnSync(process.execPath, [probe, path.join(dir, 'vpn')], { encoding: 'utf8', timeout: 240000 });
+  const out = String(r.stdout || '') + String(r.stderr || '');
+  const line = out.split(/\r?\n/).filter((l) => /VPN_RESULT/.test(l)).pop() || out.trim().split(/\r?\n/).pop() || ('exit ' + r.status);
+  return { pass: r.status === 0 && /VPN_RESULT PASS/.test(out), reason: line.slice(0, 300) };
+}
+
 // Puts sales.xlsx into a folder, for the run that asks the model to read it. Same code the checker uses, so the workbook
 // the model is given and the workbook its script is later checked against are built the same way.
 function writeWorkbook(dir) {
@@ -223,7 +251,7 @@ function writeWorkbook(dir) {
   return { ok: true, reason: 'wrote ' + path.join(dir, 'sales.xlsx') };
 }
 
-const CHECKERS = { summary: checkSummary, vat: checkVat };
+const CHECKERS = { summary: checkSummary, vat: checkVat, tunnel: checkTunnel };
 
 function check(task, files) {
   const fn = CHECKERS[task];
@@ -235,4 +263,5 @@ function check(task, files) {
   }
 }
 
-module.exports = { check, checkSummary, checkVat, expectedLines, writeWorkbook, TASKS, SALES_CSV, MAKE_XLSX_PY, TEST_VAT_PY };
+module.exports = { check, checkSummary, checkVat, checkTunnel, expectedLines, writeWorkbook, TASKS, SALES_CSV, MAKE_XLSX_PY, TEST_VAT_PY };
+
