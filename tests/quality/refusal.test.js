@@ -46,3 +46,9 @@ test('refusal: the give-up sentence names the model, what it objected to, and wh
   assert.doesNotMatch(s, /no files/i);
   assert.equal(s.split('.').filter((x) => x.trim()).length <= 3, true);
 });
+
+test('refusal: an objection that already ends in a stop does not give the sentence a double stop', () => {
+  const s = refusalSentence({ model: 'qwen2.5-coder:14b', objection: 'لا أستطيع كتابة هذا البرنامج.' });
+  assert.doesNotMatch(s, /\.\./, 'no double stop, which is what run 47886599266 showed: ' + s);
+  assert.match(s, /لا أستطيع كتابة هذا البرنامج\. Pick another model/, 'the objection keeps its own words: ' + s);
+});
