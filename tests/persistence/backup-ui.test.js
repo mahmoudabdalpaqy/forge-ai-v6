@@ -321,3 +321,88 @@ test('retention rule: a backup with no readable size still counts, and the total
   assert.equal(w.count, RETENTION_KEPT + 1);
   assert.equal(w.bytes, RETENTION_KEPT * 500);
 });
+
+// ---- removeBackup: one backup at a time, by hand, and never the one the way back needs ----------------------------------------
+
+const hashOf = (t) => createHash('sha256').update(t, 'utf8').digest('hex');
+const textA = 'alpha content';
+const hA = hashOf(textA);
+const foldFixture = () => ({
+  blobs: [{ id: hA, sha256: hA, text: textA, bytes: Buffer.byteLength(textA) }],
+  snapshots: [{ id: 'step-1', stepId: 'step-1', at: 1111, order: 1, entries: [{ path: 'a.js', sha256: hA, bytes: 13, status: 'captured' }], written: null, deleted: null, created: null, kind: 'step', boundary: null, conversation: null, status: 'complete' }],
+  journal: [],
+  meta: [{ id: 'usage', bytes: 13, order: 1 }],
+});
+const rwLock = { mode: 'read-write' };
+const tick = () => { let t = 10000; return () => { t += 1; return t; }; };
+async function foldRig() {
+  const target = memoryTarget();
+  await target.transaction((tx) => tx.put('meta', { key: 'migration', value: JSON.stringify({ state: 'complete' }) }));
+  const source = memorySource(foldFixture());
+  const go = (extra = {}) => runFold({ source, target, hash: hashOf, lock: rwLock, cutover: async () => {}, now: tick(), ...extra });
+  return { target, go };
+}
+// the names the moved tests use
+const rig = foldRig;
+const hash = hashOf;
+const lock = rwLock;
+const clock = tick;
+const backupRows = async (target) => (await target.all('meta')).filter((r) => typeof r.key === 'string' && r.key.startsWith('backup:')).length;
+
+test('removeBackup: the fold own copy is refused, because it is the way back to before the move', async () => {
+  const r = await rig();
+  const res = await r.go();
+  assert.equal(res.state, 'done', JSON.stringify(res));
+  const before = await listBackups({ target: r.target, hash });
+  assert.equal(before.backups.length, 1);
+  const id = before.backups[0].id;
+  const out = await removeBackup({ target: r.target, hash, id, lock });
+  assert.deepEqual([out.state, out.reason], ['refused', 'manifest-backup']);
+  assert.equal(await backupRows(r.target), 1, 'nothing was deleted');
+});
+
+test('removeBackup: a safety copy can be removed, exactly one, and the rest stay', async () => {
+  const r = await rig();
+  await r.go();
+  const first = (await listBackups({ target: r.target, hash })).backups[0];
+  const restored = await restoreBackup({ target: r.target, hash, id: first.id, lock, now: clock() });
+  assert.equal(restored.state, 'restored', JSON.stringify(restored));
+  const view = await listBackups({ target: r.target, hash });
+  assert.ok(view.backups.length >= 2, 'the restore left a safety copy next to the original');
+  const safety = view.backups.find((b) => b.id !== first.id);
+  const out = await removeBackup({ target: r.target, hash, id: safety.id, lock });
+  assert.equal(out.state, 'removed', JSON.stringify(out));
+  assert.equal(out.id, safety.id);
+  const after = await listBackups({ target: r.target, hash });
+  assert.equal(after.backups.length, view.backups.length - 1, 'exactly one row is gone');
+  assert.ok(after.backups.some((b) => b.id === first.id), 'the other backup is still there');
+});
+
+test('removeBackup: an id that is not there is refused, not thrown', async () => {
+  const r = await rig();
+  await r.go();
+  const out = await removeBackup({ target: r.target, hash, id: 'no-such-backup', lock });
+  assert.deepEqual([out.state, out.reason], ['refused', 'no-such-backup']);
+});
+
+test('removeBackup: a reader may not remove anything, and nothing is touched', async () => {
+  const r = await rig();
+  await r.go();
+  const view = await listBackups({ target: r.target, hash });
+  const rowsBefore = await backupRows(r.target);
+  const out = await removeBackup({ target: r.target, hash, id: view.backups[0].id, lock: { mode: 'read-only' } });
+  assert.deepEqual([out.state, out.reason], ['refused', 'not-the-writer']);
+  assert.equal(await backupRows(r.target), rowsBefore, 'a refused removal writes nothing');
+});
+
+test('nothing in the app deletes a backup by itself: listing and restoring leave the count where it was', async () => {
+  const r = await rig();
+  await r.go();
+  const rowsAfterFold = await backupRows(r.target);
+  await listBackups({ target: r.target, hash });
+  await listBackups({ target: r.target, hash });
+  assert.equal(await backupRows(r.target), rowsAfterFold, 'listing deletes nothing');
+  const first = (await listBackups({ target: r.target, hash })).backups[0];
+  await restoreBackup({ target: r.target, hash, id: first.id, lock, now: clock() });
+  assert.ok(await backupRows(r.target) > rowsAfterFold, 'a restore ADDS a safety copy, it never removes one');
+});
