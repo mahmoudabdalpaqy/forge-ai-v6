@@ -118,22 +118,36 @@ const FIRST_MS=()=>window.FORGE_FIRST_MS||30000,STALL_MS=()=>window.FORGE_STALL_
 // as a 504 for two minutes, and the chat then said every provider was capped - a free local model has no cap. The rule
 // lives in provider-timing.js so it can be tested; the inline fallback repeats it for a page whose core bundle is missing.
 const LOCALK=k=>k==='ollama'||k==='lmstudio';
-const firstMsFor=k=>{const f=window.ForgeToolRuntime&&window.ForgeToolRuntime.firstTokenMs;if(typeof f==='function')return f(k,window.FORGE_FIRST_MS);return LOCALK(k)?180000:FIRST_MS()};
-const stallMsFor=k=>{const f=window.ForgeToolRuntime&&window.ForgeToolRuntime.stallMs;if(typeof f==='function')return f(k,window.FORGE_STALL_MS);return LOCALK(k)?180000:STALL_MS()};
+const firstMsFor=(k,lim)=>{if(lim&&lim.firstMs)return lim.firstMs;const f=window.ForgeToolRuntime&&window.ForgeToolRuntime.firstTokenMs;if(typeof f==='function')return f(k,window.FORGE_FIRST_MS);return LOCALK(k)?180000:FIRST_MS()};
+const stallMsFor=(k,lim)=>{if(lim&&lim.stallMs)return lim.stallMs;const f=window.ForgeToolRuntime&&window.ForgeToolRuntime.stallMs;if(typeof f==='function')return f(k,window.FORGE_STALL_MS);return LOCALK(k)?180000:STALL_MS()};
 // Ollama's OpenAI-compatible endpoint cannot carry a context window and never says whether an answer stopped because the
 // window ran out. When the model package is on the page, the ollama endpoint is asked natively instead: the window and the
 // output cap are stated, and done_reason==='length' is reported to the person as a cut answer instead of passing for a
 // finished one. The OpenAI path below is unchanged for every other provider.
 let lastCut=null;
 const NATIVE_MODEL=()=>{try{const M=window.ForgeV6Model;return M&&typeof M.nativeChatBody==='function'&&typeof M.readNativeLine==='function'&&typeof M.nativeBaseUrl==='function'?M:null}catch(e){return null}};
+// The window and the output cap for the model in use, read from what the daemon declares for it (and cached per model).
+// Until this existed every local model, 3B or 32B, was asked for the same 8192-token window and the same 4096-token
+// answer, which is a cap on a big machine: the file the model writes stops when the window does. The model's size also
+// sets how long to wait for the first token, because a 20 GB model has to be read off the disk before it says anything.
+const LIMITS=new Map();
+async function limitsFor(M,e){const nb=M.nativeBaseUrl(base(e)),k=nb+'|'+e.model;if(LIMITS.has(k))return LIMITS.get(k);
+ let declared=null,size=null;
+ try{const r=await fetch(nb+'/api/show',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:e.model})});if(r.ok){const j=await r.json();const info=(j&&j.model_info)||{};const kk=Object.keys(info).find(x=>/context_length$/i.test(x));if(kk)declared=Number(info[kk])}}catch(x){}
+ try{const r=await fetch(nb+'/api/tags');if(r.ok){const j=await r.json();const m=((j&&j.models)||[]).find(x=>x&&x.name===e.model);if(m&&Number(m.size)>0)size=Number(m.size)/1073741824}}catch(x){}
+ let lim={};try{lim=M.limitsForModel({declaredContext:declared})}catch(x){lim={}}
+ try{const f=window.ForgeToolRuntime&&window.ForgeToolRuntime.localFirstTokenMs;if(typeof f==='function'){const ms=f(size);if(Number.isFinite(ms)&&ms>0)lim=Object.assign({},lim,{firstMs:ms,stallMs:ms})}}catch(x){}
+ LIMITS.set(k,lim);return lim}
+
 async function _streamNative(M,e,messages,onTok,signal,arm){
  const url=M.nativeBaseUrl(base(e))+M.NATIVE_PATH;
- const body=M.nativeChatBody({model:e.model,messages,temperature:0.4});
+ const lim=await limitsFor(M,e);
+ const body=M.nativeChatBody({model:e.model,messages,temperature:0.4,numCtx:lim.numCtx,numPredict:lim.numPredict});
  let r;try{r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal})}
  catch(x){if(x.name==='AbortError')throw x;const er=Forge.errors.normalizeError(new Error(epName(e)+': cannot connect'+(/localhost|127\./.test(url)?' (is it running? CORS/origin allowed? see Settings)':' (network/CORS)')),'PROVIDER_NETWORK_ERROR',{kind:e.kind});er.status=0;throw er}
  if(!r.ok){let t='';try{t=redactSecrets((await r.text()).slice(0,300))}catch{}const er=Forge.errors.normalizeError(new Error(epName(e)+' '+r.status+': '+t),'PROVIDER_HTTP_ERROR',{kind:e.kind,status:r.status});er.status=r.status;er.text=t;throw er}
  const rd=r.body.getReader(),dec=new TextDecoder();let buf='',got=false,cut=false;const window=body.options.num_ctx;
- for(;;){const{done,value}=await rd.read();if(done)break;arm(got?stallMsFor(e.kind):firstMsFor(e.kind));buf+=dec.decode(value,{stream:true});const lines=buf.split('\n');buf=lines.pop();
+ for(;;){const{done,value}=await rd.read();if(done)break;arm(got?stallMsFor(e.kind,lim):firstMsFor(e.kind,lim));buf+=dec.decode(value,{stream:true});const lines=buf.split('\n');buf=lines.pop();
   for(const l of lines){const read=M.readNativeLine(l);if(!read)continue;if(read.text){got=true;onTok(read.text)}if(read.done&&M.wasCutOff(read.doneReason))cut=true}}
  lastCut=cut?{model:e.model,numCtx:window}:null;
  if(cut)add('sys err','⚠️ The answer was cut off: it hit the output limit inside the '+window+'-token window this model was given, so the last file is incomplete.');
