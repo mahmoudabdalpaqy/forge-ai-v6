@@ -1,10 +1,11 @@
 name: rebuild-bundles
 
-# Rebuilds the generated bundles and dist from the current sources and commits ONLY those generated paths back.
+# Rebuilds the generated core bundles from the current sources and commits ONLY those generated files back.
 #
 # Why it exists: a change under packages/ or core/ must ship with a rebuilt core/forge-v6-*.bundle.js and dist/, and an
 # architecture test fails on a stale bundle while check:dist fails on a stale dist. Those files are hundreds of kilobytes of
-# generated text, so they are produced here by the build rather than pasted by hand.
+# generated text, so they are produced here by the build rather than pasted by hand. dist/ itself is built and ignored (it is
+# not tracked in this repo), so it is never committed.
 #
 # Limits, on purpose: manual trigger only (never on push, never on a schedule); every check runs BEFORE anything is
 # committed, and nothing is committed if any of them fails; the staged paths are checked against an allowlist of generated
@@ -54,14 +55,15 @@ jobs:
           set -eu
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A -- 'core/forge-v6-*.bundle.js' core/bundles.sources.json dist
+          # dist/ is built and ignored (it is not tracked in this repo); only the bundles and their record are committed.
+          git add -A -- 'core/forge-v6-*.bundle.js' core/bundles.sources.json
           if git diff --cached --quiet; then
             echo "REBUILD: nothing to commit, the generated files already match the sources"
             exit 0
           fi
-          # The allowlist: every staged path must be a generated bundle, the bundle record, or under dist/. A source file
-          # that somehow got staged stops the job before the commit, not after the push.
-          bad=$(git diff --cached --name-only | grep -vE '^(core/forge-v6-[A-Za-z0-9-]+\.bundle\.js|core/bundles\.sources\.json|dist/)' || true)
+          # The allowlist: every staged path must be a generated bundle or the bundle record. A source file that somehow got
+          # staged stops the job before the commit, not after the push.
+          bad=$(git diff --cached --name-only | grep -vE '^(core/forge-v6-[A-Za-z0-9-]+\.bundle\.js|core/bundles\.sources\.json)$' || true)
           if [ -n "$bad" ]; then
             echo "REBUILD: refusing to commit paths that are not generated:"
             echo "$bad"
