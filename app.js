@@ -142,10 +142,16 @@ async function limitsFor(M,e){const nb=M.nativeBaseUrl(base(e)),k=nb+'|'+e.model
 async function _streamNative(M,e,messages,onTok,signal,arm){
  const url=M.nativeBaseUrl(base(e))+M.NATIVE_PATH;
  const lim=await limitsFor(M,e);
- const body=M.nativeChatBody({model:e.model,messages,temperature:0.4,numCtx:lim.numCtx,numPredict:lim.numPredict});
- let r;try{r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal})}
+ let body=M.nativeChatBody({model:e.model,messages,temperature:0.4,numCtx:lim.numCtx,numPredict:lim.numPredict});
+ let r,tried=false;
+ for(;;){
+ try{r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal})}
  catch(x){if(x.name==='AbortError')throw x;const er=Forge.errors.normalizeError(new Error(epName(e)+': cannot connect'+(/localhost|127\./.test(url)?' (is it running? CORS/origin allowed? see Settings)':' (network/CORS)')),'PROVIDER_NETWORK_ERROR',{kind:e.kind});er.status=0;throw er}
- if(!r.ok){let t='';try{t=redactSecrets((await r.text()).slice(0,300))}catch{}const er=Forge.errors.normalizeError(new Error(epName(e)+' '+r.status+': '+t),'PROVIDER_HTTP_ERROR',{kind:e.kind,status:r.status});er.status=r.status;er.text=t;throw er}
+ if(r.ok)break;
+ let t='';try{t=redactSecrets((await r.text()).slice(0,300))}catch{}
+ const fb=typeof M.fallbackNumCtx==='function'?M.fallbackNumCtx({status:r.status,requestedCtx:body.options.num_ctx,alreadyRetried:tried}):null;
+ if(fb){tried=true;body=M.nativeChatBody({model:e.model,messages,temperature:0.4,numCtx:fb,numPredict:lim.numPredict});continue}
+ const er=Forge.errors.normalizeError(new Error(epName(e)+' '+r.status+': '+t),'PROVIDER_HTTP_ERROR',{kind:e.kind,status:r.status});er.status=r.status;er.text=t;throw er}
  const rd=r.body.getReader(),dec=new TextDecoder();let buf='',got=false,cut=false;const window=body.options.num_ctx;
  for(;;){const{done,value}=await rd.read();if(done)break;arm(got?stallMsFor(e.kind,lim):firstMsFor(e.kind,lim));buf+=dec.decode(value,{stream:true});const lines=buf.split('\n');buf=lines.pop();
   for(const l of lines){const read=M.readNativeLine(l);if(!read)continue;if(read.text){got=true;onTok(read.text)}if(read.done&&M.wasCutOff(read.doneReason))cut=true}}
