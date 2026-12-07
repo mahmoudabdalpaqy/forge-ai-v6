@@ -12,17 +12,17 @@ async function runEp(e,msgs,onTok,reset){const models=e.kind==='openrouter'?awai
    if([429,402,404,400,502,503,0].includes(x.status)||x.status===undefined){(e.mc=e.mc||{})[m]=Date.now()+(x.status===429||x.status===503||x.status===502?90e3:600e3);add('sys',`OpenRouter: ${m.split('/').pop()} is busy or unavailable, trying another free model...`);continue}
    throw x}}
  const er=last||Forge.errors.normalizeError(new Error('OpenRouter: no free model answered'),'OR_NO_MODEL');er.status=er.status||429;throw er}
-async function ask(msgs,d){let out='',ok=false,stopped=false;
+async function ask(msgs,d,opt){let out='',ok=false,stopped=false;
  while(!ok&&!stopped){
   const live=cfg.eps.filter(e=>ready(e)&&!(e.until>Date.now()));
   if(!live.length){const soon=Math.min(...cfg.eps.filter(ready).map(e=>e.until||0));const w=Math.max(2000,soon-Date.now());
    d.textContent=`All providers are capped. Your message is queued. Retrying at ${hhmm(Date.now()+w)}. Tap Stop to cancel. (Tip: add Ollama on your PC for no cap.)`;
    $('#stat').textContent=statusLine();
    try{await new Promise((res,rej)=>{const t=setTimeout(res,Math.min(w,30000));ctl.signal.addEventListener('abort',()=>{clearTimeout(t);rej(new DOMException('a','AbortError'))})})}catch{stopped=true;d.textContent='(stopped)'}continue}
-  for(const e of live){out='';d.textContent='';$('#stat').textContent='▶ '+epName(e)+' · '+e.model;
-   try{await runEp(e,msgs,t=>{out+=t;d.textContent=out;$('#log').scrollTop=1e9},()=>{out='';d.textContent=''});ok=true;break}
+  for(const e of live){out='';d.textContent='';const ee=(opt&&opt.model&&opt.model!==e.model)?Object.assign({},e,{model:opt.model}):e;$('#stat').textContent='▶ '+epName(ee)+' · '+ee.model;
+   try{await runEp(ee,msgs,t=>{out+=t;d.textContent=out;$('#log').scrollTop=1e9},()=>{out='';d.textContent=''});ok=true;break}
    catch(x){if(x.name==='AbortError'){stopped=true;ok=!!out;if(!out)d.textContent='(stopped)';break}
-    cool(e,x);const fe=Forge.errors.record(x,'PROVIDER_CALL_FAILED',{kind:e.kind,status:x.status});
+    cool(ee,x);const fe=Forge.errors.record(x,'PROVIDER_CALL_FAILED',{kind:ee.kind,status:x.status});
     add('sys err',fe.message.slice(0,200)+'  → '+(x.status===429?'cap hit, switching provider':'switching provider'));save()}}}
  return{out,ok:ok&&!!out,stopped}}
 function loadScript(src){return new Promise((ok,no)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=()=>no(new Error('could not load '+src));document.head.appendChild(s)})}

@@ -265,7 +265,7 @@ function settings(){const b=$('#setbox');b.textContent='';
    if(keyIn&&keyIn.value.trim()){setApiKey(e,keyIn.value.trim());keyIn.value='';keyIn.placeholder=sh('shell.set.keyActive',{key:maskApiKey(getApiKey(e))},`Active in memory (${maskApiKey(getApiKey(e))}) — enter to replace`)}
    if(urlIn)e.url=urlIn.value.trim();
    msg2.textContent=sh('shell.set.loading',null,'loading...');
-   try{const l=await listModels(e);mSel.textContent='';l.forEach(n=>mSel.appendChild(new Option(n,n,false,n===e.model)));
+   try{const l=await listModels(e);Forge.ai.models=(l||[]).slice();mSel.textContent='';l.forEach(n=>mSel.appendChild(new Option(n,n,false,n===e.model)));
     if(!l.includes(e.model)||(e.kind==='openrouter'&&!e.pinned))e.model=pick(e.kind,l);
     mSel.value=e.model;e.until=0;save();$('#stat').textContent=statusLine();msg2.textContent=sh('shell.set.modelsFound',{n:l.length},l.length+' models found. Connected.')}
    catch(x){const fe=Forge.errors.record(x,'LOAD_MODELS_ERROR',{kind:e.kind});msg2.textContent=redactSecrets(sh('shell.set.error',null,'error')+': '+String(fe.message).slice(0,140))+(/localhost|127\./.test(base(e))?' | '+sh('shell.set.ollamaHint',null,'For Ollama set OLLAMA_ORIGINS to this site and restart it.'):'')}};

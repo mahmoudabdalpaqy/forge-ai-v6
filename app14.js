@@ -80,7 +80,10 @@
       });
       noticeButton(box, 'Write it as files (Build)', function () { box.remove(); sel.value = 'build'; $('#inp').value = 'Write all of this as complete files now, each in its own file block.'; send(); });
     } else if (!made && sel.value === 'build' && !n.plain.length) {
-      mk('Build mode is on, but this reply had no files. Ask me to write the files.');
+      var T14 = window.ForgeToolRuntime;
+      var ref14 = (T14 && typeof T14.refusalKind === 'function') ? T14.refusalKind(last.content) : { refusal: false };
+      if (ref14.refusal) mk((T14 && typeof T14.refusalSentence === 'function') ? T14.refusalSentence({ model: (Forge.state && Forge.state.cfg && Forge.state.cfg.model) || '', objection: ref14.objection }) : 'The model declined the task. Nothing was written.');
+      else mk('Build mode is on, but this reply had no files. Ask me to write the files.');
     }
     if (box) { paint(); $('#log').scrollTop = 1e9; }
     paint();

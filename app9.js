@@ -45,7 +45,18 @@ ask=async function(msgs,d,opt){
  const main=msgs&&msgs[0]&&typeof msgs[0].content==='string'&&msgs[0].content.startsWith(SYS.slice(0,60));
  const r=await _ask9(msgs,d,opt);
  const skip=(!main?'this reply was not the main chat turn':(opt&&opt.list)?'the reply was a list request':(!r?'there was no reply':!r.ok?'the reply was an error':r.stopped?'the reply was stopped before it finished':$('#mode').value!=='build'?'the chat is not in Build mode':LS.getItem('forge.gate')==='off'?'the gate is switched off':null)); if(skip){try{if(r&&r.ok&&r.out&&parseFiles(r.out).length)add('sys err','🧪 Gate: not run - '+skip+'. The files below were written but nothing checked them.')}catch(e){}return r}
- let fs=parseFiles(r.out);if(!fs.length)return r;
+ let fs=parseFiles(r.out);
+ if(!fs.length){const T=(typeof window!=='undefined'&&window.ForgeToolRuntime)||null;const ref=(T&&typeof T.refusalKind==='function')?T.refusalKind(r.out):{refusal:false,objection:''};if(!ref.refusal)return r;
+  const mdl=(Forge.state&&Forge.state.cfg&&Forge.state.cfg.model)||'';
+  const task=String((msgs[msgs.length-1]&&msgs[msgs.length-1].content)||'');
+  const nudge=(typeof T.refusalNudge==='function')?T.refusalNudge(task):'Write the file now, complete, in one file block with its path.';
+  const r2=await _ask9(msgs.concat([{role:'assistant',content:String(r.out||'')},{role:'user',content:nudge}]),d);
+  let used=r2,f2=(r2&&r2.ok&&!r2.stopped)?parseFiles(r2.out):[];
+  if(!f2.length){const alt=((Forge.ai&&Forge.ai.models)||[]).filter(n=>n&&n!==mdl)[0];
+   if(alt){const r3=await _ask9(msgs,d,{model:alt});const f3=(r3&&r3.ok&&!r3.stopped)?parseFiles(r3.out):[];if(f3.length){f2=f3;used=r3;add('sys','\u21aa\ufe0e '+alt+' wrote the files after '+mdl+' declined the task.')}}}
+  if(!f2.length){add('sys err',(typeof T.refusalSentence==='function')?T.refusalSentence({model:mdl,objection:ref.objection}):'The model declined the task. Nothing was written.');return r}
+  r.out=used.out;r.ok=true;fs=f2}
+
  let errs=await gateCheck(fs,files,runCheck);
  if(!errs.length){finishGate(fs,msgs,r,gateBeh,false);return r}
  add('sys err',(()=>{const o={errs,ran:gateRan};try{const T=window.ForgeToolRuntime;if(T&&typeof T.gateLine==='function')return T.gateLine(o)}catch(e){}return gateRan==='runtime'?'🧪 Gate: the change fails on a temporary copy.':'🧪 Gate: the change has an error before anything was written.'})()+'\n'+errs.slice(0,4).join('\n').slice(0,400)+'\nAsking the model to fix it (up to 3 attempts) before anything is written.');
