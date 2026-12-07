@@ -17,7 +17,7 @@ qualification (EXCEPTION-001, his message 2026-12-01 07:49:27); it is not tested
 | P5 | policy layer, isolation, escape suite | CLOSED (rounds 1-2 applied) | every enforcement flag is off by default, so the shipped configuration enforces none of it; the OS sandbox adapter waits for Windows (ADR-P5-06) |
 | P6 | quality model, checks, evidence pack, gate | closed (slices 1-7) | no in-app caller of the gate or the pack; the helper-side real-browser requirement (ADR-P6-04) unbuilt; no Quality and Delivery UI |
 | P7 | local model runtime, tool runtime, egress, approvals | closed through slice 10(d) and the post-10 ideas 2, 3, 4 | the approval floor is live only with `forge.toolruntime.enforce` on; a pre-install `Forge.tools.run` reference and a tool that ignores the configured fetch are known boundaries (IDEA-4 section 10) |
-| **P8** | **persistence and recovery** | **BUILT, through the step-history switch** - the fold engine, the key store, the V5 import, the launcher, the decider table and the in-session switch are in the tree and wired at boot; measured at 9ca95b2: tests/persistence 746 tests (741 pass, 5 skipped, 0 fail), tests/snapshots 110 (all pass) | the way back for a kept-aside unreadable copy, backup retention, two real tabs, reload freshness |
+| **P8** | **persistence and recovery** | **BUILT, through the step-history switch and the kept-aside copy panel** - the fold engine, the key store, the V5 import, the launcher, the decider table and the in-session switch are in the tree and wired at boot; measured at a79c27a: tests/persistence 750 tests (750 pass, 5 skipped, 0 fail), tests/snapshots 110 (all pass) | restoring a kept-aside copy into the work store (saving it to a file exists), backup retention, two real tabs, reload freshness |
 | **P9** | **Windows productization** | **NOT STARTED** - deferred by the user to the end. The step-history switch its own design describes is built and wired (see the P8 row) | the whole phase: the desktop shell decision, installer, uninstaller, update package, local assets, diagnostics, clean install and uninstall and offline startup on Windows, the requirements note |
 | **P10** | **qualification and stable release** | **NOT STARTED** - after P0-P9 by the spec's own order | the whole phase |
 
@@ -36,10 +36,10 @@ What exists and is wired:
 - `packages/persistence/fold-launcher.js` and `fold-panel.js` - the one-button move, mounted from `core/forge-tools-ui.js`.
 - `core/forge-persistence-boot.js` - creates the launcher at boot, registers the backups panel in the same commit, and sets aside an unreadable saved copy.
 
-Measured at 9ca95b2: `node --test tests/persistence/*.test.js` 746 tests, 741 pass, 5 skipped, 0 fail; `node --test tests/snapshots/*.test.js` 110 tests, all pass.
+Measured at a79c27a: `node --test tests/persistence/*.test.js` 750 tests, 750 pass, 5 skipped, 0 fail; `node --test tests/snapshots/*.test.js` 110 tests, all pass. The test for the panel is tests/persistence/kept-copy.test.js (9 tests).
 
 Still open, with where each is stated:
-- **No way back for a kept-aside unreadable copy.** `setAsideUnreadable` copies every work key to `forge.unreadable.<key>` and verifies the copy; nothing in the product reads it (`docs/P8_SLICE7_SEAL_NOTES.md`, Part 5g). The work is preserved and unreachable.
+- **A kept-aside unreadable copy can be reached, but not put back.** `setAsideUnreadable` copies every work key to `forge.unreadable.<key>` and verifies the copy (`docs/P8_SLICE7_SEAL_NOTES.md`, Part 5g, still the source for why the copy is set aside). Since the kept-aside copy panel (packages/persistence/kept-copy.js, mounted in the Tools panel, merged 2026-12-07 in a79c27a) the product reads it: the panel lists what the boot kept and saves it to a file, so the work can leave the browser. What is still missing is the way back into the work store itself: nothing restores those keys in place.
 - **Backup retention.** No cap and no pruning: one full copy of the log per distinct state restored from. A cap would delete the person's own backups, so it is his decision (`P8_SLICE7_SEAL_NOTES.md`, "Backup growth").
 - **Two real tabs** and **reload freshness** are unverified (`docs/P9_SWITCH_DESIGN.md`, checks 3 and 4). No sentence tells anyone to reload until the second is run against a real host.
 - **Known limits, recorded and not fixed:** integrity once a step was saved after the move, and the acknowledgement covering step ids rather than their content (end of `P9_SWITCH_DESIGN.md`).
@@ -77,7 +77,7 @@ P10 cannot be claimed from this box - it is measured on his device, or it is lab
 
 ## Order I will follow
 
-1. **P8's remaining holes**, in the order the evidence puts them: the way back for a kept-aside unreadable copy first (data exists and cannot be reached), then the two-tab and reload-freshness checks, then the retention decision, which is his.
+1. **P8's remaining holes**, in the order the evidence puts them: reaching a kept-aside unreadable copy (done for reading and saving to a file; the restore-in-place step is open), then the two-tab and reload-freshness checks, then the retention decision, which is his.
    store, then the event journal and artifact store wiring, then backup/restore with a migration preview and rollback, then
    the kill/restart tests. Each slice gets its own gate and independent review, as P4-P7 did.
 2. **P9** stays last: the Windows phase is his to test at the end, and the desktop shell decision is his.
