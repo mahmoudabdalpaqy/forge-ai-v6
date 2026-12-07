@@ -48,7 +48,7 @@ ask=async function(msgs,d,opt){
  let fs=parseFiles(r.out);if(!fs.length)return r;
  let errs=await gateCheck(fs,files,runCheck);
  if(!errs.length){finishGate(fs,msgs,r,gateBeh,false);return r}
- add('sys err',(()=>{const o={errs,ran:gateRan};try{const T=window.ForgeToolRuntime;if(T&&typeof T.gateLine==='function')return T.gateLine(o)}catch(e){}return gateRan==='runtime'?'🧪 Gate: the change fails on a temporary copy.':'🧪 Gate: the change has an error before anything was written.'})()+'\n'+errs.slice(0,4).join('\n').slice(0,400)+'\nAsking the model to fix it before anything is written.');
+ add('sys err',(()=>{const o={errs,ran:gateRan};try{const T=window.ForgeToolRuntime;if(T&&typeof T.gateLine==='function')return T.gateLine(o)}catch(e){}return gateRan==='runtime'?'🧪 Gate: the change fails on a temporary copy.':'🧪 Gate: the change has an error before anything was written.'})()+'\n'+errs.slice(0,4).join('\n').slice(0,400)+'\nAsking the model to fix it (up to 3 attempts) before anything is written.');
  const round=await gateFixRound(fs,msgs,r,errs,(m)=>_ask9(m,d,opt));
  if(round.action!=='hold'){finishGate(round.fs,msgs,round.res,gateBeh,round.action==='write-failed');return round.res}
  fs=round.fs;errs=round.errs;
@@ -64,18 +64,35 @@ ask=async function(msgs,d,opt){
 
 Forge.workflow.gateCheck=gateCheck;Forge.workflow.cpMake=cpMake;Forge.workflow.cpRevert=cpRevert;Forge.workflow.gateLastRan=()=>gateRan;Forge.workflow.gateLastBehaviour=()=>gateBeh;Forge.workflow.gateFixRound=gateFixRound;
 async function gateFixRound(fs,msgs,r,errs,askFn){
- const cut=(Forge.workflow&&Forge.workflow.replyCut&&Forge.workflow.replyCut())?("Your previous answer was cut off by the model's context window ("+Forge.workflow.replyCut().numCtx+" tokens) before the file was finished, so it is incomplete. Write the complete file again, all of it.\n"):''; const fm=msgs.concat([{role:'assistant',content:r.out},{role:'user',content:'Your change fails these checks:\n'+errs.slice(0,4).join('\n')+'\nFix the cause. Reply with the COMPLETE corrected files in file:PATH blocks, plus one line on what was wrong.'}]);
- const r2=await askFn(fm);
- if(!(r2&&r2.ok&&!r2.stopped))return {action:'hold',fs:fs,res:r2,errs:errs};
- const f2=parseFiles(r2.out);
- if(!f2.length)return {action:'hold',fs:fs,res:r2,errs:errs};
- const m=new Map(fs.map(f=>[f.path,f]));f2.forEach(f=>m.set(f.path,f));
- const merged=[...m.values()];
- const errs2=await gateCheck(merged,files,runCheck);
- if(!errs2.length)return {action:'repaired',fs:merged,res:r2,errs:[]};
- if(probeOnlyErrs(errs2))return {action:'write-failed',fs:merged,res:r2,errs:errs2};
- return {action:'hold',fs:merged,res:r2,errs:errs2};
+ const MAX=3;let cur=fs,lastRes=r,lastErrs=errs;
+ for(let attempt=1;attempt<=MAX;attempt++){
+  const fm=msgs.concat([{role:'assistant',content:String((lastRes&&lastRes.out)||'')},{role:'user',content:fixPrompt(lastErrs,attempt,MAX)}]);
+  const r2=await askFn(fm);
+  if(!(r2&&r2.ok&&!r2.stopped))return {action:'hold',fs:cur,res:r2,errs:lastErrs,attempts:attempt};
+  const f2=parseFiles(r2.out);
+  if(!f2.length){lastRes=r2;lastErrs=['the reply carried no file:PATH block, so nothing was checked'];continue}
+  const m=new Map(cur.map(f=>[f.path,f]));f2.forEach(f=>m.set(f.path,f));
+  cur=[...m.values()];
+  const errs2=await gateCheck(cur,files,runCheck);
+  if(!errs2.length)return {action:'repaired',fs:cur,res:r2,errs:[],attempts:attempt};
+  if(attempt===MAX)return {action:probeOnlyErrs(errs2)?'write-failed':'hold',fs:cur,res:r2,errs:errs2,attempts:attempt};
+  lastRes=r2;lastErrs=errs2;
+ }
+ return {action:'hold',fs:cur,res:lastRes,errs:lastErrs,attempts:MAX};
 }
+// What the model is told when its change failed: the gate's own words, what the program did when Forge ran it, and which
+// attempt this is, so a repair is a repair of the cause and not a guess. Kept separate so a test can read it.
+function fixPrompt(errs,attempt,max){
+ const cut=(Forge.workflow&&Forge.workflow.replyCut&&Forge.workflow.replyCut())?("Your previous answer was cut off by the model's context window ("+Forge.workflow.replyCut().numCtx+" tokens) before the file was finished, so it is incomplete. Write the complete file again, all of it.\n"):'';
+ const own=(()=>{try{const T=window.ForgeToolRuntime;if(gateBeh&&gateBeh.applies&&T&&typeof T.behaviourLine==='function')return T.behaviourLine(gateBeh)}catch(e){}return ''})();
+ const L=['Attempt '+attempt+' of '+max+': the change you sent failed the check that runs before anything is written.'];
+ if(own)L.push("The gate's own words: "+own);
+ if(gateBeh&&gateBeh.reason)L.push('What the program did when Forge ran it: '+String(gateBeh.reason).slice(0,600));
+ L.push('The check said:');L.push(errs.slice(0,4).join('\n'));
+ L.push('Fix the cause, not the wording. Reply with the COMPLETE corrected file in one file:PATH block (every line, not a diff), plus one line on what was wrong.');
+ return cut+L.join('\n');
+}
+
 Forge.modules.register('app9',{layer:'workflow',responsibility:'Pre-write static and runtime test gate plus reversible project checkpoints',exports:['gateCheck','buildGateSnapshot','staticErrs','cpMake','cpRevert']});
 function probeErrText(beh){try{const T=window.ForgeToolRuntime;if(T&&typeof T.probeError==='function')return T.probeError(beh)}catch(e){}return 'behaviour: '+String((beh&&beh.reason)||'').slice(0,240)}
 function probeOnlyErrs(errs){try{const T=window.ForgeToolRuntime;if(T&&typeof T.probeOnly==='function')return T.probeOnly(errs)}catch(e){}return Array.isArray(errs)&&errs.length>0&&errs.every(x=>typeof x==='string'&&x.indexOf('behaviour: ')===0)}
