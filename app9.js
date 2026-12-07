@@ -64,10 +64,10 @@ ask=async function(msgs,d,opt){
 
 Forge.workflow.gateCheck=gateCheck;Forge.workflow.cpMake=cpMake;Forge.workflow.cpRevert=cpRevert;Forge.workflow.gateLastRan=()=>gateRan;Forge.workflow.gateLastBehaviour=()=>gateBeh;Forge.workflow.gateFixRound=gateFixRound;
 async function gateFixRound(fs,msgs,r,errs,askFn){
- const cut=(Forge.workflow&&Forge.workflow.replyCut&&Forge.workflow.replyCut())?("Your previous answer was cut off by the model's context window ("+Forge.workflow.replyCut().numCtx+" tokens) before the file was finished, so it is incomplete. Write the complete file again, all of it.\n"):''; const cut=(Forge.workflow&&Forge.workflow.replyCut&&Forge.workflow.replyCut())?("Your previous answer was cut off by the model's context window ("+Forge.workflow.replyCut().numCtx+" tokens) before the file was finished, so it is incomplete. Write the complete file again, all of it.\n"):''; const fm=msgs.concat([{role:'assistant',content:r.out},{role:'user',content:'Your change fails these checks:\n'+errs.slice(0,4).join('\n')+'\nFix the cause. Reply with the COMPLETE corrected files in file:PATH blocks, plus one line on what was wrong.'}]);
+ const cut=(Forge.workflow&&Forge.workflow.replyCut&&Forge.workflow.replyCut())?("Your previous answer was cut off by the model's context window ("+Forge.workflow.replyCut().numCtx+" tokens) before the file was finished, so it is incomplete. Write the complete file again, all of it.\n"):''; const fm=msgs.concat([{role:'assistant',content:r.out},{role:'user',content:'Your change fails these checks:\n'+errs.slice(0,4).join('\n')+'\nFix the cause. Reply with the COMPLETE corrected files in file:PATH blocks, plus one line on what was wrong.'}]);
  const r2=await askFn(fm);
  if(!(r2&&r2.ok&&!r2.stopped))return {action:'hold',fs:fs,res:r2,errs:errs};
- const cut+cut+f2=parseFiles(r2.out);
+ const f2=parseFiles(r2.out);
  if(!f2.length)return {action:'hold',fs:fs,res:r2,errs:errs};
  const m=new Map(fs.map(f=>[f.path,f]));f2.forEach(f=>m.set(f.path,f));
  const merged=[...m.values()];
