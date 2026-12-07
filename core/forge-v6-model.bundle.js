@@ -65,6 +65,7 @@ var ForgeV6Model = (() => {
     estimateTokens: () => estimateTokens,
     explainAttempt: () => explainAttempt,
     explainCode: () => explainCode,
+    fallbackNumCtx: () => fallbackNumCtx,
     isResult: () => isResult,
     limitsForModel: () => limitsForModel,
     nativeBaseUrl: () => nativeBaseUrl,
@@ -856,6 +857,17 @@ var ForgeV6Model = (() => {
   function nativeBaseUrl(url) {
     const text = String(url == null ? "" : url).trim().replace(/\/+$/, "");
     return text.replace(/\/v1$/, "");
+  }
+  function fallbackNumCtx(input = {}) {
+    const i = (
+      /** @type {any} */
+      input || {}
+    );
+    if (Number(i.status) !== 500) return null;
+    if (i.alreadyRetried) return null;
+    const requested = positive(i.requestedCtx, null);
+    if (requested === null || requested <= DEFAULT_NUM_CTX) return null;
+    return DEFAULT_NUM_CTX;
   }
   var positive = (value, fallback) => {
     const n = Number(value);

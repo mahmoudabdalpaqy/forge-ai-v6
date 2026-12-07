@@ -3600,6 +3600,41 @@ main().catch((e) => finish(2, 'PROBE_RESULT ERROR ' + String((e && e.message) ||
     return "\u2139\uFE0F Review by " + name + ": read the files and asked for no changes. That is the reviewer model's opinion, not a test - nothing here checked that the program does what you asked. Run it and see for yourself.";
   }
 
+  // packages/tool-runtime/local-failure-line.js
+  var statusOf = (x) => {
+    const n = x && typeof x === "object" && x.status != null ? Number(x.status) : NaN;
+    return Number.isFinite(n) ? n : null;
+  };
+  var codeOf = (x) => x && typeof x === "object" && typeof x.code === "string" ? x.code : "";
+  function localFailureReason(x) {
+    const s = statusOf(x);
+    const code = codeOf(x);
+    if (code === "PROVIDER_EMPTY_REPLY") return "answered with nothing at all";
+    if (s === 500) return "failed to start: the model could not load";
+    if (s === 503 || s === 502) return "is busy (high demand)";
+    if (s === 504) return "did not answer in time";
+    if (s === 429) return "hit its limit";
+    if (s === 401 || s === 403) return "rejected the key";
+    if (s === 404) return "is not available";
+    if (s === 400) return "rejected the request";
+    if (s === 0) return "cannot be reached";
+    return "had an error";
+  }
+  function localFailureNext(x) {
+    const s = statusOf(x);
+    const code = codeOf(x);
+    if (code === "PROVIDER_EMPTY_REPLY") return "Try again; if it answers with nothing twice, pick a larger model in the model menu.";
+    if (s === 500) return "Try again; if it fails twice the model is too big for this machine, so pick a smaller one in the model menu.";
+    if (s === 0) return "Check that Ollama is running, and that Settings shows this address.";
+    if (s === 404) return "Pick another model in the model menu: this one is not installed.";
+    if (s === 504) return "Try again, or pick a smaller model in the model menu: a big model takes longer to read off the disk.";
+    return "Try again, or pick another model in the model menu.";
+  }
+  function localFailureLine(label, x) {
+    const who = String(label == null ? "" : label).trim() || "The local model";
+    return `${who} ${localFailureReason(x)}. It is the only model available, so there is nothing to switch to. ${localFailureNext(x)}`;
+  }
+
   // packages/tool-runtime/shell.js
   var SHELL_STRINGS = Object.freeze({
     ar: Object.freeze({
@@ -7252,7 +7287,7 @@ ${body}
     typeof globalThis !== "undefined" ? globalThis : {}
   );
   root.ForgeToolStrings = Object.freeze({ t, readLang, keys, direction, MESSAGES, LANGS, DEFAULT_LANG, LANG_KEY });
-  root.ForgeToolRuntime = Object.freeze({ installToolRuntime, renderPanel, panelText, FLAG, LANG_KEY, TOOL_RECORDS, TOOL_LABELS, LATIN_LABEL_IDS, toolLabel, labelIds, SHELL_STRINGS, shellT, shellKeys, applyShell, showSecondInstance, showStorageTooSmall, showFlushFailed, showImportBlocked, shellLang, describeLocalModel, localModelSentence, isLightModel, pickDefaultModel, defaultModelNote, reviewNoChangeLine, gateLine, refusalKind, refusalNudge, refusalSentence, probePlan, behaviourCheck, behaviourLine, probeError, probeOnly, LOCAL_KINDS, isLocalKind, firstTokenMs, localFirstTokenMs, stallMs, coolSecondsFor, stopAfterLocalFailure, waitNote });
+  root.ForgeToolRuntime = Object.freeze({ installToolRuntime, renderPanel, panelText, FLAG, LANG_KEY, TOOL_RECORDS, TOOL_LABELS, LATIN_LABEL_IDS, toolLabel, labelIds, SHELL_STRINGS, shellT, shellKeys, applyShell, showSecondInstance, showStorageTooSmall, showFlushFailed, showImportBlocked, shellLang, describeLocalModel, localModelSentence, isLightModel, pickDefaultModel, defaultModelNote, reviewNoChangeLine, gateLine, refusalKind, refusalNudge, refusalSentence, probePlan, behaviourCheck, behaviourLine, probeError, probeOnly, LOCAL_KINDS, isLocalKind, firstTokenMs, localFirstTokenMs, stallMs, coolSecondsFor, stopAfterLocalFailure, waitNote, localFailureLine, localFailureReason, localFailureNext });
   root.ForgeSnapshots = Object.freeze({
     openSnapshotDb,
     createSnapshotStore,
