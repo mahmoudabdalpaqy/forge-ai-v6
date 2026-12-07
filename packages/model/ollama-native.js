@@ -50,6 +50,23 @@ export function nativeBaseUrl(url) {
   return text.replace(/\/v1$/, '');
 }
 
+/**
+ * The window to retry with when a local model answers 500 on the first request, or null to give up.
+ * A window above the app's default is the one part of the request a small machine may not be able to allocate, so it is
+ * the one part this gives back: once, only for a 500 (the shape of a load failure), never for a rejected request or a
+ * network error, and never to a window larger than the one asked for.
+ * @param {{status?: unknown, requestedCtx?: unknown, alreadyRetried?: unknown}} [input]
+ * @returns {number|null}
+ */
+export function fallbackNumCtx(input = {}) {
+  const i = /** @type {any} */ (input || {});
+  if (Number(i.status) !== 500) return null;
+  if (i.alreadyRetried) return null;
+  const requested = positive(i.requestedCtx, null);
+  if (requested === null || requested <= DEFAULT_NUM_CTX) return null;
+  return DEFAULT_NUM_CTX;
+}
+
 const positive = (value, fallback) => {
   const n = Number(value);
   return Number.isFinite(n) && n > 0 ? Math.trunc(n) : fallback;
