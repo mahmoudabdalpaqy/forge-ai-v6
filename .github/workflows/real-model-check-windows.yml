@@ -119,6 +119,10 @@ jobs:
           "PIP_EXIT " + $LASTEXITCODE
           $exe = (Get-ChildItem "$env:RUNNER_TEMP\fb\ollama" -Filter ollama.exe -Recurse | Select-Object -First 1).FullName
           $env:OLLAMA_MODELS = "$env:RUNNER_TEMP\fb\models"
+          # Pull the model this run asked for. The launcher installs its own two models only, so without this an
+          # accountant run on any other tag fails on a missing model before the task starts (run 47861841267 did).
+          & $exe pull $env:MODEL
+          "PULL_EXIT " + $LASTEXITCODE
           & $exe list | ForEach-Object { Write-Host ("::notice title=ollama-list::" + $_) }
           node bench/real-model-task.cjs 2>&1 | Tee-Object -FilePath task-out.txt
           $code = $LASTEXITCODE
@@ -137,3 +141,4 @@ jobs:
             check-dump.txt
             task-out.txt
             bench-out.txt
+
