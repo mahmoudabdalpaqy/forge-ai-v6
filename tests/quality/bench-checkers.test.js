@@ -10,8 +10,15 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const bench = require('../../bench/accountant.cjs');
 
-const hasPython = ['python3', 'python'].some((c) => { try { return spawnSync(c, ['-V']).status === 0; } catch { return false; } });
+const pythonCmd = ['python3', 'python'].find((c) => { try { return spawnSync(c, ['-V']).status === 0; } catch { return false; } });
+const hasPython = Boolean(pythonCmd);
 const noPython = hasPython ? false : 'no python here';
+// Two of these checkers build sales.xlsx with openpyxl. A runner with python but without openpyxl failed this file on
+// 2026-12-07 (ci run 47907657447: ModuleNotFoundError: No module named 'openpyxl') and turned the whole gate red for a
+// reason that says nothing about the code. ci.yml installs openpyxl so they really run there; this gate keeps a machine
+// without it honest instead of red, and says so out loud in the skip reason.
+const hasOpenpyxl = hasPython ? (() => { try { return spawnSync(pythonCmd, ['-c', 'import openpyxl']).status === 0; } catch { return false; } })() : false;
+const noWorkbook = hasOpenpyxl ? false : 'openpyxl is not installed here, so sales.xlsx cannot be built';
 
 const SUMMARY_OK = [
   'import openpyxl',
@@ -147,7 +154,7 @@ test('the expected summary is the hand-worked one', () => {
   ]);
 });
 
-test('the summary checker passes a correct script and fails a wrong one', { skip: noPython }, () => {
+test('the summary checker passes a correct script and fails a wrong one', { skip: noPython || noWorkbook }, () => {
   const good = bench.checkSummary({ 'summary.py': SUMMARY_OK });
   assert.strictEqual(good.pass, true, good.reason);
   const bad = bench.checkSummary({ 'summary.py': SUMMARY_WRONG });
@@ -177,7 +184,7 @@ test('an unknown task is a fail, never a silent pass', () => {
   assert.match(r.reason, /unknown task/);
 });
 
-test('the workbook the model is given holds the fixture rows', { skip: noPython }, () => {
+test('the workbook the model is given holds the fixture rows', { skip: noPython || noWorkbook }, () => {
   const os = require('node:os');
   const fs = require('node:fs');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bench-wb-'));
@@ -205,4 +212,3 @@ test('the tunnel checker fails when the model wrote no file', () => {
   assert.strictEqual(r.pass, false);
   assert.match(r.reason, /no socks5\.py was written/);
 });
-
