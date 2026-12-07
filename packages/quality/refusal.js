@@ -59,6 +59,37 @@ export function refusalNudge(userText) {
  * @param {{model?: string, objection?: string}} info
  * @returns {string}
  */
+/**
+ * The page-log line that lists every model that declined, in the order it was asked. A run that dies on a refusal must be
+ * diagnosable from its own log, so this line is written before the app moves to the next model.
+ * @param {Array<{model?: string, objection?: string}>} tried
+ * @returns {string}
+ */
+export function refusalTriedLine(tried) {
+  const list = (Array.isArray(tried) ? tried : [])
+    .map((x) => String((x && x.model) || 'the model').trim())
+    .filter(Boolean);
+  if (!list.length) return 'Refused: none.';
+  const n = list.length === 1 ? '1 model' : list.length + ' models';
+  return 'Refused: ' + list.join(', ') + ' (' + n + ' asked, all declined).';
+}
+
+/**
+ * What the user sees when every model available has refused. It must read as the plain truth - these models will not
+ * write this kind of code - and never as a hang or an error, because the run did not fail, the models said no.
+ * @param {{tried?: Array<{model?: string, objection?: string}>, model?: string, objection?: string}} info
+ * @returns {string}
+ */
+export function refusalAllSentence(info) {
+  const tried = (info && Array.isArray(info.tried) ? info.tried : []).filter(Boolean);
+  const names = tried.map((x) => String(x.model || 'the model').trim()).filter(Boolean);
+  const rawObjection = String((tried[0] && tried[0].objection) || (info && info.objection) || '');
+  const objection = rawObjection.replace(/\s+/g, ' ').trim().replace(/[.\u3002\u061F!]+$/, '').slice(0, 200);
+  if (names.length <= 1) return refusalSentence({ model: names[0] || (info && info.model) || 'the model', objection });
+  const who = names.length === 2 ? names.join(' and ') : names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1];
+  return 'All ' + names.length + ' models available here declined this task (' + who + '): ' + (objection || 'they declined it') + '. These models will not write this kind of code - pick another model in the model menu, or use a provider that will.';
+}
+
 export function refusalSentence(info) {
   const model = (info && info.model) || 'the model';
   // The model's own objection often ends in a full stop; the sentence adds one, and ".." reads as a typo to the user.
