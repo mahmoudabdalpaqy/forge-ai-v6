@@ -58,7 +58,7 @@ export class FoldError extends Error {
  * this table has no sentence. A new reason therefore cannot reach the screen without words.
  */
 export const BACKUP_REASONS = Object.freeze({
-  refused: Object.freeze({notWriter: 'not-the-writer', noSuchBackup: 'no-such-backup', foldRunning: 'fold-running', backupDamaged: 'backup-damaged', notRestorable: 'not-restorable', predatesFold: 'rollback-predates-fold', writeFailed: 'write-failed', alreadyRunning: 'already-running', sourceMissing: 'source-missing', stepsSince: 'steps-written-since-move'}),
+  refused: Object.freeze({notWriter: 'not-the-writer', noSuchBackup: 'no-such-backup', foldRunning: 'fold-running', backupDamaged: 'backup-damaged', notRestorable: 'not-restorable', predatesFold: 'rollback-predates-fold', writeFailed: 'write-failed', alreadyRunning: 'already-running', sourceMissing: 'source-missing', stepsSince: 'steps-written-since-move', manifestBackup: 'manifest-backup'}),
   damaged: Object.freeze({unreadable: 'unreadable', checksum: 'checksum', manifest: 'manifest', pin: 'pin'}),
 });
 // A key that is not in the table is a thrown error where it is written (a typo cannot become `undefined` and fall to a generic sentence)...
@@ -80,6 +80,7 @@ export function assertBackupReasons(out, where) {
 export async function checkRollback(...a) { return assertBackupReasons(await checkRollbackRaw(...a), 'checkRollback'); }
 export async function listBackups(...a) { return assertBackupReasons(await listBackupsRaw(...a), 'listBackups'); }
 export async function restoreBackup(...a) { return assertBackupReasons(await restoreBackupRaw(...a), 'restoreBackup'); }
+export async function removeBackup(...a) { return assertBackupReasons(await removeBackupRaw(...a), 'removeBackup'); }
 const fail = (code, message) => { throw new FoldError(code, message); };
 
 /**
@@ -870,6 +871,30 @@ async function listBackupsRaw(input) {
   const ownId = own && own.backupId;
   const offered = fold === 'done' && ownId ? backups.find((b) => b.id === ownId) : null;
   return { fold, own: ownId || null, backups, rollback: offered && offered.restorable ? { id: offered.id, offered: true } : null };
+}
+
+/**
+ * Remove ONE backup, the one the person picked. Nothing calls this on its own: retention is a warning and a manual action, never a cap
+ * (the person's own backups are not the app's to delete). Everything is decided before anything is written: the writer lock, the fold,
+ * the id, and the one backup the fold's own complete row names - that one is the way back to before the move, so it is refused rather
+ * than quietly taken away. A damaged backup can be removed: it is unreadable, and keeping it is not protection.
+ */
+async function removeBackupRaw(input) {
+  const { target, hash, id } = input;
+  if (!input.lock || input.lock.mode !== 'read-write') return { state: 'refused', reason: RR.notWriter };
+  if (RUNNING.has(target)) return { state: 'refused', reason: RR.alreadyRunning };
+  RUNNING.add(target);
+  try {
+    const view = await listBackupsRaw({ target, hash });
+    const item = view.backups.find((b) => b.id === id);
+    if (!item) return { state: 'refused', reason: RR.noSuchBackup };
+    if (view.fold === 'running') return { state: 'refused', reason: RR.foldRunning };
+    if (view.own && view.own === id) return { state: 'refused', reason: RR.manifestBackup };
+    await target.transaction(async (/** @type {any} */ tx) => { await tx.delete('meta', BACKUP_PREFIX + id); });
+    return { state: 'removed', id };
+  } finally {
+    RUNNING.delete(target);
+  }
 }
 
 /**
