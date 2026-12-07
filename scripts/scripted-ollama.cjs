@@ -25,6 +25,9 @@ function createScripted(input) {
       const url = String(req.url || '').split('?')[0];
       const json = (code, obj) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(obj)); };
       if (url === '/api/tags') return json(200, { models: [{ name: model, model, size: 123456789, details: { family: 'scripted' } }] });
+      // The page lists models from the OpenAI-compatible path, not from /api/tags: without this the run fails before it
+      // ever asks for a reply (run 47880983815 sent zero chat requests for exactly this reason).
+      if (url === '/v1/models') return json(200, { object: 'list', data: [{ id: model, object: 'model', owned_by: 'scripted' }] });
       if (url === '/api/version') return json(200, { version: '0.0.0-scripted' });
       if (url === '/api/show') return json(200, { model_info: { 'general.context_length': 8192 }, details: { family: 'scripted' } });
       if (url === '/api/chat') {
