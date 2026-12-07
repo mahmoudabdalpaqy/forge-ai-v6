@@ -25,6 +25,8 @@ var ForgeV6Model = (() => {
     CODES: () => CODES,
     COPY_CATEGORIES: () => COPY_CATEGORIES,
     DEFAULT_ENDPOINTS: () => DEFAULT_ENDPOINTS,
+    DEFAULT_NUM_CTX: () => DEFAULT_NUM_CTX,
+    DEFAULT_NUM_PREDICT: () => DEFAULT_NUM_PREDICT,
     DEFAULT_ONLINE_BASE: () => DEFAULT_ONLINE_BASE,
     DEFAULT_ONLINE_MODEL: () => DEFAULT_ONLINE_MODEL,
     DEFAULT_PROFILE_ID: () => DEFAULT_PROFILE_ID,
@@ -35,6 +37,7 @@ var ForgeV6Model = (() => {
     LOCAL_STOPPED: () => LOCAL_STOPPED,
     MODES: () => MODES,
     MODE_KEY: () => MODE_KEY,
+    NATIVE_PATH: () => NATIVE_PATH,
     NOTICE_FREE_TIER: () => NOTICE_FREE_TIER,
     NOTICE_NOT_SENT: () => NOTICE_NOT_SENT,
     NOTICE_SENT: () => NOTICE_SENT,
@@ -61,9 +64,12 @@ var ForgeV6Model = (() => {
     explainAttempt: () => explainAttempt,
     explainCode: () => explainCode,
     isResult: () => isResult,
+    nativeBaseUrl: () => nativeBaseUrl,
+    nativeChatBody: () => nativeChatBody,
     planChatRequest: () => planChatRequest,
     planOnlineRequest: () => planOnlineRequest,
     readMode: () => readMode,
+    readNativeLine: () => readNativeLine,
     refused: () => refused,
     requireCapabilities: () => requireCapabilities,
     resolveOnlineProfile: () => resolveOnlineProfile,
@@ -71,7 +77,8 @@ var ForgeV6Model = (() => {
     served: () => served,
     stateOfCode: () => stateOfCode,
     unavailable: () => unavailable,
-    unverified: () => unverified
+    unverified: () => unverified,
+    wasCutOff: () => wasCutOff
   });
 
   // packages/model/contract.js
@@ -821,6 +828,63 @@ var ForgeV6Model = (() => {
   function createBrowserTransport(deps) {
     const request = baseRequest(deps, "browser");
     return { profile: "browser", request };
+  }
+
+  // packages/model/ollama-native.js
+  var NATIVE_PATH = "/api/chat";
+  var DEFAULT_NUM_CTX = 8192;
+  var DEFAULT_NUM_PREDICT = 4096;
+  var DEFAULT_TEMPERATURE = 0.4;
+  function nativeBaseUrl(url) {
+    const text = String(url == null ? "" : url).trim().replace(/\/+$/, "");
+    return text.replace(/\/v1$/, "");
+  }
+  var positive = (value, fallback) => {
+    const n = Number(value);
+    return Number.isFinite(n) && n > 0 ? Math.trunc(n) : fallback;
+  };
+  function nativeChatBody(input = {}) {
+    const i = (
+      /** @type {any} */
+      input || {}
+    );
+    const temperature = Number.isFinite(Number(i.temperature)) ? Number(i.temperature) : DEFAULT_TEMPERATURE;
+    const body = {
+      model: String(i.model == null ? "" : i.model),
+      messages: Array.isArray(i.messages) ? i.messages : [],
+      stream: true,
+      options: {
+        temperature,
+        num_ctx: positive(i.numCtx, DEFAULT_NUM_CTX),
+        num_predict: positive(i.numPredict, DEFAULT_NUM_PREDICT)
+      }
+    };
+    if (typeof i.keepAlive === "string" && i.keepAlive) body.keep_alive = i.keepAlive;
+    return body;
+  }
+  function readNativeLine(line) {
+    const text = String(line == null ? "" : line).trim();
+    if (!text) return null;
+    let parsed;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      return null;
+    }
+    if (!parsed || typeof parsed !== "object") return null;
+    const message = parsed.message && typeof parsed.message === "object" ? parsed.message : {};
+    const done = parsed.done === true;
+    const num = (value) => Number.isFinite(Number(value)) ? Number(value) : null;
+    return {
+      text: typeof message.content === "string" ? message.content : "",
+      done,
+      doneReason: done && typeof parsed.done_reason === "string" && parsed.done_reason ? parsed.done_reason : null,
+      promptTokens: done ? num(parsed.prompt_eval_count) : null,
+      outputTokens: done ? num(parsed.eval_count) : null
+    };
+  }
+  function wasCutOff(doneReason) {
+    return doneReason === "length";
   }
 
   // packages/model/fallback.js
