@@ -1,7 +1,8 @@
 name: real-model-check-windows
 
 # Runs real-model-check.cjs on a windows-latest runner with a real local model: the real app page, the helper, the gate and
-# the behavioural probe, and prints the three lines the script prints (gate line, probe reason, Files changed note).
+# the behavioural probe, and prints the four lines the script prints (gate line, probe reason, Files changed note, and what
+# the gate had to work with: which project files, their sizes, and what the same probe picker says about them).
 #
 # Limits, stated: a runner is a server image, not Mahmoud's laptop; it is an administrator, has no antivirus scanning the
 # profile and no OEM disk drivers. The script approves the gate's own probe command for you. Manual trigger only.
@@ -30,7 +31,7 @@ jobs:
           & ./launcher/forge-bootstrap.ps1 -Only model -Model small -Home2 "$env:RUNNER_TEMP\fb"
           & ./launcher/forge-bootstrap.ps1 -Only model -Model large -Home2 "$env:RUNNER_TEMP\fb"
 
-      - name: Run the three-line check
+      - name: Run the four-line check
         shell: powershell
         env:
           MODEL: ${{ inputs.model }}
