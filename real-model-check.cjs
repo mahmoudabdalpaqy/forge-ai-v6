@@ -1,8 +1,9 @@
 'use strict';
 // Run from the forge-ai-v6 folder:  node real-model-check.cjs
 // Starts Forge's real page, real helper, real probe and your real local Ollama model, gives it one task (a SOCKS5 server in
-// Python) and prints exactly three lines: the gate line, the probe reason, and the Files changed note.
-// If something cannot run, the three lines say what and why. Nothing else is printed.
+// Python) and prints exactly four lines: the gate line, the probe reason, the Files changed note, and what the gate had
+// to work with (which project files, their sizes, and what the same probe picker says about them).
+// If something cannot run, the four lines say what and why. Nothing else is printed.
 // Note: this script clicks Approve for the probe command for you (the app normally asks you). It only approves the one
 // command the gate itself requested: "node forge-probe-socks5.cjs ..." inside a temporary folder.
 // Needs: Node 18+, Ollama running with at least one model, Edge or Chrome installed. Nothing paid.
@@ -19,16 +20,17 @@ const OLLAMA = process.env.OLLAMA || 'http://127.0.0.1:11434';
 const HELPER_PORT = 8765;
 const PAGE_PORT = 8787;
 
-const out = { gate: '', probe: '', files: '' };
+const out = { gate: '', probe: '', files: '', atGate: '' };
 function finish(code) {
   const one = (s) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, 600);
-  process.stdout.write('1. Gate: ' + one(out.gate) + '\n2. Probe: ' + one(out.probe) + '\n3. ' + (/^Files changed/.test(out.files) ? '' : 'Files changed: ') + one(out.files) + '\n');
+  process.stdout.write('1. Gate: ' + one(out.gate) + '\n2. Probe: ' + one(out.probe) + '\n3. ' + (/^Files changed/.test(out.files) ? '' : 'Files changed: ') + one(out.files) + '\n4. ' + one('Files at gate: ' + (out.atGate || 'not read')) + '\n');
   process.exit(code);
 }
 function fail(why) {
   out.gate = 'did not run: ' + why;
   out.probe = 'no probe verdict (nothing was tested)';
   out.files = 'none';
+  out.atGate = 'not read (' + why + ')';
   finish(1);
 }
 process.on('uncaughtException', (e) => fail('script error: ' + (e && e.message)));
@@ -157,6 +159,26 @@ function sh(cmd, args) {
   out.probe = (beh && beh.reason) ? 'verdict ' + beh.state + ': ' + beh.reason : probeLines.length ? probeLines[probeLines.length - 1] : 'no probe verdict (nothing was tested)';
   out.files = filesLine || noFiles || modelErr || 'none';
   out.gate = '[' + MODEL + '] ' + out.gate;
+  // The fourth line: what the gate had in front of it, and what the same picker says about it now. This is a diagnostic,
+  // not a verdict: it says which files the gate could see and whether their text is the kind the probe picker recognises.
+  try {
+    const seen = await page.evaluate(() => {
+      try {
+        const all = (typeof files === 'object' && files) || {};
+        const map = {};
+        for (const [p, c] of Object.entries(all)) map[p] = String(c == null ? '' : c);
+        const list = Object.entries(map).map(([p, c]) => p + ' ' + c.length + 'B');
+        let pick = null;
+        try { pick = window.ForgeToolRuntime && window.ForgeToolRuntime.probePlan ? window.ForgeToolRuntime.probePlan(map) : null; } catch (e) { pick = { applies: false, reason: 'the picker threw: ' + (e && e.message) }; }
+        return { n: list.length, list: list.slice(0, 4), more: Math.max(0, list.length - 4), reason: pick ? String(pick.reason || '') : 'the picker is not on the page', applies: !!(pick && pick.applies) };
+      } catch (e) { return { err: String((e && e.message) || e) }; }
+    });
+    if (seen && seen.err) out.atGate = 'could not read the project files (' + seen.err + ')';
+    else {
+      const list = (seen.list.join(', ') || 'none') + (seen.more ? ', +' + seen.more + ' more' : '');
+      out.atGate = seen.n + ' project file' + (seen.n === 1 ? '' : 's') + ' (' + list + '); the same picker on them says: ' + seen.reason + (seen.applies ? ' (it would run)' : ' (it would not run)');
+    }
+  } catch (e) { out.atGate = 'could not read the project files (' + ((e && e.message) || e) + ')'; }
   try { await browser.close(); } catch (e) { /* ignore */ }
   try { srv.close(); await h.close(); } catch (e) { /* ignore */ }
   try { fs.rmSync(proj, { recursive: true, force: true }); } catch (e) { /* ignore */ }
