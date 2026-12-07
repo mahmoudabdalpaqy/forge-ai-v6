@@ -1,0 +1,126 @@
+name: vpn-benchmark-linux
+
+# The same SOCKS5 task, the same page, the same checker as vpn-benchmark-windows, on a Linux runner, one job per model,
+# so the result is a row per model instead of one model per manual run.
+#
+# What it measures: on this runner, with this model, does Forge's own page path get a program written for the SOCKS5 task,
+# does that program come back as a file, and does scripts/vpn-benchmark.mjs find that the file really tunnels TCP. What it
+# does not measure: Mahmoud's laptop (this is a server image with no antivirus, no Defender folder access, no OEM disk
+# drivers), a kernel VPN (this is a userspace TCP tunnel; no TUN driver, no encryption, no administrator), or Forge's
+# ceiling (three or four small models are not every model). A refusal is a result and is reported as one: the model's own
+# words are in the artifact, and no row is scored as a failure of the app when the model simply declined.
+on:
+  workflow_dispatch:
+    inputs:
+      models:
+        description: comma-separated ollama tags to run, one job each
+        default: 'qwen2.5-coder:1.5b,qwen2.5-coder:3b,qwen2.5-coder:7b'
+
+permissions:
+  contents: read
+
+jobs:
+  # A checker that passes everything would make every other row meaningless, so it is proven to fail a proxy that
+  # answers the handshake and forwards nothing, before any model is asked anything.
+  gate-control:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: The checker must fail a plausible-but-wrong proxy
+        run: |
+          set -u
+          mkdir -p broken-out/vpn
+          cat > broken-out/vpn/socks5.py <<'PY'
+          import socket
+          s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+          s.bind(("127.0.0.1", 1080)); s.listen(16)
+          while True:
+              c, _ = s.accept()
+              try:
+                  c.recv(2); c.sendall(b"\x05\x00")
+                  c.recv(10); c.sendall(b"\x05\x00\x00\x01" + socket.inet_aton("0.0.0.0") + (0).to_bytes(2, "big"))
+                  c.recv(4096)
+              finally:
+                  c.close()
+          PY
+          set +e
+          node scripts/vpn-benchmark.mjs broken-out > broken-out/checker.log 2>&1
+          code=$?
+          cat broken-out/checker.log
+          set -e
+          if [ "$code" -eq 0 ]; then echo "GATE_CONTROL FAIL the checker passed a proxy that forwards nothing"; exit 1; fi
+          if ! grep -q 'tunneled requests did not come back' broken-out/checker.log; then
+            echo "GATE_CONTROL FAIL it failed the broken proxy for the wrong reason"; exit 1
+          fi
+          echo "GATE_CONTROL ok: the checker failed the broken proxy because nothing came back through the tunnel" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  per-model:
+    needs: gate-control
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        model: ${{ fromJSON(format('["{0}"]', join(split(inputs.models, ','), '","'))) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+
+      # The daemon first, then the model this job is about, then a list of what the daemon actually holds: a pull that
+      # silently did nothing would otherwise show up as a page that cannot find a model.
+      - name: Install Ollama and pull the model
+        run: |
+          set -u
+          curl -fsSL https://ollama.com/install.sh | sh
+          export OLLAMA_ORIGINS='*'
+          nohup ollama serve > /tmp/ollama.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf -m 2 http://127.0.0.1:11434/api/tags >/dev/null && break; sleep 1; done
+          curl -sf -m 10 http://127.0.0.1:11434/api/tags | head -c 300 || { echo "OLLAMA_TAGS unreachable"; tail -20 /tmp/ollama.log; exit 1; }
+          echo "PULLING ${{ matrix.model }}"
+          ollama pull '${{ matrix.model }}'
+          ollama list
+
+      - name: Serve the app and run the SOCKS5 task in the real page
+        env:
+          FORGE_BROWSER_CHANNEL: chrome
+          FORGE_SHOT_DIR: shots-${{ strategy.job-index }}
+          FORGE_VPN_DIR: vpn-out-${{ strategy.job-index }}
+          FORGE_MODEL: ${{ matrix.model }}
+          FORGE_REPLY_TIMEOUT_MS: '1800000'
+        run: |
+          set -u
+          node helper/forge-serve.cjs "$PWD" 8787 > serve.log 2>&1 &
+          sleep 2
+          set +e
+          node tests/browser/vpn-benchmark.playwright.mjs 2>&1 | tee bench.log
+          code=${PIPESTATUS[0]}
+          set -e
+          echo "BENCH_EXIT $code"
+          {
+            echo "### ${{ matrix.model }}"
+            echo ''
+            echo '```'
+            grep -E '^(BROWSER|TEST_CONNECTION|NET|REQ|PASS|FAIL|FILES |FILES_SOURCE|VPN_RESULT|VPN_BENCHMARK)' bench.log | head -30
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$code"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vpn-linux-${{ strategy.job-index }}
+          if-no-files-found: ignore
+          path: |
+            shots-${{ strategy.job-index }}
+            vpn-out-${{ strategy.job-index }}
+            bench.log
+            serve.log
