@@ -205,9 +205,10 @@ try {
   Pick-AppPort
   if ($Only -eq 'port') { Say "APPPORT=$script:AppPort"; exit 0 }
   if ($Only -eq 'detect') {
+    # Write-Output, not Say: a Windows check captures this line, and Write-Host is not on the success stream.
     $found = Find-Ollama
-    Say ("OLLAMA_FOUND=" + $(if ($found) { $found } else { 'none' }))
-    Say ("OLLAMA_API=" + $(if (Test-OllamaApi) { 'up' } else { 'down' }))
+    Write-Output ("OLLAMA_FOUND=" + $(if ($found) { $found } else { 'none' }))
+    Write-Output ("OLLAMA_API=" + $(if (Test-OllamaApi) { 'up' } else { 'down' }))
     exit 0
   }
   if ($script:AppPort -ne 8787 -and -not $Headless) {
