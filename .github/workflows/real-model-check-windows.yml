@@ -63,14 +63,20 @@ jobs:
           if (Test-Path check-dump.txt) {
             Get-Content check-dump.txt -Encoding UTF8 | Where-Object { $_ -match 'Gate|Files changed|not written|Held|behaviour|cut off|probe' } | Select-Object -Last 25 | ForEach-Object { Write-Host ("::notice title=page-log::" + ($_ -replace "`r", '')) }
           }
-          # The exact bytes of the first file the gate was given, base64, so the gate's input can be compared across
-          # runs instead of guessed from a byte count.
+          # A small, fixed-size record of the file the gate was given: character count, sha256, and the first and
+          # last 120 characters, so two runs can be compared without a large annotation that GitHub would drop.
           if (Test-Path check-dump.txt) {
             $raw = Get-Content check-dump.txt -Raw -Encoding UTF8
             $m = [regex]::Match($raw, '(?s)DUMP_FILE_BEGIN ([^\r\n]*)\r?\n(.*?)\r?\nDUMP_FILE_END')
             if ($m.Success) {
-              "::notice title=file-head::" + $m.Groups[1].Value
-              "::notice title=file-b64::" + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($m.Groups[2].Value))
+              $body = $m.Groups[2].Value
+              $bytes = [Text.Encoding]::UTF8.GetBytes($body)
+              $sha = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($bytes)).Replace('-', '').ToLower()
+              $h = $body.Substring(0, [Math]::Min(120, $body.Length))
+              $t = $body.Substring([Math]::Max(0, $body.Length - 120))
+              "::notice title=file-given::" + $m.Groups[1].Value + " | chars " + $body.Length + " | utf8 " + $bytes.Length + " | sha256 " + $sha
+              "::notice title=file-head120::" + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($h))
+              "::notice title=file-tail120::" + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($t))
             }
           }
           & "$env:RUNNER_TEMP\fb\ollama\ollama.exe" ps
