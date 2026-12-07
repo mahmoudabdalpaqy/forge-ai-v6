@@ -40,13 +40,32 @@ jobs:
           node scripts/build-v6-core.mjs
           npm run build
 
+      # Every check runs before anything is committed. Each one records its own exit code on the step summary and the job
+      # keeps going, so a single failing run says WHICH check failed and with what output, instead of leaving one opaque
+      # "exit code 1" that cannot be read from the run page.
       - name: Every check runs before anything is committed
         run: |
-          node scripts/check-syntax.mjs
-          npm run lint
-          npm run check:dist
-          npm run check:v5
-          npm test
+          set +e
+          fail=0
+          run_check () {
+            name="$1"; shift
+            echo "=== $name: $*"
+            out=$("$@" 2>&1)
+            code=$?
+            printf '%s\n' "$out" | tail -25
+            echo "CHECK $name exit=$code" | tee -a "$GITHUB_STEP_SUMMARY"
+            if [ "$code" -ne 0 ]; then
+              fail=1
+              echo "--- $name output (last 40 lines) ---" >> "$GITHUB_STEP_SUMMARY"
+              printf '%s\n' "$out" | tail -40 >> "$GITHUB_STEP_SUMMARY"
+            fi
+          }
+          run_check syntax node scripts/check-syntax.mjs
+          run_check lint npm run lint
+          run_check dist npm run check:dist
+          run_check v5 npm run check:v5
+          run_check tests npm test
+          if [ "$fail" -ne 0 ]; then echo "REBUILD: a check failed, nothing is committed"; exit 1; fi
 
       - name: Commit only the generated paths
         env:
