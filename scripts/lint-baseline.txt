@@ -21,7 +21,7 @@ app13.js(132,1): error TS2630: Cannot assign to 'runCheck' because it is a funct
 app13.js(7,1): error TS2630: Cannot assign to 'specStage' because it is a function.
 app14.js(32,3): error TS2630: Cannot assign to 'send' because it is a function.
 app14.js(51,3): error TS2630: Cannot assign to 'ask' because it is a function.
-app14.js(91,3): error TS2630: Cannot assign to 'showCode' because it is a function.
+app14.js(94,3): error TS2630: Cannot assign to 'showCode' because it is a function.
 app15.js(107,3): error TS2630: Cannot assign to 'send' because it is a function.
 app15.js(11,3): error TS2630: Cannot assign to 'ask' because it is a function.
 app15.js(44,3): error TS2630: Cannot assign to 'runPy' because it is a function.
