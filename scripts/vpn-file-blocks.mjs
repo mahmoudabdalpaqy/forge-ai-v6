@@ -11,6 +11,16 @@
 
 const PATH_RE = /^(?:[\w.+-]+\s+)?([\w./\\-]+\.[A-Za-z0-9]{1,8})$/;
 
+// A path on its own line, which is how a model sometimes names the file just above a plain ```python fence:
+// "file:vpn/socks5.py" then "```python" (run 47930709023, qwen2.5-coder:3b). It must look like a path - a name with an
+// extension - so ordinary prose above a fence cannot become a filename.
+const ABOVE_RE = /^[\w./\\-]+\.[A-Za-z0-9]{1,8}$/;
+const stripFilePrefix = (t) => String(t || '').trim().replace(/^file:\s*/i, '').trim();
+const pathAbove = (t) => {
+  const s = stripFilePrefix(t);
+  return ABOVE_RE.test(s) ? safeRelPath(s) : null;
+};
+
 /** @param {string} p @returns {string|null} a relative path inside the output folder, or null when the path is not safe */
 export function safeRelPath(p) {
   const s = String(p || '').trim().replace(/\\/g, '/').replace(/^\.\//, '');
@@ -30,21 +40,24 @@ export function parseFiles(text) {
   const out = [];
   const seen = new Set();
   let heading = null;
+  let above = '';
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     const fence = line.match(/^\s*```+\s*(.*)$/);
     if (!fence) {
       const h = line.match(/^\s*#{1,6}\s+(.+?)\s*$/);
       if (h) heading = h[1].trim().replace(/^[`*_]+|[`*_]+$/g, '');
+      if (line.trim()) above = line.trim();
       continue;
     }
     // The app's own contract names a file block "```file:<path>", and the model uses that form. The colon is not part of a
     // path, so the prefix is stripped before the path pattern sees it; a bare "file:" with nothing after it stays no file.
     const info = fence[1].trim().replace(/^file:\s*/i, '');
     if (info === '') {
-      // A bare fence: the path can only come from the heading right above it.
-      const fromHeading = heading ? safeRelPath(heading) : null;
+      // A bare fence: the path can only come from the heading or the path line right above it.
+      const fromHeading = (heading ? safeRelPath(heading) : null) || pathAbove(above);
       heading = null;
+      above = '';
       const body = [];
       i++;
       while (i < lines.length && !/^\s*```/.test(lines[i])) body.push(lines[i++]);
@@ -54,7 +67,9 @@ export function parseFiles(text) {
     }
     heading = null;
     const m = info.match(PATH_RE);
-    const rel = m ? safeRelPath(m[1]) : null;
+    // The path can also sit on the line above a language-only fence ("file:vpn/socks5.py" then "```python").
+    const rel = (m ? safeRelPath(m[1]) : null) || pathAbove(above);
+    above = '';
     const body = [];
     i++;
     while (i < lines.length && !/^\s*```/.test(lines[i])) body.push(lines[i++]);
