@@ -68,3 +68,30 @@ test('a blank or unparseable line yields nothing and does not throw', () => {
   assert.equal(readNativeLine('   '), null);
   assert.equal(readNativeLine('not json'), null);
 });
+
+// A big model on a big machine must not be asked for the same window as a 3B model. The window and the output cap come
+// from what the daemon declares for the model, capped at a size this app can explain and a machine can hold.
+test('limitsForModel follows the declared context, and says when it capped it', async () => {
+  const { limitsForModel } = await import('../../packages/model/ollama-native.js');
+  assert.deepEqual(limitsForModel({}), { numCtx: 8192, numPredict: 4096, capped: false, source: 'default', declared: null });
+  const mid = limitsForModel({ declaredContext: 32768 });
+  assert.equal(mid.numCtx, 32768);
+  assert.equal(mid.numPredict, 8192);
+  assert.equal(mid.capped, false);
+  const big = limitsForModel({ declaredContext: 131072 });
+  assert.equal(big.numCtx, 32768, 'a 128k window is capped, not passed through to the daemon');
+  assert.equal(big.capped, true);
+  assert.equal(big.declared, 131072);
+  const small = limitsForModel({ declaredContext: 4096 });
+  assert.equal(small.numCtx, 4096);
+  assert.equal(small.numPredict, 1024, 'a small window leaves three quarters for the prompt');
+  assert.deepEqual(limitsForModel({ declaredContext: 'big' }), limitsForModel({}));
+});
+
+test('the body it builds for a big model carries the big window', async () => {
+  const { limitsForModel } = await import('../../packages/model/ollama-native.js');
+  const lim = limitsForModel({ declaredContext: 32768 });
+  const body = nativeChatBody({ model: 'qwen2.5-coder:32b', messages: [], numCtx: lim.numCtx, numPredict: lim.numPredict });
+  assert.equal(body.options.num_ctx, 32768);
+  assert.equal(body.options.num_predict, 8192);
+});
