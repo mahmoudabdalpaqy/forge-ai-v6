@@ -40,10 +40,24 @@ jobs:
           # Bring the daemon up in this step, as the benchmark workflow does.
           & ./launcher/forge-bootstrap.ps1 -Only model -Model small -Home2 "$env:RUNNER_TEMP\fb"
           & ./launcher/forge-bootstrap.ps1 -Only model -Model large -Home2 "$env:RUNNER_TEMP\fb"
+          # Pull the model this run asked for, so a comparison across models does not fail on a missing tag. The two
+          # launcher models are already installed above; this covers everything else (deepseek-coder, codellama, ...).
+          $exe = (Get-ChildItem "$env:RUNNER_TEMP\fb\ollama" -Filter ollama.exe -Recurse | Select-Object -First 1).FullName
+          $env:OLLAMA_MODELS = "$env:RUNNER_TEMP\fb\models"
+          $cs = Get-CimInstance Win32_ComputerSystem
+          "RUNNER_RAM_GB " + [math]::Round($cs.TotalPhysicalMemory / 1GB, 1)
+          & $exe pull $env:MODEL
+          & $exe list
           node scripts/build-v6-core.mjs
           npm run build
           node real-model-check.cjs 2>&1 | Tee-Object -FilePath check-out.txt
           $code = $LASTEXITCODE
+          # Put the four lines on the run summary as annotations. The job log is a virtualised viewer that does not render a
+          # long step's tail, so the verdict is read here instead of scraped out of the log. -Encoding UTF8 because node
+          # writes UTF-8 and the default in Windows PowerShell 5.1 would turn the Arabic into mojibake.
+          if (Test-Path check-out.txt) {
+            Get-Content check-out.txt -Encoding UTF8 | Where-Object { $_ -match '^[1-4]\. ' } | ForEach-Object { Write-Host ("::notice title=real-model-check::" + ($_ -replace "`r", '')) }
+          }
           & "$env:RUNNER_TEMP\fb\ollama\ollama.exe" ps
           exit $code
 
@@ -52,4 +66,6 @@ jobs:
         with:
           name: real-model-check
           if-no-files-found: ignore
-          path: check-out.txt
+          path: |
+            check-out.txt
+            check-dump.txt
