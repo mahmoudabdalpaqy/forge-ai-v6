@@ -35,6 +35,8 @@ var ForgeV6Model = (() => {
     LOCAL_KINDS: () => LOCAL_KINDS,
     LOCAL_PROFILE_ID: () => LOCAL_PROFILE_ID,
     LOCAL_STOPPED: () => LOCAL_STOPPED,
+    MAX_NUM_CTX: () => MAX_NUM_CTX,
+    MAX_NUM_PREDICT: () => MAX_NUM_PREDICT,
     MODES: () => MODES,
     MODE_KEY: () => MODE_KEY,
     NATIVE_PATH: () => NATIVE_PATH,
@@ -64,6 +66,7 @@ var ForgeV6Model = (() => {
     explainAttempt: () => explainAttempt,
     explainCode: () => explainCode,
     isResult: () => isResult,
+    limitsForModel: () => limitsForModel,
     nativeBaseUrl: () => nativeBaseUrl,
     nativeChatBody: () => nativeChatBody,
     planChatRequest: () => planChatRequest,
@@ -835,6 +838,21 @@ var ForgeV6Model = (() => {
   var DEFAULT_NUM_CTX = 8192;
   var DEFAULT_NUM_PREDICT = 4096;
   var DEFAULT_TEMPERATURE = 0.4;
+  var MAX_NUM_CTX = 32768;
+  var MAX_NUM_PREDICT = 8192;
+  function limitsForModel(input = {}) {
+    const i = (
+      /** @type {any} */
+      input || {}
+    );
+    const declared = positive(i.declaredContext, null);
+    if (declared === null) {
+      return Object.freeze({ numCtx: DEFAULT_NUM_CTX, numPredict: DEFAULT_NUM_PREDICT, capped: false, source: "default", declared: null });
+    }
+    const numCtx = Math.min(declared, MAX_NUM_CTX);
+    const numPredict = Math.min(MAX_NUM_PREDICT, Math.max(256, Math.floor(numCtx / 4)));
+    return Object.freeze({ numCtx, numPredict, capped: declared > MAX_NUM_CTX, source: "declared", declared });
+  }
   function nativeBaseUrl(url) {
     const text = String(url == null ? "" : url).trim().replace(/\/+$/, "");
     return text.replace(/\/v1$/, "");
