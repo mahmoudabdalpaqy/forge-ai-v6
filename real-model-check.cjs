@@ -179,6 +179,24 @@ function sh(cmd, args) {
       out.atGate = seen.n + ' project file' + (seen.n === 1 ? '' : 's') + ' (' + list + '); the same picker on them says: ' + seen.reason + (seen.applies ? ' (it would run)' : ' (it would not run)');
     }
   } catch (e) { out.atGate = 'could not read the project files (' + ((e && e.message) || e) + ')'; }
+  // Diagnostic dump: the full page log and the project files the gate was looking at, written to check-dump.txt next to
+  // this script, so a failing run can be read afterwards. The four printed lines stay exactly four; this goes in its own
+  // file. A dump that throws must never change the verdict, so it is wrapped and silent.
+  try {
+    const dump = await page.evaluate(() => {
+      const log = (document.querySelector('#log') || {}).innerText || '';
+      const all = (typeof files === 'object' && files) || {};
+      const list = Object.entries(all).map(([p, c]) => ({ path: p, bytes: String(c == null ? '' : c).length, content: String(c == null ? '' : c) }));
+      return { log, files: list };
+    });
+    const parts = ['DUMP_MODEL ' + MODEL, 'DUMP_LOG_BEGIN', dump.log, 'DUMP_LOG_END'];
+    for (const f of dump.files) {
+      parts.push('DUMP_FILE_BEGIN ' + f.path + ' ' + f.bytes + 'B');
+      parts.push(f.content.slice(0, 20000));
+      parts.push('DUMP_FILE_END ' + f.path);
+    }
+    fs.writeFileSync(path.join(REPO, 'check-dump.txt'), parts.join('\n'), 'utf8');
+  } catch (e) { /* the dump is a diagnostic, not a gate */ }
   try { await browser.close(); } catch (e) { /* ignore */ }
   try { srv.close(); await h.close(); } catch (e) { /* ignore */ }
   try { fs.rmSync(proj, { recursive: true, force: true }); } catch (e) { /* ignore */ }
