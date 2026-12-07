@@ -53,3 +53,10 @@ test('gate: a reply with no file blocks adds no gate line (nothing to check)', a
   await ctx.ask([{ role: 'system', content: SYS }, { role: 'user', content: 'hello' }], {}, null);
   assert.equal(ctx.log.filter(x => /Gate/.test(x.text)).length, 0, 'no gate line when there is nothing to gate');
 });
+test('gate: a file-carrying reply that is not the main chat turn still says the gate did not run', async () => {
+  const ctx = loadApp9({ ok: true, stopped: false, out: files });
+  await ctx.ask([{ role: 'system', content: 'some other prompt' }, { role: 'user', content: 'hi' }], {}, null);
+  const gate = ctx.log.filter(x => /Gate/.test(x.text));
+  assert.equal(gate.length, 1, 'one gate line, got: ' + JSON.stringify(ctx.log));
+  assert.ok(/main chat turn/i.test(gate[0].text), 'the line names the reason: ' + gate[0].text);
+});
