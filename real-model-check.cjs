@@ -99,7 +99,7 @@ function sh(cmd, args) {
     const chk = row.querySelector('input[type=checkbox]'); if (chk && !chk.checked) chk.click();
     const lm = row.querySelector('button.lm'); if (lm) lm.click();
   });
-  const n = await page.waitForFunction(() => { const row = document.querySelector('.local-model-line').closest('.prov'); const sel = row && row.querySelector('select.m'); return sel && sel.options.length > 0 ? sel.options.length : false; }, null, { timeout: 60000 }).then((x) => x.jsonValue()).catch(() => 0);
+  const n = await page.waitForFunction(() => { const row = document.querySelector('.local-model-line').closest('.prov'); const sel = row && row.querySelector('select.m'); return sel && sel.options.length > 1 ? sel.options.length : false; }, null, { timeout: 60000 }).then((x) => x.jsonValue()).catch(() => 0);
   if (!n) fail('Forge could not list the Ollama models');
   const picked = await page.evaluate((m) => {
     const row = document.querySelector('.local-model-line').closest('.prov'); const sel = row.querySelector('select.m');
