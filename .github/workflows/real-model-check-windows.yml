@@ -112,6 +112,9 @@ jobs:
           # One accountant task, checked by the figures and hidden tests in bench/accountant.cjs. The verdict line comes
           # from the checker, not from the gate: the gate's behavioural probe only knows socket programs, so for these two
           # tasks it falls back to a syntax check.
+          # The daemon has to be up in THIS step: with the four-line check skipped there is no earlier step that starts it.
+          & ./launcher/forge-bootstrap.ps1 -Only model -Model small -Home2 "$env:RUNNER_TEMP\fb"
+          & ./launcher/forge-bootstrap.ps1 -Only model -Model large -Home2 "$env:RUNNER_TEMP\fb"
           python -m pip install --quiet --disable-pip-version-check openpyxl
           "PIP_EXIT " + $LASTEXITCODE
           $exe = (Get-ChildItem "$env:RUNNER_TEMP\fb\ollama" -Filter ollama.exe -Recurse | Select-Object -First 1).FullName
