@@ -15,6 +15,30 @@ export const NATIVE_PATH = '/api/chat';
 export const DEFAULT_NUM_CTX = 8192;
 export const DEFAULT_NUM_PREDICT = 4096;
 export const DEFAULT_TEMPERATURE = 0.4;
+/** The biggest window this app will ask a local model for, whatever the model declares. */
+export const MAX_NUM_CTX = 32768;
+/** The biggest output cap this app will ask for: a whole file plus the two-line explanation. */
+export const MAX_NUM_PREDICT = 8192;
+
+/**
+ * The window and the output cap for one model, from what the daemon declares for it rather than one number for every
+ * model. A model that declares 32768 gets 32768; a 128k model is capped at MAX_NUM_CTX, and `capped` says so, because a
+ * window costs KV cache memory (about 0.06 GB per 1000 tokens on a 7B model) and this app will not silently ask a machine
+ * for more than it can hold. A model that declares nothing keeps the old defaults. The output cap is a quarter of the
+ * window, at most MAX_NUM_PREDICT, so a prompt always has three quarters of the window left.
+ * @param {{declaredContext?: unknown}} [input]
+ * @returns {{numCtx: number, numPredict: number, capped: boolean, source: 'declared'|'default', declared: number|null}}
+ */
+export function limitsForModel(input = {}) {
+  const i = /** @type {any} */ (input || {});
+  const declared = positive(i.declaredContext, null);
+  if (declared === null) {
+    return Object.freeze({ numCtx: DEFAULT_NUM_CTX, numPredict: DEFAULT_NUM_PREDICT, capped: false, source: 'default', declared: null });
+  }
+  const numCtx = Math.min(declared, MAX_NUM_CTX);
+  const numPredict = Math.min(MAX_NUM_PREDICT, Math.max(256, Math.floor(numCtx / 4)));
+  return Object.freeze({ numCtx, numPredict, capped: declared > MAX_NUM_CTX, source: 'declared', declared });
+}
 
 /**
  * The native base URL for a configured endpoint: `http://host:11434/v1` becomes `http://host:11434`, and a base that has no

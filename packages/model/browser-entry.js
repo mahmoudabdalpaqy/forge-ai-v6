@@ -4,7 +4,7 @@ export { createGateway, LOCAL_KINDS, DEFAULT_ENDPOINTS, DEFAULT_TIMEOUT_MS } fro
 export { createBrowserTransport } from './transport.js';
 export { createOllamaAdapter, createLmStudioAdapter, requireCapabilities } from './adapters.js';
 export { resolveProfile, estimateTokens, planChatRequest, checkTruncation, checkModelIdentity, PROFILE_TABLE, DEFAULT_PROFILE_ID, LOCAL_PROFILE_ID } from './profiles.js';
-export { NATIVE_PATH, DEFAULT_NUM_CTX, DEFAULT_NUM_PREDICT, nativeBaseUrl, nativeChatBody, readNativeLine, wasCutOff } from './ollama-native.js';
+export { NATIVE_PATH, DEFAULT_NUM_CTX, DEFAULT_NUM_PREDICT, MAX_NUM_CTX, MAX_NUM_PREDICT, limitsForModel, nativeBaseUrl, nativeChatBody, readNativeLine, wasCutOff } from './ollama-native.js';
 export { STATES, CODES, ALL_CODES, stateOfCode, served, refused, unavailable, unverified, isResult } from './contract.js';
 export { explainCode, explainAttempt, EXPLANATIONS, COPY_CATEGORIES } from './explain.js';
 export { createFallback, classifyLocalResult, readMode, MODES, MODE_KEY, SECURITY_REFUSALS, LOCAL_STOPPED } from './fallback.js';
