@@ -6,6 +6,20 @@
 // while the page layout stays as it is (the page is left-to-right by standing decision).
 import { copyTime } from './copy-status-ui.js';
 import { BACKUP_REASONS } from './snapshot-fold.js';
+import { BACKUPS_KEPT } from './fold-launcher.js';
+
+// Retention: past the number of backups the launcher states it keeps, the panel warns and offers one delete per item. Nothing here
+// deletes anything by itself, and there is no cap: the person's own backups are not the app's to delete.
+export const RETENTION_KEPT = BACKUPS_KEPT;
+/** @param {Array<{ id?: string, bytes?: number }>|null|undefined} backups the list from listBackups
+ *  @returns {{ count: number, bytes: number, over: number }|null} */
+export function retentionWarning(backups) {
+  const list = Array.isArray(backups) ? backups : [];
+  if (list.length <= RETENTION_KEPT) return null;
+  let bytes = 0;
+  for (const b of list) bytes += b && typeof b.bytes === 'number' && Number.isFinite(b.bytes) ? b.bytes : 0;
+  return { count: list.length, bytes, over: list.length - RETENTION_KEPT };
+}
 
 /** Every reason a restore can hand the panel. A new reason in the restore code fails tests/persistence/backup-ui.test.js until it is here and has a sentence. */
 export const REFUSAL_REASONS = Object.values(BACKUP_REASONS.refused);
@@ -36,8 +50,9 @@ const KINDS = { 'pre-fold': 'shell.backup.kind.preFold', 'before-restore': 'shel
 /**
  * @param {{ doc: any, box: any, t: (key: string, params?: any) => string, lang: string,
  *   view: { fold: string, own?: string|null, backups: any[], rollback: any } | null, canWrite?: boolean, busy?: boolean,
- *   result?: { state: 'restored'|'refused', reason?: string } | null,
- *   onRestore?: (id: string) => void, onRollback?: () => void, foldRefusal?: { reason: string, stores?: string[] } | null, onKeepUnknown?: () => void }} options
+ *   result?: { state: 'restored'|'refused'|'removed', reason?: string } | null,
+ *   onRestore?: (id: string) => void, onRollback?: () => void, foldRefusal?: { reason: string, stores?: string[] } | null, onKeepUnknown?: () => void,
+ *   removeAsk?: string | null, onRemoveAsk?: (id: string) => void, onRemoveConfirm?: (id: string) => void, onRemoveCancel?: () => void }} options
  * @returns {any}
  */
 export function renderBackupPanel(options) {
@@ -63,10 +78,27 @@ export function renderBackupPanel(options) {
     else if (typeof onClick === 'function' && typeof el.addEventListener === 'function') el.addEventListener('click', onClick);
     return el;
   };
+  /** The one manual delete, per item: a first press asks, a second confirms, and the fold's own copy is never offered. */
+  const removeArea = (item, b) => {
+    // A move in progress offers nothing to press: the engine would refuse a delete then, so the panel does not pretend otherwise.
+    const mayRemove = canWrite && view.fold !== 'running';
+    if (view.own && view.own === b.id) { item.appendChild(line('backup-item-reason', t('shell.backup.blocked.manifest-backup'))); return; }
+    if (options.removeAsk && options.removeAsk === b.id) {
+      item.appendChild(line('backup-item-reason', t('shell.backup.remove.ask')));
+      item.appendChild(button(t('shell.backup.remove.yes'), mayRemove, { 'data-backup-remove-yes': b.id }, () => options.onRemoveConfirm && options.onRemoveConfirm(b.id)));
+      item.appendChild(button(t('shell.backup.remove.no'), true, { 'data-backup-remove-no': b.id }, () => options.onRemoveCancel && options.onRemoveCancel()));
+      return;
+    }
+    item.appendChild(button(t('shell.backup.remove'), mayRemove, { 'data-backup-remove': b.id }, () => options.onRemoveAsk && options.onRemoveAsk(b.id)));
+  };
   node.appendChild(line('backup-title', t('shell.backup.title')));
   if (view.backups.length) {
     const total = view.backups.reduce((sum, b) => sum + (typeof b.bytes === 'number' ? b.bytes : 0), 0);
     node.appendChild(line('backup-total', t('shell.backup.total', { n: num(lang, view.backups.length), size: sizeText(t, lang, total) })));
+    // Retention is a warning and a manual action, never a cap: past the number the app states it keeps, it says so and offers the
+    // person one delete per item. Nothing here deletes anything by itself.
+    const warn = retentionWarning(view.backups);
+    if (warn) node.appendChild(line('backup-warning', t('shell.backup.retention.warn', { n: num(lang, warn.count), kept: num(lang, RETENTION_KEPT), size: sizeText(t, lang, warn.bytes) }), 'backup-retention'));
   }
   if (view.fold === 'running') node.appendChild(line('backup-note', t('shell.backup.blocked.fold-running'), 'backup-running'));
   if (!view.backups.length) node.appendChild(line('backup-line', t('shell.backup.empty'), 'backup-empty'));
@@ -82,6 +114,8 @@ export function renderBackupPanel(options) {
     if (b.state !== 'ok') {
       item.appendChild(line('backup-item-state backup-bad', t('shell.backup.state.bad')));
       item.appendChild(line('backup-item-reason', t(`shell.backup.reason.${b.reason || 'unreadable'}`)));
+      // A damaged backup can go: it is unreadable, and keeping it protects nothing.
+      removeArea(item, b);
       continue;
     }
     item.appendChild(line('backup-item-state backup-good', t('shell.backup.state.ok')));
@@ -92,6 +126,7 @@ export function renderBackupPanel(options) {
       // The same lookup the refused card uses: a reason with no blocked-line falls to its refused-line, then to the plain one. Never a throw.
       item.appendChild(line('backup-item-reason', tryT(t, `shell.backup.blocked.${why}`) || tryT(t, `shell.backup.refused.${why}`) || t('shell.backup.blocked.not-restorable')));
     }
+    removeArea(item, b);
   }
   if (view.fold === 'done') {
     const section = doc.createElement('div');
@@ -122,8 +157,8 @@ export function renderBackupPanel(options) {
   const result = options.result;
   if (result) {
     const own = tryT(t, `shell.backup.refused.${result.reason}`) || tryT(t, `shell.backup.blocked.${result.reason}`);
-    const text = result.state === 'restored' ? t('shell.backup.done') : t('shell.backup.refused', { why: own || t('shell.backup.refused.failed') });
-    node.appendChild(line(`backup-result ${result.state === 'restored' ? 'backup-good' : 'backup-bad'}`, text, 'backup-result'));
+    const text = result.state === 'restored' ? t('shell.backup.done') : result.state === 'removed' ? t('shell.backup.removed') : t('shell.backup.refused', { why: own || t('shell.backup.refused.failed') });
+    node.appendChild(line(`backup-result ${result.state === 'restored' || result.state === 'removed' ? 'backup-good' : 'backup-bad'}`, text, 'backup-result'));
   }
   box.appendChild(node);
   return node;
