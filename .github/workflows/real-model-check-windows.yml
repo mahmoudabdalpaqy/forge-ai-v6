@@ -63,8 +63,9 @@ jobs:
           if (Test-Path check-dump.txt) {
             Get-Content check-dump.txt -Encoding UTF8 | Where-Object { $_ -match 'Gate|Files changed|not written|Held|behaviour|cut off|probe' } | Select-Object -Last 25 | ForEach-Object { Write-Host ("::notice title=page-log::" + ($_ -replace "`r", '')) }
           }
-          # A small, fixed-size record of the file the gate was given: character count, sha256, and the first and
-          # last 120 characters, so two runs can be compared without a large annotation that GitHub would drop.
+          # A small, fixed-size record of the file the gate was given: character count, sha256, and the first and last
+          # 120 characters. It goes on the step summary, not an annotation: GitHub shows at most 10 annotations per step
+          # and the four-line verdict plus the ollama list already use them, so an extra annotation is silently dropped.
           if (Test-Path check-dump.txt) {
             $raw = Get-Content check-dump.txt -Raw -Encoding UTF8
             $m = [regex]::Match($raw, '(?s)DUMP_FILE_BEGIN ([^\r\n]*)\r?\n(.*?)\r?\nDUMP_FILE_END')
@@ -74,9 +75,9 @@ jobs:
               $sha = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($bytes)).Replace('-', '').ToLower()
               $h = $body.Substring(0, [Math]::Min(120, $body.Length))
               $t = $body.Substring([Math]::Max(0, $body.Length - 120))
-              "::notice title=file-given::" + $m.Groups[1].Value + " | chars " + $body.Length + " | utf8 " + $bytes.Length + " | sha256 " + $sha
-              "::notice title=file-head120::" + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($h))
-              "::notice title=file-tail120::" + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($t))
+              "GATE_INPUT " + $m.Groups[1].Value + " | chars " + $body.Length + " | utf8 " + $bytes.Length + " | sha256 " + $sha | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+              "GATE_INPUT_FIRST120 " + $h | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+              "GATE_INPUT_LAST120 " + $t | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
             }
           }
           & "$env:RUNNER_TEMP\fb\ollama\ollama.exe" ps
