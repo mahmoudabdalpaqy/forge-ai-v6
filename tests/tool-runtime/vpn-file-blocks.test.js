@@ -50,6 +50,21 @@ test('a path line directly above a language fence names the file', () => {
   assert.equal(parseFiles(['I wrote it for you', '```python', 'z = 3', '```'].join('\n')).length, 0);
 });
 
+// Run 47941066002 (vpn-benchmark-linux #5, qwen2.5-coder:1.5b): the model put the path in a heading above a LANGUAGE
+// fence, "### الملف: vpn/socks5.py" then "```python", and the parser only used a heading when the fence had no language.
+// The same answer also had a "### Install required packages" heading above a bare fence, which the parser DID turn into a
+// file called "Install required packages" - a name with no extension, which is not a file anyone can run. Both are wrong:
+// a path-like token in the heading counts, and a heading that is not a path does not.
+test('a heading above a language fence names the file, and a heading that is not a path is not a file', () => {
+  const arabicHeading = ['### الملف: vpn/socks5.py', '', '```python', 'import socket', '```'].join('\n');
+  assert.deepEqual(parseFiles(arabicHeading).map((f) => f.path), ['vpn/socks5.py']);
+  assert.equal(parseFiles(arabicHeading)[0].content, 'import socket');
+  const notAPath = ['### Install required packages', '```', 'pip install requests', '```'].join('\n');
+  assert.equal(parseFiles(notAPath).length, 0, 'a heading without a path is not a file');
+  const anAddress = ['It listens on 127.0.0.1:1080', '```python', 'x = 1', '```'].join('\n');
+  assert.equal(parseFiles(anAddress).length, 0, 'an address above a fence is not a filename');
+});
+
 test('several files come back in order, and a repeated path is kept once', () => {
   const text = ['```python a/one.py', '1', '```', 'text', '```python b/two.py', '2', '```', '```python a/one.py', 'dup', '```'].join('\n');
   const files = parseFiles(text);
