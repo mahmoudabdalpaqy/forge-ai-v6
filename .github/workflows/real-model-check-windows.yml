@@ -47,7 +47,8 @@ jobs:
           $cs = Get-CimInstance Win32_ComputerSystem
           "RUNNER_RAM_GB " + [math]::Round($cs.TotalPhysicalMemory / 1GB, 1)
           & $exe pull $env:MODEL
-          & $exe list
+          "PULL_EXIT " + $LASTEXITCODE
+          & $exe list | ForEach-Object { Write-Host ("::notice title=ollama-list::" + $_) }
           node scripts/build-v6-core.mjs
           npm run build
           node real-model-check.cjs 2>&1 | Tee-Object -FilePath check-out.txt
