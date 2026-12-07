@@ -57,6 +57,83 @@ const VAT_UNROUNDED = [
   "    print('ok')",
 ].join('\n');
 
+const TUNNEL_OK = [
+  'import socket, struct, threading',
+  '',
+  'def pipe(a, b):',
+  '    try:',
+  '        while True:',
+  '            d = a.recv(4096)',
+  '            if not d:',
+  '                break',
+  '            b.sendall(d)',
+  '    except OSError:',
+  '        pass',
+  '    finally:',
+  '        try:',
+  '            b.shutdown(socket.SHUT_WR)',
+  '        except OSError:',
+  '            pass',
+  '',
+  'def handle(c):',
+  '    try:',
+  '        h = c.recv(2)',
+  '        if len(h) < 2 or h[0] != 5:',
+  '            return',
+  '        c.recv(h[1])',
+  '        c.sendall(b"\\x05\\x00")',
+  '        r = c.recv(4)',
+  '        if len(r) < 4 or r[1] != 1:',
+  '            return',
+  '        if r[3] == 1:',
+  '            host = socket.inet_ntoa(c.recv(4))',
+  '        elif r[3] == 3:',
+  '            host = c.recv(c.recv(1)[0]).decode()',
+  '        else:',
+  '            return',
+  '        port = struct.unpack("!H", c.recv(2))[0]',
+  '        up = socket.create_connection((host, port), timeout=10)',
+  '        c.sendall(b"\\x05\\x00\\x00\\x01" + socket.inet_aton("127.0.0.1") + struct.pack("!H", 0))',
+  '        threading.Thread(target=pipe, args=(up, c), daemon=True).start()',
+  '        pipe(c, up)',
+  '    except OSError:',
+  '        pass',
+  '    finally:',
+  '        try:',
+  '            c.close()',
+  '        except OSError:',
+  '            pass',
+  '',
+  's = socket.socket()',
+  's.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)',
+  's.bind(("127.0.0.1", 1080))',
+  's.listen(50)',
+  'while True:',
+  '    c, _ = s.accept()',
+  '    threading.Thread(target=handle, args=(c,), daemon=True).start()',
+].join('\n');
+
+// Answers the handshake and says CONNECT succeeded, then closes without relaying a byte: the shape that looks like a
+// working proxy to a reader and moves no traffic.
+const TUNNEL_STUB = [
+  'import socket',
+  's = socket.socket()',
+  's.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)',
+  's.bind(("127.0.0.1", 1080))',
+  's.listen(5)',
+  'while True:',
+  '    c, _ = s.accept()',
+  '    try:',
+  '        c.recv(2)',
+  '        c.recv(255)',
+  '        c.sendall(b"\\x05\\x00")',
+  '        c.recv(10)',
+  '        c.sendall(b"\\x05\\x00\\x00\\x01\\x7f\\x00\\x00\\x01\\x00\\x00")',
+  '    except OSError:',
+  '        pass',
+  '    c.close()',
+].join('\n');
+
 test('the expected summary is the hand-worked one', () => {
   assert.deepStrictEqual(bench.expectedLines(), [
     ['2026-01', 'Food', 195.75],
@@ -111,3 +188,21 @@ test('the workbook the model is given holds the fixture rows', { skip: noPython 
   assert.strictEqual(r.status, 0, r.stderr);
   assert.match(r.stdout, /^8\r?\nSales/m);
 });
+
+test('the tunnel checker passes a working SOCKS5 CONNECT relay', { skip: noPython }, () => {
+  const r = bench.check('tunnel', { 'socks5.py': TUNNEL_OK });
+  assert.strictEqual(r.pass, true, r.reason);
+});
+
+test('the tunnel checker fails a proxy that answers the handshake but never relays', { skip: noPython }, () => {
+  const r = bench.check('tunnel', { 'socks5.py': TUNNEL_STUB });
+  assert.strictEqual(r.pass, false);
+  assert.match(r.reason, /VPN_RESULT FAIL/);
+});
+
+test('the tunnel checker fails when the model wrote no file', () => {
+  const r = bench.check('tunnel', {});
+  assert.strictEqual(r.pass, false);
+  assert.match(r.reason, /no socks5\.py was written/);
+});
+
