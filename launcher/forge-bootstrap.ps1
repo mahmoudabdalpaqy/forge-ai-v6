@@ -85,11 +85,29 @@ function GB([double]$b) { ([math]::Round($b / 1e9, 1)).ToString([Globalization.C
 function FreeGB([string]$path) { $di = New-Object IO.DriveInfo ([IO.Path]::GetPathRoot($path)); [math]::Round($di.AvailableFreeSpace / 1GB, 1) }
 function Ask([string]$text, [string]$buttons) { [System.Windows.Forms.MessageBox]::Show($text, 'Forge', $buttons, 'Question', 'Button1', 'RightAlign, RtlReading') }
 
-function Find-Ollama { $d = Join-Path $Base 'ollama'; $e = Get-ChildItem -Path $d -Filter ollama.exe -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1; if ($e) { $e.FullName } }
+function Test-OllamaApi {
+  try { Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:11434/api/version' -TimeoutSec 2 | Out-Null; return $true } catch { return $false }
+}
+# Where an Ollama really is, in the order that avoids installing a second copy: Forge's own folder, then PATH, then the two
+# places the Windows installer puts it (per-user first, then machine-wide). A user who already runs Ollama must never be
+# offered the 1.7 GB download for a duplicate - it happened on a real laptop with the Ollama app open in front of the user.
+function Find-Ollama {
+  $d = Join-Path $Base 'ollama'
+  $e = Get-ChildItem -Path $d -Filter ollama.exe -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+  if ($e) { return $e.FullName }
+  $c = Get-Command ollama.exe -ErrorAction SilentlyContinue
+  if ($c) { return $c.Source }
+  foreach ($p in @((Join-Path $env:LOCALAPPDATA 'Programs\Ollama\ollama.exe'), (Join-Path $env:ProgramFiles 'Ollama\ollama.exe'))) {
+    if ($p -and (Test-Path -LiteralPath $p)) { return $p }
+  }
+  return $null
+}
 
 function Ensure-Ollama([bool]$Ask) {
   $have = Find-Ollama
-  if ($have) { Say "portable ollama found: $have"; return $have }
+  if ($have) { Say "ollama found: $have"; return $have }
+  # A server already answering is proof enough: use it instead of downloading a copy that would fight it for 11434.
+  if (Test-OllamaApi) { Say 'Ollama is already running on this PC; Forge will use it. Nothing to download.'; return $null }
   $z = $OllamaZip[(Arch)]
   $free = FreeGB $Base
   if ($free -lt ([math]::Ceiling($z.size * 2.2 / 1GB))) { throw "not enough free space on the drive of $Base ($free GB free, about $([math]::Ceiling($z.size * 2.2 / 1GB)) GB needed to download and unpack)" }
@@ -186,6 +204,12 @@ try {
   $node = $null; $git = $null
   Pick-AppPort
   if ($Only -eq 'port') { Say "APPPORT=$script:AppPort"; exit 0 }
+  if ($Only -eq 'detect') {
+    $found = Find-Ollama
+    Say ("OLLAMA_FOUND=" + $(if ($found) { $found } else { 'none' }))
+    Say ("OLLAMA_API=" + $(if (Test-OllamaApi) { 'up' } else { 'down' }))
+    exit 0
+  }
   if ($script:AppPort -ne 8787 -and -not $Headless) {
     [void][System.Windows.Forms.MessageBox]::Show(("المنفذ 8787 مشغول بتطبيق آخر على جهازك، فاخترت منفذا فارغا: " + $script:AppPort + ". سيفتح Forge في المتصفح على هذا الرقم تلقائيا، ولا تحتاج إلى فعل شيء."), 'Forge', 'OK', 'Information', 'Button1', 'RightAlign, RtlReading')
   }
@@ -203,16 +227,16 @@ try {
 try {
   $choicesFile = Join-Path $Base 'choices.json'
   $oll = Find-Ollama
-  $hasAny = $false
-  if ($oll) { Start-Ollama $oll; $hasAny = (Have-Model $Models.small.tag) -or (Have-Model $Models.large.tag) }
-  if (-not $hasAny) {
-    $oll = Ensure-Ollama $true
-    if ($oll) {
-      Start-Ollama $oll
+  if (-not $oll -and -not (Test-OllamaApi)) { $oll = Ensure-Ollama $true }
+  if (Test-OllamaApi) { Say 'an Ollama server is already answering on 127.0.0.1:11434; Forge will use it' }
+  elseif ($oll) { Start-Ollama $oll }
+  if (Test-OllamaApi) {
+    $hasAny = (Have-Model $Models.small.tag) -or (Have-Model $Models.large.tag)
+    if (-not $hasAny) {
       $pick = Choose-Model
       if ($pick) { Pull-Model $Models[$pick].tag } else { Say 'Local model skipped for now.' }
-    } else { Say 'Ollama skipped for now.' }
-  }
+    }
+  } else { Say 'Ollama skipped for now.' }
 } catch {
   Write-Host ("local model setup stopped: " + $_.Exception.Message)
   [void][System.Windows.Forms.MessageBox]::Show("تعذّر تجهيز النموذج المحلي، وسيعمل Forge بدونه حاليا. السبب: " + $_.Exception.Message, 'Forge', 'OK', 'Warning', 'Button1', 'RightAlign, RtlReading')
