@@ -25,6 +25,11 @@ jobs:
   rebuild:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    # Two rebuild runs overlapping is the other half of the race: one of them must lose the push. The group is per branch,
+    # and a queued run waits rather than cancelling the one already building.
+    concurrency:
+      group: rebuild-bundles-${{ inputs.branch }}
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
         with:
@@ -39,77 +44,91 @@ jobs:
       # tests with an ImportError, which is what made the whole rebuild job red for a reason that was not the code.
       - run: python -m pip install --quiet --disable-pip-version-check openpyxl
 
-      - name: Rebuild the bundles and dist
-        run: |
-          node scripts/build-v6-core.mjs
-          npm run build
-
-      # Every check runs before anything is committed. Each one records its own exit code on the step summary and the job
-      # keeps going, so a single failing run says WHICH check failed and with what output, instead of leaving one opaque
-      # "exit code 1" that cannot be read from the run page.
-      - name: Every check runs before anything is committed
-        run: |
-          set +e
-          fail=0
-          run_check () {
-            name="$1"; shift
-            echo "=== $name: $*"
-            out=$("$@" 2>&1)
-            code=$?
-            printf '%s\n' "$out" | tail -25
-            echo "CHECK $name exit=$code" | tee -a "$GITHUB_STEP_SUMMARY"
-            if [ "$code" -ne 0 ]; then
-              fail=1
-              echo "--- $name output (last 40 lines) ---" >> "$GITHUB_STEP_SUMMARY"
-              printf '%s\n' "$out" | tail -40 >> "$GITHUB_STEP_SUMMARY"
-              # The names of the failing tests, up front: the last 40 lines of a TAP run are usually passing tests, so
-              # a reader could not tell WHICH test failed from the tail alone (run 47866437550 failed 2 of 219 that way).
-              echo "--- $name failing tests ---" >> "$GITHUB_STEP_SUMMARY"
-              printf '%s\n' "$out" | grep -E '^not ok ' | head -20 >> "$GITHUB_STEP_SUMMARY"
-            fi
-          }
-          run_check syntax node scripts/check-syntax.mjs
-          run_check lint npm run lint
-          run_check dist npm run check:dist
-          run_check v5 npm run check:v5
-          # The tests run one directory at a time, each as its own CHECK line. One `npm test` process covering every
-          # file is what made the failure unreadable: node --test runs the files in parallel, and on the runner the run
-          # ended part-way through with no "not ok" line and only an opaque exit 1. Per directory, the failing CHECK
-          # names the directory, and no single process has to hold the whole suite at once.
-          for d in $(find tests -mindepth 1 -maxdepth 1 -type d | sort); do
-            if [ -n "$(find "$d" -name '*.test.js' -print -quit)" ]; then
-              run_check "tests:${d#tests/}" node --test --test-reporter=tap "$d/**/*.test.js"
-            fi
-          done
-          if [ -n "$(find tests -maxdepth 1 -name '*.test.js' -print -quit)" ]; then
-            run_check tests:root node --test --test-reporter=tap 'tests/*.test.js'
-          fi
-          if [ "$fail" -ne 0 ]; then echo "REBUILD: a check failed, nothing is committed"; exit 1; fi
-
-      - name: Commit only the generated paths
+      # One step, up to three attempts. The branch can move while this builds: a push that lands mid-run makes `git push`
+      # fail with "fetch first" AFTER every check passed, which is a race, not a red result (runs 47908594762 and
+      # 47908716939 both died that way, with every CHECK line exit=0). The concurrency group above stops two rebuild runs
+      # from overlapping; this loop handles a push from anywhere else. Each attempt checks out the current remote head and
+      # rebuilds on it, then runs every check on the exact tree it is about to push, so a retry can never push a tree that
+      # was not checked. Bounded: three attempts, then it fails loudly instead of retrying forever.
+      - name: Rebuild, check and push, retrying if the branch moved
         env:
           BRANCH: ${{ inputs.branch }}
         run: |
-          set -eu
+          set -u
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          # dist/ is built and ignored (it is not tracked in this repo); only the bundles and their record are committed.
-          git add -A -- 'core/forge-v6-*.bundle.js' core/bundles.sources.json
-          if git diff --cached --quiet; then
-            echo "REBUILD: nothing to commit, the generated files already match the sources"
-            exit 0
-          fi
-          # The allowlist: every staged path must be a generated bundle or the bundle record. A source file that somehow got
-          # staged stops the job before the commit, not after the push.
-          bad=$(git diff --cached --name-only | grep -vE '^(core/forge-v6-[A-Za-z0-9-]+\.bundle\.js|core/bundles\.sources\.json)$' || true)
-          if [ -n "$bad" ]; then
-            echo "REBUILD: refusing to commit paths that are not generated:"
-            echo "$bad"
-            exit 1
-          fi
-          git diff --cached --name-only
-          git commit -m "chore: rebuild the generated bundles and dist (generated by rebuild-bundles, not written by hand)"
-          git push origin "HEAD:${BRANCH}"
+          max=3
+          attempt=1
+          while [ "$attempt" -le "$max" ]; do
+            echo "REBUILD: attempt $attempt of $max"
+            git fetch origin "$BRANCH"
+            git checkout -B "$BRANCH" "origin/$BRANCH" --force
+            node scripts/build-v6-core.mjs
+            npm run build
 
+            # Every check runs before anything is committed. Each one records its own exit code on the step summary and the
+            # job keeps going, so a single failing run says WHICH check failed and with what output, instead of leaving one
+            # opaque "exit code 1" that cannot be read from the run page.
+            set +e
+            fail=0
+            run_check () {
+              name="$1"; shift
+              echo "=== $name: $*"
+              out=$("$@" 2>&1)
+              code=$?
+              printf '%s\n' "$out" | tail -25
+              echo "CHECK $name exit=$code" | tee -a "$GITHUB_STEP_SUMMARY"
+              if [ "$code" -ne 0 ]; then
+                fail=1
+                echo "--- $name output (last 40 lines) ---" >> "$GITHUB_STEP_SUMMARY"
+                printf '%s\n' "$out" | tail -40 >> "$GITHUB_STEP_SUMMARY"
+                # The names of the failing tests, up front: the last 40 lines of a TAP run are usually passing tests, so a
+                # reader could not tell WHICH test failed from the tail alone (run 47866437550 failed 2 of 219 that way).
+                echo "--- $name failing tests ---" >> "$GITHUB_STEP_SUMMARY"
+                printf '%s\n' "$out" | grep -E '^not ok ' | head -20 >> "$GITHUB_STEP_SUMMARY"
+              fi
+            }
+            run_check syntax node scripts/check-syntax.mjs
+            run_check lint npm run lint
+            run_check dist npm run check:dist
+            run_check v5 npm run check:v5
+            # The tests run one directory at a time, each as its own CHECK line. One `npm test` process covering every file
+            # is what made the failure unreadable: node --test runs the files in parallel, and on the runner the run ended
+            # part-way through with no "not ok" line and only an opaque exit 1. Per directory, the failing CHECK names the
+            # directory, and no single process has to hold the whole suite at once.
+            for d in $(find tests -mindepth 1 -maxdepth 1 -type d | sort); do
+              if [ -n "$(find "$d" -name '*.test.js' -print -quit)" ]; then
+                run_check "tests:${d#tests/}" node --test --test-reporter=tap "$d/**/*.test.js"
+              fi
+            done
+            if [ -n "$(find tests -maxdepth 1 -name '*.test.js' -print -quit)" ]; then
+              run_check tests:root node --test --test-reporter=tap 'tests/*.test.js'
+            fi
+            if [ "$fail" -ne 0 ]; then echo "REBUILD: a check failed, nothing is committed"; exit 1; fi
 
-
+            # dist/ is built and ignored (it is not tracked in this repo); only the bundles and their record are committed.
+            git add -A -- 'core/forge-v6-*.bundle.js' core/bundles.sources.json
+            if git diff --cached --quiet; then
+              echo "REBUILD: nothing to commit, the generated files already match the sources"
+              exit 0
+            fi
+            # The allowlist: every staged path must be a generated bundle or the bundle record. A source file that somehow
+            # got staged stops the job before the commit, not after the push.
+            bad=$(git diff --cached --name-only | grep -vE '^(core/forge-v6-[A-Za-z0-9-]+\.bundle\.js|core/bundles\.sources\.json)$' || true)
+            if [ -n "$bad" ]; then
+              echo "REBUILD: refusing to commit paths that are not generated:"
+              echo "$bad"
+              exit 1
+            fi
+            git diff --cached --name-only
+            git commit -m "chore: rebuild the generated bundles and dist (generated by rebuild-bundles, not written by hand)"
+            if git push origin "HEAD:${BRANCH}"; then
+              echo "REBUILD: pushed on attempt $attempt"
+              exit 0
+            fi
+            echo "REBUILD: the push lost a race on attempt $attempt; rebuilding on the new head"
+            attempt=$((attempt + 1))
+            sleep $((attempt * 5))
+          done
+          echo "REBUILD: gave up after $max attempts - the branch kept moving under the build"
+          exit 1
