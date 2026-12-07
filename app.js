@@ -120,6 +120,25 @@ const FIRST_MS=()=>window.FORGE_FIRST_MS||30000,STALL_MS=()=>window.FORGE_STALL_
 const LOCALK=k=>k==='ollama'||k==='lmstudio';
 const firstMsFor=k=>{const f=window.ForgeToolRuntime&&window.ForgeToolRuntime.firstTokenMs;if(typeof f==='function')return f(k,window.FORGE_FIRST_MS);return LOCALK(k)?180000:FIRST_MS()};
 const stallMsFor=k=>{const f=window.ForgeToolRuntime&&window.ForgeToolRuntime.stallMs;if(typeof f==='function')return f(k,window.FORGE_STALL_MS);return LOCALK(k)?180000:STALL_MS()};
+// Ollama's OpenAI-compatible endpoint cannot carry a context window and never says whether an answer stopped because the
+// window ran out. When the model package is on the page, the ollama endpoint is asked natively instead: the window and the
+// output cap are stated, and done_reason==='length' is reported to the person as a cut answer instead of passing for a
+// finished one. The OpenAI path below is unchanged for every other provider.
+let lastCut=null;
+const NATIVE_MODEL=()=>{try{const M=window.ForgeV6Model;return M&&typeof M.nativeChatBody==='function'&&typeof M.readNativeLine==='function'&&typeof M.nativeBaseUrl==='function'?M:null}catch(e){return null}};
+async function _streamNative(M,e,messages,onTok,signal,arm){
+ const url=M.nativeBaseUrl(base(e))+M.NATIVE_PATH;
+ const body=M.nativeChatBody({model:e.model,messages,temperature:0.4});
+ let r;try{r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal})}
+ catch(x){if(x.name==='AbortError')throw x;const er=Forge.errors.normalizeError(new Error(epName(e)+': cannot connect'+(/localhost|127\./.test(url)?' (is it running? CORS/origin allowed? see Settings)':' (network/CORS)')),'PROVIDER_NETWORK_ERROR',{kind:e.kind});er.status=0;throw er}
+ if(!r.ok){let t='';try{t=redactSecrets((await r.text()).slice(0,300))}catch{}const er=Forge.errors.normalizeError(new Error(epName(e)+' '+r.status+': '+t),'PROVIDER_HTTP_ERROR',{kind:e.kind,status:r.status});er.status=r.status;er.text=t;throw er}
+ const rd=r.body.getReader(),dec=new TextDecoder();let buf='',got=false,cut=false;const window=body.options.num_ctx;
+ for(;;){const{done,value}=await rd.read();if(done)break;arm(got?stallMsFor(e.kind):firstMsFor(e.kind));buf+=dec.decode(value,{stream:true});const lines=buf.split('\n');buf=lines.pop();
+  for(const l of lines){const read=M.readNativeLine(l);if(!read)continue;if(read.text){got=true;onTok(read.text)}if(read.done&&M.wasCutOff(read.doneReason))cut=true}}
+ lastCut=cut?{model:e.model,numCtx:window}:null;
+ if(cut)add('sys err','⚠️ The answer was cut off: it hit the output limit inside the '+window+'-token window this model was given, so the last file is incomplete.');
+ Forge.workflow=Forge.workflow||{};Forge.workflow.replyCut=()=>lastCut;
+ if(!got)throw Forge.errors.normalizeError(new Error(epName(e)+': empty reply'),'PROVIDER_EMPTY_REPLY',{kind:e.kind})}
 async function stream(e,messages,onTok,signal){
  const ac=new AbortController();let timedOut=false,tm=0;
  const arm=ms=>{clearTimeout(tm);tm=setTimeout(()=>{timedOut=true;ac.abort()},ms)};
@@ -130,6 +149,7 @@ async function stream(e,messages,onTok,signal){
  catch(x){if(timedOut&&x&&x.name==='AbortError'){const er=Forge.errors.normalizeError(new Error(epName(e)+': no answer (timed out)'),'PROVIDER_TIMEOUT',{kind:e.kind});er.status=504;er.text='timeout';throw er}throw x}
  finally{clearTimeout(tm);if(signal)signal.removeEventListener('abort',onAbort)}}
 async function _stream(e,messages,onTok,signal,arm){
+ if(e.kind==='ollama'){const M=NATIVE_MODEL();if(M){await _streamNative(M,e,messages,onTok,signal,arm);return}}
  const apiKey=getApiKey(e);
  let url,headers={'Content-Type':'application/json'},body;
  if(e.kind==='gemini'){url=`https://generativelanguage.googleapis.com/v1beta/models/${e.model}:streamGenerateContent?alt=sse&key=${encodeURIComponent(apiKey)}`;
