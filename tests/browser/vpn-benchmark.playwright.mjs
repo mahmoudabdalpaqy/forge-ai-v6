@@ -175,6 +175,15 @@ try {
   const fromDom = parseFiles(reply);
   const files = fromStream.length ? fromStream : fromDom;
   console.log('STREAM_TEXT chars=' + streamText.length + ' files=' + fromStream.length);
+  // Why the stream is printed and not only measured: run 47922796340 showed the app rendering a vpn/socks5.py card while
+  // this parser found no file in the same answer (3b: STREAM_TEXT chars=2687 files=0, FILES_SOURCE none), and the log held
+  // only the length, so the difference could not be settled without the artifact. These lines make the next run say what
+  // the stream actually held: whether the fence prefix is there at all, every fence line it saw, and the head and tail of
+  // the text with newlines made visible.
+  const fences = streamText.split(/\r?\n/).filter((l) => /```/.test(l)).slice(0, 6);
+  console.log('STREAM_HAS_FILE_FENCE ' + /```\s*file:/i.test(streamText) + ' HAS_ANY_FENCE ' + /```/.test(streamText) + ' FENCES ' + JSON.stringify(fences));
+  console.log('STREAM_HEAD ' + JSON.stringify(streamText.slice(0, 300)));
+  console.log('STREAM_TAIL ' + JSON.stringify(streamText.slice(-300)));
   console.log('FILES_SOURCE ' + (fromStream.length ? 'stream' : (fromDom.length ? 'dom' : 'none')));
   fs.writeFileSync(path.join(OUT, 'vpn-stream.txt'), streamText, 'utf8');
   console.log('FILES ' + files.map((f) => f.path + '(' + f.content.length + (f.closed ? '' : ' CUT') + ')').join(' '));
