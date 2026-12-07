@@ -118,13 +118,32 @@ function sh(cmd, args) {
 
   // 7. wait for it to end
   const t0 = Date.now(); let last = ''; let lastChange = Date.now(); let timedOut = false;
+  const handled = new Set();
   while (true) {
+    // Approve the gate's own probe command, every time it asks. With the repair loop on, each attempt is a new probe, and
+    // without this the second one waits for a human and the run ends with the repair never tested (run 47888466935).
+    try {
+      const j = await page.evaluate(async () => await Forge.helper.call('/approvals'));
+      const pending = Array.isArray(j) ? j : (j && (j.pending || j.approvals || j.items)) || [];
+      for (const a of pending) {
+        if (handled.has(a.id)) continue;
+        handled.add(a.id);
+        const okCmd = a.program === 'node' && Array.isArray(a.args) && /forge-probe-socks5\.cjs$/.test(String(a.args[0] || ''));
+        const cmdText = String(a.command || '');
+        if (okCmd || /^node\s+forge-probe-socks5\.cjs\b/.test(cmdText)) await page.evaluate(async (id) => { await Forge.helper.approve(id, true); }, a.id);
+      }
+    } catch (e) { /* page busy */ }
     const t = await page.evaluate(() => { const n = document.querySelector('#log'); return n ? n.innerText : ''; });
     if (t !== last) { last = t; lastChange = Date.now(); }
     const quiet = Date.now() - lastChange;
-    const done = /Files changed|had an error|had no files|this reply had no files|Gate passed|Gate:/i.test(t);
+    // A gate failure now starts a repair round, so a "Gate:" line alone is not the end: while the log says the model is
+    // being asked to fix the change, the run is still going. "Not written after N attempts" is the loop's own end.
+    const lastAsk = t.lastIndexOf('Asking the model to fix it');
+    const lastVerdict = Math.max(t.lastIndexOf('Gate:'), t.lastIndexOf('Gate passed'), t.lastIndexOf('Not written after'));
+    const repairing = lastAsk > lastVerdict;
+    const done = !repairing && /Files changed|had an error|had no files|this reply had no files|Gate passed|Gate:|Not written after/i.test(t);
     if (done && quiet > 25000) break;
-    if (!done && quiet > 180000 && Date.now() - t0 > 120000) break;
+    if (!done && quiet > 600000 && Date.now() - t0 > 120000) break;
     if (Date.now() - t0 > WAIT_MS) { timedOut = true; break; }
     await page.waitForTimeout(1500);
   }
