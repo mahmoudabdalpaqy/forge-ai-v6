@@ -5,7 +5,8 @@
 //
 // What this proves: a pass can only come from the check's own state and is never reported as a budget stop; a broken or
 // unmeasured check is not a failure to fix; a failure that repeats anywhere in the run stops the loop and says which one; an
-// attempt is one clock over check, propose and apply; the loop never runs more than three attempts or past its clocks.
+// attempt is one clock over check, propose and apply, and a write the app holds for a person's permission keeps that attempt
+// alive inside that clock instead of ending the run; the loop never runs more than three attempts or past its clocks.
 // What this does NOT prove: that a proposal is good, or that the check measures the right thing.
 
 import { STATES } from '../quality/index.js';
@@ -149,8 +150,11 @@ export async function runFixLoop(input) {
     }
     let applied;
     say(n, 'apply');
+    // The write can have to wait for a person's permission. It gets the RUN's clock, not a clock of its own: an attempt is bounded
+    // by min(its own cap, the total budget), and an unanswered prompt has to end inside that bound rather than hold the page.
+    const deadlineAt = Math.min(t0 + attemptCap, started + totalMs);
     try {
-      applied = await i.apply.write(proposal.patch, { attempt: n });
+      applied = await i.apply.write(proposal.patch, { attempt: n, deadlineAt, now, onWait: () => say(n, 'waiting') });
     } catch (e) {
       record({ digest });
       return stop('error', `applying the patch threw: ${e && e.message ? e.message : String(e)}`);
@@ -159,6 +163,9 @@ export async function runFixLoop(input) {
       // A refused write is not a success: the loop stops rather than checking code that was never written. What the applier
       // did write before the refusal is kept in the record, so a half-applied patch is visible rather than assumed away.
       record({ digest, written: applied && Array.isArray(applied.written) ? applied.written : [] });
+      // A person's refusal is its own stop reason: the panel says the fix was refused, not that the app is still waiting, and not
+      // that something broke.
+      if (applied && applied.code === 'E_TOOL_REFUSED') return stop('refused', applied.reason || 'the fix was refused');
       return stop('error', (applied && applied.reason) || 'the guarded write path refused the patch');
     }
     record({ digest, written: applied.written });
