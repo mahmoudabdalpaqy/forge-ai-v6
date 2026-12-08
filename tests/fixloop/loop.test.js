@@ -295,3 +295,39 @@ test('digest: the same failure normalises to one digest, and a different failure
   // A real hex hash is noise and normalises away.
   assert.equal(normaliseLine('build 9f2c1ab7d3e4 done'), 'build <hash> done');
 });
+
+// The attempt cap has to fit inside the clock a real fix-sized model call runs on. A 90 s ceiling cut every honest proposal
+// short before the port's own deadline could even fire, which would have wasted the port fix.
+test('fixloop: an attempt cap sized for a fix-sized model call is honored, not clamped to 90 s', async () => {
+  let clock = 0;
+  const now = () => clock;
+  const results = [fail('p6:test', 'still failing', { failures: [{ id: 't1', message: 'a' }] }), pass()];
+  let i = 0;
+  const r = await runFixLoop({
+    // An attempt that costs 400 s: longer than the old 90 s ceiling, inside the 600 s cap this run asks for.
+    check: async () => { clock += 200000; return results[i++]; },
+    propose: async () => { clock += 200000; return { patch }; },
+    apply: applier(fakeRuntime()),
+    attemptMs: 600000,
+    totalMs: 1500000,
+    now,
+  });
+  assert.equal(r.stopped, 'pass', 'the first attempt was inside its own cap, so the loop went on to attempt 2');
+  assert.equal(r.attempts.length, 2);
+});
+
+test('fixloop: the attempt cap still clamps at its ceiling, and an absurd cap is still a bound', async () => {
+  let clock = 0;
+  const now = () => clock;
+  const results = [fail('p6:test', 'still failing', { failures: [{ id: 't1', message: 'a' }] }), pass()];
+  let i = 0;
+  const r = await runFixLoop({
+    check: async () => { clock += 200000; return results[i++]; },
+    propose: async () => { clock += 200000; return { patch }; },
+    apply: applier(fakeRuntime()),
+    attemptMs: 99999999,
+    totalMs: 99999999,
+    now,
+  });
+  assert.equal(r.stopped, 'pass', 'an absurd cap is clamped to the ceiling, which still fits one real attempt');
+});
