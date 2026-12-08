@@ -5146,6 +5146,58 @@ main().catch((e) => finish(2, 'PROBE_RESULT ERROR ' + String((e && e.message) ||
     return stop("max", `stopped after ${maxAttempts} attempts, still failing`);
   }
 
+  // packages/fixloop/check-result.js
+  var V5_CHECK_ID = "app.output-check";
+  var V5_CHECK_KIND = "click-test";
+  var MAX_MUST = 8;
+  var MAX_MUST_CHARS = 200;
+  var shown = (value) => typeof value === "string" ? value : Object.prototype.toString.call(value);
+  var statedMust = (value) => {
+    if (!Array.isArray(value)) return null;
+    const kept = value.filter((x) => typeof x === "string" && x.trim() !== "").map((x) => x.trim().slice(0, MAX_MUST_CHARS)).slice(0, MAX_MUST);
+    return kept.length ? kept : null;
+  };
+  function checkResultFromV5(returned, meta) {
+    const m = (
+      /** @type {any} */
+      meta || {}
+    );
+    const base = {
+      id: typeof m.id === "string" && m.id ? m.id : V5_CHECK_ID,
+      kind: typeof m.kind === "string" && m.kind ? m.kind : V5_CHECK_KIND,
+      source: typeof m.source === "string" && m.source ? m.source : "declared",
+      adapter: typeof m.adapter === "string" && m.adapter ? m.adapter : "v5-click-test"
+    };
+    if (returned === null || returned === void 0) {
+      return { ...base, state: "not-run", cause: "no-command-detected", reason: "the app cannot check this project" };
+    }
+    if (returned && typeof returned === "object" && !Array.isArray(returned) && Array.isArray(returned.errors)) {
+      const judged2 = checkResultFromV5(returned.errors, meta);
+      const must = statedMust(returned.must);
+      return must ? { ...judged2, must } : judged2;
+    }
+    if (!Array.isArray(returned)) {
+      return { ...base, state: "inconclusive", reason: `the app's check returned ${shown(returned)}, which is not a list of errors` };
+    }
+    const lines = returned.filter((x) => typeof x === "string" && x.trim() !== "");
+    if (!lines.length) {
+      if (returned.length) {
+        return { ...base, state: "inconclusive", reason: "the check produced no readable error line", counts: { total: returned.length, passed: 0, failed: 0, skipped: returned.length } };
+      }
+      const judged2 = judgeCounts({ exitCode: 0, counts: { total: 1, passed: 1, failed: 0, skipped: 0 } });
+      return { ...base, state: judged2.state, reason: judged2.reason, exitCode: 0, counts: { unit: "project run in the sandbox", total: 1, passed: 1, failed: 0, skipped: 0 } };
+    }
+    const judged = judgeCounts({ exitCode: 1, counts: { total: lines.length, passed: 0, failed: lines.length, skipped: 0 } });
+    return {
+      ...base,
+      state: judged.state,
+      reason: judged.reason,
+      exitCode: 1,
+      counts: { unit: "error line from the project run", total: lines.length, passed: 0, failed: lines.length, skipped: 0 },
+      failures: lines.map((line, i) => ({ id: `error-${i + 1}`, message: line }))
+    };
+  }
+
   // packages/fixloop/propose.js
   var MAX_CHARS = 7e4;
   var MAX_FILE_CHARS = 2e4;
@@ -5191,6 +5243,7 @@ main().catch((e) => finish(2, 'PROBE_RESULT ERROR ' + String((e && e.message) ||
       const project = i.files() || {};
       const paths = Object.keys(project);
       const lines = failingLines(r.result);
+      const must = r.result && Array.isArray(r.result.must) ? r.result.must.filter((x) => typeof x === "string" && x.trim() !== "").slice(0, MAX_MUST) : [];
       const named = namedFiles(lines, paths);
       const chosen = named.length ? named : paths;
       const blocks = [];
@@ -5215,6 +5268,7 @@ ${body}
         "",
         "What failed:",
         lines.length ? lines.join("\n") : "(the check reported a failure without naming a unit)",
+        ...must.length ? ["", "What a passing program must do:", must.map((m) => `- ${m}`).join("\n")] : [],
         "",
         "Reply with the COMPLETE corrected files, each in a fenced block whose info string is file:PATH, like:",
         "```file:index.html",
@@ -5413,46 +5467,6 @@ ${body}
   }
   function fixLoopText(result, lang) {
     return fixLoopLines(result, lang).join("\n");
-  }
-
-  // packages/fixloop/check-result.js
-  var V5_CHECK_ID = "app.output-check";
-  var V5_CHECK_KIND = "click-test";
-  var shown = (value) => typeof value === "string" ? value : Object.prototype.toString.call(value);
-  function checkResultFromV5(returned, meta) {
-    const m = (
-      /** @type {any} */
-      meta || {}
-    );
-    const base = {
-      id: typeof m.id === "string" && m.id ? m.id : V5_CHECK_ID,
-      kind: typeof m.kind === "string" && m.kind ? m.kind : V5_CHECK_KIND,
-      source: typeof m.source === "string" && m.source ? m.source : "declared",
-      adapter: typeof m.adapter === "string" && m.adapter ? m.adapter : "v5-click-test"
-    };
-    if (returned === null || returned === void 0) {
-      return { ...base, state: "not-run", cause: "no-command-detected", reason: "the app cannot check this project" };
-    }
-    if (!Array.isArray(returned)) {
-      return { ...base, state: "inconclusive", reason: `the app's check returned ${shown(returned)}, which is not a list of errors` };
-    }
-    const lines = returned.filter((x) => typeof x === "string" && x.trim() !== "");
-    if (!lines.length) {
-      if (returned.length) {
-        return { ...base, state: "inconclusive", reason: "the check produced no readable error line", counts: { total: returned.length, passed: 0, failed: 0, skipped: returned.length } };
-      }
-      const judged2 = judgeCounts({ exitCode: 0, counts: { total: 1, passed: 1, failed: 0, skipped: 0 } });
-      return { ...base, state: judged2.state, reason: judged2.reason, exitCode: 0, counts: { unit: "project run in the sandbox", total: 1, passed: 1, failed: 0, skipped: 0 } };
-    }
-    const judged = judgeCounts({ exitCode: 1, counts: { total: lines.length, passed: 0, failed: lines.length, skipped: 0 } });
-    return {
-      ...base,
-      state: judged.state,
-      reason: judged.reason,
-      exitCode: 1,
-      counts: { unit: "error line from the project run", total: lines.length, passed: 0, failed: lines.length, skipped: 0 },
-      failures: lines.map((line, i) => ({ id: `error-${i + 1}`, message: line }))
-    };
   }
 
   // packages/fixloop/page.js
