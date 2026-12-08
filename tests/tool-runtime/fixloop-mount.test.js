@@ -68,6 +68,8 @@ function mountPage(opts) {
     console,
     setTimeout,
     clearTimeout,
+    setInterval: o.setInterval || setInterval,
+    clearInterval: o.clearInterval || clearInterval,
     URL,
     TextEncoder,
     AbortController,
@@ -247,4 +249,41 @@ test('a second press while a run is in flight does not start a second run', asyn
   await new Promise((r) => setTimeout(r, 20));
   assert.equal(state.modelCalls, 1, 'one press is one run, and the second press is the same run');
   assert.equal(state.snaps.length, 1, 'and one snapshot');
+});
+
+// A slow local model answers in minutes. A line that says what is happening but never moves is only half the fix: the person
+// waiting also needs to see that time is passing, and the ticking has to stop with the run.
+test('the waiting line keeps moving while the model is still working, and the tick stops with the run', async () => {
+  let release = null;
+  const pending = new Promise((r) => { release = r; });
+  const ticks = [];
+  const cleared = [];
+  const { env, sandbox, Forge, state } = mountPage({
+    checkAnswer: (n) => (n <= 2 ? ['ERROR app.js failed'] : []),
+    modelAnswer: () => pending,
+    setInterval: (fn, ms) => { ticks.push({ fn, ms }); return ticks.length; },
+    clearInterval: (id) => { cleared.push(id); },
+  });
+  await sandbox.runCheck(state.files);
+  await new Promise((r) => setTimeout(r, 5));
+  const run = Forge.fixLoop.run();
+  await new Promise((r) => setTimeout(r, 20));
+  const liveNode = () => {
+    const walk = (n) => { if (!n) return null; if (n.attrs && n.attrs['data-forge-fixloop-live']) return n; for (const c of n.children || []) { const f = walk(c); if (f) return f; } return null; };
+    return walk(env.body);
+  };
+  assert.ok(liveNode(), 'the panel drew a live line');
+  const before = liveNode().textContent;
+  assert.ok(ticks.length >= 2, 'the check step and the propose step each started a ticking line');
+  assert.equal(cleared.length, ticks.length - 1, 'each new step stopped the tick the last one started: one live tick, never a pile');
+  const live = ticks[ticks.length - 1];
+  assert.ok(live.ms >= 5000, 'the tick is slow enough to be a wait, not an animation');
+  live.fn();
+  const after = liveNode().textContent;
+  assert.ok(after.startsWith(before), 'it still says what the work is');
+  assert.ok(after.length > before.length, 'and it now also says how long it has been going');
+  release({ state: 'served', content: '```file:app.js\nlet a = 2;\n```' });
+  await run;
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal(cleared.length, ticks.length, 'every tick is cleared when the run stops, so nothing keeps ticking at a finished run');
 });
