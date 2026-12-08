@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { fixLoopLines, fixLoopText, attemptLabel, stopLabel, fixLoopProgressLine, fixLoopElapsedLine } from '../../packages/fixloop/counter.js';
 import { STOPPED, NO_PROPOSER, MAX_ATTEMPTS, runFixLoop } from '../../packages/fixloop/loop.js';
 import { TIMEOUT_REASON } from '../../packages/fixloop/propose.js';
-import { APPROVAL_REASON } from '../../packages/fixloop/apply.js';
+import { APPROVAL_REASON, REFUSED_REASON } from '../../packages/fixloop/apply.js';
 import { createFixApplier } from '../../packages/fixloop/apply.js';
 import { t, MESSAGES, LANGS } from '../../packages/tool-runtime/strings.js';
 
@@ -142,6 +142,17 @@ test('fixloop: a pass after a writing attempt still says the changes are on disk
   const lines = fixLoopLines(r, 'en');
   assert.ok(lines.includes(t('en', 'fixloop.changes.kept')), 'the files on disk are still attempt 1\'s, and the reader is told');
   assert.equal(lines.some((l) => /last attempt/i.test(l)), false, 'no line blames the last attempt for changes it did not make');
+});
+
+test('counter: a refusal in the panel is said in the panel\'s own language, not as an English sentence inside an Arabic line', () => {
+  // Run #25: the row showed «رُفض الإصلاح: the fix was refused in the panel» - an Arabic wrapper around the applier's English
+  // constant. The person who refused knows what they pressed; the line has to say it in the language the rest of the panel uses.
+  for (const lang of LANGS) {
+    const line = stopLabel(result({ stopped: 'refused', reason: REFUSED_REASON }), lang);
+    assert.equal(line, t(lang, 'fixloop.refused.inPanel'), `${lang}: the panel-refusal sentence`);
+    assert.notEqual(line, t(lang, 'fixloop.refused.withReason', { reason: REFUSED_REASON }), `${lang}: not the wrapper around the English constant`);
+    if (lang === 'ar') assert.equal(/[A-Za-z]/.test(line), false, `ar: no Latin text in "${line}"`);
+  }
 });
 
 test('fixloop: a refused patch that wrote some files first reports those writes instead of hiding them', async () => {
