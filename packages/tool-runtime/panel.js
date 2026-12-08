@@ -14,7 +14,7 @@ function el(doc, tag, text) {
 
 /**
  * Render the panel into `root`. Returns the counts it drew, so a caller can assert on what was shown without reading the DOM.
- * @param {{doc?: any, root: any, lang?: string, store?: any, records?: any[], plan?: any, attempts?: any[], enabled?: Function, fixloop?: {lines?: string[], offer?: string|null, offerLabel?: string, onRun?: Function}, snapshots?: {title?: string, stepLabel?: string, actions?: Array<{scope: string, label: string}>, outcome?: string[], tone?: string, undo?: {visible: boolean, label?: string}|null, onRestore?: Function, onUndo?: Function}}} input
+ * @param {{doc?: any, root: any, lang?: string, store?: any, records?: any[], plan?: any, attempts?: any[], enabled?: Function, fixloop?: {lines?: string[], offer?: string|null, offerLabel?: string, live?: string|null, onRun?: Function}, snapshots?: {title?: string, stepLabel?: string, actions?: Array<{scope: string, label: string}>, outcome?: string[], tone?: string, undo?: {visible: boolean, label?: string}|null, onRestore?: Function, onUndo?: Function}}} input
  */
 export function renderPanel(input) {
   const i = /** @type {any} */ (input || {});
@@ -95,7 +95,9 @@ export function renderPanel(input) {
   const fixloop = i.fixloop || null;
   const offerText = fixloop && typeof fixloop.offer === 'string' && fixloop.offer ? fixloop.offer : null;
   const lines = fixloop && Array.isArray(fixloop.lines) ? fixloop.lines : [];
-  if (offerText || lines.length) {
+  // What the run is doing right now. It is drawn only while the run says so: the page clears it the moment the run stops.
+  const liveText = fixloop && typeof fixloop.live === 'string' && fixloop.live ? fixloop.live : null;
+  if (offerText || lines.length || liveText) {
     const box = el(doc, 'section');
     box.appendChild(el(doc, 'h3', t(lang, 'fixloop.title')));
     // The offer is the question and ONE button. Pressing it is the only way a run starts: the panel never calls onRun itself.
@@ -108,6 +110,11 @@ export function renderPanel(input) {
       if (typeof fixloop.onRun === 'function' && typeof button.addEventListener === 'function') button.addEventListener('click', () => { fixloop.onRun(); });
       ask.appendChild(button);
       box.appendChild(ask);
+    }
+    if (liveText) {
+      const live = el(doc, 'p', liveText);
+      live.setAttribute('data-forge-fixloop-live', '1');
+      box.appendChild(live);
     }
     if (lines.length) {
       const list3 = el(doc, 'ul');
