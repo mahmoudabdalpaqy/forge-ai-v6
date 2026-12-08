@@ -15,6 +15,18 @@ name: vpn-benchmark-linux
 # Line: 69, Col: 16: Unrecognized"). The list is now in the file, where a change is a reviewable diff.
 on:
   workflow_dispatch:
+    inputs:
+      # Which rows to run. 'all' is today's behaviour: the four one-shot rows. 'path-a-loop' runs only the three
+      # path-A runs, which drive Forge's own repair loop from the harness with FORGE_LOOP=1. The one-shot rows are
+      # unchanged either way; the input only decides whether they run at all.
+      rows:
+        description: 'all = the four one-shot rows; path-a-loop = three 7b runs that drive the repair loop'
+        required: false
+        default: 'all'
+        type: choice
+        options:
+          - all
+          - path-a-loop
 
 permissions:
   contents: read
@@ -60,6 +72,7 @@ jobs:
 
   per-model:
     needs: gate-control
+    if: ${{ inputs.rows == '' || inputs.rows == 'all' }}
     runs-on: ubuntu-latest
     timeout-minutes: 75
     strategy:
@@ -136,5 +149,79 @@ jobs:
           path: |
             shots-${{ strategy.job-index }}
             vpn-out-${{ strategy.job-index }}
+            bench.log
+            serve.log
+
+  # Path A: the same SOCKS5 task on the same page, but the harness turns both switches on through the settings screen and
+  # then drives Forge's own repair loop (FORGE_LOOP=1). One row per run, because the question is what the loop does on a
+  # given run, not an average: attempts used, the stop reason from the closed set, whether the final program tunnels, and
+  # what changed between the first attempt and the last. Three separate jobs rather than a loop inside one job so a hung
+  # run cannot eat the other two.
+  path-a-loop:
+    needs: gate-control
+    if: ${{ inputs.rows == 'path-a-loop' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        run: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+
+      - name: Install Ollama and pull the model
+        run: |
+          set -u
+          curl -fsSL https://ollama.com/install.sh | sh
+          export OLLAMA_ORIGINS='*'
+          nohup ollama serve > /tmp/ollama.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf -m 2 http://127.0.0.1:11434/api/tags >/dev/null && break; sleep 1; done
+          curl -sf -m 10 http://127.0.0.1:11434/api/tags | head -c 300 || { echo "OLLAMA_TAGS unreachable"; tail -20 /tmp/ollama.log; exit 1; }
+          echo "MACHINE before the pull:"
+          free -g || true
+          echo "RUNNER_CPUS $(nproc)"
+          ollama pull qwen2.5-coder:7b
+          ollama list
+
+      - name: Serve the app and let Forge repair its own program
+        env:
+          FORGE_BROWSER_CHANNEL: chrome
+          FORGE_SHOT_DIR: shots-loop-${{ matrix.run }}
+          FORGE_VPN_DIR: vpn-out-loop-${{ matrix.run }}
+          FORGE_MODEL: qwen2.5-coder:7b
+          FORGE_LOOP: '1'
+          FORGE_REPLY_TIMEOUT_MS: '1800000'
+        run: |
+          set -u
+          node helper/forge-serve.cjs "$PWD" 8787 > serve.log 2>&1 &
+          sleep 2
+          set +e
+          node tests/browser/vpn-benchmark.playwright.mjs 2>&1 | tee bench.log
+          code=${PIPESTATUS[0]}
+          set -e
+          echo "BENCH_EXIT $code"
+          {
+            echo "### path A run ${{ matrix.run }} · qwen2.5-coder:7b"
+            echo ''
+            echo '```'
+            grep -E '^(BROWSER|TEST_CONNECTION|REQ|PASS|FAIL|FILES |FILES_SOURCE|LOOP_|VPN_RESULT|VPN_BENCHMARK)' bench.log | head -60
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$code"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: path-a-loop-${{ matrix.run }}
+          if-no-files-found: ignore
+          path: |
+            shots-loop-${{ matrix.run }}
+            vpn-out-loop-${{ matrix.run }}
             bench.log
             serve.log
