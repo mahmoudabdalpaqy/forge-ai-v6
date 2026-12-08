@@ -68,7 +68,7 @@
   // a write on its own.
   var settingsSurface = null;
   var lastApproval = null;
-  var loopState = { runtime: null, loop: null, lastRun: null, watching: null };
+  var loopState = { runtime: null, loop: null, lastRun: null, watching: null, live: null, running: false, inflight: null };
 
   // Every piece the loop needs, named. A missing piece means no offer: a loop that cannot write must not offer to try.
   function missingPieces() {
@@ -110,7 +110,9 @@
   function drawPanel(el) {
     var B = root.ForgeToolRuntime;
     var loop = loopState.loop;
-    var offer = loop && loop.offered() ? loop.offer() : null;
+    // No offer while a run is in flight: the panel is redrawn on every step so a person can see the work move, and a redraw
+    // that drew the question again would invite a second run over the first.
+    var offer = loop && !loopState.running && loop.offered() ? loop.offer() : null;
     var lines = loopState.lastRun && loopState.lastRun.lines ? loopState.lastRun.lines : [];
     var S = strings();
     var label = S ? S.t(lang(), 'fixloop.offerAction') : 'Fix it';
@@ -123,7 +125,7 @@
       doc: root.document, root: el, store: store(), records: B.TOOL_RECORDS,
       plan: loopState.runtime && loopState.runtime.installed && typeof loopState.runtime.lastPlan === 'function' ? loopState.runtime.lastPlan() : null,
       attempts: loopState.runtime && loopState.runtime.installed ? loopState.runtime.attempts() : null,
-      fixloop: { offer: offer, offerLabel: label, lines: lines, onRun: function () { runFixLoopFromPanel(el); } },
+      fixloop: { offer: offer, offerLabel: label, lines: lines, live: loopState.live, onRun: function () { runFixLoopFromPanel(el); } },
       snapshots: snapshotsInput(),
       presets: settingsSurface ? {
         current: settingsSurface.preset(),
@@ -229,11 +231,37 @@
   function runFixLoopFromPanel(el) {
     var loop = ensureLoop();
     if (!loop) return Promise.resolve({ started: false, why: 'the fix loop is not ready here: ' + missingPieces().join(', ') });
-    return loop.run().then(function (out) {
-      loopState.lastRun = out;
-      try { drawFixLoop(el); } catch (e) { /* the run's lines are in the object; a failed redraw must not lose it */ }
-      return out;
+    // One run at a time. The panel is redrawn while a run is in flight, so a second press is the same run and not a second one.
+    if (loopState.inflight) return loopState.inflight;
+    var FL = root.ForgeFixLoop;
+    var draw = function () { try { drawFixLoop(el); } catch (e) { /* the run's lines are in the object; a failed redraw must not lose it */ } };
+    loopState.running = true;
+    loopState.live = null;
+    var run = loop.run({
+      // Which attempt is running and what it is doing, as the loop reports each step. The sentence comes from the string table,
+      // and a step the table has no sentence for draws nothing rather than a guess.
+      onProgress: function (p) {
+        loopState.live = FL && typeof FL.fixLoopProgressLine === 'function' ? FL.fixLoopProgressLine(lang(), p) || null : null;
+        draw();
+      },
     });
+    loopState.inflight = run.then(function (out) {
+      // The line goes the moment the run stops, before the result is drawn: a screen that keeps saying work is happening after
+      // it stopped is worse than the silence it replaced.
+      loopState.live = null;
+      loopState.running = false;
+      loopState.inflight = null;
+      loopState.lastRun = out;
+      draw();
+      return out;
+    }, function (e) {
+      loopState.live = null;
+      loopState.running = false;
+      loopState.inflight = null;
+      draw();
+      throw e;
+    });
+    return loopState.inflight;
   }
 
   // The app's check is the producer of an offer: V5 calls runCheck after a build, and this watches it rather than changing V5.
