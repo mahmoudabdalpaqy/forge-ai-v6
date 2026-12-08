@@ -10,6 +10,12 @@ import { runFixLoop, GUARDED_APPLY, isGuardedApply } from './loop.js';
 import { checkResultFromV5 } from './check-result.js';
 import { fixLoopLines, fixLoopText } from './counter.js';
 import { t } from '../tool-runtime/strings.js';
+import { FIX_CALL_MS } from './propose.js';
+
+// The clocks the page runs the loop under when nobody says otherwise: one fix-sized model call plus the check around it, and
+// room for two such attempts. Sizing these is the page's job because the page is what knows it is driving a whole-project fix.
+export const FIX_ATTEMPT_MS = FIX_CALL_MS + 60_000;
+export const FIX_TOTAL_MS = FIX_ATTEMPT_MS * 2 + 60_000;
 
 /**
  * @param {{check: Function, propose: Function, apply: any, snapshot: Function, lang?: string, loop?: Function,
@@ -86,8 +92,9 @@ export function createPageFixLoop(input) {
         propose: i.propose,
         apply: snapshotOnce(),
         maxAttempts: o.maxAttempts,
-        attemptMs: o.attemptMs,
-        totalMs: o.totalMs,
+        // The run's own clocks win, then the ones the page loop was built with: a caller sets them once.
+        attemptMs: o.attemptMs || i.attemptMs,
+        totalMs: o.totalMs || i.totalMs,
         now: i.now,
         // The caller's listener, so a panel can say which attempt is running; the page adds nothing of its own.
         onProgress: typeof o.onProgress === 'function' ? o.onProgress : i.onProgress,
