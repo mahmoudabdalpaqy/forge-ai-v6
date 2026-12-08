@@ -71,6 +71,9 @@ export const MESSAGES = Object.freeze({
     'fixloop.changes.kept': 'التعديلات التي أُجريت حتى الآن ما زالت في مكانها',
     'fixloop.offer': 'هل أحاول إصلاحها؟ سيُشغّل هذا المشروع للتأكد',
     'fixloop.offerAction': 'أصلحها',
+    // Run #25: the applier's own refusal was wrapped in this Arabic line and left in English inside it. A person who pressed
+    // Refuse gets one sentence, in the language of the panel, and it says what did not happen.
+    'fixloop.refused.inPanel': 'رفضتَ كتابة الإصلاح في لوحة الموافقات، فلم يُكتب شيء. المشروع كما هو.',
     'fixloop.refused.withReason': 'رُفض الإصلاح: {reason}',
     'fixloop.unavailable': 'الإصلاح التلقائي غير جاهز هنا: {why}',
     'snap.step': 'نسخة قبل الخطوة {n}',
@@ -202,6 +205,7 @@ export const MESSAGES = Object.freeze({
     'fixloop.changes.kept': 'the changes made so far are still in place',
     'fixloop.offer': 'Shall I try to fix it? This runs the project to check it.',
     'fixloop.offerAction': 'Fix it',
+    'fixloop.refused.inPanel': 'you refused the fix in the approval panel, so nothing was written; the project is unchanged',
     'fixloop.refused.withReason': 'the fix was refused: {reason}',
     'fixloop.unavailable': 'the fix loop is not ready here: {why}',
     'snap.step': 'Copy before step {n}',
