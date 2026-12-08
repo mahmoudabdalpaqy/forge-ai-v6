@@ -8,6 +8,7 @@
 
 import { t } from '../tool-runtime/strings.js';
 import { TIMEOUT_REASON } from './propose.js';
+import { APPROVAL_REASON } from './apply.js';
 import { MAX_ATTEMPTS, NO_PROPOSER, STOPPED } from './loop.js';
 import { failingUnits } from './digest.js';
 
@@ -91,6 +92,9 @@ export function stopLabel(result, lang) {
     if (reason === NO_PROPOSER || !reason) return t(lang, 'fixloop.refused.noModel');
     return t(lang, 'fixloop.refused.withReason', { reason });
   }
+  // A write the app has queued for a person's permission is a wait, not a fault: its own sentence, and the sentence names the
+  // control that is already on the panel. Nobody has to guess what to press or whether the app is broken.
+  if (result && result.reason === APPROVAL_REASON) return t(lang, 'fixloop.stopped.needsApproval');
   const key = STOP_KEYS[stopped];
   // A reason with no sentence of its own (error) is shown as the loop wrote it: a code a person cannot read is worse than
   // the sentence the loop already produced.
