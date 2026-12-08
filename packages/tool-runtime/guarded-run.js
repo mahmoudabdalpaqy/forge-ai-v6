@@ -39,6 +39,18 @@ export function createGuardedTools(input) {
   // entry is dropped, and it is dropped as a whole entry rather than silently renumbered.
   const pending = [];
   let pendingSeq = 0;
+  // The answer a person gave to each held call, kept after the entry leaves the list. A caller that is WAITING on its own held
+  // call cannot see the entry any more once it is answered, and "the entry is gone" cannot tell a grant from a refusal. The map
+  // is bounded like the list it mirrors: this is a record of recent answers, not a log.
+  const resolved = new Map();
+  const rememberAnswer = (entry, answer) => {
+    resolved.set(entry.id, Object.freeze(answer));
+    while (resolved.size > PENDING_CAP) {
+      const oldest = resolved.keys().next().value;
+      resolved.delete(oldest);
+    }
+    return resolved.get(entry.id);
+  };
   // The fetch the registry had BEFORE any guarded run: the one thing every run restores to. Restoring a per-run "previous" is
   // not ordering-proof - two calls that both start before the first times out hand each other a dead fetch - so the baseline is
   // captured once, here, and the registry is exactly what V5 made whenever nothing is running.
@@ -158,6 +170,8 @@ export function createGuardedTools(input) {
     mode,
     approval: () => approval,
     pending: () => pending.slice(),
+    /** The answer given to a held call, or null while it is still waiting. Read-only: it cannot grant or refuse anything. */
+    resolution: (pendingId) => resolved.get(pendingId) || null,
     /**
      * Answer a held call: grant runs it once and only once, refuse drops it. The entry leaves the list either way, so an answer
      * cannot be replayed, and a granted entry carries no standing permission - the next call asks again. A grant re-reads the
@@ -170,8 +184,14 @@ export function createGuardedTools(input) {
       if (index < 0) return Promise.resolve(Object.freeze({ ok: false, code: 'E_PENDING_UNKNOWN', error: `no held call with id ${pendingId}` }));
       const entry = pending[index];
       pending.splice(index, 1);
-      if (action !== 'grant') return Promise.resolve(Object.freeze({ ok: true, granted: false, toolId: entry.toolId }));
-      return runOnce(entry.toolId, entry.args, null, { approved: true }).then((outcome) => Object.freeze({ ok: !!(outcome && outcome.ok), granted: true, toolId: entry.toolId, result: outcome }));
+      if (action !== 'grant') {
+        rememberAnswer(entry, { granted: false, ok: false, toolId: entry.toolId });
+        return Promise.resolve(Object.freeze({ ok: true, granted: false, toolId: entry.toolId }));
+      }
+      return runOnce(entry.toolId, entry.args, null, { approved: true }).then((outcome) => {
+        rememberAnswer(entry, { granted: true, ok: !!(outcome && outcome.ok), toolId: entry.toolId, result: outcome });
+        return Object.freeze({ ok: !!(outcome && outcome.ok), granted: true, toolId: entry.toolId, result: outcome });
+      });
     },
     attempts: () => log.slice(),
     recordFor: (id) => records.get(id) || null,
