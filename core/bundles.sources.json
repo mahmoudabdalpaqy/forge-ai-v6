@@ -38,7 +38,7 @@
       "roots": [
         "packages/model"
       ],
-      "sha256": "a84606e8bbc2c8d9f6ad231d6817443f5cd63b2ac17aac4939863714115a53fb"
+      "sha256": "3f209c1b3849d50959025a3f085e13bb90d63f108543583450b27456355381dc"
     },
     "core/forge-v6-tools.bundle.js": {
       "entry": "packages/tool-runtime/browser-entry.js",
@@ -50,7 +50,7 @@
         "packages/planning-ui",
         "packages/snapshots"
       ],
-      "sha256": "7c5e9d7c8b7828aa6449f98dd2dd8d90086076b3a4c2abe54113efe9a06e5c92"
+      "sha256": "b227df8dec741242ff7e5b6236b6ed72ce11a51477919883a981b13da961a1bd"
     },
     "core/forge-v6-persistence.bundle.js": {
       "entry": "packages/persistence/index.js",

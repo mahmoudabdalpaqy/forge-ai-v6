@@ -32,22 +32,27 @@ var ForgeV6Model = (() => {
     DEFAULT_PROFILE_ID: () => DEFAULT_PROFILE_ID,
     DEFAULT_TIMEOUT_MS: () => DEFAULT_TIMEOUT_MS,
     EXPLANATIONS: () => EXPLANATIONS,
+    KV_BYTES_PER_ELEMENT: () => KV_BYTES_PER_ELEMENT,
     LOCAL_KINDS: () => LOCAL_KINDS,
     LOCAL_PROFILE_ID: () => LOCAL_PROFILE_ID,
     LOCAL_STOPPED: () => LOCAL_STOPPED,
     MAX_NUM_CTX: () => MAX_NUM_CTX,
     MAX_NUM_PREDICT: () => MAX_NUM_PREDICT,
+    MEMORY_USABLE_FRACTION: () => MEMORY_USABLE_FRACTION,
+    MIN_NUM_CTX: () => MIN_NUM_CTX,
     MODES: () => MODES,
     MODE_KEY: () => MODE_KEY,
     NATIVE_PATH: () => NATIVE_PATH,
     NOTICE_FREE_TIER: () => NOTICE_FREE_TIER,
     NOTICE_NOT_SENT: () => NOTICE_NOT_SENT,
     NOTICE_SENT: () => NOTICE_SENT,
+    NUM_CTX_STEP: () => NUM_CTX_STEP,
     ONLINE_PROFILE_ID: () => ONLINE_PROFILE_ID,
     ONLINE_PROVIDER_HOSTS: () => ONLINE_PROVIDER_HOSTS,
     PROFILE_TABLE: () => PROFILE_TABLE,
     SECURITY_REFUSALS: () => SECURITY_REFUSALS,
     STATES: () => STATES,
+    WEIGHT_OVERHEAD_BYTES_FACTOR: () => WEIGHT_OVERHEAD_BYTES_FACTOR,
     badgeLabel: () => badgeLabel,
     buildFallbackNotice: () => buildFallbackNotice,
     checkModelIdentity: () => checkModelIdentity,
@@ -67,6 +72,7 @@ var ForgeV6Model = (() => {
     explainCode: () => explainCode,
     fallbackNumCtx: () => fallbackNumCtx,
     isResult: () => isResult,
+    kvBytesPerToken: () => kvBytesPerToken,
     limitsForModel: () => limitsForModel,
     nativeBaseUrl: () => nativeBaseUrl,
     nativeChatBody: () => nativeChatBody,
@@ -841,18 +847,65 @@ var ForgeV6Model = (() => {
   var DEFAULT_TEMPERATURE = 0.4;
   var MAX_NUM_CTX = 32768;
   var MAX_NUM_PREDICT = 8192;
+  var MIN_NUM_CTX = 2048;
+  var NUM_CTX_STEP = 1024;
+  var MEMORY_USABLE_FRACTION = 0.8;
+  var WEIGHT_OVERHEAD_BYTES_FACTOR = 1.1;
+  var KV_BYTES_PER_ELEMENT = 2;
+  function kvBytesPerToken(modelInfo) {
+    const info = modelInfo && typeof modelInfo === "object" ? modelInfo : null;
+    if (!info) return null;
+    const field = (suffix) => {
+      const key = Object.keys(info).find((k) => k.toLowerCase().endsWith("." + suffix));
+      return key ? positive(info[key], null) : null;
+    };
+    const blocks = field("block_count");
+    const heads = field("attention.head_count");
+    const kvHeads = field("attention.head_count_kv") === null ? heads : field("attention.head_count_kv");
+    const embedding = field("embedding_length");
+    const declaredKeyLength = field("attention.key_length");
+    const headDim = declaredKeyLength === null ? heads && embedding ? Math.round(embedding / heads) : null : declaredKeyLength;
+    if (!blocks || !kvHeads || !headDim) return null;
+    return 2 * kvHeads * headDim * KV_BYTES_PER_ELEMENT * blocks;
+  }
   function limitsForModel(input = {}) {
     const i = (
       /** @type {any} */
       input || {}
     );
     const declared = positive(i.declaredContext, null);
-    if (declared === null) {
-      return Object.freeze({ numCtx: DEFAULT_NUM_CTX, numPredict: DEFAULT_NUM_PREDICT, capped: false, source: "default", declared: null });
-    }
-    const numCtx = Math.min(declared, MAX_NUM_CTX);
-    const numPredict = Math.min(MAX_NUM_PREDICT, Math.max(256, Math.floor(numCtx / 4)));
-    return Object.freeze({ numCtx, numPredict, capped: declared > MAX_NUM_CTX, source: "declared", declared });
+    const base = declared === null ? { numCtx: DEFAULT_NUM_CTX, numPredict: DEFAULT_NUM_PREDICT, capped: false, source: (
+      /** @type {const} */
+      "default"
+    ), declared: null } : (() => {
+      const numCtx2 = Math.min(declared, MAX_NUM_CTX);
+      return { numCtx: numCtx2, numPredict: Math.min(MAX_NUM_PREDICT, Math.max(256, Math.floor(numCtx2 / 4))), capped: declared > MAX_NUM_CTX, source: (
+        /** @type {const} */
+        "declared"
+      ), declared };
+    })();
+    const modelBytes = positive(i.modelBytes, null);
+    const kvPerTokenBytes = positive(i.kvPerTokenBytes, null);
+    const totalBytes = positive(i.totalBytes, null);
+    if (modelBytes === null || kvPerTokenBytes === null || totalBytes === null) return Object.freeze(base);
+    const usableBytes = Math.floor(totalBytes * MEMORY_USABLE_FRACTION);
+    const weights = Math.ceil(modelBytes * WEIGHT_OVERHEAD_BYTES_FACTOR);
+    const kvBudget = usableBytes - weights;
+    const affordable = kvBudget > 0 ? Math.floor(kvBudget / kvPerTokenBytes) : 0;
+    const memoryNumCtx = Math.max(MIN_NUM_CTX, Math.min(MAX_NUM_CTX, Math.floor(affordable / NUM_CTX_STEP) * NUM_CTX_STEP));
+    const numCtx = Math.min(base.numCtx, memoryNumCtx);
+    const numPredict = Math.min(base.numPredict, Math.max(256, Math.floor(numCtx / 4)));
+    return Object.freeze({
+      numCtx,
+      numPredict,
+      capped: base.capped,
+      source: base.source,
+      declared: base.declared,
+      memoryCapped: numCtx < base.numCtx,
+      memoryNumCtx,
+      usableBytes,
+      requiredBytes: weights + numCtx * kvPerTokenBytes
+    });
   }
   function nativeBaseUrl(url) {
     const text = String(url == null ? "" : url).trim().replace(/\/+$/, "");
