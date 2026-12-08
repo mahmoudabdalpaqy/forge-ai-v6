@@ -733,6 +733,7 @@ var ForgeV6Tools = (() => {
       "fixloop.stopped.inconclusive": "\u062A\u0639\u0630\u0651\u0631 \u0642\u064A\u0627\u0633 \u0627\u0644\u0646\u062A\u064A\u062C\u0629\u060C \u0641\u062A\u0648\u0642\u0651\u0641\u0646\u0627",
       "fixloop.refused.noModel": "\u0644\u0627 \u064A\u0648\u062C\u062F \u0646\u0645\u0648\u0630\u062C \u0645\u062A\u0627\u062D \u0644\u0627\u0642\u062A\u0631\u0627\u062D \u0625\u0635\u0644\u0627\u062D",
       "fixloop.refused.timeout": "\u0627\u0646\u062A\u0647\u0649 \u0648\u0642\u062A \u0645\u062D\u0627\u0648\u0644\u0629 \u0627\u0644\u0625\u0635\u0644\u0627\u062D \u0642\u0628\u0644 \u0623\u0646 \u064A\u062C\u064A\u0628 \u0627\u0644\u0646\u0645\u0648\u0630\u062C\u060C \u0641\u0644\u0645 \u0646\u0643\u062A\u0628 \u0625\u0635\u0644\u0627\u062D\u064B\u0627. \u062C\u0631\u0651\u0628 \u0645\u0631\u0629 \u0623\u062E\u0631\u0649.",
+      "fixloop.stopped.needsApproval": "\u0627\u0644\u0625\u0635\u0644\u0627\u062D \u064A\u062D\u062A\u0627\u062C \u0625\u0630\u0646\u0643 \u0642\u0628\u0644 \u0623\u0646 \u064A\u064F\u0643\u062A\u0628. \u0627\u0636\u063A\u0637 \u0632\u0631 \u0627\u0644\u0633\u0645\u0627\u062D \u0641\u064A \u0647\u0630\u0647 \u0627\u0644\u0644\u0648\u062D\u0629\u060C \u062B\u0645 \u062C\u0631\u0651\u0628 \u0645\u0631\u0629 \u0623\u062E\u0631\u0649.",
       "fixloop.stillFailing": "\u0645\u0627 \u0632\u0627\u0644 \u0641\u0627\u0634\u0644\u064B\u0627: {ids}",
       "fixloop.changes.kept": "\u0627\u0644\u062A\u0639\u062F\u064A\u0644\u0627\u062A \u0627\u0644\u062A\u064A \u0623\u064F\u062C\u0631\u064A\u062A \u062D\u062A\u0649 \u0627\u0644\u0622\u0646 \u0645\u0627 \u0632\u0627\u0644\u062A \u0641\u064A \u0645\u0643\u0627\u0646\u0647\u0627",
       "fixloop.offer": "\u0647\u0644 \u0623\u062D\u0627\u0648\u0644 \u0625\u0635\u0644\u0627\u062D\u0647\u0627\u061F \u0633\u064A\u064F\u0634\u063A\u0651\u0644 \u0647\u0630\u0627 \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0644\u0644\u062A\u0623\u0643\u062F",
@@ -861,6 +862,7 @@ var ForgeV6Tools = (() => {
       "fixloop.stopped.inconclusive": "the result could not be measured, so we stopped",
       "fixloop.refused.noModel": "no model available to propose a fix",
       "fixloop.refused.timeout": "the fix attempt ran out of time before the model answered, so no fix was written; try again",
+      "fixloop.stopped.needsApproval": "the fix needs your permission before it is written; press Allow in this panel, then try again",
       "fixloop.stillFailing": "still failing: {ids}",
       "fixloop.changes.kept": "the changes made so far are still in place",
       "fixloop.offer": "Shall I try to fix it? This runs the project to check it.",
@@ -5219,6 +5221,54 @@ ${body}
     };
   }
 
+  // packages/fixloop/apply.js
+  var WRITE_TOOL = "fs.write";
+  var APPROVAL_REASON = "the fix needs your permission before it is written";
+  function createFixApplier(input) {
+    const i = (
+      /** @type {any} */
+      input || {}
+    );
+    const runtime = i.runtime;
+    if (!runtime || typeof runtime.run !== "function") throw new Error("fixloop: the guarded runtime is required");
+    const toolId = typeof i.toolId === "string" && i.toolId ? i.toolId : WRITE_TOOL;
+    const log = Array.isArray(i.log) ? i.log : null;
+    const note = (entry) => {
+      if (log) log.push(Object.freeze({ kind: "fixloop.write", ...entry }));
+    };
+    const applier = {
+      [GUARDED_APPLY]: true,
+      toolId,
+      /**
+       * Write one patch: each file through the guarded runtime, in order, stopping at the first refusal.
+       * @param {{files?: {path: string, content: string}[]}} patch
+       * @param {{attempt?: number}} [meta]
+       */
+      async write(patch, meta) {
+        const files = patch && Array.isArray(patch.files) ? patch.files : [];
+        const attempt = meta && Number.isInteger(meta.attempt) ? meta.attempt : null;
+        if (!files.length) return { ok: false, reason: "the patch has no files" };
+        const written = [];
+        for (const f of files) {
+          const path = f && typeof f.path === "string" ? f.path : "";
+          const content = f && typeof f.content === "string" ? f.content : null;
+          if (!path || content === null) return { ok: false, reason: "a patch entry needs a path and content", written };
+          const r = await runtime.run(toolId, { path, content }, { attempt });
+          if (!r || r.ok !== true) {
+            const code = r && r.code ? String(r.code) : "";
+            const reason = code === "E_TOOL_PENDING_APPROVAL" ? APPROVAL_REASON : r && (r.reason || r.code) || "the guarded runtime refused the write";
+            note({ attempt, path, ok: false, reason, code: code || null });
+            return { ok: false, reason, written, path, code: code || null };
+          }
+          note({ attempt, path, ok: true });
+          written.push(path);
+        }
+        return { ok: true, written };
+      }
+    };
+    return Object.freeze(applier);
+  }
+
   // packages/fixloop/counter.js
   var STOP_KEYS = Object.freeze({
     pass: "fixloop.stopped.pass",
@@ -5267,6 +5317,7 @@ ${body}
       if (reason === NO_PROPOSER || !reason) return t(lang, "fixloop.refused.noModel");
       return t(lang, "fixloop.refused.withReason", { reason });
     }
+    if (result && result.reason === APPROVAL_REASON) return t(lang, "fixloop.stopped.needsApproval");
     const key = STOP_KEYS[stopped];
     if (!key) return typeof result.reason === "string" && result.reason ? result.reason : stopped;
     return t(lang, key, { max: maxOf(result) });
@@ -5422,51 +5473,6 @@ ${body}
         return lastCheck;
       }
     });
-  }
-
-  // packages/fixloop/apply.js
-  var WRITE_TOOL = "fs.write";
-  function createFixApplier(input) {
-    const i = (
-      /** @type {any} */
-      input || {}
-    );
-    const runtime = i.runtime;
-    if (!runtime || typeof runtime.run !== "function") throw new Error("fixloop: the guarded runtime is required");
-    const toolId = typeof i.toolId === "string" && i.toolId ? i.toolId : WRITE_TOOL;
-    const log = Array.isArray(i.log) ? i.log : null;
-    const note = (entry) => {
-      if (log) log.push(Object.freeze({ kind: "fixloop.write", ...entry }));
-    };
-    const applier = {
-      [GUARDED_APPLY]: true,
-      toolId,
-      /**
-       * Write one patch: each file through the guarded runtime, in order, stopping at the first refusal.
-       * @param {{files?: {path: string, content: string}[]}} patch
-       * @param {{attempt?: number}} [meta]
-       */
-      async write(patch, meta) {
-        const files = patch && Array.isArray(patch.files) ? patch.files : [];
-        const attempt = meta && Number.isInteger(meta.attempt) ? meta.attempt : null;
-        if (!files.length) return { ok: false, reason: "the patch has no files" };
-        const written = [];
-        for (const f of files) {
-          const path = f && typeof f.path === "string" ? f.path : "";
-          const content = f && typeof f.content === "string" ? f.content : null;
-          if (!path || content === null) return { ok: false, reason: "a patch entry needs a path and content", written };
-          const r = await runtime.run(toolId, { path, content }, { attempt });
-          if (!r || r.ok !== true) {
-            note({ attempt, path, ok: false, reason: r && (r.reason || r.code) || "refused" });
-            return { ok: false, reason: r && (r.reason || r.code) || "the guarded runtime refused the write", written, path };
-          }
-          note({ attempt, path, ok: true });
-          written.push(path);
-        }
-        return { ok: true, written };
-      }
-    };
-    return Object.freeze(applier);
   }
 
   // packages/snapshots/idb.js
