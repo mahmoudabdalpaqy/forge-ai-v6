@@ -106,7 +106,7 @@ if (LOOP) {
       const mode = lines.filter((l) => /^VPN_CONNECT_\d+ error=/.test(l) || /^VPN_RESULT /.test(l));
       const verdict = mode.length ? mode.join(' | ') : why;
       const pass = r.status === 0;
-      checks.push({ n: checks.length + 1, pass, files: Object.keys(files).map((k) => k + '(' + String(files[k]).length + ')'), why });
+      checks.push({ n: checks.length + 1, pass, files: Object.keys(files).map((k) => k + '(' + String(files[k]).length + ')'), why: verdict });
       res.writeHead(200, { 'Content-Type': 'application/json', ...cors });
       res.end(JSON.stringify({ errors: pass ? [] : ['ERROR ' + (verdict || 'the checker failed')] }));
     });
@@ -268,14 +268,30 @@ try {
       const words = /^(وافق على هذه المرة|Allow this once)$/i;
       for (const b of document.querySelectorAll('button')) {
         if (b.disabled || b.offsetParent === null) continue;
+        // One press per card. The panel takes a few seconds to redraw after an answer, and a 1.5 s poll that pressed the same
+        // card again reported two approvals for one write.
+        if (b.dataset && b.dataset.forgeAnswered) continue;
         const t = (b.textContent || '').trim();
         if (words.test(t)) {
+          const live = document.querySelector('#forge-tools-panel [data-forge-fixloop-live]');
+          const said = live ? (live.textContent || '').trim() : null;
+          const li = b.closest ? b.closest('li') : null;
+          const refuse = li && li.querySelector ? li.querySelector('button[data-pending-refuse]') : null;
+          // A refusal run answers the first card with "Refuse", once. Everything after that is granted.
+          if (refuse && window.__refuseNext > 0) {
+            window.__refuseNext -= 1;
+            if (b.dataset) b.dataset.forgeAnswered = '1';
+            refuse.click();
+            window.__approved.push('refuse');
+            (window.__approvedLive = window.__approvedLive || []).push(said);
+            continue;
+          }
+          if (b.dataset) b.dataset.forgeAnswered = '1';
           b.click();
           window.__approved.push(t);
           // What the panel was saying at the moment a person could press Allow: the waiting line has to be on screen then, and
           // this records it rather than inferring it from the same draw that put the button there.
-          const live = document.querySelector('#forge-tools-panel [data-forge-fixloop-live]');
-          (window.__approvedLive = window.__approvedLive || []).push(live ? (live.textContent || '').trim() : null);
+          (window.__approvedLive = window.__approvedLive || []).push(said);
         }
       }
     }, 1500);
@@ -460,6 +476,11 @@ try {
     await page.waitForTimeout(1500);
     const offer = await page.evaluate(() => { try { return Forge.fixLoop ? Forge.fixLoop.offer() : null; } catch (e) { return 'threw: ' + String(e && e.message || e); } });
     console.log('LOOP_OFFER ' + JSON.stringify(offer));
+    // A refusal run: the first card is answered with "Refuse", so the loop's stop-on-refusal path is exercised by a row.
+    if (process.env.FORGE_REFUSE_FIRST === '1') {
+      await page.evaluate(() => { window.__refuseNext = 1; });
+      console.log('LOOP_REFUSE_NEXT 1');
+    }
     const ran = await page.evaluate(async () => {
       try {
         const out = await Forge.fixLoop.run();
