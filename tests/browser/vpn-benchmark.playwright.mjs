@@ -61,6 +61,14 @@ const BROKEN_PROGRAM = [
   '    main()',
   '',
 ].join('\n');
+// What a passing program has to do, in the check's own words. The loop's proposer sends this to the model when the check states
+// it, so a row can show whether telling the 7b the job changes its repair: #24-#26 it repaired the handshake the error named and
+// left the tunnel unbuilt.
+const TUNNEL_MUST = [
+  'read the SOCKS5 CONNECT request and open a TCP connection to the host and port it names',
+  'relay bytes in both directions until either side closes',
+  'serve more than one connection at the same time',
+];
 const checks = [];
 let bridge = null;
 if (LOOP) {
@@ -108,7 +116,7 @@ if (LOOP) {
       const pass = r.status === 0;
       checks.push({ n: checks.length + 1, pass, files: Object.keys(files).map((k) => k + '(' + String(files[k]).length + ')'), why: verdict });
       res.writeHead(200, { 'Content-Type': 'application/json', ...cors });
-      res.end(JSON.stringify({ errors: pass ? [] : ['ERROR ' + (verdict || 'the checker failed')] }));
+      res.end(JSON.stringify({ errors: pass ? [] : ['ERROR ' + (verdict || 'the checker failed')], must: TUNNEL_MUST }));
     });
   });
   await new Promise((r) => bridge.listen(0, '127.0.0.1', r));
@@ -459,17 +467,19 @@ try {
         // verdict the same way a V5 build does. Without this the loop is installed but never sees a failure, so it never offers.
         // The app's scripts define their own window.runCheck after the init script, so the harness cannot rely on that global:
         // it installs the tunnel test on the app object itself, which is the function core/forge-tools-ui.js calls.
+        // The check returns the errors AND what a passing program has to do: the loop's check wrapper carries the statement to
+        // the proposer, which is the thing these rows are measuring.
         const bridgeCheck = async () => {
           const r = await fetch('http://127.0.0.1:' + bridgePort + '/check', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify((Forge.state && typeof Forge.state.getFiles === 'function') ? Forge.state.getFiles() : {}) });
           const out = await r.json();
-          return out.errors;
+          return { errors: out.errors, must: out.must };
         };
         // core/forge-tools-ui.js is an IIFE over window: the loop calls window.runCheck, not Forge.runCheck.
         window.runCheck = bridgeCheck;
         Forge.runCheck = bridgeCheck;
-        const errors = await bridgeCheck();
-        const after = Forge.fixLoop.afterCheck(errors);
-        return { ok: true, errors: errors, afterCheck: after, offer: Forge.fixLoop.offer() };
+        const out = await bridgeCheck();
+        const after = Forge.fixLoop.afterCheck(out.errors);
+        return { ok: true, errors: out.errors, must: out.must, afterCheck: after, offer: Forge.fixLoop.offer() };
       } catch (e) { return { ok: false, why: String((e && e.message) || e) }; }
     }, bridge.address().port);
     console.log('LOOP_CHECK ' + JSON.stringify(checked).slice(0, 400));
