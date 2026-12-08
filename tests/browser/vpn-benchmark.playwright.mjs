@@ -285,6 +285,13 @@ try {
           const said = live ? (live.textContent || '').trim() : null;
           const li = b.closest ? b.closest('li') : null;
           const refuse = li && li.querySelector ? li.querySelector('button[data-pending-refuse]') : null;
+          // A never-answer run: the card is left alone, exactly as a person walking away leaves it, and the loop has to end the
+          // attempt on its own clock instead of waiting forever. Marked so the poll does not keep re-reading it.
+          if (window.__neverAnswer > 0) {
+            if (b.dataset) b.dataset.forgeAnswered = '1';
+            window.__approved.push('skipped');
+            continue;
+          }
           // A refusal run answers the first card with "Refuse", once. Everything after that is granted.
           if (refuse && window.__refuseNext > 0) {
             window.__refuseNext -= 1;
@@ -490,6 +497,11 @@ try {
     if (process.env.FORGE_REFUSE_FIRST === '1') {
       await page.evaluate(() => { window.__refuseNext = 1; });
       console.log('LOOP_REFUSE_NEXT 1');
+    }
+    // Set AFTER the broken start is written: the harness's own write has to be granted, the loop's card is the one left alone.
+    if (process.env.FORGE_NEVER_ANSWER === '1') {
+      await page.evaluate(() => { window.__neverAnswer = 1; });
+      console.log('LOOP_NEVER_ANSWER 1');
     }
     const ran = await page.evaluate(async () => {
       try {
