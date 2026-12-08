@@ -759,6 +759,9 @@ var ForgeV6Tools = (() => {
       "fixloop.changes.kept": "\u0627\u0644\u062A\u0639\u062F\u064A\u0644\u0627\u062A \u0627\u0644\u062A\u064A \u0623\u064F\u062C\u0631\u064A\u062A \u062D\u062A\u0649 \u0627\u0644\u0622\u0646 \u0645\u0627 \u0632\u0627\u0644\u062A \u0641\u064A \u0645\u0643\u0627\u0646\u0647\u0627",
       "fixloop.offer": "\u0647\u0644 \u0623\u062D\u0627\u0648\u0644 \u0625\u0635\u0644\u0627\u062D\u0647\u0627\u061F \u0633\u064A\u064F\u0634\u063A\u0651\u0644 \u0647\u0630\u0627 \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0644\u0644\u062A\u0623\u0643\u062F",
       "fixloop.offerAction": "\u0623\u0635\u0644\u062D\u0647\u0627",
+      // Run #25: the applier's own refusal was wrapped in this Arabic line and left in English inside it. A person who pressed
+      // Refuse gets one sentence, in the language of the panel, and it says what did not happen.
+      "fixloop.refused.inPanel": "\u0631\u0641\u0636\u062A\u064E \u0643\u062A\u0627\u0628\u0629 \u0627\u0644\u0625\u0635\u0644\u0627\u062D \u0641\u064A \u0644\u0648\u062D\u0629 \u0627\u0644\u0645\u0648\u0627\u0641\u0642\u0627\u062A\u060C \u0641\u0644\u0645 \u064A\u064F\u0643\u062A\u0628 \u0634\u064A\u0621. \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0643\u0645\u0627 \u0647\u0648.",
       "fixloop.refused.withReason": "\u0631\u064F\u0641\u0636 \u0627\u0644\u0625\u0635\u0644\u0627\u062D: {reason}",
       "fixloop.unavailable": "\u0627\u0644\u0625\u0635\u0644\u0627\u062D \u0627\u0644\u062A\u0644\u0642\u0627\u0626\u064A \u063A\u064A\u0631 \u062C\u0627\u0647\u0632 \u0647\u0646\u0627: {why}",
       "snap.step": "\u0646\u0633\u062E\u0629 \u0642\u0628\u0644 \u0627\u0644\u062E\u0637\u0648\u0629 {n}",
@@ -889,6 +892,7 @@ var ForgeV6Tools = (() => {
       "fixloop.changes.kept": "the changes made so far are still in place",
       "fixloop.offer": "Shall I try to fix it? This runs the project to check it.",
       "fixloop.offerAction": "Fix it",
+      "fixloop.refused.inPanel": "you refused the fix in the approval panel, so nothing was written; the project is unchanged",
       "fixloop.refused.withReason": "the fix was refused: {reason}",
       "fixloop.unavailable": "the fix loop is not ready here: {why}",
       "snap.step": "Copy before step {n}",
@@ -5378,6 +5382,7 @@ ${body}
     if (!STOPPED.includes(stopped)) throw new Error(`fixloop counter: ${JSON.stringify(stopped)} is not a stop reason`);
     if (stopped === "refused") {
       const reason = typeof result.reason === "string" ? result.reason : "";
+      if (reason === REFUSED_REASON) return t(lang, "fixloop.refused.inPanel");
       if (reason === TIMEOUT_REASON) return t(lang, "fixloop.refused.timeout");
       if (reason === NO_PROPOSER || !reason) return t(lang, "fixloop.refused.noModel");
       return t(lang, "fixloop.refused.withReason", { reason });
