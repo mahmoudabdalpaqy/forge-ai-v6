@@ -19,25 +19,95 @@ export const DEFAULT_TEMPERATURE = 0.4;
 export const MAX_NUM_CTX = 32768;
 /** The biggest output cap this app will ask for: a whole file plus the two-line explanation. */
 export const MAX_NUM_PREDICT = 8192;
+/** The smallest window worth asking for: below this the system prompt and one file do not both fit. */
+export const MIN_NUM_CTX = 2048;
+/** Windows are rounded down to this step, so the number the app asks for is one a person can read and compare. */
+export const NUM_CTX_STEP = 1024;
+/** The share of a machine's total memory this app will plan on using. The rest is the OS, the browser and the daemon's own
+ * working set. Total, not free-at-this-moment: a model load evicts page cache, so free-now understates what a box can give
+ * (a 7B was measured holding 5.07 GB on an 8 GB machine with a browser open). */
+export const MEMORY_USABLE_FRACTION = 0.8;
+/** The compute buffer, tokenizer and allocator overhead on top of the weight file: Ollama's own loaded size runs above it. */
+export const WEIGHT_OVERHEAD_BYTES_FACTOR = 1.1;
+/** Ollama keeps its KV cache in f16 unless a machine is told otherwise, so two bytes per element. */
+export const KV_BYTES_PER_ELEMENT = 2;
 
 /**
- * The window and the output cap for one model, from what the daemon declares for it rather than one number for every
- * model. A model that declares 32768 gets 32768; a 128k model is capped at MAX_NUM_CTX, and `capped` says so, because a
- * window costs KV cache memory (about 0.06 GB per 1000 tokens on a 7B model) and this app will not silently ask a machine
- * for more than it can hold. A model that declares nothing keeps the old defaults. The output cap is a quarter of the
- * window, at most MAX_NUM_PREDICT, so a prompt always has three quarters of the window left.
- * @param {{declaredContext?: unknown}} [input]
- * @returns {{numCtx: number, numPredict: number, capped: boolean, source: 'declared'|'default', declared: number|null}}
+ * How many bytes one token of KV cache costs this model, from the shape the daemon reports in /api/show model_info:
+ * block_count, attention.head_count, attention.head_count_kv, embedding_length, and attention.key_length when the model
+ * declares it. Keys are architecture-prefixed (qwen2.block_count, llama.block_count), so they are matched by suffix and the
+ * same code works for any family. Anything missing returns null: half a shape is not a number, and a guess here is a guess
+ * about whether a machine can load the model at all.
+ * @param {any} modelInfo
+ * @returns {number|null} bytes per token, or null when the metadata does not say
+ */
+export function kvBytesPerToken(modelInfo) {
+  const info = modelInfo && typeof modelInfo === 'object' ? modelInfo : null;
+  if (!info) return null;
+  const field = (suffix) => {
+    const key = Object.keys(info).find((k) => k.toLowerCase().endsWith('.' + suffix));
+    return key ? positive(info[key], null) : null;
+  };
+  const blocks = field('block_count');
+  const heads = field('attention.head_count');
+  const kvHeads = field('attention.head_count_kv') === null ? heads : field('attention.head_count_kv');
+  const embedding = field('embedding_length');
+  const declaredKeyLength = field('attention.key_length');
+  const headDim = declaredKeyLength === null ? (heads && embedding ? Math.round(embedding / heads) : null) : declaredKeyLength;
+  if (!blocks || !kvHeads || !headDim) return null;
+  return 2 * kvHeads * headDim * KV_BYTES_PER_ELEMENT * blocks;
+}
+
+/**
+ * The window and the output cap for one model, from what the daemon declares for it and from what the machine can hold.
+ *
+ * The declaration sets the ceiling: a model that declares 32768 gets 32768, a 128k model is capped at MAX_NUM_CTX. Memory
+ * then sets a second, lower ceiling, and only when all three numbers are known: the weight file's size, the KV bytes one
+ * token costs (kvBytesPerToken), and the machine's total memory. The window it can afford is what is left of
+ * MEMORY_USABLE_FRACTION of the machine after the weights and WEIGHT_OVERHEAD_BYTES_FACTOR, divided by the KV cost per
+ * token, rounded down to NUM_CTX_STEP and never below MIN_NUM_CTX. The answer never goes up, only down, and a machine
+ * number that is missing or not a number leaves the old rule exactly as it was.
+ *
+ * Why it degrades instead of refusing: a smaller window is a working app that writes a shorter file, and the existing 500
+ * fallback (fallbackNumCtx) still covers a daemon that cannot allocate even that. A refusal here would be the app declining
+ * to try on a machine that might well have done it.
+ * @param {{declaredContext?: unknown, modelBytes?: unknown, kvPerTokenBytes?: unknown, totalBytes?: unknown}} [input]
+ * @returns {{numCtx: number, numPredict: number, capped: boolean, source: 'declared'|'default', declared: number|null,
+ *   memoryCapped?: boolean, memoryNumCtx?: number, usableBytes?: number, requiredBytes?: number}}
  */
 export function limitsForModel(input = {}) {
   const i = /** @type {any} */ (input || {});
   const declared = positive(i.declaredContext, null);
-  if (declared === null) {
-    return Object.freeze({ numCtx: DEFAULT_NUM_CTX, numPredict: DEFAULT_NUM_PREDICT, capped: false, source: 'default', declared: null });
-  }
-  const numCtx = Math.min(declared, MAX_NUM_CTX);
-  const numPredict = Math.min(MAX_NUM_PREDICT, Math.max(256, Math.floor(numCtx / 4)));
-  return Object.freeze({ numCtx, numPredict, capped: declared > MAX_NUM_CTX, source: 'declared', declared });
+  const base = declared === null
+    ? { numCtx: DEFAULT_NUM_CTX, numPredict: DEFAULT_NUM_PREDICT, capped: false, source: /** @type {const} */ ('default'), declared: null }
+    : (() => {
+      const numCtx = Math.min(declared, MAX_NUM_CTX);
+      return { numCtx, numPredict: Math.min(MAX_NUM_PREDICT, Math.max(256, Math.floor(numCtx / 4))), capped: declared > MAX_NUM_CTX, source: /** @type {const} */ ('declared'), declared };
+    })();
+
+  const modelBytes = positive(i.modelBytes, null);
+  const kvPerTokenBytes = positive(i.kvPerTokenBytes, null);
+  const totalBytes = positive(i.totalBytes, null);
+  if (modelBytes === null || kvPerTokenBytes === null || totalBytes === null) return Object.freeze(base);
+
+  const usableBytes = Math.floor(totalBytes * MEMORY_USABLE_FRACTION);
+  const weights = Math.ceil(modelBytes * WEIGHT_OVERHEAD_BYTES_FACTOR);
+  const kvBudget = usableBytes - weights;
+  const affordable = kvBudget > 0 ? Math.floor(kvBudget / kvPerTokenBytes) : 0;
+  const memoryNumCtx = Math.max(MIN_NUM_CTX, Math.min(MAX_NUM_CTX, Math.floor(affordable / NUM_CTX_STEP) * NUM_CTX_STEP));
+  const numCtx = Math.min(base.numCtx, memoryNumCtx);
+  const numPredict = Math.min(base.numPredict, Math.max(256, Math.floor(numCtx / 4)));
+  return Object.freeze({
+    numCtx,
+    numPredict,
+    capped: base.capped,
+    source: base.source,
+    declared: base.declared,
+    memoryCapped: numCtx < base.numCtx,
+    memoryNumCtx,
+    usableBytes,
+    requiredBytes: weights + numCtx * kvPerTokenBytes,
+  });
 }
 
 /**
