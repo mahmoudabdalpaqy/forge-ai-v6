@@ -505,14 +505,20 @@ try {
     }
     console.log('LOOP_CHECKS ' + JSON.stringify(checks));
     // The patch itself. Character counts say a file changed; a diff says what changed, and a person can judge it.
-    const beforeProgram = BROKEN_PROGRAM.join('\n');
-    const afterProgram = String((ran.map && ran.map['vpn/socks5.py']) || '');
-    if (afterProgram && afterProgram !== beforeProgram) {
-      console.log('LOOP_PATCH_DIFF_BEGIN');
-      for (const line of unifiedDiff(beforeProgram, afterProgram).slice(0, 140)) console.log('DIFF ' + line);
-      console.log('LOOP_PATCH_DIFF_END');
-    } else {
-      console.log('LOOP_PATCH_DIFF none (the program is unchanged from the broken start)');
+    // BROKEN_PROGRAM is already one joined string (it is written into the map as text), so it is not an array of lines.
+    // A diff that throws must not take the rest of the row with it: the checker verdict below is the row's verdict.
+    try {
+      const beforeProgram = String(BROKEN_PROGRAM);
+      const afterProgram = String((ran.map && ran.map['vpn/socks5.py']) || '');
+      if (afterProgram && afterProgram !== beforeProgram) {
+        console.log('LOOP_PATCH_DIFF_BEGIN');
+        for (const line of unifiedDiff(beforeProgram, afterProgram).slice(0, 140)) console.log('DIFF ' + line);
+        console.log('LOOP_PATCH_DIFF_END');
+      } else {
+        console.log('LOOP_PATCH_DIFF none (the program is unchanged from the broken start)');
+      }
+    } catch (e) {
+      console.log('LOOP_PATCH_DIFF failed (' + String((e && e.message) || e) + ')');
     }
     // The final program, judged by the same checker the row has always used.
     if (ran.map && Object.keys(ran.map).length) {
