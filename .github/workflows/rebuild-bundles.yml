@@ -7,11 +7,22 @@ name: rebuild-bundles
 # generated text, so they are produced here by the build rather than pasted by hand. dist/ itself is built and ignored (it is
 # not tracked in this repo), so it is never committed.
 #
-# Limits, on purpose: manual trigger only (never on push, never on a schedule); every check runs BEFORE anything is
-# committed, and nothing is committed if any of them fails; the staged paths are checked against an allowlist of generated
-# files, so a source file can never ride along; no force push and no history rewrite. It commits to the branch it is given,
-# so a change can be built on its own branch and merged with its generated files in the same merge.
+# It runs on every push to main, and on demand for any branch. It used to be manual only, and that was the gap that matters:
+# a source change could sit on main with stale bundles, the page a person loads stayed old, and the only thing standing
+# between him and a stale Forge was somebody remembering to press a button. Now the push itself rebuilds. The failure mode
+# is also covered from the other side: ci.yml runs tests/architecture/bundle-freshness.test.js on every push, which fails
+# when the committed bundles were not built from the current sources, so a stale bundle can never pass quietly.
+#
+# Why this cannot loop: the commit below is pushed with GITHUB_TOKEN, and a push made with that token does not trigger
+# workflows (the same fact noted in ci.yml). A run that finds nothing to commit exits without a push.
+#
+# Limits, on purpose: every check runs BEFORE anything is committed, and nothing is committed if any of them fails; the
+# staged paths are checked against an allowlist of generated files, so a source file can never ride along; no force push and
+# no history rewrite. It commits to the branch it is given, so a change can be built on its own branch and merged with its
+# generated files in the same merge.
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       branch:
@@ -28,12 +39,13 @@ jobs:
     # Two rebuild runs overlapping is the other half of the race: one of them must lose the push. The group is per branch,
     # and a queued run waits rather than cancelling the one already building.
     concurrency:
-      group: rebuild-bundles-${{ inputs.branch }}
+      group: rebuild-bundles-${{ inputs.branch || github.ref_name }}
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.branch }}
+          # On a push there is no input: the branch is the one that was pushed.
+          ref: ${{ inputs.branch || github.ref_name }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -52,7 +64,7 @@ jobs:
       # was not checked. Bounded: three attempts, then it fails loudly instead of retrying forever.
       - name: Rebuild, check and push, retrying if the branch moved
         env:
-          BRANCH: ${{ inputs.branch }}
+          BRANCH: ${{ inputs.branch || github.ref_name }}
         run: |
           set -u
           git config user.name "github-actions[bot]"
