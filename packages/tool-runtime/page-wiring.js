@@ -74,6 +74,9 @@ export function installToolRuntime(input) {
     },
     attempts: () => guarded.attempts(),
     pending: () => guarded.pending(),
+    // The answer a person gave to a held call. A write that is waiting asks for this: the held entry leaves the list when it is
+    // answered, so without it a waiter cannot tell a grant from a refusal and waits out its whole clock.
+    resolution: (id) => guarded.resolution(id),
     resolvePending: (id, action) => guarded.resolvePending(id, action),
     approval: () => guarded.approval(),
     recordFor: (id) => guarded.recordFor(id),
