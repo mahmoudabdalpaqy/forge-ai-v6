@@ -194,3 +194,26 @@ test('part 2 r1c: after overlapping calls, the registry fetch is exactly what it
   await new Promise((r) => setTimeout(r, 20));
   assert.equal(ctx.Forge.tools.configure({}).fetch, original, 'nothing is left installed once everything settles');
 });
+
+// The page's runtime is the object the fix loop's applier is built over, and a waiting write asks it for the person's answer.
+// The guarded runtime kept that answer from the start; the page-facing object did not expose it, so the applier could never see
+// a grant and waited out its whole clock with the card on screen and already answered. Run 47994539356 is that row.
+test('wiring: the page-facing runtime reports the answer to a held call, so a waiting caller can learn it', async () => {
+  const ctx = page({ [FLAG]: 'on' });
+  const api = installToolRuntime({
+    approval: createPresetEngine({ preset: 'ask-all' }),
+    Forge: ctx.Forge,
+    store: ctx.localStorage,
+    records: TOOL_RECORDS,
+    fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({}), text: async () => '{}' }),
+  });
+  assert.equal(api.installed, true);
+  const held = await api.run('project.write', { path: 'vpn/socks5.py', content: 'x' });
+  assert.equal(held.code, 'E_TOOL_PENDING_APPROVAL');
+  assert.equal(typeof api.resolution, 'function', 'the page runtime exposes the answer, not only the held list');
+  assert.equal(api.resolution(held.pendingId), null, 'nothing is recorded before a person answers');
+  await api.resolvePending(held.pendingId, 'grant');
+  const after = api.resolution(held.pendingId);
+  assert.ok(after, 'the answer is readable through the page runtime');
+  assert.equal(after.granted, true, 'a waiting caller can see the grant');
+});
