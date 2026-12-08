@@ -42,6 +42,17 @@ export function fixLoopProgressLine(lang, progress) {
   return t(lang, key, { n, max });
 }
 
+/**
+ * The line under a step that is still running: how long it has been going, in seconds. Elapsed time is a fact; nothing here
+ * guesses how much longer it will take.
+ * @param {string} lang @param {number} seconds @returns {string}
+ */
+export function fixLoopElapsedLine(lang, seconds) {
+  const n = Number(seconds);
+  const s = Number.isFinite(n) && n >= 0 ? Math.trunc(n) : 0;
+  return t(lang, 'fixloop.progress.elapsed', { s });
+}
+
 /** @param {any} result @returns {number} */
 function maxOf(result) {
   const max = result && result.maxAttempts;
