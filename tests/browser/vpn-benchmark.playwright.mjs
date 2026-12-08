@@ -52,6 +52,13 @@ if (LOOP) {
       // The program from an earlier check can still be bound to 127.0.0.1:1080, and then this check measures the wrong
       // thing ("Address already in use") instead of the program it was given. Free the port first; the checker's own
       // verdict is unchanged, it just starts from a clean port.
+      // What actually holds 1080, logged before anything is killed: a bench bug and an app server look identical in the
+      // checker's own error, and only this line tells them apart.
+      try {
+        const ss = spawnSync('ss', ['-ltnp'], { encoding: 'utf8', timeout: 5000 });
+        const held = String(ss.stdout || '').split('\n').filter((l) => l.includes(':1080'));
+        console.log('PORT_1080 ' + (held.length ? held.map((l) => l.trim()).join(' | ') : 'free'));
+      } catch (e) { console.log('PORT_1080 unknown (' + String((e && e.message) || e) + ')'); }
       try { spawnSync('pkill', ['-f', 'socks5.py'], { timeout: 5000 }); } catch { /* no pkill is a clean port */ }
       const r = spawnSync(process.execPath, [path.join('scripts', 'vpn-benchmark.mjs'), dir], { encoding: 'utf8', timeout: 180000 });
       const why = ((r.stdout || '') + (r.stderr || '')).split('\n').map((l) => l.trim()).filter(Boolean).slice(-3).join(' | ');
@@ -318,6 +325,15 @@ try {
     // verdict, not a verdict this harness invents: attempts used, the stop reason from the closed set, and every check it made.
     // The offer's producer is the app's own check: the loop watches runCheck and offers only after a check comes back failing
     // (core/forge-tools-ui.js, watchCheck). So the row runs the check the app would run, then asks for the offer.
+    // What the guarded model port actually returns inside this page, called the same way the proposer calls it. The loop's
+    // "no model available" is the port refusing, and the code it refuses with is the measurement, not the sentence.
+    const port = await page.evaluate(async () => {
+      try {
+        const r = await Forge.modelInvoke({ intent: 'Reply with the single word OK.' });
+        return { state: r && r.state, code: r && r.code, content: String((r && r.content) || '').slice(0, 40) };
+      } catch (e) { return { threw: String((e && e.message) || e) }; }
+    });
+    console.log('LOOP_PORT ' + JSON.stringify(port));
     const checked = await page.evaluate(async (bridgePort) => {
       try {
         // The loop's check producer is the app's own runCheck (core/forge-tools-ui.js reads root.runCheck), not a global the
