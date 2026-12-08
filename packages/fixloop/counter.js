@@ -7,6 +7,7 @@
 // What this does NOT prove: that the loop is reachable from the page yet - the page wiring is a later slice.
 
 import { t } from '../tool-runtime/strings.js';
+import { TIMEOUT_REASON } from './propose.js';
 import { NO_PROPOSER, STOPPED } from './loop.js';
 import { failingUnits } from './digest.js';
 
@@ -53,6 +54,7 @@ export function stopLabel(result, lang) {
     const reason = typeof result.reason === 'string' ? result.reason : '';
     // "No model can propose" has its own sentence. Every other refusal - the guard's, the project's, the payload's - is wrapped
     // in a translated line and keeps its own words after it: the wrapper says what kind of thing happened, the reason says which.
+    if (reason === TIMEOUT_REASON) return t(lang, 'fixloop.refused.timeout');
     if (reason === NO_PROPOSER || !reason) return t(lang, 'fixloop.refused.noModel');
     return t(lang, 'fixloop.refused.withReason', { reason });
   }
