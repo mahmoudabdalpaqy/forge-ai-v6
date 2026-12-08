@@ -531,10 +531,12 @@
     });
     el.setAttribute('data-forge-tools-installed', installed ? '1' : '0');
     // The fix loop's surface: nothing is offered until a check fails, and nothing runs until the button is pressed.
-    var missing = missingPieces();
+    // Live, not a snapshot. The model port and the guarded tool runtime arrive after the page loads - a provider is set and a
+    // build installs the runtime - so a flag frozen here would answer about the world at init forever, and any UI that gates the
+    // Fix it offer on it would never show the loop to the person the loop is for.
     Forge.fixLoop = Object.freeze({
-      installed: missing.length === 0,
-      missing: missing,
+      get installed() { return missingPieces().length === 0; },
+      get missing() { return missingPieces(); },
       offer: function () { var l = ensureLoop(); return l ? l.offer() : null; },
       afterCheck: function (returned) { var l = ensureLoop(); return l ? l.afterCheck(returned) : false; },
       run: function () { return runFixLoopFromPanel(el); },
@@ -542,7 +544,7 @@
       redraw: function () { try { drawFixLoop(el); } catch (e) { /* see above */ } },
     });
     watchCheck();
-    if (!missing.length) { try { drawPanel(el); } catch (e) { /* the panel is already drawn */ } }
+    if (!missingPieces().length) { try { drawPanel(el); } catch (e) { /* the panel is already drawn */ } }
     // The snapshot store opens once, and the row is redrawn when it is ready: a browser without IndexedDB keeps the page and says
     // so in the row instead of failing to load.
     Forge.snapshots = Object.freeze({
@@ -563,7 +565,7 @@
     // The app's own scripts (the status line, the run light, the header toggle) redraw through this one hook, in the same
     // language, at the same moment. Nothing else in the page writes those strings.
     try { if (typeof Forge.shellPainted === 'function') Forge.shellPainted(lang()); } catch (e) { /* the page keeps its old words */ }
-    return { mounted: true, installed: installed, panel: el, fixLoop: missing.length === 0, missing: missing };
+    return { mounted: true, installed: installed, panel: el, fixLoop: missingPieces().length === 0, missing: missingPieces() };
   }
 
   Forge.toolPanel = Object.freeze({ mount: mount });
