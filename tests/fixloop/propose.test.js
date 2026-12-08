@@ -31,6 +31,23 @@ const served = (content) => ({ state: 'served', content, code: null });
 const failing = (ids) => ({ state: 'fail', failures: ids.map((id) => ({ id, message: `ERROR ${id} failed` })) });
 const project = () => ({ 'index.html': '<html></html>', 'app.js': 'let a = 1;' });
 
+test('fixloop: the proposer tells the model what a passing program must do, when the check said so', async () => {
+  const p = port(served('```file:app.js\nlet a = 3;\n```'));
+  const propose = createProposer({ modelInvoke: p.modelInvoke, parseFiles, files: project });
+  const stated = { ...failing(['ERROR the tunnel closed']), must: ['read the CONNECT request', 'relay both directions'] };
+  await propose({ attempt: 1, result: stated });
+  const intent = p.calls[0].intent;
+  assert.ok(intent.includes('What a passing program must do:'), 'the requirements have their own heading');
+  assert.ok(intent.includes('- read the CONNECT request'), 'each requirement is sent');
+  assert.ok(intent.includes('- relay both directions'));
+  assert.ok(intent.includes('What failed:'), 'the failure is still sent');
+  assert.ok(intent.includes('--- app.js ---'), 'and the file it is asked to fix');
+  // No statement from the check, no invented requirements: the prompt is what it was.
+  const q = port(served('```file:app.js\nlet a = 4;\n```'));
+  await createProposer({ modelInvoke: q.modelInvoke, parseFiles, files: project })({ attempt: 1, result: failing(['ERROR the tunnel closed']) });
+  assert.equal(q.calls[0].intent.includes('must do'), false, 'nothing is invented when the check said nothing');
+});
+
 test('fixloop: the proposer makes exactly one model call, sends the files the failures name, and asks for file:PATH blocks', async () => {
   const p = port(served('here:\n```file:app.js\nlet a = 2;\n```'));
   const propose = createProposer({ modelInvoke: p.modelInvoke, parseFiles, files: project });
