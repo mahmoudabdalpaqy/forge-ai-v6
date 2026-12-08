@@ -334,6 +334,20 @@ try {
       } catch (e) { return { threw: String((e && e.message) || e) }; }
     });
     console.log('LOOP_PORT ' + JSON.stringify(port));
+    // The proposer's own kind of call: the failure plus every project file in one prompt, which is far larger and slower
+    // than the tiny probe above. The port has a 120 s default deadline, so this measures whether a real fix-sized call is
+    // served or refused, and how long it took.
+    const heavy = await page.evaluate(async () => {
+      const files = (Forge.state && typeof Forge.state.getFiles === 'function') ? Forge.state.getFiles() : {};
+      const body = Object.keys(files).map((n) => '```file:' + n + '\n' + String(files[n]) + '\n```').join('\n');
+      const intent = 'The program below failed its check with: OSError: [Errno 98] Address already in use. Send the whole corrected file in one ```file: block.\nProject files:\n' + body;
+      const t0 = Date.now();
+      try {
+        const r = await Forge.modelInvoke({ intent });
+        return { state: r && r.state, code: r && r.code, ms: Date.now() - t0, chars: intent.length, content: String((r && r.content) || '').slice(0, 60) };
+      } catch (e) { return { threw: String((e && e.message) || e), ms: Date.now() - t0, chars: intent.length }; }
+    });
+    console.log('LOOP_PORT_HEAVY ' + JSON.stringify(heavy));
     const checked = await page.evaluate(async (bridgePort) => {
       try {
         // The loop's check producer is the app's own runCheck (core/forge-tools-ui.js reads root.runCheck), not a global the
