@@ -51,7 +51,7 @@ function unitIds(result) {
 /**
  * Run the loop.
  * @param {{check: Function, propose: Function, apply: any, maxAttempts?: number, attemptMs?: number, totalMs?: number,
- *   now?: Function, log?: any[]}} input
+ *   now?: Function, log?: any[], onProgress?: Function}} input
  * @returns {Promise<{attempts: any[], stopped: string, reason: string, maxAttempts: number, cap?: string, final: any}>}
  */
 export async function runFixLoop(input) {
@@ -67,6 +67,13 @@ export async function runFixLoop(input) {
   const attemptCap = Math.min(attemptMs, totalMs);
   const attempts = [];
   // maxAttempts travels with the result: the counter says "attempt 2 of 3" and must not read the number off a literal.
+  // A listener is told which attempt is running and what it is about to do, BEFORE the step runs, so a panel can say so
+  // instead of going silent for the length of a model call. It is never told anything once the run has stopped, and a
+  // listener that throws is the panel's problem, not the run's.
+  const say = (attempt, step) => {
+    if (typeof i.onProgress !== 'function') return;
+    try { i.onProgress(Object.freeze({ attempt, maxAttempts, step })); } catch (e) { /* a broken listener does not break the run */ }
+  };
   const stop = (stopped, reason, extra) => Object.freeze({ attempts: Object.freeze(attempts), stopped, reason, maxAttempts, ...(extra || {}), final: attempts.length ? attempts[attempts.length - 1].result : null });
 
   // Fail closed before anything runs: the loop has no write path of its own, so without the guarded one it does not start.
@@ -87,6 +94,7 @@ export async function runFixLoop(input) {
     // slow write is as much of an attempt as a slow check.
     const t0 = now();
     let result;
+    say(n, 'check');
     try {
       result = await i.check({ attempt: n });
     } catch (e) {
@@ -123,6 +131,7 @@ export async function runFixLoop(input) {
     }
 
     let proposal;
+    say(n, 'propose');
     try {
       proposal = await i.propose({ digest, attempt: n, result });
     } catch (e) {
@@ -134,6 +143,7 @@ export async function runFixLoop(input) {
       return stop('refused', (proposal && (proposal.why || proposal.reason)) || NO_PROPOSER);
     }
     let applied;
+    say(n, 'apply');
     try {
       applied = await i.apply.write(proposal.patch, { attempt: n });
     } catch (e) {
