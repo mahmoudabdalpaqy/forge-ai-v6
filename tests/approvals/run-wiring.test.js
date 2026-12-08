@@ -220,3 +220,22 @@ test('run wiring: pending ids are stable and the list is capped', async () => {
 test('run wiring: an unknown reason is refused loudly rather than printed as a code', () => {
   assert.throws(() => describeVerdict('en', { decision: 'deny', why: 'made-up' }));
 });
+
+// A caller that is waiting on a held call has to be able to learn the answer: the entry leaves the pending list when a person
+// answers, so the answer itself is recorded, and a refusal is recorded as a refusal rather than as no answer at all.
+test('run wiring: the answer to a held call is recorded, so a waiting caller can learn it', async () => {
+  const { g } = guarded('ask-all', [rec({ id: 'b.write', risk: 'write' })]);
+  const held = await g.run('b.write', { path: 'src/a.js' });
+  assert.equal(held.code, 'E_TOOL_PENDING_APPROVAL');
+  assert.equal(g.resolution(held.pendingId), null, 'nothing is recorded before a person answers');
+  await g.resolvePending(held.pendingId, 'grant');
+  const after = g.resolution(held.pendingId);
+  assert.ok(after, 'the answer is readable after it is given');
+  assert.equal(after.granted, true);
+  assert.equal(after.ok, true, 'the granted call really ran');
+  const held2 = await g.run('b.write', { path: 'src/b.js' });
+  await g.resolvePending(held2.pendingId, 'refuse');
+  const refused = g.resolution(held2.pendingId);
+  assert.ok(refused, 'a refusal is recorded too');
+  assert.equal(refused.granted, false, 'a refusal is recorded as a refusal, not as a missing answer');
+});
