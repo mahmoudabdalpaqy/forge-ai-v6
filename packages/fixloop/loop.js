@@ -99,6 +99,10 @@ export async function runFixLoop(input) {
     // One clock for the whole attempt: the check, the proposal and the write are one unit of work, and a slow proposer or a
     // slow write is as much of an attempt as a slow check.
     const t0 = now();
+    // How long the proposer itself took, when it was asked at all. A slow model port and a wrong patch look the same in the
+    // attempt's total ms, and on a loaded runner that difference decides whether a failure belongs to the model or the machine.
+    // null means the attempt never asked, so nothing is invented for it.
+    let proposeMs = null;
     let result;
     say(n, 'check');
     try {
@@ -108,7 +112,7 @@ export async function runFixLoop(input) {
       return stop('error', `the check threw: ${e && e.message ? e.message : String(e)}`);
     }
     const state = stateOf(result);
-    const record = (extra) => attempts.push(Object.freeze({ attempt: n, state, ms: now() - t0, digest: null, result, ...(extra || {}) }));
+    const record = (extra) => attempts.push(Object.freeze({ attempt: n, state, ms: now() - t0, proposeMs, digest: null, result, ...(extra || {}) }));
 
     // The state is judged FIRST. A green run that took a while is a pass, not a budget stop: the cap exists to bound a loop
     // that is failing, never to turn a success into a failure.
@@ -138,9 +142,13 @@ export async function runFixLoop(input) {
 
     let proposal;
     say(n, 'propose');
+    const p0 = now();
     try {
       proposal = await i.propose({ digest, attempt: n, result });
+      proposeMs = now() - p0;
     } catch (e) {
+      // A proposer that throws still took time, and that time is evidence: record it before stopping.
+      proposeMs = now() - p0;
       record({ digest });
       return stop('error', `the proposer threw: ${e && e.message ? e.message : String(e)}`);
     }
