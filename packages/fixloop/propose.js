@@ -19,6 +19,10 @@ export const MAX_LINES = 5;
 export const MAX_LINE_CHARS = 300;
 
 /** The codes that mean "there is no model to propose a fix", from packages/model/contract.js CODES. */
+// A timed-out call is not a missing model: the port has a deadline (packages/model/gateway.js) and a fix-sized prompt on a
+// local model can outrun it. It gets its own reason so the sentence a person reads says what actually happened.
+export const TIMEOUT_REASON = 'the fix attempt timed out before the model answered';
+
 export const NO_MODEL_CODES = Object.freeze([
   'E_NO_LOCAL_MODEL', 'E_NON_LOOPBACK', 'E_CLOUD_DISABLED', 'E_ONLINE_HOST_REFUSED',
   'E_DAEMON_UNREACHABLE', 'E_HEALTH_FAILED', 'E_CORS', 'E_STREAM_TIMEOUT', 'E_ONLINE_UNAVAILABLE',
@@ -99,6 +103,9 @@ export function createProposer(input) {
     if (state !== 'served') {
       const code = answer && answer.code ? String(answer.code) : '';
       // "No model can propose" has its own translated sentence; anything else keeps its own reason inside the wrapper.
+      // Before the no-model list: E_STREAM_TIMEOUT is in that list, and it is the one code there that means "too slow", not
+      // "not there".
+      if (code === 'E_STREAM_TIMEOUT') return refuse(TIMEOUT_REASON);
       if (NO_MODEL_CODES.includes(code)) return refuse(NO_PROPOSER);
       return refuse(`the model did not answer${code ? ` (${code})` : ''}`);
     }
