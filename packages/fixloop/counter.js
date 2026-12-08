@@ -8,7 +8,7 @@
 
 import { t } from '../tool-runtime/strings.js';
 import { TIMEOUT_REASON } from './propose.js';
-import { APPROVAL_REASON } from './apply.js';
+import { APPROVAL_REASON, REFUSED_REASON } from './apply.js';
 import { MAX_ATTEMPTS, NO_PROPOSER, STOPPED } from './loop.js';
 import { failingUnits } from './digest.js';
 
@@ -89,6 +89,9 @@ export function stopLabel(result, lang) {
     const reason = typeof result.reason === 'string' ? result.reason : '';
     // "No model can propose" has its own sentence. Every other refusal - the guard's, the project's, the payload's - is wrapped
     // in a translated line and keeps its own words after it: the wrapper says what kind of thing happened, the reason says which.
+    // The applier's own refusal has its own sentence: it is the one refusal that is a person's answer, and wrapping it would
+    // put the applier's English constant inside an Arabic line (run #25).
+    if (reason === REFUSED_REASON) return t(lang, 'fixloop.refused.inPanel');
     if (reason === TIMEOUT_REASON) return t(lang, 'fixloop.refused.timeout');
     if (reason === NO_PROPOSER || !reason) return t(lang, 'fixloop.refused.noModel');
     return t(lang, 'fixloop.refused.withReason', { reason });
