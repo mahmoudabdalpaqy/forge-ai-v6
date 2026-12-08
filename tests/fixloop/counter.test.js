@@ -2,7 +2,7 @@
 // about changes follows the write, not the stop reason.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fixLoopLines, fixLoopText, attemptLabel, stopLabel, fixLoopProgressLine } from '../../packages/fixloop/counter.js';
+import { fixLoopLines, fixLoopText, attemptLabel, stopLabel, fixLoopProgressLine, fixLoopElapsedLine } from '../../packages/fixloop/counter.js';
 import { STOPPED, NO_PROPOSER, MAX_ATTEMPTS, runFixLoop } from '../../packages/fixloop/loop.js';
 import { TIMEOUT_REASON } from '../../packages/fixloop/propose.js';
 import { createFixApplier } from '../../packages/fixloop/apply.js';
@@ -180,4 +180,16 @@ test('fixloop: the lines are plain text a chat can show, in both languages', () 
   assert.equal(text.split('\n').length, fixLoopLines(r, 'ar').length);
   assert.match(text, /المحاولة 1 من 3/);
   assert.equal(/<[a-z]/i.test(text), false, 'no markup reaches the reader');
+});
+
+// The line a person reads while a long call is still running: how long it has been going, so five minutes never looks like a
+// hang, and never a number that claims more than elapsed time.
+test('counter: the elapsed line says how many seconds the work has been going, in both languages', () => {
+  for (const lang of LANGS) {
+    const line = fixLoopElapsedLine(lang, 45);
+    assert.ok(typeof line === 'string' && line.length > 0, `${lang}: a sentence`);
+    assert.ok(line.includes('45'), `${lang}: "${line}" carries the seconds`);
+    assert.equal(/E_[A-Z_]+|undefined|null|NaN/.test(line), false, `${lang}: no internal code in "${line}"`);
+    assert.ok(fixLoopElapsedLine(lang, 0).length > 0, `${lang}: zero is a number, not an error`);
+  }
 });
