@@ -103,6 +103,10 @@
         Forge.state.snaps.push(JSON.parse(JSON.stringify(projectMap())));
       },
       lang: lang(),
+      // The clocks a whole-project fix needs: one fix-sized model call plus the check around it, and room for two of those.
+      // The loop's own defaults are a ping's clocks and would cut an honest proposal short.
+      attemptMs: FL.FIX_ATTEMPT_MS,
+      totalMs: FL.FIX_TOTAL_MS,
     });
     return loopState.loop;
   }
@@ -237,17 +241,38 @@
     var draw = function () { try { drawFixLoop(el); } catch (e) { /* the run's lines are in the object; a failed redraw must not lose it */ } };
     loopState.running = true;
     loopState.live = null;
+    // A slow local model answers in minutes. The step sentence says what is happening; this adds how long it has been going, so a
+    // person watching a long call is not looking at a still screen. It is elapsed time only: nothing here claims how much is left.
+    var tick = null;
+    var stepLine = null;
+    var stepStarted = 0;
+    var stopTick = function () { if (tick) { clearInterval(tick); tick = null; } };
+    var startTick = function () {
+      stopTick();
+      if (typeof setInterval !== 'function') return;
+      stepStarted = Date.now();
+      tick = setInterval(function () {
+        if (!stepLine) return;
+        var secs = Math.round((Date.now() - stepStarted) / 1000);
+        loopState.live = stepLine + ' · ' + (FL && typeof FL.fixLoopElapsedLine === 'function' ? FL.fixLoopElapsedLine(lang(), secs) : '');
+        draw();
+      }, 15000);
+    };
     var run = loop.run({
       // Which attempt is running and what it is doing, as the loop reports each step. The sentence comes from the string table,
       // and a step the table has no sentence for draws nothing rather than a guess.
       onProgress: function (p) {
-        loopState.live = FL && typeof FL.fixLoopProgressLine === 'function' ? FL.fixLoopProgressLine(lang(), p) || null : null;
+        stepLine = FL && typeof FL.fixLoopProgressLine === 'function' ? FL.fixLoopProgressLine(lang(), p) || null : null;
+        loopState.live = stepLine;
+        startTick();
         draw();
       },
     });
     loopState.inflight = run.then(function (out) {
       // The line goes the moment the run stops, before the result is drawn: a screen that keeps saying work is happening after
-      // it stopped is worse than the silence it replaced.
+      // it stopped is worse than the silence it replaced. The tick goes with it, or it would keep redrawing a finished run.
+      stopTick();
+      stepLine = null;
       loopState.live = null;
       loopState.running = false;
       loopState.inflight = null;
@@ -255,6 +280,8 @@
       draw();
       return out;
     }, function (e) {
+      stopTick();
+      stepLine = null;
       loopState.live = null;
       loopState.running = false;
       loopState.inflight = null;
