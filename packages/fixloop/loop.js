@@ -18,6 +18,11 @@ export const STOPPED = Object.freeze(['pass', 'repeated', 'refused', 'inconclusi
 export const MAX_ATTEMPTS = 3;
 export const DEFAULT_ATTEMPT_MS = 90_000;
 export const DEFAULT_TOTAL_MS = 300_000;
+// The ceilings. An attempt has to be able to hold one fix-sized model call (packages/fixloop/propose.js FIX_CALL_MS) plus the
+// check around it, or the cap kills an honest proposal before the port's own deadline can fire. The defaults stay small: a
+// caller that wants the longer clocks asks for them.
+export const MAX_ATTEMPT_MS = 600_000;
+export const MAX_TOTAL_MS = 1_500_000;
 
 /** The reason an unavailable proposer reports. A refusal, not an error: nothing broke, there is nothing that can propose. */
 export const NO_PROPOSER = 'no model available to propose a fix';
@@ -60,8 +65,8 @@ export async function runFixLoop(input) {
   if (typeof i.propose !== 'function') throw new Error('fixloop: propose is required');
   const now = typeof i.now === 'function' ? i.now : () => Date.now();
   const maxAttempts = clampInt(i.maxAttempts, 1, MAX_ATTEMPTS, MAX_ATTEMPTS);
-  const attemptMs = clampInt(i.attemptMs, 1_000, DEFAULT_ATTEMPT_MS, DEFAULT_ATTEMPT_MS);
-  const totalMs = clampInt(i.totalMs, 1_000, DEFAULT_TOTAL_MS, DEFAULT_TOTAL_MS);
+  const attemptMs = clampInt(i.attemptMs, 1_000, MAX_ATTEMPT_MS, DEFAULT_ATTEMPT_MS);
+  const totalMs = clampInt(i.totalMs, 1_000, MAX_TOTAL_MS, DEFAULT_TOTAL_MS);
   // One attempt can never be allowed more time than the whole loop has: otherwise a misconfiguration (a 90s attempt cap
   // inside a 60s total) would refuse to run anything at all.
   const attemptCap = Math.min(attemptMs, totalMs);
