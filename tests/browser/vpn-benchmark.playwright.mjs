@@ -255,7 +255,9 @@ try {
       // The panel's own grant button is labelled "Allow this once" / «وافق على هذه المرة» (packages/tool-runtime/strings.js
       // preset.grant). An exact-match list that leaves that label out answers nothing, which is how a permission prompt read as a
       // loop failure in run #16.
-      const words = /^(موافق|سماح|تشغيل|السماح|وافق على هذه المرة|approve|allow|run|allow this once)$/i;
+      // Only the panel's own grant label. The generic list this used to carry (موافق/تشغيل/approve/run) would, now that the
+      // Tools tab is opened below, also press the panel's per-tool Run buttons - those run tools, they do not answer a permission.
+      const words = /^(وافق على هذه المرة|Allow this once)$/i;
       for (const b of document.querySelectorAll('button')) {
         if (b.disabled || b.offsetParent === null) continue;
         const t = (b.textContent || '').trim();
@@ -368,6 +370,16 @@ try {
     // (core/forge-tools-ui.js, watchCheck). So the row runs the check the app would run, then asks for the offer.
     // What the guarded model port actually returns inside this page, called the same way the proposer calls it. The loop's
     // "no model available" is the port refusing, and the code it refuses with is the measurement, not the sentence.
+    // The approval card is drawn into the Tools panel, and that panel is a hidden section until its tab is pressed: a button
+    // inside a hidden section has no offsetParent, so the clicker above skipped every permission card in runs #15-#17 and the
+    // loop's write stayed refused. A person presses Fix it in that panel, so the panel is where this row works from.
+    await page.click('#nav button[data-forge-tools-tab]');
+    await page.waitForTimeout(1200);
+    const panelOpen = await page.evaluate(() => {
+      const p = document.getElementById('forge-tools-panel');
+      return { present: !!p, visible: !!(p && p.offsetParent !== null), buttons: p ? [...p.querySelectorAll('button')].map((b) => (b.textContent || '').trim()).filter(Boolean).slice(0, 20) : [] };
+    });
+    console.log('LOOP_PANEL ' + JSON.stringify(panelOpen));
     const port = await page.evaluate(async () => {
       try {
         const r = await Forge.modelInvoke({ intent: 'Reply with the single word OK.' });
@@ -395,6 +407,9 @@ try {
         // honest report is whether the project map ends up holding the broken program, and how long that took - not the return
         // value of a call that was only queued.
         try { await Forge.tools.run('project.write', { path: 'vpn/socks5.py', content: broken }); } catch (e) { /* the wait below is the answer */ }
+        // A queued write is only drawn when the panel redraws, and the clicker can only press what is drawn: redraw first,
+        // then wait for the grant to land in the project map.
+        try { if (Forge.fixLoop && typeof Forge.fixLoop.redraw === 'function') Forge.fixLoop.redraw(); } catch (e) { /* the wait below is the answer */ }
         const get = () => (Forge.state && typeof Forge.state.getFiles === 'function') ? Forge.state.getFiles() : {};
         const t0 = Date.now();
         while (Date.now() - t0 < 10000) {
@@ -445,6 +460,8 @@ try {
           attemptCount: (r.attempts || []).length,
           attemptsDetail: attemptsDetail,
           lines: (last.lines || []).slice(-8),
+          // What the panel was showing when the run stopped: the grant control has to be on screen for a person to press it.
+          panelButtons: (() => { const p = document.getElementById('forge-tools-panel'); return p ? [...p.querySelectorAll('button')].filter((b) => b.offsetParent !== null).map((b) => (b.textContent || '').trim()).filter(Boolean).slice(0, 12) : []; })(),
           files: Object.keys(files).map((k) => k + '(' + String(files[k]).length + ')'),
           map: files,
         };
@@ -452,7 +469,7 @@ try {
     });
     // The loop's own verdict, read from the run result the loop returns (stop reason from the closed set, the reason line,
     // and one entry per attempt with the check's state), not from a panel field that may lag.
-    console.log('LOOP_RUN ' + JSON.stringify({ started: ran.started, stopped: ran.stop, attempts: ran.attemptCount, files: ran.files, why: ran.stopWhy, attemptsDetail: ran.attemptsDetail }));
+    console.log('LOOP_RUN ' + JSON.stringify({ started: ran.started, stopped: ran.stop, attempts: ran.attemptCount, files: ran.files, why: ran.stopWhy, attemptsDetail: ran.attemptsDetail, panelButtons: ran.panelButtons }));
     for (const l of (ran.lines || [])) console.log('LOOP_LINE ' + JSON.stringify(l));
     // A run that stopped waiting for a permission has a second half: the person presses Allow, the queued write runs, and then
     // they press Fix it again. That second run's first check IS the re-check of the patched project - the evidence this
