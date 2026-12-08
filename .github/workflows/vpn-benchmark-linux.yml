@@ -64,9 +64,14 @@ jobs:
     timeout-minutes: 75
     strategy:
       fail-fast: false
-      max-parallel: 3
+      max-parallel: 4
       matrix:
-        model: ['qwen2.5-coder:1.5b', 'qwen2.5-coder:3b', 'qwen2.5-coder:7b']
+        # The 14b is in the list because the app now sizes the window to the machine: at the model's own declared 32768 it
+        # needs 8.99 GB of weights plus 6.44 GB of KV cache, which is 15.4 GB before the OS on a 16 GB runner and cannot be
+        # allocated. With the window the machine can actually hold it fits, so the row is worth having. The three smaller
+        # models stay in the same run: a 7b row that changes after this is a regression, and the same commit is the only way
+        # to compare it.
+        model: ['qwen2.5-coder:1.5b', 'qwen2.5-coder:3b', 'qwen2.5-coder:7b', 'qwen2.5-coder:14b']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -85,9 +90,15 @@ jobs:
           nohup ollama serve > /tmp/ollama.log 2>&1 &
           for i in $(seq 1 30); do curl -sf -m 2 http://127.0.0.1:11434/api/tags >/dev/null && break; sleep 1; done
           curl -sf -m 10 http://127.0.0.1:11434/api/tags | head -c 300 || { echo "OLLAMA_TAGS unreachable"; tail -20 /tmp/ollama.log; exit 1; }
+          echo "MACHINE before the pull (what this runner actually has, so the window the app picks can be checked against it):"
+          free -g || true
+          echo "RUNNER_CPUS $(nproc)"
+          df -h "$HOME" | tail -1
           echo "PULLING ${{ matrix.model }}"
           ollama pull '${{ matrix.model }}'
           ollama list
+          echo "MACHINE after the pull:"
+          free -g || true
 
       - name: Serve the app and run the SOCKS5 task in the real page
         env:
@@ -110,6 +121,9 @@ jobs:
             echo ''
             echo '```'
             grep -E '^(BROWSER|TEST_CONNECTION|NET|REQ|PASS|FAIL|FILES |FILES_SOURCE|VPN_RESULT|VPN_BENCHMARK)' bench.log | head -30
+            echo '--- what the daemon holds after the run, and what the machine had ---'
+            ollama ps 2>&1 | tail -3
+            free -g 2>&1 | head -2
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           exit "$code"
