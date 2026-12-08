@@ -444,10 +444,14 @@ try {
       const body = Object.keys(files).map((n) => '```file:' + n + '\n' + String(files[n]) + '\n```').join('\n');
       const intent = 'The program below failed its check with: OSError: [Errno 98] Address already in use. Send the whole corrected file in one ```file: block.\nProject files:\n' + body;
       const t0 = Date.now();
+      // The app's own default for a model call is 120 s, which on a loaded runner is shorter than one honest 7b answer: run
+      // 48030390808 served this probe in 105.7 s on one job and timed out at 120.0 s on the other two, same code. The probe is
+      // asking how long the port takes, not whether it beats a stopwatch, so it gets a cap long enough to answer the question.
+      const HEAVY_CAP_MS = 300000;
       try {
-        const r = await Forge.modelInvoke({ intent });
-        return { state: r && r.state, code: r && r.code, ms: Date.now() - t0, chars: intent.length, content: String((r && r.content) || '').slice(0, 60) };
-      } catch (e) { return { threw: String((e && e.message) || e), ms: Date.now() - t0, chars: intent.length }; }
+        const r = await Forge.modelInvoke({ intent, timeoutMs: HEAVY_CAP_MS });
+        return { state: r && r.state, code: r && r.code, cap: HEAVY_CAP_MS, ms: Date.now() - t0, chars: intent.length, content: String((r && r.content) || '').slice(0, 60) };
+      } catch (e) { return { threw: String((e && e.message) || e), cap: HEAVY_CAP_MS, ms: Date.now() - t0, chars: intent.length }; }
     });
     console.log('LOOP_PORT_HEAVY ' + JSON.stringify(heavy));
     if (BROKEN_START) {
@@ -513,7 +517,9 @@ try {
         const files = (Forge.state && typeof Forge.state.getFiles === 'function') ? Forge.state.getFiles() : {};
         const r = (out && out.result) || {};
         // The milliseconds travel with each attempt: a refusal nobody can time is a cause nobody can name.
-        const attemptsDetail = (r.attempts || []).map((a) => ({ n: a.attempt, state: a.state, ms: a.ms, wrote: Array.isArray(a.written) ? a.written.length : 0, reason: a.result && a.result.reason }));
+        // The milliseconds travel with each attempt: a refusal nobody can time is a cause nobody can name. proposeMs is the
+        // proposer's own share of that time, null when the attempt never asked, so a slow model port can be told from a wrong patch.
+        const attemptsDetail = (r.attempts || []).map((a) => ({ n: a.attempt, state: a.state, ms: a.ms, proposeMs: typeof a.proposeMs === 'number' ? a.proposeMs : null, wrote: Array.isArray(a.written) ? a.written.length : 0, reason: a.result && a.result.reason }));
         return {
           started: true,
           stop: r.stopped || null,
