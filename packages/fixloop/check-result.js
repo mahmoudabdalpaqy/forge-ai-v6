@@ -14,8 +14,30 @@ import { judgeCounts } from '../quality/index.js';
 export const V5_CHECK_ID = 'app.output-check';
 export const V5_CHECK_KIND = 'click-test';
 
+/**
+ * How many requirements a check may state, and how long each may be. A prompt is not a specification document, and a check
+ * that pastes a whole manual would push the files out of the request.
+ */
+export const MAX_MUST = 8;
+export const MAX_MUST_CHARS = 200;
+
 /** @param {any} value @returns {string} */
 const shown = (value) => (typeof value === 'string' ? value : Object.prototype.toString.call(value));
+
+/**
+ * What a passing program has to do, in the check's own words, when the check chose to say it. Not a verdict and not a failure:
+ * the requirements the model was never told. Runs #24-#26: the model repaired the line the error named and left the program
+ * unable to do the job, and nothing in the prompt said what the job was.
+ * @param {any} value @returns {string[]|null}
+ */
+const statedMust = (value) => {
+  if (!Array.isArray(value)) return null;
+  const kept = value
+    .filter((x) => typeof x === 'string' && x.trim() !== '')
+    .map((x) => x.trim().slice(0, MAX_MUST_CHARS))
+    .slice(0, MAX_MUST);
+  return kept.length ? kept : null;
+};
 
 /**
  * @param {any} returned what the app's check returned
@@ -33,6 +55,13 @@ export function checkResultFromV5(returned, meta) {
   // The app could not check this project. Not a pass, not a failure to fix: there is nothing to measure.
   if (returned === null || returned === undefined) {
     return { ...base, state: 'not-run', cause: 'no-command-detected', reason: 'the app cannot check this project' };
+  }
+  // A check may return the errors together with what a passing program has to do. The errors are judged exactly as the plain
+  // array form is judged; the statement rides along untouched, or not at all.
+  if (returned && typeof returned === 'object' && !Array.isArray(returned) && Array.isArray(returned.errors)) {
+    const judged = checkResultFromV5(returned.errors, meta);
+    const must = statedMust(returned.must);
+    return must ? { ...judged, must } : judged;
   }
   if (!Array.isArray(returned)) {
     return { ...base, state: 'inconclusive', reason: `the app's check returned ${shown(returned)}, which is not a list of errors` };
