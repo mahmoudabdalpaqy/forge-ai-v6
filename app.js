@@ -131,11 +131,19 @@ const NATIVE_MODEL=()=>{try{const M=window.ForgeV6Model;return M&&typeof M.nativ
 // answer, which is a cap on a big machine: the file the model writes stops when the window does. The model's size also
 // sets how long to wait for the first token, because a 20 GB model has to be read off the disk before it says anything.
 const LIMITS=new Map();
+// How much memory this machine has, for the window decision below. navigator.deviceMemory is capped at 8 by the browser spec,
+// so it cannot tell an 8 GB laptop from a 16 GB runner; the helper that serves this page answers with the real figure. Read
+// once, and a page with no helper behind it (opened from a file, or from another server) leaves the old rule untouched.
+let MACHINE;
+async function machineTotalBytes(){if(MACHINE!==undefined)return MACHINE;MACHINE=null;
+ try{const r=await fetch('/machine',{cache:'no-store'});if(r.ok){const j=await r.json();const t=Number(j&&j.totalBytes);if(Number.isFinite(t)&&t>0)MACHINE=t}}catch(x){}
+ return MACHINE}
 async function limitsFor(M,e){const nb=M.nativeBaseUrl(base(e)),k=nb+'|'+e.model;if(LIMITS.has(k))return LIMITS.get(k);
- let declared=null,size=null;
- try{const r=await fetch(nb+'/api/show',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:e.model})});if(r.ok){const j=await r.json();const info=(j&&j.model_info)||{};const kk=Object.keys(info).find(x=>/context_length$/i.test(x));if(kk)declared=Number(info[kk])}}catch(x){}
- try{const r=await fetch(nb+'/api/tags');if(r.ok){const j=await r.json();const m=((j&&j.models)||[]).find(x=>x&&x.name===e.model);if(m&&Number(m.size)>0)size=Number(m.size)/1073741824}}catch(x){}
- let lim={};try{lim=M.limitsForModel({declaredContext:declared})}catch(x){lim={}}
+ let declared=null,sizeBytes=null,info={};
+ try{const r=await fetch(nb+'/api/show',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:e.model})});if(r.ok){const j=await r.json();info=(j&&j.model_info)||{};const kk=Object.keys(info).find(x=>/context_length$/i.test(x));if(kk)declared=Number(info[kk])}}catch(x){}
+ try{const r=await fetch(nb+'/api/tags');if(r.ok){const j=await r.json();const m=((j&&j.models)||[]).find(x=>x&&x.name===e.model);if(m&&Number(m.size)>0)sizeBytes=Number(m.size)}}catch(x){}
+ const size=sizeBytes?sizeBytes/1073741824:null;
+ let lim={};try{const kv=(typeof M.kvBytesPerToken==='function'?M.kvBytesPerToken(info):null);lim=M.limitsForModel({declaredContext:declared,modelBytes:sizeBytes,kvPerTokenBytes:kv,totalBytes:await machineTotalBytes()})}catch(x){lim={}}
  try{const f=window.ForgeToolRuntime&&window.ForgeToolRuntime.localFirstTokenMs;if(typeof f==='function'){const ms=f(size);if(Number.isFinite(ms)&&ms>0)lim=Object.assign({},lim,{firstMs:ms,stallMs:ms})}}catch(x){}
  LIMITS.set(k,lim);return lim}
 
