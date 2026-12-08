@@ -27,6 +27,17 @@ on:
         options:
           - all
           - path-a-loop
+      # The repair-path experiment. 'yes' writes a deliberately broken program into the project before the loop's first check, so
+      # attempt 1 fails and the loop has something to repair; the model stays the same, and the only thing that changes is whether
+      # there is a failure to fix. A row with this on is a row about the repair path, never a row about building a VPN.
+      broken_start:
+        description: 'yes = start from a broken program so the loop has a failure to repair (7b rows only)'
+        required: false
+        default: 'no'
+        type: choice
+        options:
+          - 'no'
+          - 'yes'
 
 permissions:
   contents: read
@@ -196,6 +207,7 @@ jobs:
           FORGE_VPN_DIR: vpn-out-loop-${{ matrix.run }}
           FORGE_MODEL: qwen2.5-coder:7b
           FORGE_LOOP: '1'
+          FORGE_BROKEN_START: ${{ inputs.broken_start == 'yes' && '1' || '0' }}
           FORGE_REPLY_TIMEOUT_MS: '1800000'
         run: |
           set -u
