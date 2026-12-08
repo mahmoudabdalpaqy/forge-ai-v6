@@ -683,6 +683,9 @@ var ForgeV6Tools = (() => {
       },
       attempts: () => guarded2.attempts(),
       pending: () => guarded2.pending(),
+      // The answer a person gave to a held call. A write that is waiting asks for this: the held entry leaves the list when it is
+      // answered, so without it a waiter cannot tell a grant from a refusal and waits out its whole clock.
+      resolution: (id) => guarded2.resolution(id),
       resolvePending: (id, action) => guarded2.resolvePending(id, action),
       approval: () => guarded2.approval(),
       recordFor: (id) => guarded2.recordFor(id),
