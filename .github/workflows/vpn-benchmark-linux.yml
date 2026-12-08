@@ -222,7 +222,7 @@ jobs:
             echo "### path A run ${{ matrix.run }} · qwen2.5-coder:7b"
             echo ''
             echo '```'
-            grep -E '^(BROWSER|TEST_CONNECTION|REQ|PASS|FAIL|FILES |FILES_SOURCE|LOOP_|PORT_1080|VPN_RESULT|VPN_BENCHMARK)' bench.log | head -80
+            grep -E '^(BROWSER|TEST_CONNECTION|REQ|PASS|FAIL|FILES |FILES_SOURCE|LOOP_|DIFF |PORT_1080|VPN_RESULT|VPN_BENCHMARK)' bench.log | head -220
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           exit "$code"
