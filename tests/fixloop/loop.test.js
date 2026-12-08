@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { runFixLoop, isGuardedApply, GUARDED_APPLY, MAX_ATTEMPTS, NO_PROPOSER, STOPPED } from '../../packages/fixloop/loop.js';
-import { createFixApplier, APPROVAL_REASON } from '../../packages/fixloop/apply.js';
+import { createFixApplier, APPROVAL_REASON, REFUSED_REASON } from '../../packages/fixloop/apply.js';
 import { failureDigest, normaliseLine } from '../../packages/fixloop/digest.js';
 
 // A fake guarded runtime: it records every call and answers however the test needs.
@@ -332,17 +332,76 @@ test('fixloop: the attempt cap still clamps at its ceiling, and an absurd cap is
   assert.equal(r.stopped, 'pass', 'an absurd cap is clamped to the ceiling, which still fits one real attempt');
 });
 
-// A write the app has queued for a person's permission did not happen, and the loop must stop rather than check code that was
-// never written - with a reason a person can act on, not the runtime's code.
-test('fixloop: a write waiting on a permission stops the loop with a reason a person can act on', async () => {
-  const runtime = { run: async () => ({ ok: false, code: 'E_TOOL_PENDING_APPROVAL', reason: 'this call is waiting for approval' }) };
+// A write the app holds for a person's permission is a WAIT, not the end of the run. The loop keeps the attempt alive, tells
+// the panel which attempt is waiting, and carries on the moment the grant lands - so one repair costs one press of Allow,
+// not a stop and then a second press of Fix it.
+test('fixloop: a write held for permission waits, says which attempt is waiting, and continues when the grant lands', async () => {
+  let clock = 0;
+  const now = () => clock;
+  let calls = 0;
+  const runtime = {
+    run: async () => {
+      calls += 1;
+      if (calls === 1) return { ok: false, code: 'E_TOOL_PENDING_APPROVAL', why: 'write', pendingId: 'pending-1' };
+      return { ok: true };
+    },
+    resolution: (id) => (id !== 'pending-1' || clock < 1500 ? null : { granted: true, ok: true, result: { ok: true } }),
+  };
+  const progress = [];
+  const results = [fail('p6:test', 'still failing', { failures: [{ id: 't1', message: 'a' }] }), pass()];
+  let i = 0;
+  const r = await runFixLoop({
+    check: async () => results[i++],
+    propose: async () => ({ patch }),
+    apply: createFixApplier({ runtime, sleep: async (ms) => { clock += ms; } }),
+    now,
+    onProgress: (p) => progress.push(p),
+  });
+  assert.equal(r.stopped, 'pass', 'the run went on after the grant and the second check passed');
+  assert.equal(r.attempts.length, 2);
+  assert.deepEqual(r.attempts[0].written, ['src/a.js'], 'the granted write counts as written in the attempt it belongs to');
+  const waiting = progress.filter((p) => p.step === 'waiting');
+  assert.equal(waiting.length, 1, 'the panel was told the attempt is waiting');
+  assert.equal(waiting[0].attempt, 1);
+  assert.equal(waiting[0].maxAttempts, MAX_ATTEMPTS);
+});
+
+// Nobody answered. An attempt cannot wait forever: the run's own clock is the bound, and the stop says what to press.
+test('fixloop: a write nobody answers stops the loop at the clock with the sentence a person can act on', async () => {
+  let clock = 0;
+  const runtime = {
+    run: async () => ({ ok: false, code: 'E_TOOL_PENDING_APPROVAL', reason: 'this call is waiting for approval', pendingId: 'pending-1' }),
+    resolution: () => null,
+  };
   const r = await runFixLoop({
     check: async () => fail('p6:test', 'still failing', { failures: [{ id: 't1', message: 'a' }] }),
     propose: async () => ({ patch }),
-    apply: createFixApplier({ runtime }),
+    apply: createFixApplier({ runtime, sleep: async (ms) => { clock += ms; } }),
+    now: () => clock,
+    attemptMs: 60000,
+    totalMs: 300000,
   });
   assert.equal(r.stopped, 'error');
   assert.equal(r.reason, APPROVAL_REASON, 'the reason is the sentence a person reads, not the code');
   assert.equal(r.attempts.length, 1);
+  assert.deepEqual(r.attempts[0].written, [], 'nothing was written');
+});
+
+// The person said no. The run stops on the refusal itself, so the panel can say the fix was refused instead of leaving the
+// waiting sentence on the screen.
+test('fixloop: a refusal in the panel stops the run with the refusal as its reason', async () => {
+  let clock = 0;
+  const runtime = {
+    run: async () => ({ ok: false, code: 'E_TOOL_PENDING_APPROVAL', pendingId: 'pending-1' }),
+    resolution: () => ({ granted: false }),
+  };
+  const r = await runFixLoop({
+    check: async () => fail('p6:test', 'still failing', { failures: [{ id: 't1', message: 'a' }] }),
+    propose: async () => ({ patch }),
+    apply: createFixApplier({ runtime, sleep: async (ms) => { clock += ms; } }),
+    now: () => clock,
+  });
+  assert.equal(r.stopped, 'refused', 'a refusal is its own stop reason, not an error');
+  assert.equal(r.reason, REFUSED_REASON);
   assert.deepEqual(r.attempts[0].written, [], 'nothing was written');
 });
