@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fixLoopLines, fixLoopText, attemptLabel, stopLabel } from '../../packages/fixloop/counter.js';
 import { STOPPED, NO_PROPOSER, MAX_ATTEMPTS, runFixLoop } from '../../packages/fixloop/loop.js';
+import { TIMEOUT_REASON } from '../../packages/fixloop/propose.js';
 import { createFixApplier } from '../../packages/fixloop/apply.js';
 import { t, MESSAGES, LANGS } from '../../packages/tool-runtime/strings.js';
 
@@ -65,6 +66,15 @@ test('fixloop: each reason gets its OWN sentence - no two reasons share one', ()
   }
   const en = Object.keys(keyOf).map((reason) => stopLabel(result({ stopped: reason, reason: reason === 'refused' ? NO_PROPOSER : 'x' }), 'en'));
   assert.equal(new Set(en).size, en.length, `two stop reasons read the same: ${en.join(' / ')}`);
+});
+
+test('fixloop: a timed-out fix attempt has its own sentence, and it is not the no-model one', () => {
+  const timedOut = result({ stopped: 'refused', reason: TIMEOUT_REASON });
+  for (const lang of LANGS) {
+    const line = stopLabel(timedOut, lang);
+    assert.equal(line, t(lang, 'fixloop.refused.timeout'), `${lang}: the timeout sentence`);
+    assert.notEqual(line, t(lang, 'fixloop.refused.noModel'), `${lang}: a timeout is not a missing model`);
+  }
 });
 
 test('fixloop: an unavailable proposer uses its own sentence, any other refusal is wrapped and keeps its reason', () => {
