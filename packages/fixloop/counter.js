@@ -8,7 +8,7 @@
 
 import { t } from '../tool-runtime/strings.js';
 import { TIMEOUT_REASON } from './propose.js';
-import { NO_PROPOSER, STOPPED } from './loop.js';
+import { MAX_ATTEMPTS, NO_PROPOSER, STOPPED } from './loop.js';
 import { failingUnits } from './digest.js';
 
 /** The stop reasons that have their own sentence. `error` and a refusal with its own reason speak in the loop's own words. */
@@ -19,6 +19,28 @@ const STOP_KEYS = Object.freeze({
   budget: 'fixloop.stopped.budget',
   inconclusive: 'fixloop.stopped.inconclusive',
 });
+
+/** The steps the loop reports, and the sentence for each. A step with no sentence here says nothing at all. */
+const PROGRESS_KEYS = Object.freeze({
+  check: 'fixloop.progress.check',
+  propose: 'fixloop.progress.propose',
+  apply: 'fixloop.progress.apply',
+});
+
+/**
+ * The line a panel shows while a run is in flight: which attempt, and what it is doing right now.
+ * @param {string} lang
+ * @param {{attempt?: number, maxAttempts?: number, step?: string}|null} progress the loop's own onProgress event
+ * @returns {string} the sentence, or '' for a step this module has no sentence for
+ */
+export function fixLoopProgressLine(lang, progress) {
+  const p = progress && typeof progress === 'object' ? progress : {};
+  const key = PROGRESS_KEYS[p.step];
+  if (!key) return '';
+  const n = Number.isInteger(p.attempt) && p.attempt > 0 ? p.attempt : 1;
+  const max = Number.isInteger(p.maxAttempts) && p.maxAttempts > 0 ? p.maxAttempts : MAX_ATTEMPTS;
+  return t(lang, key, { n, max });
+}
 
 /** @param {any} result @returns {number} */
 function maxOf(result) {
