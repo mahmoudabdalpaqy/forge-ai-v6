@@ -26,6 +26,41 @@ const WORK = process.env.FORGE_VPN_DIR || 'vpn-out';
 // are written to a scratch directory and scripts/vpn-benchmark.mjs is run on them, so a pass can only come from a program
 // that really tunnels. Every check is recorded, which is how the attempt-1-to-final diff is produced.
 const LOOP = process.env.FORGE_LOOP === '1';
+// The repair-path experiment: a starting program that fails the tunnel check on purpose, so attempt 1 fails and the loop has
+// something to repair. It is not the model's work and it is not a row about building a VPN; it holds the model constant and
+// changes only whether there is a failure to fix. Nothing about it is tuned to pass: it refuses the SOCKS5 handshake, which is
+// exactly the kind of first attempt this loop exists for.
+const BROKEN_START = process.env.FORGE_BROKEN_START === '1';
+const BROKEN_PROGRAM = [
+  'import socket, threading',
+  '',
+  'PORT = 1080',
+  '',
+  'def handle(conn):',
+  '    try:',
+  '        conn.recv(262)',
+  '        conn.sendall(b"\\x05\\xff")',
+  '    except OSError:',
+  '        pass',
+  '    finally:',
+  '        try:',
+  '            conn.close()',
+  '        except OSError:',
+  '            pass',
+  '',
+  'def main():',
+  '    s = socket.socket()',
+  '    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)',
+  '    s.bind(("127.0.0.1", PORT))',
+  '    s.listen(16)',
+  '    while True:',
+  '        conn, _ = s.accept()',
+  '        threading.Thread(target=handle, args=(conn,), daemon=True).start()',
+  '',
+  'if __name__ == "__main__":',
+  '    main()',
+  '',
+].join('\n');
 const checks = [];
 let bridge = null;
 if (LOOP) {
@@ -348,6 +383,16 @@ try {
       } catch (e) { return { threw: String((e && e.message) || e), ms: Date.now() - t0, chars: intent.length }; }
     });
     console.log('LOOP_PORT_HEAVY ' + JSON.stringify(heavy));
+    if (BROKEN_START) {
+      const wrote = await page.evaluate(async (broken) => {
+        try {
+          const out = await Forge.tools.run('project.write', { path: 'vpn/socks5.py', content: broken });
+          const files = (Forge.state && typeof Forge.state.getFiles === 'function') ? Forge.state.getFiles() : {};
+          return { ok: !!(out && out.ok !== false), chars: String(files['vpn/socks5.py'] || '').length };
+        } catch (e) { return { threw: String((e && e.message) || e) }; }
+      }, BROKEN_PROGRAM);
+      console.log('LOOP_BROKEN_START ' + JSON.stringify(wrote));
+    }
     const checked = await page.evaluate(async (bridgePort) => {
       try {
         // The loop's check producer is the app's own runCheck (core/forge-tools-ui.js reads root.runCheck), not a global the
@@ -378,7 +423,8 @@ try {
         const last = Forge.fixLoop.last() || {};
         const files = (Forge.state && typeof Forge.state.getFiles === 'function') ? Forge.state.getFiles() : {};
         const r = (out && out.result) || {};
-        const attemptsDetail = (r.attempts || []).map((a) => ({ n: a.attempt, state: a.state, reason: a.result && a.result.reason }));
+        // The milliseconds travel with each attempt: a refusal nobody can time is a cause nobody can name.
+        const attemptsDetail = (r.attempts || []).map((a) => ({ n: a.attempt, state: a.state, ms: a.ms, wrote: Array.isArray(a.written) ? a.written.length : 0, reason: a.result && a.result.reason }));
         return {
           started: true,
           stop: r.stopped || null,
