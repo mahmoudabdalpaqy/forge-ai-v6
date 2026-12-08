@@ -5085,6 +5085,7 @@ main().catch((e) => finish(2, 'PROBE_RESULT ERROR ' + String((e && e.message) ||
       const spent = now() - started;
       if (totalMs - spent < attemptCap) return stop("budget", "not enough time left for another attempt", { cap: "total" });
       const t0 = now();
+      let proposeMs = null;
       let result;
       say2(n, "check");
       try {
@@ -5094,7 +5095,7 @@ main().catch((e) => finish(2, 'PROBE_RESULT ERROR ' + String((e && e.message) ||
         return stop("error", `the check threw: ${e && e.message ? e.message : String(e)}`);
       }
       const state = stateOf(result);
-      const record = (extra) => attempts.push(Object.freeze({ attempt: n, state, ms: now() - t0, digest: null, result, ...extra || {} }));
+      const record = (extra) => attempts.push(Object.freeze({ attempt: n, state, ms: now() - t0, proposeMs, digest: null, result, ...extra || {} }));
       if (state === "pass") {
         record();
         return stop("pass", "the check passed");
@@ -5116,9 +5117,12 @@ main().catch((e) => finish(2, 'PROBE_RESULT ERROR ' + String((e && e.message) ||
       }
       let proposal;
       say2(n, "propose");
+      const p0 = now();
       try {
         proposal = await i.propose({ digest, attempt: n, result });
+        proposeMs = now() - p0;
       } catch (e) {
+        proposeMs = now() - p0;
         record({ digest });
         return stop("error", `the proposer threw: ${e && e.message ? e.message : String(e)}`);
       }
