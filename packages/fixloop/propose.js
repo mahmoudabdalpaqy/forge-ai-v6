@@ -8,6 +8,7 @@
 
 import { NO_PROPOSER } from './loop.js';
 import { failingUnits } from './digest.js';
+import { MAX_MUST } from './check-result.js';
 
 /** The payload cap for one proposal, in characters of file bodies. */
 export const MAX_CHARS = 70_000;
@@ -67,6 +68,11 @@ export function createProposer(input) {
     const project = i.files() || {};
     const paths = Object.keys(project);
     const lines = failingLines(r.result);
+    // What the check said a passing program has to do, when it said anything. The model is told the failure; without this it is
+    // never told the job, which is how a 7b repaired a handshake and left the tunnel unbuilt (#24-#26).
+    const must = r.result && Array.isArray(r.result.must)
+      ? r.result.must.filter((x) => typeof x === 'string' && x.trim() !== '').slice(0, MAX_MUST)
+      : [];
     // The files the failures name, or the whole project when they name none: the model needs the code it is asked to fix.
     const named = namedFiles(lines, paths);
     const chosen = named.length ? named : paths;
@@ -89,6 +95,7 @@ export function createProposer(input) {
       '',
       'What failed:',
       lines.length ? lines.join('\n') : '(the check reported a failure without naming a unit)',
+      ...(must.length ? ['', 'What a passing program must do:', must.map((m) => `- ${m}`).join('\n')] : []),
       '',
       'Reply with the COMPLETE corrected files, each in a fenced block whose info string is file:PATH, like:',
       '```file:index.html',
