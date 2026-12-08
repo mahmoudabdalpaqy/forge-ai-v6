@@ -120,3 +120,16 @@ test('fixloop: the page loop hands the loop a check result it judged, never the 
   assert.equal(seen.length, 1);
   assert.equal(seen[0].state, 'pass', 'the raw [] was mapped through the judge before the loop saw it');
 });
+
+// The clocks a fix-sized call needs travel with the page loop, so the caller sets them once and every run uses them; a run can
+// still ask for its own.
+test('fixloop: the page loop hands the fix-sized clocks it was given to the run', async () => {
+  const seen = [];
+  const stub = async (deps) => { seen.push({ attemptMs: deps.attemptMs, totalMs: deps.totalMs }); return { attempts: [], stopped: 'pass', reason: 'the check passed', maxAttempts: 3, final: null }; };
+  const { loop } = page({ loop: stub, attemptMs: 600000, totalMs: 1500000 });
+  loop.afterCheck(['ERROR boom']);
+  await loop.run();
+  assert.deepEqual(seen[0], { attemptMs: 600000, totalMs: 1500000 }, 'the loop ran under the clocks it was built with');
+  await loop.run({ attemptMs: 120000 });
+  assert.deepEqual(seen[1], { attemptMs: 120000, totalMs: 1500000 }, 'a run that asks for its own attempt cap gets it');
+});
