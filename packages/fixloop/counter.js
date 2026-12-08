@@ -26,6 +26,7 @@ const PROGRESS_KEYS = Object.freeze({
   check: 'fixloop.progress.check',
   propose: 'fixloop.progress.propose',
   apply: 'fixloop.progress.apply',
+  waiting: 'fixloop.progress.waiting',
 });
 
 /**
