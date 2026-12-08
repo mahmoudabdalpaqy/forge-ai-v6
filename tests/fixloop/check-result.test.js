@@ -21,6 +21,20 @@ test('fixloop: the app\'s own check becomes a CheckResult, and a null check is n
   assert.equal(failed.counts.failed, 2);
 });
 
+test('fixloop: a check that states what a passing program must do carries that statement, and the array form carries none', () => {
+  // Runs #24-#26: the model repaired the line the error named and left the program unable to do the job. A check knows what a
+  // passing program has to do; if it says so, the proposer can say so. A check that says nothing must not get requirements
+  // invented for it.
+  const said = checkResultFromV5({ errors: ['ERROR the tunnel closed'], must: ['read the CONNECT request', 'relay both directions'] });
+  assert.equal(said.state, 'fail', 'the errors are still judged the same way');
+  assert.equal(said.failures.length, 1);
+  assert.deepEqual(said.must, ['read the CONNECT request', 'relay both directions'], 'the statement travels with the result');
+  assert.equal(checkResultFromV5(['ERROR boom']).must, undefined, 'the plain array form invents nothing');
+  assert.equal(checkResultFromV5({ errors: ['ERROR boom'], must: 'relay' }).must, undefined, 'a statement that is not a list is dropped');
+  assert.deepEqual(checkResultFromV5({ errors: ['ERROR boom'], must: ['ok', '', 7] }).must, ['ok'], 'only non-empty strings are kept');
+  assert.equal(checkResultFromV5({ must: ['x'] }).state, 'inconclusive', 'a statement with no errors list is not a pass');
+});
+
 test('fixloop: an all-empty Python output is inconclusive, not a pass and not a failure', () => {
   // The Python path returns the whole output on failure, so a silent failure arrives as [''] - nothing to fix, nothing proven.
   for (const returned of [[''], ['   '], ['', '  ']]) {
