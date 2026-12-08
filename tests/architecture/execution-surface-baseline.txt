@@ -82,7 +82,7 @@ surface Forge.policy.checkEgress readonly routed:no
 surface Forge.policy.egressHosts readonly routed:no
 surface Forge.policy.resources readonly routed:no
 surface Forge.policy.setResources auth routed:no
-callsite app.js fetch 7
+callsite app.js fetch 8
 callsite app.js script-src-remote 1
 callsite app15.js script-src-remote 1
 callsite app2.js fetch 3
