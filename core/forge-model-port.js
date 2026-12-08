@@ -237,7 +237,10 @@
       var messages = [];
       if (typeof call.role === 'string' && call.role.trim() !== '') messages.push({ role: 'system', content: 'You are the ' + call.role + ' brain.' });
       messages.push({ role: 'user', content: intent });
-      return invoker.invoke({ messages: messages }).then(function (result) {
+      // A call may carry its own deadline: a fix-sized prompt needs minutes, a ping needs seconds, and the request is what
+      // knows which it is. Without one the gateway's own deadline applies, as before.
+      var asked = call && typeof call.timeoutMs === 'number' && call.timeoutMs > 0 ? { timeoutMs: call.timeoutMs } : {};
+      return invoker.invoke(Object.assign({ messages: messages }, asked)).then(function (result) {
         try { Forge.events && Forge.events.emit && Forge.events.emit('model:invoke', { state: result && result.state, code: result && result.code }); } catch (e) { /* the event is not the answer */ }
         var via = result && result.via;
         var cause = result && (result.localSkipped === 'online-only' ? 'online-only'
