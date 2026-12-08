@@ -19,6 +19,16 @@ export const WRITE_TOOL = 'fs.write';
 export const APPROVAL_REASON = 'the fix needs your permission before it is written';
 
 /**
+ * The reason a write reports when the person answered the panel with a refusal. Not a fault and not a timeout: the fix was
+ * offered and declined, and the loop stops on the refusal itself so the panel can say that rather than leave the waiting line up.
+ */
+export const REFUSED_REASON = 'the fix was refused in the panel';
+
+/** How often a waiting write looks for the answer, and how long it waits when the caller gave it no clock of its own. */
+export const WAIT_POLL_MS = 500;
+export const DEFAULT_WAIT_MS = 600_000;
+
+/**
  * @param {{runtime: any, toolId?: string, log?: any[]}} input
  *   runtime: the guarded tool runtime (the object installToolRuntime returns, or anything with the same `run`)
  * @returns {any} an applier the loop accepts, and the only shape it accepts
@@ -31,6 +41,32 @@ export function createFixApplier(input) {
   // The caller passes the SAME array the runtime was installed with, so a patch write and a tool call land in one trail.
   const log = Array.isArray(i.log) ? i.log : null;
   const note = (entry) => { if (log) log.push(Object.freeze({ kind: 'fixloop.write', ...entry })); };
+  const sleep = typeof i.sleep === 'function' ? i.sleep : (ms) => new Promise((resolve) => { globalThis.setTimeout(resolve, ms); });
+  const waitPollMs = Number.isInteger(i.waitPollMs) && i.waitPollMs > 0 ? i.waitPollMs : WAIT_POLL_MS;
+  /**
+   * Wait for a person's answer to a held call. The runtime answered "waiting for your permission" and the call is sitting on the
+   * panel; the answer is the only thing that can turn that into a write. A grant runs the call once, and that call's own result
+   * is this write's result. A refusal is a refusal. The run's clock is the bound, so an unanswered prompt ends the attempt
+   * instead of holding the page open forever.
+   * @param {string} pendingId @param {any} meta @returns {Promise<{result?: any, code?: string, reason?: string}>}
+   */
+  async function waitForAnswer(pendingId, meta) {
+    const m = /** @type {any} */ (meta || {});
+    const now = typeof m.now === 'function' ? m.now : () => Date.now();
+    const read = typeof runtime.resolution === 'function' ? () => runtime.resolution(pendingId) : () => null;
+    const deadline = Number.isFinite(m.deadlineAt) ? m.deadlineAt : now() + DEFAULT_WAIT_MS;
+    // Say it before the first poll: a screen that goes silent while a prompt is on it is the thing this replaces.
+    if (typeof m.onWait === 'function') { try { m.onWait(); } catch { /* a broken listener does not break the run */ } }
+    while (now() < deadline) {
+      const answer = read();
+      if (answer && answer.granted === false) return { code: 'E_TOOL_REFUSED', reason: REFUSED_REASON };
+      if (answer && answer.granted === true) {
+        return { result: answer.result || { ok: false, code: 'E_TOOL_FAILED', error: 'the granted call reported no result' } };
+      }
+      await sleep(waitPollMs);
+    }
+    return { code: 'E_TOOL_PENDING_APPROVAL', reason: APPROVAL_REASON };
+  }
   const applier = {
     [GUARDED_APPLY]: true,
     toolId,
@@ -49,7 +85,19 @@ export function createFixApplier(input) {
         const path = f && typeof f.path === 'string' ? f.path : '';
         const content = f && typeof f.content === 'string' ? f.content : null;
         if (!path || content === null) return { ok: false, reason: 'a patch entry needs a path and content', written };
-        const r = await runtime.run(toolId, { path, content }, { attempt });
+        const r0 = await runtime.run(toolId, { path, content }, { attempt });
+        let r = r0;
+        // A held call is a wait, not a refusal: the person has not answered yet, and the attempt stays alive until they do or the
+        // run's clock runs out. What the granted call returns is this write's result, so a granted write that failed is still a
+        // failure and is never counted as written.
+        if (r0 && r0.ok !== true && r0.code === 'E_TOOL_PENDING_APPROVAL' && typeof r0.pendingId === 'string' && r0.pendingId) {
+          const waited = await waitForAnswer(r0.pendingId, meta);
+          if (waited.code) {
+            note({ attempt, path, ok: false, reason: waited.reason, code: waited.code });
+            return { ok: false, reason: waited.reason, written, path, code: waited.code };
+          }
+          r = waited.result;
+        }
         if (!r || r.ok !== true) {
           // Denied, refused, queued for permission, or threw: the write did not happen, and the loop must not treat it as if it had.
           const code = r && r.code ? String(r.code) : '';
