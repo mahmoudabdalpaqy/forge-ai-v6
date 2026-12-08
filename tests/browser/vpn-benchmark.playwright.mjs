@@ -261,7 +261,14 @@ try {
       for (const b of document.querySelectorAll('button')) {
         if (b.disabled || b.offsetParent === null) continue;
         const t = (b.textContent || '').trim();
-        if (words.test(t)) { b.click(); window.__approved.push(t); }
+        if (words.test(t)) {
+          b.click();
+          window.__approved.push(t);
+          // What the panel was saying at the moment a person could press Allow: the waiting line has to be on screen then, and
+          // this records it rather than inferring it from the same draw that put the button there.
+          const live = document.querySelector('#forge-tools-panel [data-forge-fixloop-live]');
+          (window.__approvedLive = window.__approvedLive || []).push(live ? (live.textContent || '').trim() : null);
+        }
       }
     }, 1500);
   });
@@ -497,6 +504,16 @@ try {
       console.log('LOOP_RERUN ' + JSON.stringify(again));
     }
     console.log('LOOP_CHECKS ' + JSON.stringify(checks));
+    // The patch itself. Character counts say a file changed; a diff says what changed, and a person can judge it.
+    const beforeProgram = BROKEN_PROGRAM.join('\n');
+    const afterProgram = String((ran.map && ran.map['vpn/socks5.py']) || '');
+    if (afterProgram && afterProgram !== beforeProgram) {
+      console.log('LOOP_PATCH_DIFF_BEGIN');
+      for (const line of unifiedDiff(beforeProgram, afterProgram).slice(0, 140)) console.log('DIFF ' + line);
+      console.log('LOOP_PATCH_DIFF_END');
+    } else {
+      console.log('LOOP_PATCH_DIFF none (the program is unchanged from the broken start)');
+    }
     // The final program, judged by the same checker the row has always used.
     if (ran.map && Object.keys(ran.map).length) {
       const dir = path.join(WORK, 'loop-final');
@@ -513,6 +530,8 @@ try {
       check('the loop ended with a program that tunnels', false, 'no files in the project map');
     }
     const loopApproved = await page.evaluate(() => { try { clearInterval(window.__approveTimer); } catch { /* none */ } return window.__approved || []; });
+    const loopLive = await page.evaluate(() => window.__approvedLive || []);
+    console.log('LOOP_WAIT_LINES ' + JSON.stringify(loopLive));
     console.log('LOOP_APPROVED ' + JSON.stringify(loopApproved));
     try { bridge.close(); } catch { /* none */ }
   }
@@ -532,3 +551,43 @@ try {
 await browser.close();
 console.log(failed ? 'VPN_BENCHMARK: FAIL' : 'VPN_BENCHMARK: PASS');
 process.exit(failed ? 1 : 0);
+
+// A line diff for the program the loop wrote, so a row carries what changed and not only how many characters did. LCS over
+// lines, then every changed line with three lines of context around it, separated by @@ where the changes are apart. It is a
+// harness's diff, not a merge tool: no headers, no hunk ranges, bounded by the caller.
+function unifiedDiff(a, b, context = 3) {
+  const A = String(a).split('\n');
+  const B = String(b).split('\n');
+  const n = A.length;
+  const m = B.length;
+  const lcs = Array.from({ length: n + 1 }, () => new Int32Array(m + 1));
+  for (let i = n - 1; i >= 0; i -= 1) {
+    for (let j = m - 1; j >= 0; j -= 1) {
+      lcs[i][j] = A[i] === B[j] ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
+    }
+  }
+  const ops = [];
+  let i = 0;
+  let j = 0;
+  while (i < n && j < m) {
+    if (A[i] === B[j]) { ops.push([' ', A[i]]); i += 1; j += 1; }
+    else if (lcs[i + 1][j] >= lcs[i][j + 1]) { ops.push(['-', A[i]]); i += 1; }
+    else { ops.push(['+', B[j]]); j += 1; }
+  }
+  while (i < n) { ops.push(['-', A[i]]); i += 1; }
+  while (j < m) { ops.push(['+', B[j]]); j += 1; }
+  const keep = new Array(ops.length).fill(false);
+  ops.forEach((op, k) => {
+    if (op[0] === ' ') return;
+    for (let d = Math.max(0, k - context); d <= Math.min(ops.length - 1, k + context); d += 1) keep[d] = true;
+  });
+  const out = [];
+  let lastShown = -1;
+  ops.forEach((op, k) => {
+    if (!keep[k]) return;
+    if (lastShown !== -1 && k > lastShown + 1) out.push('@@');
+    out.push(op[0] + op[1]);
+    lastShown = k;
+  });
+  return out;
+}
