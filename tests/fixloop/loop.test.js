@@ -252,6 +252,36 @@ test('fixloop: an empty patch is a failure, not a success', async () => {
   assert.equal(rt.calls.length, 0);
 });
 
+// The panel has to be able to say what the loop is doing while a model call is in flight: two minutes of silence reads as a hang.
+// The listener hears each step BEFORE it runs, and hears nothing at all once the run has stopped.
+test('fixloop: a listener is told each attempt and step, and hears nothing once the run has stopped', async () => {
+  const said = [];
+  const results = [fail('p6:test', 'still failing', { failures: [{ id: 't1', message: 'a' }] }), pass()];
+  let i = 0;
+  const r = await runFixLoop({
+    check: async () => results[i++],
+    propose: async () => ({ patch }),
+    apply: applier(fakeRuntime()),
+    onProgress: (p) => said.push(`${p.step}${p.attempt}/${p.maxAttempts}`),
+  });
+  assert.equal(r.stopped, 'pass');
+  assert.deepEqual(said, ['check1/3', 'propose1/3', 'apply1/3', 'check2/3'], 'each step before it runs, and nothing after the run stopped');
+});
+
+// A panel that throws while drawing must not turn a working run into a broken one.
+test('fixloop: a listener that throws does not stop or break the run', async () => {
+  const results = [fail('p6:test', 'still failing', { failures: [{ id: 't1', message: 'a' }] }), pass()];
+  let i = 0;
+  const r = await runFixLoop({
+    check: async () => results[i++],
+    propose: async () => ({ patch }),
+    apply: applier(fakeRuntime()),
+    onProgress: () => { throw new Error('the panel broke'); },
+  });
+  assert.equal(r.stopped, 'pass');
+  assert.equal(r.attempts.length, 2);
+});
+
 test('digest: the same failure normalises to one digest, and a different failure does not', () => {
   const one = failureDigest(fail('p6:test', 'AssertionError: expected 1 got 2 at /tmp/x/test.js:41:9 in 12ms'));
   const two = failureDigest(fail('p6:test', 'AssertionError: expected 1 got 2 at /home/me/build/test.js:88:3 in 340ms'));
