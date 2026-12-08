@@ -18,7 +18,7 @@ import { SHELL_STRINGS, shellT, shellKeys, applyShell, showSecondInstance, showS
 // A model on the user's own PC needs minutes for its first token; a hosted API needs seconds, and is the only kind that
 // is fair to bench for a while. The page reads both rules from here so they can be tested (provider-timing.js).
 import { LOCAL_KINDS, isLocalKind, firstTokenMs, localFirstTokenMs, stallMs, coolSecondsFor, stopAfterLocalFailure, waitNote } from './provider-timing.js';
-import { fixLoopLines, fixLoopText, attemptLabel, stopLabel } from '../fixloop/counter.js';
+import { fixLoopLines, fixLoopText, attemptLabel, stopLabel, fixLoopProgressLine } from '../fixloop/counter.js';
 import { createPageFixLoop } from '../fixloop/page.js';
 import { createProposer, MAX_CHARS, MAX_FILE_CHARS, NO_MODEL_CODES } from '../fixloop/propose.js';
 import { checkResultFromV5 } from '../fixloop/check-result.js';
@@ -45,7 +45,7 @@ root.ForgeSnapshots = Object.freeze({
 });
 root.ForgeApprovals = Object.freeze({ createPresetEngine, createSettingsSurface, decide, readPreset, describeVerdict, PRESETS, DEFAULT_PRESET, PRESET_KEY, PAID_HOSTS, REASONS });
 root.ForgeFixLoop = Object.freeze({
-  fixLoopLines, fixLoopText, attemptLabel, stopLabel,
+  fixLoopLines, fixLoopText, attemptLabel, stopLabel, fixLoopProgressLine,
   createPageFixLoop, createProposer, checkResultFromV5, runFixLoop, createFixApplier,
   GUARDED_APPLY, NO_PROPOSER, NO_MODEL_CODES, MAX_CHARS, MAX_FILE_CHARS,
 });
