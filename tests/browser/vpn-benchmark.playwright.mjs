@@ -96,11 +96,19 @@ if (LOOP) {
       } catch (e) { console.log('PORT_1080 unknown (' + String((e && e.message) || e) + ')'); }
       try { spawnSync('pkill', ['-f', 'socks5.py'], { timeout: 5000 }); } catch { /* no pkill is a clean port */ }
       const r = spawnSync(process.execPath, [path.join('scripts', 'vpn-benchmark.mjs'), dir], { encoding: 'utf8', timeout: 180000 });
-      const why = ((r.stdout || '') + (r.stderr || '')).split('\n').map((l) => l.trim()).filter(Boolean).slice(-3).join(' | ');
+      const lines = ((r.stdout || '') + (r.stderr || '')).split('\n').map((l) => l.trim()).filter(Boolean);
+      const why = lines.slice(-3).join(' | ');
+      // The loop stops when a check comes back with the failure it has already seen, so the text it is handed has to name the
+      // failure MODE. The last three lines are the same generic sentence whether the handshake was refused or the tunnel was
+      // never relayed, and a loop handed that sentence cannot tell an improvement from a repetition: it stops after one patch
+      // that moved the program from "refused the no-auth method: 05ff" to "closed during reply". The per-connection error and
+      // the verdict line are the two lines that do change, and they are what the loop's digest is built from.
+      const mode = lines.filter((l) => /^VPN_CONNECT_\d+ error=/.test(l) || /^VPN_RESULT /.test(l));
+      const verdict = mode.length ? mode.join(' | ') : why;
       const pass = r.status === 0;
       checks.push({ n: checks.length + 1, pass, files: Object.keys(files).map((k) => k + '(' + String(files[k]).length + ')'), why });
       res.writeHead(200, { 'Content-Type': 'application/json', ...cors });
-      res.end(JSON.stringify({ errors: pass ? [] : ['ERROR ' + (why || 'the checker failed')] }));
+      res.end(JSON.stringify({ errors: pass ? [] : ['ERROR ' + (verdict || 'the checker failed')] }));
     });
   });
   await new Promise((r) => bridge.listen(0, '127.0.0.1', r));
