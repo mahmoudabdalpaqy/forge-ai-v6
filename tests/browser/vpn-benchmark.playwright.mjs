@@ -313,7 +313,10 @@ try {
   const bubbles = await page.evaluate(() => [...document.querySelectorAll('#log .msg.a')].map((n) => (n.textContent || '').trim()).filter(Boolean));
   for (const [i, t] of bubbles.entries()) console.log('BUBBLE ' + i + ' len=' + t.length + ' tail=' + JSON.stringify(t.slice(-60)));
   const reply = answerBubbles(bubbles).join('\n\n');
-  const approved = await page.evaluate(() => { try { clearInterval(window.__approveTimer); } catch { /* none */ } return window.__approved || []; });
+  // The clicker is NOT stopped here any more: the repair loop's write asks the same question a person would be asked, and a
+  // harness that stops answering at this line reports a permission prompt as a loop failure. It is stopped at the end of the
+  // loop block, and every click it made is logged there.
+  const approved = await page.evaluate(() => window.__approved || []);
   console.log('APPROVED ' + JSON.stringify(approved));
   console.log('REPLY_BEGIN\n' + reply + '\nREPLY_END');
   fs.writeFileSync(path.join(OUT, 'vpn-reply.txt'), reply, 'utf8');
@@ -457,6 +460,8 @@ try {
       console.log('LOOP_FINAL_TUNNEL none (the project map was empty after the loop)');
       check('the loop ended with a program that tunnels', false, 'no files in the project map');
     }
+    const loopApproved = await page.evaluate(() => { try { clearInterval(window.__approveTimer); } catch { /* none */ } return window.__approved || []; });
+    console.log('LOOP_APPROVED ' + JSON.stringify(loopApproved));
     try { bridge.close(); } catch { /* none */ }
   }
 
