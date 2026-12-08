@@ -219,6 +219,20 @@ function settings(){const b=$('#setbox');b.textContent='';
  intro.textContent=sh('shell.set.intro',null,'Forge tries your providers top to bottom. When one hits its free limit it switches to the next and shows it in the top bar. If all are capped, your message waits in a queue and retries by itself. Security: API keys are kept ONLY in memory for this tab session and cleared on reload (never saved to localStorage, IndexedDB, or exports). Note: in a pure browser app without a backend proxy, active session keys are still in browser JS memory while the page is open.');
  b.appendChild(intro);
  if(_hadPersistedKeys){const mig=document.createElement('div');mig.className='small err';mig.textContent=sh('shell.set.legacyKeys',null,'Legacy API keys previously stored in browser storage were removed for security. Please re-enter your key(s) for this session.');b.appendChild(mig)}
+ // The two gates the repair loop sits behind, with a handle for a person. Both default off, so a page nobody has touched
+ // installs exactly what it installed before these switches existed. The flags stay the source of truth: a test can still set
+ // forge.model.enforce or forge.toolruntime.enforce directly and the page obeys it. Both are read once at load, so a change
+ // here takes effect on the next load, which the note under each switch says.
+ const gateLine=on=>on?sh('shell.set.gateOn',null,'On: it takes effect the next time the page loads.'):sh('shell.set.gateOff',null,'Off: the page behaves exactly as it does without this switch.');
+ [['forge.model.enforce','sw-model-port','shell.set.gateModelPort'],['forge.toolruntime.enforce','sw-tool-runtime','shell.set.gateToolRuntime']].forEach(([flag,id,key])=>{
+  let on=false;try{on=localStorage.getItem(flag)==='on'}catch(e){}
+  const row=document.createElement('label');row.className='row';row.style.padding='2px 0';
+  const chk=document.createElement('input');chk.type='checkbox';chk.id=id;chk.checked=on;
+  const txt=document.createElement('span');txt.className='small';txt.textContent=' '+sh(key,null,key);
+  // The note is held in this closure rather than found by id: the settings panel's own determinism test pins the ids it draws.
+  const note=document.createElement('div');note.className='small';note.textContent=gateLine(on);
+  chk.onchange=()=>{try{if(chk.checked)localStorage.setItem(flag,'on');else localStorage.removeItem(flag)}catch(e){};note.textContent=gateLine(chk.checked)};
+  row.append(chk,txt);b.appendChild(row);b.appendChild(note)});
  Forge.ui.renderSettingsPanels(b);
  cfg.eps.forEach((e,i)=>{const K=KINDS[e.kind]||KINDS.custom;const d=document.createElement('div');d.className='prov';
   const top=document.createElement('div');top.className='row';top.style.padding='0';
