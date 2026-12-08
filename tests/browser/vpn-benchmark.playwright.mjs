@@ -43,10 +43,41 @@ const check = (n, ok, d) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (d ? ' 
 const browser = await chromium.launch(CHANNEL ? { channel: CHANNEL, headless: true } : { headless: true });
 console.log('BROWSER ' + (CHANNEL || 'chromium') + ' ' + browser.version());
 const context = await browser.newContext({ locale: 'ar-EG', viewport: { width: 1200, height: 800 } });
+// One fixed seed for every row, so a row that moves means the code moved. Without it a sampling difference reads as a
+// regression: the same 7b on the same task wrote three files in one run and one file in the next, with an identical request.
+// The seed is put on the request here, in the harness, and not in the app: the app has no seed knob and a person's chat should
+// not get one, so the harness makes the row repeatable and the REQ line shows the seed the daemon actually received.
+const SEED = Number(process.env.FORGE_SEED || 4242);
+console.log('SEED ' + SEED);
 await context.addInitScript(() => { try { localStorage.setItem('forge.ui.lang', 'ar'); localStorage.setItem('forge.seen', '1'); } catch { /* none */ } });
 
 try {
   const page = await context.newPage();
+  // The row's request is recorded after the seed is on it: the request event reports the body as the page wrote it, so the
+  // recording happens here, where the final body is known.
+  const sentBodies = [];
+  const record = (sent) => sentBodies.push({
+    max_tokens: sent.max_tokens == null ? null : sent.max_tokens,
+    num_ctx: sent && sent.options ? (sent.options.num_ctx == null ? null : sent.options.num_ctx) : null,
+    seed: sent && sent.options ? (sent.options.seed == null ? null : sent.options.seed) : (sent && sent.seed == null ? null : sent.seed),
+    messages: Array.isArray(sent.messages) ? sent.messages.length : null,
+  });
+  await page.route('**/api/chat', async (route) => {
+    try {
+      const body = JSON.parse(route.request().postData() || '{}');
+      body.options = Object.assign({}, body.options, { seed: SEED });
+      record(body);
+      await route.continue({ postData: JSON.stringify(body) });
+    } catch { await route.continue(); }
+  });
+  await page.route('**/chat/completions', async (route) => {
+    try {
+      const body = JSON.parse(route.request().postData() || '{}');
+      body.seed = SEED;
+      record(body);
+      await route.continue({ postData: JSON.stringify(body) });
+    } catch { await route.continue(); }
+  });
   await page.goto(URL_, { timeout: 60000 });
   await page.waitForFunction('!!(window.Forge && Forge.models && Forge.models.testConnection)', null, { timeout: 30000 });
   console.log('PAGE_ORIGIN ' + await page.evaluate(() => location.origin));
@@ -119,19 +150,8 @@ try {
   // captured too, so the log shows the output cap and the context the app really asked the daemon for.
   const net = [];
   const bodies = [];
-  const sentBodies = [];
-  // The request body is read on the request event, not from the response's request object: postData() came back null there
-  // in run 47642591008, which is why its NET line could not say what max_tokens or num_ctx the app asked for.
-  const onReq = (req) => {
-    if (!/chat\/completions|\/api\/chat/.test(req.url())) return;
-    let sent = {};
-    try { sent = JSON.parse(req.postData() || '{}'); } catch { sent = {}; }
-    sentBodies.push({
-      max_tokens: sent.max_tokens == null ? null : sent.max_tokens,
-      num_ctx: sent && sent.options ? (sent.options.num_ctx == null ? null : sent.options.num_ctx) : null,
-      messages: Array.isArray(sent.messages) ? sent.messages.length : null,
-    });
-  };
+  // The request bodies are recorded by the route handlers above, where the seed has been added: the request event
+  // reports the body as the page wrote it, and postData() came back null there in run 47642591008.
   const onResp = async (resp) => {
     const u = resp.url();
     if (!/chat\/completions|\/api\/chat/.test(u)) return;
@@ -140,7 +160,6 @@ try {
     bodies.push(raw);
     net.push({ url: u.replace(/^https?:\/\/[^/]+/, ''), status: resp.status(), bytes: raw.length, finished: /\[DONE\]|"done":\s*true/.test(raw) });
   };
-  page.on('request', onReq);
   page.on('response', onResp);
   await page.click('#send');
   console.log('SENT the VPN task on ' + MODEL + ', waiting up to ' + Math.round(REPLY_TIMEOUT / 1000) + ' s for the stream to say it is done');
@@ -159,7 +178,6 @@ try {
     await page.waitForTimeout(500);
   }
   page.off('response', onResp);
-  page.off('request', onReq);
   console.log('NET ' + JSON.stringify(net));
   console.log('REQ ' + JSON.stringify(sentBodies));
   check("the app's own stream reported the answer finished", finished,
