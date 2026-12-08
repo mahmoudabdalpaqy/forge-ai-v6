@@ -49,6 +49,10 @@ if (LOOP) {
           fs.writeFileSync(dest, String(content), 'utf8');
         }
       } catch { /* a file name the disk refused is a failed check, not a crash */ }
+      // The program from an earlier check can still be bound to 127.0.0.1:1080, and then this check measures the wrong
+      // thing ("Address already in use") instead of the program it was given. Free the port first; the checker's own
+      // verdict is unchanged, it just starts from a clean port.
+      try { spawnSync('pkill', ['-f', 'socks5.py'], { timeout: 5000 }); } catch { /* no pkill is a clean port */ }
       const r = spawnSync(process.execPath, [path.join('scripts', 'vpn-benchmark.mjs'), dir], { encoding: 'utf8', timeout: 180000 });
       const why = ((r.stdout || '') + (r.stderr || '')).split('\n').map((l) => l.trim()).filter(Boolean).slice(-3).join(' | ');
       const pass = r.status === 0;
@@ -326,6 +330,8 @@ try {
           const out = await r.json();
           return out.errors;
         };
+        // core/forge-tools-ui.js is an IIFE over window: the loop calls window.runCheck, not Forge.runCheck.
+        window.runCheck = bridgeCheck;
         Forge.runCheck = bridgeCheck;
         const errors = await bridgeCheck();
         const after = Forge.fixLoop.afterCheck(errors);
@@ -341,10 +347,23 @@ try {
         const out = await Forge.fixLoop.run();
         const last = Forge.fixLoop.last() || {};
         const files = (Forge.state && typeof Forge.state.getFiles === 'function') ? Forge.state.getFiles() : {};
-        return { started: true, stopped: last.stopped || (out && out.stopped) || null, attempts: last.attempts || null, lines: (last.lines || []).slice(-8), files: Object.keys(files).map((k) => k + '(' + String(files[k]).length + ')'), map: files };
+        const r = (out && out.result) || {};
+        const attemptsDetail = (r.attempts || []).map((a) => ({ n: a.attempt, state: a.state, reason: a.result && a.result.reason }));
+        return {
+          started: true,
+          stop: r.stopped || null,
+          stopWhy: r.reason || null,
+          attemptCount: (r.attempts || []).length,
+          attemptsDetail: attemptsDetail,
+          lines: (last.lines || []).slice(-8),
+          files: Object.keys(files).map((k) => k + '(' + String(files[k]).length + ')'),
+          map: files,
+        };
       } catch (e) { return { started: false, why: String(e && e.message || e) }; }
     });
-    console.log('LOOP_RUN ' + JSON.stringify({ started: ran.started, stopped: ran.stopped, attempts: ran.attempts, files: ran.files, why: ran.why }));
+    // The loop's own verdict, read from the run result the loop returns (stop reason from the closed set, the reason line,
+    // and one entry per attempt with the check's state), not from a panel field that may lag.
+    console.log('LOOP_RUN ' + JSON.stringify({ started: ran.started, stopped: ran.stop, attempts: ran.attemptCount, files: ran.files, why: ran.stopWhy, attemptsDetail: ran.attemptsDetail }));
     for (const l of (ran.lines || [])) console.log('LOOP_LINE ' + JSON.stringify(l));
     console.log('LOOP_CHECKS ' + JSON.stringify(checks));
     // The final program, judged by the same checker the row has always used.
