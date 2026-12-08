@@ -9,12 +9,12 @@ name: vpn-benchmark-linux
 # drivers), a kernel VPN (this is a userspace TCP tunnel; no TUN driver, no encryption, no administrator), or Forge's
 # ceiling (three or four small models are not every model). A refusal is a result and is reported as one: the model's own
 # words are in the artifact, and no row is scored as a failure of the app when the model simply declined.
+# No inputs on purpose. The model list used to be a dispatch input, which meant the list had to be typed as JSON every
+# time: GitHub expressions have no split(), so a comma-separated value cannot become a matrix, and the input's rendered
+# default is single-quoted, which fromJSON rejects. The first dispatch died on exactly that ("Invalid workflow file ...
+# Line: 69, Col: 16: Unrecognized"). The list is now in the file, where a change is a reviewable diff.
 on:
   workflow_dispatch:
-    inputs:
-      models:
-        description: 'JSON array of ollama tags, one job each (a bare list is not valid here: GitHub expressions have no split, and a comma list silently became a matrix expression that the runner rejected at line 69 of the first dispatch)'
-        default: '["qwen2.5-coder:1.5b","qwen2.5-coder:3b","qwen2.5-coder:7b"]'
 
 permissions:
   contents: read
@@ -66,7 +66,7 @@ jobs:
       fail-fast: false
       max-parallel: 3
       matrix:
-        model: ${{ fromJSON(inputs.models) }}
+        model: ['qwen2.5-coder:1.5b', 'qwen2.5-coder:3b', 'qwen2.5-coder:7b']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
