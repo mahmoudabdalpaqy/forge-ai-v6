@@ -197,3 +197,54 @@ test('the page mount says why when a piece is missing instead of offering', asyn
   assert.match(out.why, /model port/);
   assert.equal(sandbox.Forge.fixLoop.offer(), null);
 });
+
+// A person pressing "fix it" must not stare at an unchanged panel for the two minutes a model call can take: that reads as a
+// hang, and this app's owner has said so. The panel says which attempt is running and what it is doing, and the line goes the
+// moment the run stops - a screen that keeps saying work is happening after it stopped is the worse failure of the two.
+test('the panel says which attempt is running while the model is being asked, and stops saying it when the run stops', async () => {
+  let release = null;
+  const pending = new Promise((r) => { release = r; });
+  const { env, sandbox, Forge, state } = mountPage({
+    checkAnswer: (n) => (n <= 2 ? ['ERROR app.js failed'] : []),
+    modelAnswer: () => pending,
+  });
+  await sandbox.runCheck(state.files);
+  await new Promise((r) => setTimeout(r, 5));
+  const lang = sandbox.ForgeToolStrings.readLang(sandbox.localStorage);
+  const say = (k, p) => sandbox.ForgeToolStrings.t(lang, k, p);
+  const run = Forge.fixLoop.run();
+  await new Promise((r) => setTimeout(r, 20));
+  assert.ok(env.text().includes(say('fixloop.progress.propose', { n: 1, max: 3 })), 'the panel says what it is doing while the model is being asked');
+  release({ state: 'served', content: '```file:app.js\nlet a = 2;\n```' });
+  await run;
+  await new Promise((r) => setTimeout(r, 5));
+  const after = env.text();
+  assert.equal(after.includes(say('fixloop.progress.propose', { n: 1, max: 3 })), false, 'the line is gone once the run stopped');
+  assert.ok(after.includes(say('fixloop.stopped.pass')), 'and what is left is the run\'s own result');
+});
+
+// The live line means the panel is redrawn mid-run, and a redraw during a run used to show the offer again. A second press must
+// not become a second run: one press, one check, one model call, one snapshot.
+test('a second press while a run is in flight does not start a second run', async () => {
+  let release = null;
+  const pending = new Promise((r) => { release = r; });
+  const { env, sandbox, Forge, state } = mountPage({
+    checkAnswer: (n) => (n <= 2 ? ['ERROR app.js failed'] : []),
+    modelAnswer: () => pending,
+  });
+  await sandbox.runCheck(state.files);
+  await new Promise((r) => setTimeout(r, 5));
+  const lang = sandbox.ForgeToolStrings.readLang(sandbox.localStorage);
+  const label = sandbox.ForgeToolStrings.t(lang, 'fixloop.offerAction');
+  const button = env.buttons().find((b) => b.textContent === label);
+  assert.ok(button, 'the panel drew the button');
+  button.click();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(env.buttons().some((b) => b.textContent === label), false, 'no second offer is drawn while a run is in flight');
+  button.click();
+  await new Promise((r) => setTimeout(r, 10));
+  release({ state: 'served', content: '```file:app.js\nlet a = 2;\n```' });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(state.modelCalls, 1, 'one press is one run, and the second press is the same run');
+  assert.equal(state.snaps.length, 1, 'and one snapshot');
+});
