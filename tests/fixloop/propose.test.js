@@ -1,7 +1,7 @@
 // P7 post-10, idea 2, slice 3: the proposer sends what it can send whole, refuses the rest, and makes exactly one model call.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createProposer, NO_MODEL_CODES, MAX_CHARS, MAX_FILE_CHARS } from '../../packages/fixloop/propose.js';
+import { createProposer, NO_MODEL_CODES, MAX_CHARS, MAX_FILE_CHARS, FIX_CALL_MS } from '../../packages/fixloop/propose.js';
 import { NO_PROPOSER } from '../../packages/fixloop/loop.js';
 import { TIMEOUT_REASON } from '../../packages/fixloop/propose.js';
 
@@ -121,4 +121,15 @@ test('fixloop: a proposal that would carry a file above what the write path can 
   const out = await propose({ attempt: 1, result: failing(['ERROR app.js failed']) });
   assert.equal(out.refuse, true);
   assert.match(out.why, /above the 20000/);
+});
+
+// A fix-sized call needs a fix-sized deadline. The port's default is two minutes, which a whole-file answer from a small local
+// model outruns, and the loop then reads the timeout as "no model" - so the request itself has to carry the longer clock.
+test('fixloop: the model call carries a deadline sized for a whole-file answer, not for a ping', async () => {
+  const p2 = port(served('```file:app.js\nlet a = 2;\n```'));
+  const propose = createProposer({ modelInvoke: p2.modelInvoke, parseFiles, files: project });
+  await propose({ attempt: 1, result: failing(['ERROR app.js failed']) });
+  assert.equal(p2.calls.length, 1);
+  assert.equal(p2.calls[0].timeoutMs, FIX_CALL_MS, 'the call asks for the fix-sized deadline');
+  assert.ok(FIX_CALL_MS >= 300000, 'a whole-file answer on a small local model takes minutes, not two');
 });
