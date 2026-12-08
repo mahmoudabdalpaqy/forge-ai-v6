@@ -405,3 +405,26 @@ test('fixloop: a refusal in the panel stops the run with the refusal as its reas
   assert.equal(r.reason, REFUSED_REASON);
   assert.deepEqual(r.attempts[0].written, [], 'nothing was written');
 });
+
+test('fixloop: an attempt says how long the proposer took, and says nothing when it never asked', async () => {
+  // Why: a slow runner can time out the model port, and the only way to tell a slow proposer from a wrong patch is to have the
+  // attempt carry the proposal's own time next to the attempt's total.
+  let n = 0;
+  const r = await runFixLoop({
+    check: async () => fail('p6:test', `still ${n}`),
+    propose: async () => { await new Promise((res) => setTimeout(res, 40)); n += 1; return { patch }; },
+    apply: applier(fakeRuntime()),
+    maxAttempts: 2,
+    attemptMs: 5000,
+    totalMs: 20000,
+  });
+  assert.equal(r.attempts.length, 2);
+  const first = r.attempts[0];
+  assert.equal(typeof first.proposeMs, 'number', 'the attempt that asked the proposer records how long it took');
+  assert.ok(first.proposeMs >= 30, 'the recorded time is the proposer call itself, not a placeholder: ' + first.proposeMs);
+  assert.ok(first.proposeMs <= first.ms, 'the proposal time is part of the attempt, never more than it');
+  assert.equal(r.attempts[1].proposeMs, null, 'the attempt that stopped at the cap never asked the proposer, so it reports null rather than 0');
+  // A passing check never asks either.
+  const green = await runFixLoop({ check: async () => pass(), propose: async () => { throw new Error('never'); }, apply: applier(fakeRuntime()) });
+  assert.equal(green.attempts[0].proposeMs, null);
+});
