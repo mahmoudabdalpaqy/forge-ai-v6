@@ -2,11 +2,29 @@
 // about changes follows the write, not the stop reason.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fixLoopLines, fixLoopText, attemptLabel, stopLabel } from '../../packages/fixloop/counter.js';
+import { fixLoopLines, fixLoopText, attemptLabel, stopLabel, fixLoopProgressLine } from '../../packages/fixloop/counter.js';
 import { STOPPED, NO_PROPOSER, MAX_ATTEMPTS, runFixLoop } from '../../packages/fixloop/loop.js';
 import { TIMEOUT_REASON } from '../../packages/fixloop/propose.js';
 import { createFixApplier } from '../../packages/fixloop/apply.js';
 import { t, MESSAGES, LANGS } from '../../packages/tool-runtime/strings.js';
+
+// The line the panel shows while a run is in flight: which attempt, and what it is doing. It has to be one honest sentence per
+// step, in both languages, with no internal code in it - and nothing at all for a step it does not know, so a future step
+// cannot leave a stale or invented sentence on the screen.
+test('counter: the progress line names the attempt and the step, in both languages, and says nothing for an unknown step', () => {
+  const steps = ['check', 'propose', 'apply'];
+  for (const lang of LANGS) {
+    const said = steps.map((step) => fixLoopProgressLine(lang, { attempt: 2, maxAttempts: 3, step }));
+    assert.equal(new Set(said).size, steps.length, `${lang}: each step is its own sentence`);
+    for (const line of said) {
+      assert.ok(typeof line === 'string' && line.length > 0, `${lang}: a known step has a sentence`);
+      assert.ok(line.includes('2') && line.includes('3'), `${lang}: "${line}" carries the attempt and the total`);
+      assert.equal(/E_[A-Z_]+|window\.|undefined|null|NaN/.test(line), false, `${lang}: no internal code in "${line}"`);
+    }
+    assert.equal(fixLoopProgressLine(lang, { attempt: 1, maxAttempts: 3, step: 'nonsense' }), '', `${lang}: an unknown step says nothing`);
+    assert.equal(fixLoopProgressLine(lang, null), '', `${lang}: no progress, no line`);
+  }
+});
 
 /** A result shaped exactly like runFixLoop's, so nothing here depends on a field the loop does not produce. */
 function result(over) {
