@@ -18,6 +18,13 @@ export const MAX_FILE_CHARS = 20_000;
 export const MAX_LINES = 5;
 export const MAX_LINE_CHARS = 300;
 
+/**
+ * How long a fix-sized call may take. A whole-file answer from a small local model runs into minutes: measured on a CI runner,
+ * a 2960-character prompt was still unanswered at the port's 120 s default, three times out of three. Eight minutes is a
+ * starting value sized for a full-file answer, and it is the deadline the request itself carries so no other call waits that long.
+ */
+export const FIX_CALL_MS = 480000;
+
 /** The codes that mean "there is no model to propose a fix", from packages/model/contract.js CODES. */
 // A timed-out call is not a missing model: the port has a deadline (packages/model/gateway.js) and a fix-sized prompt on a
 // local model can outrun it. It gets its own reason so the sentence a person reads says what actually happened.
@@ -94,7 +101,7 @@ export function createProposer(input) {
 
     let answer;
     try {
-      answer = await i.modelInvoke({ intent });
+      answer = await i.modelInvoke({ intent, timeoutMs: FIX_CALL_MS });
     } catch (e) {
       // A thrown call is a broken port, not a missing model: the loop reports it as an error, as in slice 1.
       throw new Error(`the model call threw: ${e && e.message ? e.message : String(e)}`);
