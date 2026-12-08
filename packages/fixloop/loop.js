@@ -77,7 +77,7 @@ export async function runFixLoop(input) {
   // listener that throws is the panel's problem, not the run's.
   const say = (attempt, step) => {
     if (typeof i.onProgress !== 'function') return;
-    try { i.onProgress(Object.freeze({ attempt, maxAttempts, step })); } catch (e) { /* a broken listener does not break the run */ }
+    try { i.onProgress(Object.freeze({ attempt, maxAttempts, step })); } catch { /* a broken listener does not break the run */ }
   };
   const stop = (stopped, reason, extra) => Object.freeze({ attempts: Object.freeze(attempts), stopped, reason, maxAttempts, ...(extra || {}), final: attempts.length ? attempts[attempts.length - 1].result : null });
 
