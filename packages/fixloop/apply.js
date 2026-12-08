@@ -13,6 +13,12 @@ import { GUARDED_APPLY } from './loop.js';
 export const WRITE_TOOL = 'fs.write';
 
 /**
+ * The reason a write reports when the app is holding it for a person's permission. It is a wait, not a fault: the patch was
+ * not written, the call is queued on the panel, and the sentence a person reads has to say whose move it is.
+ */
+export const APPROVAL_REASON = 'the fix needs your permission before it is written';
+
+/**
  * @param {{runtime: any, toolId?: string, log?: any[]}} input
  *   runtime: the guarded tool runtime (the object installToolRuntime returns, or anything with the same `run`)
  * @returns {any} an applier the loop accepts, and the only shape it accepts
@@ -45,9 +51,11 @@ export function createFixApplier(input) {
         if (!path || content === null) return { ok: false, reason: 'a patch entry needs a path and content', written };
         const r = await runtime.run(toolId, { path, content }, { attempt });
         if (!r || r.ok !== true) {
-          // Denied, refused or threw: the write did not happen, and the loop must not treat it as if it had.
-          note({ attempt, path, ok: false, reason: (r && (r.reason || r.code)) || 'refused' });
-          return { ok: false, reason: (r && (r.reason || r.code)) || 'the guarded runtime refused the write', written, path };
+          // Denied, refused, queued for permission, or threw: the write did not happen, and the loop must not treat it as if it had.
+          const code = r && r.code ? String(r.code) : '';
+          const reason = code === 'E_TOOL_PENDING_APPROVAL' ? APPROVAL_REASON : ((r && (r.reason || r.code)) || 'the guarded runtime refused the write');
+          note({ attempt, path, ok: false, reason, code: code || null });
+          return { ok: false, reason, written, path, code: code || null };
         }
         note({ attempt, path, ok: true });
         written.push(path);
