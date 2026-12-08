@@ -50,7 +50,7 @@
         "packages/planning-ui",
         "packages/snapshots"
       ],
-      "sha256": "e27b4bca3dfea61712afb52b4ced8deb0a5b81749e3dd2e5f1feb31c404e1e95"
+      "sha256": "f6ed3102e96ccf041a7993ccae53e9302d5084897721dbb87c9a79e605dfd330"
     },
     "core/forge-v6-persistence.bundle.js": {
       "entry": "packages/persistence/index.js",

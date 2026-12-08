@@ -338,6 +338,15 @@ var ForgeV6Tools = (() => {
     const now = typeof i.now === "function" ? i.now : () => Date.now();
     const pending = [];
     let pendingSeq = 0;
+    const resolved = /* @__PURE__ */ new Map();
+    const rememberAnswer = (entry, answer) => {
+      resolved.set(entry.id, Object.freeze(answer));
+      while (resolved.size > PENDING_CAP) {
+        const oldest = resolved.keys().next().value;
+        resolved.delete(oldest);
+      }
+      return resolved.get(entry.id);
+    };
     const configured = typeof tools.configure === "function";
     const baselineFetch = configured ? (tools.configure({}) || {}).fetch : void 0;
     let depth = 0;
@@ -431,6 +440,8 @@ var ForgeV6Tools = (() => {
       mode,
       approval: () => approval,
       pending: () => pending.slice(),
+      /** The answer given to a held call, or null while it is still waiting. Read-only: it cannot grant or refuse anything. */
+      resolution: (pendingId) => resolved.get(pendingId) || null,
       /**
        * Answer a held call: grant runs it once and only once, refuse drops it. The entry leaves the list either way, so an answer
        * cannot be replayed, and a granted entry carries no standing permission - the next call asks again. A grant re-reads the
@@ -443,8 +454,14 @@ var ForgeV6Tools = (() => {
         if (index < 0) return Promise.resolve(Object.freeze({ ok: false, code: "E_PENDING_UNKNOWN", error: `no held call with id ${pendingId}` }));
         const entry = pending[index];
         pending.splice(index, 1);
-        if (action !== "grant") return Promise.resolve(Object.freeze({ ok: true, granted: false, toolId: entry.toolId }));
-        return runOnce(entry.toolId, entry.args, null, { approved: true }).then((outcome) => Object.freeze({ ok: !!(outcome && outcome.ok), granted: true, toolId: entry.toolId, result: outcome }));
+        if (action !== "grant") {
+          rememberAnswer(entry, { granted: false, ok: false, toolId: entry.toolId });
+          return Promise.resolve(Object.freeze({ ok: true, granted: false, toolId: entry.toolId }));
+        }
+        return runOnce(entry.toolId, entry.args, null, { approved: true }).then((outcome) => {
+          rememberAnswer(entry, { granted: true, ok: !!(outcome && outcome.ok), toolId: entry.toolId, result: outcome });
+          return Object.freeze({ ok: !!(outcome && outcome.ok), granted: true, toolId: entry.toolId, result: outcome });
+        });
       },
       attempts: () => log.slice(),
       recordFor: (id) => records.get(id) || null,
@@ -725,6 +742,7 @@ var ForgeV6Tools = (() => {
       "fixloop.progress.check": "\u0646\u0641\u062D\u0635 \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0627\u0644\u0622\u0646 (\u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629 {n} \u0645\u0646 {max})",
       "fixloop.progress.propose": "\u0646\u0637\u0644\u0628 \u0625\u0635\u0644\u0627\u062D\u064B\u0627 \u0645\u0646 \u0627\u0644\u0646\u0645\u0648\u0630\u062C (\u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629 {n} \u0645\u0646 {max})",
       "fixloop.progress.apply": "\u0646\u0643\u062A\u0628 \u0627\u0644\u0625\u0635\u0644\u0627\u062D \u0641\u064A \u0627\u0644\u0645\u0634\u0631\u0648\u0639 (\u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629 {n} \u0645\u0646 {max})",
+      "fixloop.progress.waiting": "\u0628\u0627\u0646\u062A\u0638\u0627\u0631 \u0625\u0630\u0646\u0643 \u0644\u0643\u062A\u0627\u0628\u0629 \u0625\u0635\u0644\u0627\u062D \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629 {n} \u0645\u0646 {max}. \u0627\u0636\u063A\u0637 \u0632\u0631 \u0627\u0644\u0633\u0645\u0627\u062D \u0641\u064A \u0647\u0630\u0647 \u0627\u0644\u0644\u0648\u062D\u0629.",
       "fixloop.progress.elapsed": "\u0645\u0631\u0651\u062A {s} \u062B\u0627\u0646\u064A\u0629",
       "fixloop.stopped.pass": "\u0646\u062C\u062D",
       "fixloop.stopped.max": "\u062A\u0648\u0642\u0651\u0641\u0646\u0627 \u0628\u0639\u062F {max} \u0645\u062D\u0627\u0648\u0644\u0627\u062A \u0648\u0627\u0644\u0645\u0634\u0643\u0644\u0629 \u0642\u0627\u0626\u0645\u0629",
@@ -854,6 +872,7 @@ var ForgeV6Tools = (() => {
       "fixloop.progress.check": "checking the project now (attempt {n} of {max})",
       "fixloop.progress.propose": "asking the model for a fix (attempt {n} of {max})",
       "fixloop.progress.apply": "writing the fix into the project (attempt {n} of {max})",
+      "fixloop.progress.waiting": "waiting for your permission to write the fix for attempt {n} of {max}; press Allow in this panel",
       "fixloop.progress.elapsed": "{s} seconds so far",
       "fixloop.stopped.pass": "passed",
       "fixloop.stopped.max": "stopped after {max} attempts, still failing",
@@ -5102,14 +5121,16 @@ main().catch((e) => finish(2, 'PROBE_RESULT ERROR ' + String((e && e.message) ||
       }
       let applied;
       say2(n, "apply");
+      const deadlineAt = Math.min(t0 + attemptCap, started + totalMs);
       try {
-        applied = await i.apply.write(proposal.patch, { attempt: n });
+        applied = await i.apply.write(proposal.patch, { attempt: n, deadlineAt, now, onWait: () => say2(n, "waiting") });
       } catch (e) {
         record({ digest });
         return stop("error", `applying the patch threw: ${e && e.message ? e.message : String(e)}`);
       }
       if (!applied || applied.ok !== true) {
         record({ digest, written: applied && Array.isArray(applied.written) ? applied.written : [] });
+        if (applied && applied.code === "E_TOOL_REFUSED") return stop("refused", applied.reason || "the fix was refused");
         return stop("error", applied && applied.reason || "the guarded write path refused the patch");
       }
       record({ digest, written: applied.written });
@@ -5224,6 +5245,9 @@ ${body}
   // packages/fixloop/apply.js
   var WRITE_TOOL = "fs.write";
   var APPROVAL_REASON = "the fix needs your permission before it is written";
+  var REFUSED_REASON = "the fix was refused in the panel";
+  var WAIT_POLL_MS = 500;
+  var DEFAULT_WAIT_MS = 6e5;
   function createFixApplier(input) {
     const i = (
       /** @type {any} */
@@ -5236,6 +5260,34 @@ ${body}
     const note = (entry) => {
       if (log) log.push(Object.freeze({ kind: "fixloop.write", ...entry }));
     };
+    const sleep = typeof i.sleep === "function" ? i.sleep : (ms) => new Promise((resolve) => {
+      globalThis.setTimeout(resolve, ms);
+    });
+    const waitPollMs = Number.isInteger(i.waitPollMs) && i.waitPollMs > 0 ? i.waitPollMs : WAIT_POLL_MS;
+    async function waitForAnswer(pendingId, meta) {
+      const m = (
+        /** @type {any} */
+        meta || {}
+      );
+      const now = typeof m.now === "function" ? m.now : () => Date.now();
+      const read = typeof runtime.resolution === "function" ? () => runtime.resolution(pendingId) : () => null;
+      const deadline = Number.isFinite(m.deadlineAt) ? m.deadlineAt : now() + DEFAULT_WAIT_MS;
+      if (typeof m.onWait === "function") {
+        try {
+          m.onWait();
+        } catch {
+        }
+      }
+      while (now() < deadline) {
+        const answer = read();
+        if (answer && answer.granted === false) return { code: "E_TOOL_REFUSED", reason: REFUSED_REASON };
+        if (answer && answer.granted === true) {
+          return { result: answer.result || { ok: false, code: "E_TOOL_FAILED", error: "the granted call reported no result" } };
+        }
+        await sleep(waitPollMs);
+      }
+      return { code: "E_TOOL_PENDING_APPROVAL", reason: APPROVAL_REASON };
+    }
     const applier = {
       [GUARDED_APPLY]: true,
       toolId,
@@ -5253,7 +5305,16 @@ ${body}
           const path = f && typeof f.path === "string" ? f.path : "";
           const content = f && typeof f.content === "string" ? f.content : null;
           if (!path || content === null) return { ok: false, reason: "a patch entry needs a path and content", written };
-          const r = await runtime.run(toolId, { path, content }, { attempt });
+          const r0 = await runtime.run(toolId, { path, content }, { attempt });
+          let r = r0;
+          if (r0 && r0.ok !== true && r0.code === "E_TOOL_PENDING_APPROVAL" && typeof r0.pendingId === "string" && r0.pendingId) {
+            const waited = await waitForAnswer(r0.pendingId, meta);
+            if (waited.code) {
+              note({ attempt, path, ok: false, reason: waited.reason, code: waited.code });
+              return { ok: false, reason: waited.reason, written, path, code: waited.code };
+            }
+            r = waited.result;
+          }
           if (!r || r.ok !== true) {
             const code = r && r.code ? String(r.code) : "";
             const reason = code === "E_TOOL_PENDING_APPROVAL" ? APPROVAL_REASON : r && (r.reason || r.code) || "the guarded runtime refused the write";
@@ -5280,7 +5341,8 @@ ${body}
   var PROGRESS_KEYS = Object.freeze({
     check: "fixloop.progress.check",
     propose: "fixloop.progress.propose",
-    apply: "fixloop.progress.apply"
+    apply: "fixloop.progress.apply",
+    waiting: "fixloop.progress.waiting"
   });
   function fixLoopProgressLine(lang, progress) {
     const p = progress && typeof progress === "object" ? progress : {};
