@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createProposer, NO_MODEL_CODES, MAX_CHARS, MAX_FILE_CHARS } from '../../packages/fixloop/propose.js';
 import { NO_PROPOSER } from '../../packages/fixloop/loop.js';
+import { TIMEOUT_REASON } from '../../packages/fixloop/propose.js';
 
 /** The app's own parser, in the shape app.js:50 has: fenced file:PATH blocks. */
 function parseFiles(text) {
@@ -81,12 +82,22 @@ test('fixloop: a model answer with no file block is a refusal with its reason, n
 });
 
 test('fixloop: every no-model code becomes the translated no-model sentence, and a project refusal keeps its own reason', async () => {
-  for (const code of NO_MODEL_CODES) {
+  // A timeout is not a missing model. The port has a deadline and a real fix-sized call can outrun it; telling a person
+  // "no model available" then is false in the one case they will most often see it.
+  for (const code of NO_MODEL_CODES.filter((c) => c !== 'E_STREAM_TIMEOUT')) {
     const p = port({ state: 'unavailable', code, content: '' });
     const propose = createProposer({ modelInvoke: p.modelInvoke, parseFiles, files: project });
     const out = await propose({ attempt: 1, result: failing(['ERROR app.js failed']) });
     assert.equal(out.refuse, true, code);
     assert.equal(out.why, NO_PROPOSER, `${code} must read as "no model available to propose a fix"`);
+  }
+  {
+    const p = port({ state: 'unavailable', code: 'E_STREAM_TIMEOUT', content: '' });
+    const propose = createProposer({ modelInvoke: p.modelInvoke, parseFiles, files: project });
+    const out = await propose({ attempt: 1, result: failing(['ERROR app.js failed']) });
+    assert.equal(out.refuse, true);
+    assert.notEqual(out.why, NO_PROPOSER, 'a timeout must not read as a missing model');
+    assert.equal(out.why, TIMEOUT_REASON, 'a timeout gets its own reason');
   }
   // A code about the request or the project is not "no model": its own reason is kept, for the wrapper to carry.
   for (const code of ['E_CONTEXT_BUDGET', 'E_CANCELLED', 'E_EGRESS_DENIED', 'E_EMPTY_ANSWER']) {
