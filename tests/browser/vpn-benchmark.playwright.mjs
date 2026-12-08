@@ -252,7 +252,10 @@ try {
   await page.evaluate(() => {
     window.__approved = [];
     window.__approveTimer = setInterval(() => {
-      const words = /^(موافق|سماح|تشغيل|السماح|approve|allow|run)$/i;
+      // The panel's own grant button is labelled "Allow this once" / «وافق على هذه المرة» (packages/tool-runtime/strings.js
+      // preset.grant). An exact-match list that leaves that label out answers nothing, which is how a permission prompt read as a
+      // loop failure in run #16.
+      const words = /^(موافق|سماح|تشغيل|السماح|وافق على هذه المرة|approve|allow|run|allow this once)$/i;
       for (const b of document.querySelectorAll('button')) {
         if (b.disabled || b.offsetParent === null) continue;
         const t = (b.textContent || '').trim();
@@ -388,11 +391,18 @@ try {
     console.log('LOOP_PORT_HEAVY ' + JSON.stringify(heavy));
     if (BROKEN_START) {
       const wrote = await page.evaluate(async (broken) => {
-        try {
-          const out = await Forge.tools.run('project.write', { path: 'vpn/socks5.py', content: broken });
-          const files = (Forge.state && typeof Forge.state.getFiles === 'function') ? Forge.state.getFiles() : {};
-          return { ok: !!(out && out.ok !== false), chars: String(files['vpn/socks5.py'] || '').length };
-        } catch (e) { return { threw: String((e && e.message) || e) }; }
+        // A write can come back queued for a permission; the clicker above answers it, and granting RUNS the queued call. So the
+        // honest report is whether the project map ends up holding the broken program, and how long that took - not the return
+        // value of a call that was only queued.
+        try { await Forge.tools.run('project.write', { path: 'vpn/socks5.py', content: broken }); } catch (e) { /* the wait below is the answer */ }
+        const get = () => (Forge.state && typeof Forge.state.getFiles === 'function') ? Forge.state.getFiles() : {};
+        const t0 = Date.now();
+        while (Date.now() - t0 < 10000) {
+          const held = String((get()['vpn/socks5.py']) || '');
+          if (held === broken) return { ok: true, chars: held.length, ms: Date.now() - t0 };
+          await new Promise((r) => setTimeout(r, 250));
+        }
+        return { ok: false, chars: String((get()['vpn/socks5.py']) || '').length };
       }, BROKEN_PROGRAM);
       console.log('LOOP_BROKEN_START ' + JSON.stringify(wrote));
     }
@@ -444,6 +454,31 @@ try {
     // and one entry per attempt with the check's state), not from a panel field that may lag.
     console.log('LOOP_RUN ' + JSON.stringify({ started: ran.started, stopped: ran.stop, attempts: ran.attemptCount, files: ran.files, why: ran.stopWhy, attemptsDetail: ran.attemptsDetail }));
     for (const l of (ran.lines || [])) console.log('LOOP_LINE ' + JSON.stringify(l));
+    // A run that stopped waiting for a permission has a second half: the person presses Allow, the queued write runs, and then
+    // they press Fix it again. That second run's first check IS the re-check of the patched project - the evidence this
+    // experiment exists for. Only attempted when the first run stopped on the permission, so no other row is affected.
+    if (ran.stop === 'error' && /permission/.test(String(ran.stopWhy || ''))) {
+      const again = await page.evaluate(async () => {
+        // The clicker grants within 1.5 s; give it room, then look at what the project holds before the second press.
+        await new Promise((r) => setTimeout(r, 4000));
+        const get = () => (Forge.state && typeof Forge.state.getFiles === 'function') ? Forge.state.getFiles() : {};
+        const before = String((get()['vpn/socks5.py']) || '');
+        let out = null;
+        try { out = await Forge.fixLoop.run(); } catch (e) { return { threw: String((e && e.message) || e) }; }
+        const r = (out && out.result) || {};
+        const after = String((get()['vpn/socks5.py']) || '');
+        return {
+          stopped: r.stopped || null,
+          why: r.reason || null,
+          attempts: (r.attempts || []).length,
+          attemptsDetail: (r.attempts || []).map((a) => ({ n: a.attempt, state: a.state, ms: a.ms, wrote: Array.isArray(a.written) ? a.written.length : 0 })),
+          beforeChars: before.length,
+          afterChars: after.length,
+          changed: before !== after,
+        };
+      });
+      console.log('LOOP_RERUN ' + JSON.stringify(again));
+    }
     console.log('LOOP_CHECKS ' + JSON.stringify(checks));
     // The final program, judged by the same checker the row has always used.
     if (ran.map && Object.keys(ran.map).length) {
