@@ -722,12 +722,17 @@ var ForgeV6Tools = (() => {
       "panel.close": "\u0625\u063A\u0644\u0627\u0642",
       "fixloop.title": "\u0645\u062D\u0627\u0648\u0644\u0627\u062A \u0627\u0644\u0625\u0635\u0644\u0627\u062D",
       "fixloop.attempt": "\u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629 {n} \u0645\u0646 {max}",
+      "fixloop.progress.check": "\u0646\u0641\u062D\u0635 \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0627\u0644\u0622\u0646 (\u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629 {n} \u0645\u0646 {max})",
+      "fixloop.progress.propose": "\u0646\u0637\u0644\u0628 \u0625\u0635\u0644\u0627\u062D\u064B\u0627 \u0645\u0646 \u0627\u0644\u0646\u0645\u0648\u0630\u062C (\u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629 {n} \u0645\u0646 {max})",
+      "fixloop.progress.apply": "\u0646\u0643\u062A\u0628 \u0627\u0644\u0625\u0635\u0644\u0627\u062D \u0641\u064A \u0627\u0644\u0645\u0634\u0631\u0648\u0639 (\u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629 {n} \u0645\u0646 {max})",
+      "fixloop.progress.elapsed": "\u0645\u0631\u0651\u062A {s} \u062B\u0627\u0646\u064A\u0629",
       "fixloop.stopped.pass": "\u0646\u062C\u062D",
       "fixloop.stopped.max": "\u062A\u0648\u0642\u0651\u0641\u0646\u0627 \u0628\u0639\u062F {max} \u0645\u062D\u0627\u0648\u0644\u0627\u062A \u0648\u0627\u0644\u0645\u0634\u0643\u0644\u0629 \u0642\u0627\u0626\u0645\u0629",
       "fixloop.stopped.repeated": "\u062A\u0643\u0631\u0651\u0631 \u0627\u0644\u062E\u0637\u0623 \u0646\u0641\u0633\u0647\u060C \u0641\u062A\u0648\u0642\u0651\u0641\u0646\u0627",
       "fixloop.stopped.budget": "\u0627\u0646\u062A\u0647\u0649 \u0627\u0644\u0648\u0642\u062A \u0627\u0644\u0645\u062E\u0635\u0651\u0635 \u0644\u0644\u0645\u062D\u0627\u0648\u0644\u0627\u062A",
       "fixloop.stopped.inconclusive": "\u062A\u0639\u0630\u0651\u0631 \u0642\u064A\u0627\u0633 \u0627\u0644\u0646\u062A\u064A\u062C\u0629\u060C \u0641\u062A\u0648\u0642\u0651\u0641\u0646\u0627",
       "fixloop.refused.noModel": "\u0644\u0627 \u064A\u0648\u062C\u062F \u0646\u0645\u0648\u0630\u062C \u0645\u062A\u0627\u062D \u0644\u0627\u0642\u062A\u0631\u0627\u062D \u0625\u0635\u0644\u0627\u062D",
+      "fixloop.refused.timeout": "\u0627\u0646\u062A\u0647\u0649 \u0648\u0642\u062A \u0645\u062D\u0627\u0648\u0644\u0629 \u0627\u0644\u0625\u0635\u0644\u0627\u062D \u0642\u0628\u0644 \u0623\u0646 \u064A\u062C\u064A\u0628 \u0627\u0644\u0646\u0645\u0648\u0630\u062C\u060C \u0641\u0644\u0645 \u0646\u0643\u062A\u0628 \u0625\u0635\u0644\u0627\u062D\u064B\u0627. \u062C\u0631\u0651\u0628 \u0645\u0631\u0629 \u0623\u062E\u0631\u0649.",
       "fixloop.stillFailing": "\u0645\u0627 \u0632\u0627\u0644 \u0641\u0627\u0634\u0644\u064B\u0627: {ids}",
       "fixloop.changes.kept": "\u0627\u0644\u062A\u0639\u062F\u064A\u0644\u0627\u062A \u0627\u0644\u062A\u064A \u0623\u064F\u062C\u0631\u064A\u062A \u062D\u062A\u0649 \u0627\u0644\u0622\u0646 \u0645\u0627 \u0632\u0627\u0644\u062A \u0641\u064A \u0645\u0643\u0627\u0646\u0647\u0627",
       "fixloop.offer": "\u0647\u0644 \u0623\u062D\u0627\u0648\u0644 \u0625\u0635\u0644\u0627\u062D\u0647\u0627\u061F \u0633\u064A\u064F\u0634\u063A\u0651\u0644 \u0647\u0630\u0627 \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0644\u0644\u062A\u0623\u0643\u062F",
@@ -845,12 +850,17 @@ var ForgeV6Tools = (() => {
       "panel.close": "Close",
       "fixloop.title": "Fix attempts",
       "fixloop.attempt": "Attempt {n} of {max}",
+      "fixloop.progress.check": "checking the project now (attempt {n} of {max})",
+      "fixloop.progress.propose": "asking the model for a fix (attempt {n} of {max})",
+      "fixloop.progress.apply": "writing the fix into the project (attempt {n} of {max})",
+      "fixloop.progress.elapsed": "{s} seconds so far",
       "fixloop.stopped.pass": "passed",
       "fixloop.stopped.max": "stopped after {max} attempts, still failing",
       "fixloop.stopped.repeated": "the same failure came back, so we stopped",
       "fixloop.stopped.budget": "the time set aside for attempts ran out",
       "fixloop.stopped.inconclusive": "the result could not be measured, so we stopped",
       "fixloop.refused.noModel": "no model available to propose a fix",
+      "fixloop.refused.timeout": "the fix attempt ran out of time before the model answered, so no fix was written; try again",
       "fixloop.stillFailing": "still failing: {ids}",
       "fixloop.changes.kept": "the changes made so far are still in place",
       "fixloop.offer": "Shall I try to fix it? This runs the project to check it.",
@@ -1208,7 +1218,8 @@ var ForgeV6Tools = (() => {
     const fixloop = i.fixloop || null;
     const offerText = fixloop && typeof fixloop.offer === "string" && fixloop.offer ? fixloop.offer : null;
     const lines = fixloop && Array.isArray(fixloop.lines) ? fixloop.lines : [];
-    if (offerText || lines.length) {
+    const liveText = fixloop && typeof fixloop.live === "string" && fixloop.live ? fixloop.live : null;
+    if (offerText || lines.length || liveText) {
       const box = el(doc, "section");
       box.appendChild(el(doc, "h3", t(lang, "fixloop.title")));
       if (offerText) {
@@ -1221,6 +1232,11 @@ var ForgeV6Tools = (() => {
         });
         ask.appendChild(button);
         box.appendChild(ask);
+      }
+      if (liveText) {
+        const live = el(doc, "p", liveText);
+        live.setAttribute("data-forge-fixloop-live", "1");
+        box.appendChild(live);
       }
       if (lines.length) {
         const list3 = el(doc, "ul");
@@ -4991,6 +5007,8 @@ main().catch((e) => finish(2, 'PROBE_RESULT ERROR ' + String((e && e.message) ||
   var MAX_ATTEMPTS = 3;
   var DEFAULT_ATTEMPT_MS = 9e4;
   var DEFAULT_TOTAL_MS = 3e5;
+  var MAX_ATTEMPT_MS = 6e5;
+  var MAX_TOTAL_MS = 15e5;
   var NO_PROPOSER = "no model available to propose a fix";
   var clampInt = (value, min, max, fallback) => {
     const n = Number(value);
@@ -5018,10 +5036,17 @@ main().catch((e) => finish(2, 'PROBE_RESULT ERROR ' + String((e && e.message) ||
     if (typeof i.propose !== "function") throw new Error("fixloop: propose is required");
     const now = typeof i.now === "function" ? i.now : () => Date.now();
     const maxAttempts = clampInt(i.maxAttempts, 1, MAX_ATTEMPTS, MAX_ATTEMPTS);
-    const attemptMs = clampInt(i.attemptMs, 1e3, DEFAULT_ATTEMPT_MS, DEFAULT_ATTEMPT_MS);
-    const totalMs = clampInt(i.totalMs, 1e3, DEFAULT_TOTAL_MS, DEFAULT_TOTAL_MS);
+    const attemptMs = clampInt(i.attemptMs, 1e3, MAX_ATTEMPT_MS, DEFAULT_ATTEMPT_MS);
+    const totalMs = clampInt(i.totalMs, 1e3, MAX_TOTAL_MS, DEFAULT_TOTAL_MS);
     const attemptCap = Math.min(attemptMs, totalMs);
     const attempts = [];
+    const say2 = (attempt, step) => {
+      if (typeof i.onProgress !== "function") return;
+      try {
+        i.onProgress(Object.freeze({ attempt, maxAttempts, step }));
+      } catch {
+      }
+    };
     const stop = (stopped, reason, extra) => Object.freeze({ attempts: Object.freeze(attempts), stopped, reason, maxAttempts, ...extra || {}, final: attempts.length ? attempts[attempts.length - 1].result : null });
     if (!isGuardedApply(i.apply)) {
       return stop("error", "apply is not the guarded write path");
@@ -5033,6 +5058,7 @@ main().catch((e) => finish(2, 'PROBE_RESULT ERROR ' + String((e && e.message) ||
       if (totalMs - spent < attemptCap) return stop("budget", "not enough time left for another attempt", { cap: "total" });
       const t0 = now();
       let result;
+      say2(n, "check");
       try {
         result = await i.check({ attempt: n });
       } catch (e) {
@@ -5061,6 +5087,7 @@ main().catch((e) => finish(2, 'PROBE_RESULT ERROR ' + String((e && e.message) ||
         return stop("max", `stopped after ${maxAttempts} attempts, still failing`);
       }
       let proposal;
+      say2(n, "propose");
       try {
         proposal = await i.propose({ digest, attempt: n, result });
       } catch (e) {
@@ -5072,6 +5099,7 @@ main().catch((e) => finish(2, 'PROBE_RESULT ERROR ' + String((e && e.message) ||
         return stop("refused", proposal && (proposal.why || proposal.reason) || NO_PROPOSER);
       }
       let applied;
+      say2(n, "apply");
       try {
         applied = await i.apply.write(proposal.patch, { attempt: n });
       } catch (e) {
@@ -5088,192 +5116,13 @@ main().catch((e) => finish(2, 'PROBE_RESULT ERROR ' + String((e && e.message) ||
     return stop("max", `stopped after ${maxAttempts} attempts, still failing`);
   }
 
-  // packages/fixloop/counter.js
-  var STOP_KEYS = Object.freeze({
-    pass: "fixloop.stopped.pass",
-    max: "fixloop.stopped.max",
-    repeated: "fixloop.stopped.repeated",
-    budget: "fixloop.stopped.budget",
-    inconclusive: "fixloop.stopped.inconclusive"
-  });
-  function maxOf(result) {
-    const max = result && result.maxAttempts;
-    return Number.isInteger(max) && max > 0 ? max : 0;
-  }
-  function attemptsOf(result) {
-    return result && Array.isArray(result.attempts) ? result.attempts : [];
-  }
-  function attemptLabel(result, lang) {
-    const attempts = attemptsOf(result);
-    const max = maxOf(result);
-    if (!attempts.length || !max) return null;
-    return t(lang, "fixloop.attempt", { n: attempts.length, max });
-  }
-  function stopLabel(result, lang) {
-    const stopped = result && result.stopped;
-    if (!STOPPED.includes(stopped)) throw new Error(`fixloop counter: ${JSON.stringify(stopped)} is not a stop reason`);
-    if (stopped === "refused") {
-      const reason = typeof result.reason === "string" ? result.reason : "";
-      if (reason === NO_PROPOSER || !reason) return t(lang, "fixloop.refused.noModel");
-      return t(lang, "fixloop.refused.withReason", { reason });
-    }
-    const key = STOP_KEYS[stopped];
-    if (!key) return typeof result.reason === "string" && result.reason ? result.reason : stopped;
-    return t(lang, key, { max: maxOf(result) });
-  }
-  function stillFailing(result, lang) {
-    const units = failingUnits(result && result.final).map((u) => u.id).slice(0, 5);
-    if (!units.length) return null;
-    return t(lang, "fixloop.stillFailing", { ids: units.join(", ") });
-  }
-  function fixLoopLines(result, lang) {
-    if (!result || typeof result !== "object") throw new Error("fixloop counter: a loop result is required");
-    const lines = [];
-    const attempt = attemptLabel(result, lang);
-    if (attempt) lines.push(attempt);
-    lines.push(stopLabel(result, lang));
-    if (result.stopped !== "pass") {
-      const failing = stillFailing(result, lang);
-      if (failing) lines.push(failing);
-    }
-    const wrote = attemptsOf(result).some((a) => a && Array.isArray(a.written) && a.written.length > 0);
-    if (wrote) lines.push(t(lang, "fixloop.changes.kept"));
-    return lines;
-  }
-  function fixLoopText(result, lang) {
-    return fixLoopLines(result, lang).join("\n");
-  }
-
-  // packages/fixloop/check-result.js
-  var V5_CHECK_ID = "app.output-check";
-  var V5_CHECK_KIND = "click-test";
-  var shown = (value) => typeof value === "string" ? value : Object.prototype.toString.call(value);
-  function checkResultFromV5(returned, meta) {
-    const m = (
-      /** @type {any} */
-      meta || {}
-    );
-    const base = {
-      id: typeof m.id === "string" && m.id ? m.id : V5_CHECK_ID,
-      kind: typeof m.kind === "string" && m.kind ? m.kind : V5_CHECK_KIND,
-      source: typeof m.source === "string" && m.source ? m.source : "declared",
-      adapter: typeof m.adapter === "string" && m.adapter ? m.adapter : "v5-click-test"
-    };
-    if (returned === null || returned === void 0) {
-      return { ...base, state: "not-run", cause: "no-command-detected", reason: "the app cannot check this project" };
-    }
-    if (!Array.isArray(returned)) {
-      return { ...base, state: "inconclusive", reason: `the app's check returned ${shown(returned)}, which is not a list of errors` };
-    }
-    const lines = returned.filter((x) => typeof x === "string" && x.trim() !== "");
-    if (!lines.length) {
-      if (returned.length) {
-        return { ...base, state: "inconclusive", reason: "the check produced no readable error line", counts: { total: returned.length, passed: 0, failed: 0, skipped: returned.length } };
-      }
-      const judged2 = judgeCounts({ exitCode: 0, counts: { total: 1, passed: 1, failed: 0, skipped: 0 } });
-      return { ...base, state: judged2.state, reason: judged2.reason, exitCode: 0, counts: { unit: "project run in the sandbox", total: 1, passed: 1, failed: 0, skipped: 0 } };
-    }
-    const judged = judgeCounts({ exitCode: 1, counts: { total: lines.length, passed: 0, failed: lines.length, skipped: 0 } });
-    return {
-      ...base,
-      state: judged.state,
-      reason: judged.reason,
-      exitCode: 1,
-      counts: { unit: "error line from the project run", total: lines.length, passed: 0, failed: lines.length, skipped: 0 },
-      failures: lines.map((line, i) => ({ id: `error-${i + 1}`, message: line }))
-    };
-  }
-
-  // packages/fixloop/page.js
-  function createPageFixLoop(input) {
-    const i = (
-      /** @type {any} */
-      input || {}
-    );
-    if (typeof i.check !== "function") throw new Error("fixloop page: a check is required");
-    if (typeof i.propose !== "function") throw new Error("fixloop page: a proposer is required");
-    if (typeof i.snapshot !== "function") throw new Error("fixloop page: a snapshot is required");
-    if (!isGuardedApply(i.apply)) throw new Error("fixloop page: the applier must be the guarded write path");
-    const run = typeof i.loop === "function" ? i.loop : runFixLoop;
-    const lang = typeof i.lang === "string" ? i.lang : "ar";
-    let lastCheck = null;
-    let lastRun = null;
-    const snapshotOnce = () => {
-      let taken = false;
-      let snapshotError = null;
-      const applier = {
-        [GUARDED_APPLY]: true,
-        toolId: i.apply.toolId,
-        async write(patch, meta) {
-          if (snapshotError) throw snapshotError;
-          if (!taken) {
-            taken = true;
-            try {
-              await i.snapshot();
-            } catch (e) {
-              snapshotError = new Error(`the project could not be snapshotted before the write: ${e && e.message ? e.message : String(e)}`);
-              throw snapshotError;
-            }
-          }
-          return i.apply.write(patch, meta);
-        }
-      };
-      return Object.freeze(applier);
-    };
-    return Object.freeze({
-      /** The app's own check result. It is the only thing that can make an offer appear. */
-      afterCheck(returned) {
-        lastCheck = checkResultFromV5(returned);
-        return lastCheck.state === "fail";
-      },
-      /** True when the last check failed and a run is therefore on offer. */
-      offered() {
-        return !!(lastCheck && lastCheck.state === "fail");
-      },
-      /** The question, in the page's language. Null when there is nothing to offer. */
-      offer() {
-        return lastCheck && lastCheck.state === "fail" ? t(lang, "fixloop.offer") : null;
-      },
-      /** One run. Refuses to start when the last check did not fail. */
-      async run(opts) {
-        const o = (
-          /** @type {any} */
-          opts || {}
-        );
-        if (!lastCheck || lastCheck.state !== "fail") {
-          return Object.freeze({ started: false, why: "there is no failing check to fix", result: null, lines: [], text: "" });
-        }
-        const result = await run({
-          check: async (ctx) => {
-            const returned = await i.check(ctx);
-            const mapped = returned && typeof returned === "object" && !Array.isArray(returned) && typeof returned.state === "string" ? returned : checkResultFromV5(returned);
-            lastCheck = mapped;
-            return mapped;
-          },
-          propose: i.propose,
-          apply: snapshotOnce(),
-          maxAttempts: o.maxAttempts,
-          attemptMs: o.attemptMs,
-          totalMs: o.totalMs,
-          now: i.now
-        });
-        lastRun = result;
-        return Object.freeze({ started: true, result, lines: Object.freeze(fixLoopLines(result, lang)), text: fixLoopText(result, lang) });
-      },
-      last() {
-        return lastRun;
-      },
-      lastCheck() {
-        return lastCheck;
-      }
-    });
-  }
-
   // packages/fixloop/propose.js
   var MAX_CHARS = 7e4;
   var MAX_FILE_CHARS = 2e4;
   var MAX_LINES = 5;
   var MAX_LINE_CHARS = 300;
+  var FIX_CALL_MS = 48e4;
+  var TIMEOUT_REASON = "the fix attempt timed out before the model answered";
   var NO_MODEL_CODES = Object.freeze([
     "E_NO_LOCAL_MODEL",
     "E_NON_LOOPBACK",
@@ -5347,13 +5196,14 @@ ${body}
       ].join("\n");
       let answer;
       try {
-        answer = await i.modelInvoke({ intent });
+        answer = await i.modelInvoke({ intent, timeoutMs: FIX_CALL_MS });
       } catch (e) {
         throw new Error(`the model call threw: ${e && e.message ? e.message : String(e)}`);
       }
       const state = answer && answer.state;
       if (state !== "served") {
         const code = answer && answer.code ? String(answer.code) : "";
+        if (code === "E_STREAM_TIMEOUT") return refuse(TIMEOUT_REASON);
         if (NO_MODEL_CODES.includes(code)) return refuse(NO_PROPOSER);
         return refuse(`the model did not answer${code ? ` (${code})` : ""}`);
       }
@@ -5367,6 +5217,211 @@ ${body}
       }
       return { patch: { files: files.map((f) => ({ path: f.path, content: f.content })) } };
     };
+  }
+
+  // packages/fixloop/counter.js
+  var STOP_KEYS = Object.freeze({
+    pass: "fixloop.stopped.pass",
+    max: "fixloop.stopped.max",
+    repeated: "fixloop.stopped.repeated",
+    budget: "fixloop.stopped.budget",
+    inconclusive: "fixloop.stopped.inconclusive"
+  });
+  var PROGRESS_KEYS = Object.freeze({
+    check: "fixloop.progress.check",
+    propose: "fixloop.progress.propose",
+    apply: "fixloop.progress.apply"
+  });
+  function fixLoopProgressLine(lang, progress) {
+    const p = progress && typeof progress === "object" ? progress : {};
+    const key = PROGRESS_KEYS[p.step];
+    if (!key) return "";
+    const n = Number.isInteger(p.attempt) && p.attempt > 0 ? p.attempt : 1;
+    const max = Number.isInteger(p.maxAttempts) && p.maxAttempts > 0 ? p.maxAttempts : MAX_ATTEMPTS;
+    return t(lang, key, { n, max });
+  }
+  function fixLoopElapsedLine(lang, seconds) {
+    const n = Number(seconds);
+    const s = Number.isFinite(n) && n >= 0 ? Math.trunc(n) : 0;
+    return t(lang, "fixloop.progress.elapsed", { s });
+  }
+  function maxOf(result) {
+    const max = result && result.maxAttempts;
+    return Number.isInteger(max) && max > 0 ? max : 0;
+  }
+  function attemptsOf(result) {
+    return result && Array.isArray(result.attempts) ? result.attempts : [];
+  }
+  function attemptLabel(result, lang) {
+    const attempts = attemptsOf(result);
+    const max = maxOf(result);
+    if (!attempts.length || !max) return null;
+    return t(lang, "fixloop.attempt", { n: attempts.length, max });
+  }
+  function stopLabel(result, lang) {
+    const stopped = result && result.stopped;
+    if (!STOPPED.includes(stopped)) throw new Error(`fixloop counter: ${JSON.stringify(stopped)} is not a stop reason`);
+    if (stopped === "refused") {
+      const reason = typeof result.reason === "string" ? result.reason : "";
+      if (reason === TIMEOUT_REASON) return t(lang, "fixloop.refused.timeout");
+      if (reason === NO_PROPOSER || !reason) return t(lang, "fixloop.refused.noModel");
+      return t(lang, "fixloop.refused.withReason", { reason });
+    }
+    const key = STOP_KEYS[stopped];
+    if (!key) return typeof result.reason === "string" && result.reason ? result.reason : stopped;
+    return t(lang, key, { max: maxOf(result) });
+  }
+  function stillFailing(result, lang) {
+    const units = failingUnits(result && result.final).map((u) => u.id).slice(0, 5);
+    if (!units.length) return null;
+    return t(lang, "fixloop.stillFailing", { ids: units.join(", ") });
+  }
+  function fixLoopLines(result, lang) {
+    if (!result || typeof result !== "object") throw new Error("fixloop counter: a loop result is required");
+    const lines = [];
+    const attempt = attemptLabel(result, lang);
+    if (attempt) lines.push(attempt);
+    lines.push(stopLabel(result, lang));
+    if (result.stopped !== "pass") {
+      const failing = stillFailing(result, lang);
+      if (failing) lines.push(failing);
+    }
+    const wrote = attemptsOf(result).some((a) => a && Array.isArray(a.written) && a.written.length > 0);
+    if (wrote) lines.push(t(lang, "fixloop.changes.kept"));
+    return lines;
+  }
+  function fixLoopText(result, lang) {
+    return fixLoopLines(result, lang).join("\n");
+  }
+
+  // packages/fixloop/check-result.js
+  var V5_CHECK_ID = "app.output-check";
+  var V5_CHECK_KIND = "click-test";
+  var shown = (value) => typeof value === "string" ? value : Object.prototype.toString.call(value);
+  function checkResultFromV5(returned, meta) {
+    const m = (
+      /** @type {any} */
+      meta || {}
+    );
+    const base = {
+      id: typeof m.id === "string" && m.id ? m.id : V5_CHECK_ID,
+      kind: typeof m.kind === "string" && m.kind ? m.kind : V5_CHECK_KIND,
+      source: typeof m.source === "string" && m.source ? m.source : "declared",
+      adapter: typeof m.adapter === "string" && m.adapter ? m.adapter : "v5-click-test"
+    };
+    if (returned === null || returned === void 0) {
+      return { ...base, state: "not-run", cause: "no-command-detected", reason: "the app cannot check this project" };
+    }
+    if (!Array.isArray(returned)) {
+      return { ...base, state: "inconclusive", reason: `the app's check returned ${shown(returned)}, which is not a list of errors` };
+    }
+    const lines = returned.filter((x) => typeof x === "string" && x.trim() !== "");
+    if (!lines.length) {
+      if (returned.length) {
+        return { ...base, state: "inconclusive", reason: "the check produced no readable error line", counts: { total: returned.length, passed: 0, failed: 0, skipped: returned.length } };
+      }
+      const judged2 = judgeCounts({ exitCode: 0, counts: { total: 1, passed: 1, failed: 0, skipped: 0 } });
+      return { ...base, state: judged2.state, reason: judged2.reason, exitCode: 0, counts: { unit: "project run in the sandbox", total: 1, passed: 1, failed: 0, skipped: 0 } };
+    }
+    const judged = judgeCounts({ exitCode: 1, counts: { total: lines.length, passed: 0, failed: lines.length, skipped: 0 } });
+    return {
+      ...base,
+      state: judged.state,
+      reason: judged.reason,
+      exitCode: 1,
+      counts: { unit: "error line from the project run", total: lines.length, passed: 0, failed: lines.length, skipped: 0 },
+      failures: lines.map((line, i) => ({ id: `error-${i + 1}`, message: line }))
+    };
+  }
+
+  // packages/fixloop/page.js
+  var FIX_ATTEMPT_MS = FIX_CALL_MS + 6e4;
+  var FIX_TOTAL_MS = FIX_ATTEMPT_MS * 2 + 6e4;
+  function createPageFixLoop(input) {
+    const i = (
+      /** @type {any} */
+      input || {}
+    );
+    if (typeof i.check !== "function") throw new Error("fixloop page: a check is required");
+    if (typeof i.propose !== "function") throw new Error("fixloop page: a proposer is required");
+    if (typeof i.snapshot !== "function") throw new Error("fixloop page: a snapshot is required");
+    if (!isGuardedApply(i.apply)) throw new Error("fixloop page: the applier must be the guarded write path");
+    const run = typeof i.loop === "function" ? i.loop : runFixLoop;
+    const lang = typeof i.lang === "string" ? i.lang : "ar";
+    let lastCheck = null;
+    let lastRun = null;
+    const snapshotOnce = () => {
+      let taken = false;
+      let snapshotError = null;
+      const applier = {
+        [GUARDED_APPLY]: true,
+        toolId: i.apply.toolId,
+        async write(patch, meta) {
+          if (snapshotError) throw snapshotError;
+          if (!taken) {
+            taken = true;
+            try {
+              await i.snapshot();
+            } catch (e) {
+              snapshotError = new Error(`the project could not be snapshotted before the write: ${e && e.message ? e.message : String(e)}`);
+              throw snapshotError;
+            }
+          }
+          return i.apply.write(patch, meta);
+        }
+      };
+      return Object.freeze(applier);
+    };
+    return Object.freeze({
+      /** The app's own check result. It is the only thing that can make an offer appear. */
+      afterCheck(returned) {
+        lastCheck = checkResultFromV5(returned);
+        return lastCheck.state === "fail";
+      },
+      /** True when the last check failed and a run is therefore on offer. */
+      offered() {
+        return !!(lastCheck && lastCheck.state === "fail");
+      },
+      /** The question, in the page's language. Null when there is nothing to offer. */
+      offer() {
+        return lastCheck && lastCheck.state === "fail" ? t(lang, "fixloop.offer") : null;
+      },
+      /** One run. Refuses to start when the last check did not fail. */
+      async run(opts) {
+        const o = (
+          /** @type {any} */
+          opts || {}
+        );
+        if (!lastCheck || lastCheck.state !== "fail") {
+          return Object.freeze({ started: false, why: "there is no failing check to fix", result: null, lines: [], text: "" });
+        }
+        const result = await run({
+          check: async (ctx) => {
+            const returned = await i.check(ctx);
+            const mapped = returned && typeof returned === "object" && !Array.isArray(returned) && typeof returned.state === "string" ? returned : checkResultFromV5(returned);
+            lastCheck = mapped;
+            return mapped;
+          },
+          propose: i.propose,
+          apply: snapshotOnce(),
+          maxAttempts: o.maxAttempts,
+          // The run's own clocks win, then the ones the page loop was built with: a caller sets them once.
+          attemptMs: o.attemptMs || i.attemptMs,
+          totalMs: o.totalMs || i.totalMs,
+          now: i.now,
+          // The caller's listener, so a panel can say which attempt is running; the page adds nothing of its own.
+          onProgress: typeof o.onProgress === "function" ? o.onProgress : i.onProgress
+        });
+        lastRun = result;
+        return Object.freeze({ started: true, result, lines: Object.freeze(fixLoopLines(result, lang)), text: fixLoopText(result, lang) });
+      },
+      last() {
+        return lastRun;
+      },
+      lastCheck() {
+        return lastCheck;
+      }
+    });
   }
 
   // packages/fixloop/apply.js
@@ -7319,6 +7374,10 @@ ${body}
     fixLoopText,
     attemptLabel,
     stopLabel,
+    fixLoopProgressLine,
+    fixLoopElapsedLine,
+    FIX_ATTEMPT_MS,
+    FIX_TOTAL_MS,
     createPageFixLoop,
     createProposer,
     checkResultFromV5,

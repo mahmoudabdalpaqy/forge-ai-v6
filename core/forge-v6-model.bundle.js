@@ -632,14 +632,26 @@ var ForgeV6Model = (() => {
       return { kind, baseUrl };
     });
     const adapters = endpoints.map((e) => ({ kind: e.kind, baseUrl: e.baseUrl, adapter: buildAdapter(e.kind, { transport, baseUrl: e.baseUrl, timeoutMs }) }));
+    const byDeadline = /* @__PURE__ */ new Map();
+    function deadlineOf(asked) {
+      const n = Number(asked);
+      return Number.isFinite(n) && n > 0 ? Math.trunc(n) : timeoutMs;
+    }
+    function adaptersFor(deadline) {
+      if (deadline === timeoutMs) return adapters;
+      if (!byDeadline.has(deadline)) {
+        byDeadline.set(deadline, endpoints.map((e) => ({ kind: e.kind, baseUrl: e.baseUrl, adapter: buildAdapter(e.kind, { transport, baseUrl: e.baseUrl, timeoutMs: deadline }) })));
+      }
+      return byDeadline.get(deadline);
+    }
     const aliases = Array.isArray(f.aliases) ? f.aliases.filter((a) => typeof a === "string" && a.trim()).map((a) => a.trim()) : [];
     const requiredCapabilities = Array.isArray(f.requiredCapabilities) ? f.requiredCapabilities : null;
-    function noModel(attempts) {
+    function noModel(attempts, deadline) {
       if (attempts.some((a) => a.code === "E_CANCELLED")) {
         return unavailable(
           "E_STREAM_TIMEOUT",
-          `the local daemon did not answer within ${timeoutMs} ms; that is a slow or wedged daemon, not a refusal of the request`,
-          { attempts, timeoutMs }
+          `the local daemon did not answer within ${deadline} ms; that is a slow or wedged daemon, not a refusal of the request`,
+          { attempts, timeoutMs: deadline }
         );
       }
       const summary = attempts.length ? attempts.map((a) => `${a.kind}/${a.step}: ${a.code || a.state} - ${explainAttempt(a).text}`).join("; ") : "no local endpoint was tried";
@@ -651,13 +663,14 @@ var ForgeV6Model = (() => {
     }
     async function invoke(call2) {
       const c = call2 || {};
+      const deadline = deadlineOf(c.timeoutMs);
       const requestedModelId = typeof c.modelId === "string" && c.modelId.trim() ? c.modelId.trim() : null;
       const attempts = [];
       const cancel = c.signal || null;
       if (c.signal && c.signal.aborted) {
         return refused("E_CANCELLED", "the caller cancelled the request before it started", { attempts });
       }
-      for (const entry of adapters) {
+      for (const entry of adaptersFor(deadline)) {
         const adapter = entry.adapter;
         const discovered = (
           /** @type {any} */
@@ -718,8 +731,8 @@ var ForgeV6Model = (() => {
             }
             return unavailable(
               "E_STREAM_TIMEOUT",
-              `the daemon did not answer within ${timeoutMs} ms; that is a slow or wedged daemon, not a refusal of the request`,
-              { endpoint: reply.endpoint, timeoutMs, attempts }
+              `the daemon did not answer within ${deadline} ms; that is a slow or wedged daemon, not a refusal of the request`,
+              { endpoint: reply.endpoint, timeoutMs: deadline, attempts }
             );
           }
           attempts.push({ kind: entry.kind, step: "chat", state: reply.state, code: reply.code });
@@ -746,7 +759,7 @@ var ForgeV6Model = (() => {
           usage: reply.usage
         });
       }
-      return noModel(attempts);
+      return noModel(attempts, deadline);
     }
     return Object.freeze({
       endpoints: Object.freeze(endpoints.map((e) => Object.freeze({ ...e }))),
