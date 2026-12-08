@@ -49,16 +49,30 @@ export function createGateway(input) {
     return { kind, baseUrl };
   });
   const adapters = endpoints.map((e) => ({ kind: e.kind, baseUrl: e.baseUrl, adapter: buildAdapter(e.kind, { transport, baseUrl: e.baseUrl, timeoutMs }) }));
+  // A deadline sized for the call, not for the smallest call the gateway can make. An adapter carries its deadline, so a call
+  // that asks for its own is served by adapters built for it; they are kept, so a loop of attempts over one clock builds one set.
+  const byDeadline = new Map();
+  function deadlineOf(asked) {
+    const n = Number(asked);
+    return Number.isFinite(n) && n > 0 ? Math.trunc(n) : timeoutMs;
+  }
+  function adaptersFor(deadline) {
+    if (deadline === timeoutMs) return adapters;
+    if (!byDeadline.has(deadline)) {
+      byDeadline.set(deadline, endpoints.map((e) => ({ kind: e.kind, baseUrl: e.baseUrl, adapter: buildAdapter(e.kind, { transport, baseUrl: e.baseUrl, timeoutMs: deadline }) })));
+    }
+    return byDeadline.get(deadline);
+  }
   const aliases = Array.isArray(f.aliases) ? f.aliases.filter((a) => typeof a === 'string' && a.trim()).map((a) => a.trim()) : [];
   const requiredCapabilities = Array.isArray(f.requiredCapabilities) ? f.requiredCapabilities : null;
 
-  /** @param {any} attempts */
-  function noModel(attempts) {
+  /** @param {any} attempts @param {number} deadline */
+  function noModel(attempts, deadline) {
     // A daemon that never answered our own deadline is a wedged daemon, not a policy refusal - the caller did not cancel.
     if (attempts.some((a) => a.code === 'E_CANCELLED')) {
       return unavailable('E_STREAM_TIMEOUT',
-        `the local daemon did not answer within ${timeoutMs} ms; that is a slow or wedged daemon, not a refusal of the request`,
-        { attempts, timeoutMs });
+        `the local daemon did not answer within ${deadline} ms; that is a slow or wedged daemon, not a refusal of the request`,
+        { attempts, timeoutMs: deadline });
     }
     // The trail names the code AND says what it means, because a later copy layer reads this sentence: a capability gap
     // and a redirect must never read as "the daemon is not running" (slice 6 r1).
@@ -73,17 +87,18 @@ export function createGateway(input) {
   /**
    * One inference, from selection to a contract result. The endpoint order is the order given, which is the whole of the
    * selection rule: no cloud, no consent flag, no fallback.
-   * @param {{messages?: any, modelId?: string, signal?: any}} [call]
+   * @param {{messages?: any, modelId?: string, signal?: any, timeoutMs?: number}} [call]
    */
   async function invoke(call) {
     const c = call || {};
+    const deadline = deadlineOf(c.timeoutMs);
     const requestedModelId = typeof c.modelId === 'string' && c.modelId.trim() ? c.modelId.trim() : null;
     const attempts = [];
     const cancel = c.signal || null;
     if (c.signal && c.signal.aborted) {
       return refused('E_CANCELLED', 'the caller cancelled the request before it started', { attempts });
     }
-    for (const entry of adapters) {
+    for (const entry of adaptersFor(deadline)) {
       const adapter = entry.adapter;
       const discovered = /** @type {any} */ (await adapter.discover(cancel));
       if (!discovered.ok) {
@@ -133,8 +148,8 @@ export function createGateway(input) {
             return refused('E_CANCELLED', 'the caller cancelled the request before the daemon answered', { endpoint: reply.endpoint, attempts });
           }
           return unavailable('E_STREAM_TIMEOUT',
-            `the daemon did not answer within ${timeoutMs} ms; that is a slow or wedged daemon, not a refusal of the request`,
-            { endpoint: reply.endpoint, timeoutMs, attempts });
+            `the daemon did not answer within ${deadline} ms; that is a slow or wedged daemon, not a refusal of the request`,
+            { endpoint: reply.endpoint, timeoutMs: deadline, attempts });
         }
         attempts.push({ kind: entry.kind, step: 'chat', state: reply.state, code: reply.code });
         continue;
@@ -156,7 +171,7 @@ export function createGateway(input) {
         usage: reply.usage,
       });
     }
-    return noModel(attempts);
+    return noModel(attempts, deadline);
   }
 
   return Object.freeze({
