@@ -64,9 +64,12 @@ const BROKEN_PROGRAM = [
 // What a passing program has to do, in the check's own words. The loop's proposer sends this to the model when the check states
 // it, so a row can show whether telling the 7b the job changes its repair: #24-#26 it repaired the handshake the error named and
 // left the tunnel unbuilt.
+// Run #27: with the job stated, the 7b wrote a real relay and skipped the greeting altogether, then closed the sockets it had
+// just handed to its relay threads. Both are things the checker actually requires, so both belong in the statement.
 const TUNNEL_MUST = [
+  'answer the SOCKS5 greeting with the no-auth method reply (0x05 0x00) before reading the CONNECT request',
   'read the SOCKS5 CONNECT request and open a TCP connection to the host and port it names',
-  'relay bytes in both directions until either side closes',
+  'relay bytes in both directions until either side closes, and keep both connections open while it does',
   'serve more than one connection at the same time',
 ];
 const checks = [];
