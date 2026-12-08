@@ -208,3 +208,16 @@ test('counter: a write waiting on a permission says so, and names what to press'
   assert.ok(/إذن|السماح/.test(ar), 'the Arabic names the permission and the control');
   assert.ok(/permission|Allow/.test(en), 'the English names the permission and the control');
 });
+
+// The waiting step has its own sentence, and it carries the attempt number: a second Allow is for the second attempt, and the
+// line has to say so or it reads as the app forgetting the first one.
+test('counter: the waiting line names the attempt and points at the panel control, in both languages', () => {
+  for (const lang of LANGS) {
+    const line = fixLoopProgressLine(lang, { attempt: 2, maxAttempts: 3, step: 'waiting' });
+    assert.ok(line.length > 0, `${lang}: a waiting step has a sentence`);
+    assert.match(line, /2/, `${lang}: the attempt number is in the line`);
+    assert.match(line, /3/, `${lang}: the attempt total is in the line`);
+  }
+  assert.match(fixLoopProgressLine('ar', { attempt: 2, maxAttempts: 3, step: 'waiting' }), /السماح/, 'ar: it says what to press');
+  assert.match(fixLoopProgressLine('en', { attempt: 2, maxAttempts: 3, step: 'waiting' }), /Allow/, 'en: it says what to press');
+});
