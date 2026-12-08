@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { runFixLoop, isGuardedApply, GUARDED_APPLY, MAX_ATTEMPTS, NO_PROPOSER, STOPPED } from '../../packages/fixloop/loop.js';
-import { createFixApplier } from '../../packages/fixloop/apply.js';
+import { createFixApplier, APPROVAL_REASON } from '../../packages/fixloop/apply.js';
 import { failureDigest, normaliseLine } from '../../packages/fixloop/digest.js';
 
 // A fake guarded runtime: it records every call and answers however the test needs.
@@ -330,4 +330,19 @@ test('fixloop: the attempt cap still clamps at its ceiling, and an absurd cap is
     now,
   });
   assert.equal(r.stopped, 'pass', 'an absurd cap is clamped to the ceiling, which still fits one real attempt');
+});
+
+// A write the app has queued for a person's permission did not happen, and the loop must stop rather than check code that was
+// never written - with a reason a person can act on, not the runtime's code.
+test('fixloop: a write waiting on a permission stops the loop with a reason a person can act on', async () => {
+  const runtime = { run: async () => ({ ok: false, code: 'E_TOOL_PENDING_APPROVAL', reason: 'this call is waiting for approval' }) };
+  const r = await runFixLoop({
+    check: async () => fail('p6:test', 'still failing', { failures: [{ id: 't1', message: 'a' }] }),
+    propose: async () => ({ patch }),
+    apply: createFixApplier({ runtime }),
+  });
+  assert.equal(r.stopped, 'error');
+  assert.equal(r.reason, APPROVAL_REASON, 'the reason is the sentence a person reads, not the code');
+  assert.equal(r.attempts.length, 1);
+  assert.deepEqual(r.attempts[0].written, [], 'nothing was written');
 });
