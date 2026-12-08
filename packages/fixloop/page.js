@@ -13,7 +13,7 @@ import { t } from '../tool-runtime/strings.js';
 
 /**
  * @param {{check: Function, propose: Function, apply: any, snapshot: Function, lang?: string, loop?: Function,
- *   attemptMs?: number, totalMs?: number, maxAttempts?: number, now?: Function}} input
+ *   attemptMs?: number, totalMs?: number, maxAttempts?: number, now?: Function, onProgress?: Function}} input
  */
 export function createPageFixLoop(input) {
   const i = /** @type {any} */ (input || {});
@@ -89,6 +89,8 @@ export function createPageFixLoop(input) {
         attemptMs: o.attemptMs,
         totalMs: o.totalMs,
         now: i.now,
+        // The caller's listener, so a panel can say which attempt is running; the page adds nothing of its own.
+        onProgress: typeof o.onProgress === 'function' ? o.onProgress : i.onProgress,
       });
       lastRun = result;
       return Object.freeze({ started: true, result, lines: Object.freeze(fixLoopLines(result, lang)), text: fixLoopText(result, lang) });
