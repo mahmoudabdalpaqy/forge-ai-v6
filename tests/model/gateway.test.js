@@ -245,3 +245,32 @@ test('gateway: the deny-all transport produces the same refusals with no socket 
   assert.equal(isResult(r), true);
   assert.ok(deny.attempts.length >= 2, 'every attempt was recorded');
 });
+
+// A deadline sized for the call, not for the smallest call the gateway can make. The port's default is a ping's clock, and a
+// fix-sized prompt on a small local model needs minutes; the call that needs longer says so and gets it, in both directions.
+test('gateway: a call can ask for its own deadline, and the reason names the deadline it actually ran under', async () => {
+  const hang = http.createServer((req, res) => {
+    if (req.url === '/api/tags') { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ models: [{ name: 'llama3:8b' }] })); return; }
+    if (req.url === '/api/show') { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ capabilities: ['completion'] })); return; }
+  });
+  await new Promise((r) => hang.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${hang.address().port}`;
+  try {
+    const gateway = createGateway({ transport: harness(), endpoints: [{ kind: 'ollama', baseUrl: base }], timeoutMs: 150 });
+    const t0 = Date.now();
+    const longer = await gateway.invoke({ messages: [{ role: 'user', content: 'hi' }], timeoutMs: 900 });
+    const took = Date.now() - t0;
+    assert.equal(longer.state, 'unavailable');
+    assert.equal(longer.code, 'E_STREAM_TIMEOUT');
+    assert.ok(took >= 800, `the call ran under its own deadline, not the gateway's: ${took} ms`);
+    assert.match(longer.reason, /900 ms/, 'the reason names the deadline the call actually ran under');
+    const t1 = Date.now();
+    const shorter = await gateway.invoke({ messages: [{ role: 'user', content: 'hi' }], timeoutMs: 100 });
+    assert.equal(shorter.code, 'E_STREAM_TIMEOUT');
+    assert.ok(Date.now() - t1 < 700, 'a call that asks for a shorter deadline gets one');
+    assert.equal(gateway.timeoutMs, 150, "a call's own deadline does not change the gateway's");
+  } finally {
+    hang.closeAllConnections();
+    await new Promise((r) => hang.close(r));
+  }
+});
