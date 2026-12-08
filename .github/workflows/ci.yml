@@ -1,7 +1,11 @@
 name: tests
+# workflow_dispatch is here so a green run can be produced on demand. Pushes made by a workflow with GITHUB_TOKEN do not
+# trigger this one, so the bundle-rebuild commit never got a tests run of its own and main could sit with no green check
+# even though the rebuild had run every check on the tree it committed.
 on:
   push:
   pull_request:
+  workflow_dispatch:
 jobs:
   unit:
     runs-on: ubuntu-latest
