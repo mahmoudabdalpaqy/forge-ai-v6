@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { fixLoopLines, fixLoopText, attemptLabel, stopLabel, fixLoopProgressLine, fixLoopElapsedLine } from '../../packages/fixloop/counter.js';
 import { STOPPED, NO_PROPOSER, MAX_ATTEMPTS, runFixLoop } from '../../packages/fixloop/loop.js';
 import { TIMEOUT_REASON } from '../../packages/fixloop/propose.js';
+import { APPROVAL_REASON } from '../../packages/fixloop/apply.js';
 import { createFixApplier } from '../../packages/fixloop/apply.js';
 import { t, MESSAGES, LANGS } from '../../packages/tool-runtime/strings.js';
 
@@ -192,4 +193,18 @@ test('counter: the elapsed line says how many seconds the work has been going, i
     assert.equal(/E_[A-Z_]+|undefined|null|NaN/.test(line), false, `${lang}: no internal code in "${line}"`);
     assert.ok(fixLoopElapsedLine(lang, 0).length > 0, `${lang}: zero is a number, not an error`);
   }
+});
+
+// A write the app is waiting to be allowed is not a fault and must not read as one: the sentence says whose move it is, and
+// names the control that is already on the panel, in the same register as the rest.
+test('counter: a write waiting on a permission says so, and names what to press', () => {
+  const ar = stopLabel({ stopped: 'error', reason: APPROVAL_REASON, maxAttempts: 3, attempts: [] }, 'ar');
+  const en = stopLabel({ stopped: 'error', reason: APPROVAL_REASON, maxAttempts: 3, attempts: [] }, 'en');
+  assert.equal(ar, t('ar', 'fixloop.stopped.needsApproval'));
+  assert.equal(en, t('en', 'fixloop.stopped.needsApproval'));
+  for (const line of [ar, en]) {
+    assert.equal(/E_[A-Z_]+|undefined|null|fs\.write|project\.write/.test(line), false, `no internal code in "${line}"`);
+  }
+  assert.ok(/إذن|السماح/.test(ar), 'the Arabic names the permission and the control');
+  assert.ok(/permission|Allow/.test(en), 'the English names the permission and the control');
 });
