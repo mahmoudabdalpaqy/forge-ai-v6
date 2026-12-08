@@ -14,6 +14,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { chromium } from 'playwright-core';
 import { parseFiles, answerBubbles, answerFromBodies } from '../../scripts/vpn-file-blocks.mjs';
+import { modelListReady } from '../../scripts/bench-model-list.mjs';
 
 const URL_ = process.env.FORGE_APP_URL || 'http://127.0.0.1:8787/index.html';
 const CHANNEL = process.env.FORGE_BROWSER_CHANNEL || null;
@@ -64,13 +65,27 @@ try {
     const lm = row.querySelector('button.lm');
     if (lm) lm.click();
   });
-  const optCount = await page.waitForFunction(() => {
-    const row = document.querySelector('.local-model-line').closest('.prov');
-    const sel = row && row.querySelector('select.m');
-    return sel && sel.options.length > 1 ? sel.options.length : false;
-  }, null, { timeout: 180000 }).then((h) => h.jsonValue()).catch((e) => 'none: ' + String((e && e.message) || e).slice(0, 120));
+  // Polled from here rather than inside the page, so the rule that decides this is one exported function with its own test
+  // (scripts/bench-model-list.mjs). The old in-page wait demanded more than one option, which a runner that pulled a single
+  // model can never satisfy; that, not the app, is why every row failed this check after three minutes.
+  const listDeadline = Date.now() + 180000;
+  let optValues = [];
+  let optError = '';
+  while (Date.now() < listDeadline) {
+    try {
+      optValues = await page.evaluate(() => {
+        const line = document.querySelector('.local-model-line');
+        const row = line && line.closest('.prov');
+        const sel = row && row.querySelector('select.m');
+        return sel ? [...sel.options].map((o) => o.value) : [];
+      });
+    } catch (e) { optError = String((e && e.message) || e).slice(0, 120); }
+    if (modelListReady(optValues, MODEL)) break;
+    await page.waitForTimeout(500);
+  }
+  const optCount = modelListReady(optValues, MODEL) ? optValues.length : 'none: ' + JSON.stringify(optValues.slice(0, 6)) + (optError ? ' (' + optError + ')' : '');
   console.log('MODEL_OPTIONS ' + optCount);
-  check('the app lists the local models', typeof optCount === 'number', String(optCount));
+  check('the app lists the local models', modelListReady(optValues, MODEL), String(optCount));
   if (typeof optCount === 'number') {
     await page.evaluate((m) => {
       const row = document.querySelector('.local-model-line').closest('.prov');
