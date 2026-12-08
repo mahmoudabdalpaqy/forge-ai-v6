@@ -119,6 +119,22 @@ test('the page mount exposes Forge.fixLoop only with every piece present, and sa
   assert.equal(noCheck.Forge.fixLoop.offer(), null, 'a loop that cannot run offers nothing');
 });
 
+// A page that loads before the model port and the tool runtime exist must not keep saying the loop is unavailable forever: the
+// pieces arrive later (a provider is set, a build installs the runtime), and the flag a UI reads has to follow them. A snapshot
+// of the world taken at init answers about a world that no longer exists.
+test('installed follows the pieces as they arrive, without a reload', () => {
+  const late = mountPage({ missing: 'modelInvoke' });
+  assert.equal(late.Forge.fixLoop.installed, false, 'the model port is not there yet');
+  assert.equal(late.Forge.fixLoop.missing.some((m) => /model port/.test(m)), true, JSON.stringify(late.Forge.fixLoop.missing));
+
+  late.Forge.modelInvoke = async () => ({ state: 'served', content: '' });
+
+  // Compared by length: the list is built inside the page's own realm, so a deepStrictEqual against an outer array would fail on
+  // the prototype rather than on the contents.
+  assert.equal(late.Forge.fixLoop.missing.length, 0, JSON.stringify(late.Forge.fixLoop.missing));
+  assert.equal(late.Forge.fixLoop.installed, true, 'the port arrived, so the loop is usable now');
+});
+
 test('the page mount never runs the loop on its own', async () => {
   const { Forge, state } = mountPage({ checkAnswer: () => ['ERROR boom'] });
   // Mounting drew the panel; give the microtask queue a turn, then look at what the page did by itself.
