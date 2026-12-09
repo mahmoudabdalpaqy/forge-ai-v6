@@ -237,3 +237,12 @@ test('escalation: a row that did the work and passed is never escalated', async 
   assert.equal(r.escalated, undefined);
   assert.equal(cloudCalls, 0);
 });
+
+test('agent: an earlier attempt goes in as real turns before the task text', async () => {
+  const seen = [];
+  const model = async (messages) => { seen.push(messages.map((m) => m.role)); return '{"done":true,"summary":"x"}'; };
+  const prior = [{ role: 'assistant', content: '{"tool":"read_file","args":{"path":"game/index.html"}}' }, { role: 'user', content: 'the file, in part' }];
+  await runAgent({ model, tools: {}, research: async () => [], system: 's', task: 't', prior },
+    { maxSteps: 1, maxStuckHandlings: 0, maxDoneRejections: 0, maxMs: 5000, obsChars: 1800 });
+  assert.deepEqual(seen[0], ['system', 'assistant', 'user', 'user'], 'the trace sits between the system prompt and the task');
+});
