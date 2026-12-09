@@ -71,7 +71,9 @@ function sh(cmd, args) {
     if (!wb.ok) fail('could not build sales.xlsx for the project folder: ' + wb.reason, { model: MODEL });
   }
   const helperMod = require(path.join(REPO, 'helper', 'forge-helper.cjs'));
-  const h = helperMod.create({ roots: [proj], origins: ['http://127.0.0.1:' + PAGE_PORT], hosts: ['127.0.0.1:' + HELPER_PORT], approveMode: 'ui', preApproved: ['python3', 'python', 'node'], askTerminal: () => {} });
+  // No preApproved list: this bench drives the page, it never asks the helper to run a command, and an allow list of bare program
+  // names is refused at construction now - "node" as an entry would mean any node command line the page could write.
+  const h = helperMod.create({ roots: [proj], origins: ['http://127.0.0.1:' + PAGE_PORT], hosts: ['127.0.0.1:' + HELPER_PORT], approveMode: 'ui', askTerminal: () => {} });
   try { await h.listen(HELPER_PORT); } catch (e) { fail('port ' + HELPER_PORT + ' is busy (' + e.message + ')', { model: MODEL }); }
   const code = h.pairCode();
   const serve = require(path.join(REPO, 'helper', 'forge-serve.cjs'));
