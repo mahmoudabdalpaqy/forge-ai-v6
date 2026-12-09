@@ -46,17 +46,19 @@ test('the dangerous set is the helper run and write paths, not the reads', () =>
 
 test('a fresh profile refuses pc.exec under every preset, and an ordinary tool still runs', () => {
   const preset = DEFAULT_PRESET;
-  assert.equal(preset, 'deny-dangerous', 'a profile that was never asked starts here');
+  assert.equal(preset, 'ask-all', 'a profile that was never asked starts at the floor: ordinary tools ask, the dangerous set is refused');
   const danger = decide({ record: byId('pc.exec'), call: { path: 'build/out.txt' }, preset });
   assert.equal(danger.decision, 'deny', 'pc.exec is refused on a fresh profile');
   assert.equal(danger.why, 'dangerous-tool');
   // The other presets keep the meaning they were written with: a person who chose one made a deliberate choice.
   assert.equal(decide({ record: byId('pc.exec'), call: {}, preset: 'full-auto' }).decision, 'allow');
-  assert.equal(decide({ record: byId('pc.exec'), call: {}, preset: 'ask-all' }).decision, 'ask');
+  assert.equal(decide({ record: byId('pc.exec'), call: {}, preset: 'ask-all' }).decision, 'deny', 'ask-all keeps the dangerous refusal: nothing machine-changing is one click from a fresh profile');
+  assert.equal(decide({ record: byId('pc.exec'), call: {}, preset: 'ask-all', dangerousOptOut: true }).decision, 'ask', 'the opt-out turns that refusal into one ask per call, never into an allow');
   const ordinary = decide({ record: byId('github.repo'), call: {}, preset });
-  assert.equal(ordinary.decision, 'allow', 'an ordinary tool is not held: a held call with nothing to answer it is a stall');
+  assert.equal(ordinary.decision, 'ask', 'an ordinary tool asks first, and the held call now has the panel to answer it');
   const readOnly = decide({ record: byId('fs.read'), call: { path: 'src/app.js' }, preset });
-  assert.equal(readOnly.decision, 'allow', 'a read on the machine still runs');
+  assert.equal(readOnly.decision, 'ask', 'ask-all asks about a read on the user\'s own computer too, which is what that preset means; the app\'s own read of a project file is the one that still runs');
+  assert.equal(decide({ record: byId('fs.read'), call: { path: 'src/app.js' }, preset: 'deny-dangerous' }).decision, 'allow', 'deny-dangerous, the looser preset, runs that read without asking');
 });
 
 test('the opt-out is a stored word a person writes, not a plausible truthy value', () => {
@@ -68,7 +70,7 @@ test('the opt-out is a stored word a person writes, not a plausible truthy value
   assert.equal(readDangerousOptOut({ getItem: () => DANGER_OPT_OUT }), true);
   assert.equal(readDangerousOptOut({ getItem: () => { throw new Error('unreadable'); } }), false, 'an unreadable store is not consent');
   const engine = createPresetEngine({ preset: DEFAULT_PRESET, dangerousOptOut: true });
-  assert.equal(engine.evaluate({ record: byId('pc.exec'), call: {} }).decision, 'allow', 'the opt-out lifts the refusal');
+  assert.equal(engine.evaluate({ record: byId('pc.exec'), call: {} }).decision, 'ask', 'the opt-out lifts the refusal into one ask per call');
   const fresh = createPresetEngine({ preset: DEFAULT_PRESET });
   assert.equal(fresh.evaluate({ record: byId('pc.exec'), call: {} }).decision, 'deny');
 });
@@ -93,7 +95,7 @@ test('through the runtime: an ordinary tool runs, pc.exec is refused, and the st
   assert.equal(fresh.refused.ok, false, 'pc.exec does not run on a fresh profile');
   assert.equal(fresh.refused.code, 'E_TOOL_DENIED');
   assert.equal(fresh.refused.why, 'dangerous-tool');
-  assert.equal(fresh.allowed.ok, true, 'a normal tool still runs, which is the promise to the user');
+  assert.equal(fresh.allowed.code, 'E_TOOL_PENDING_APPROVAL', 'an ordinary tool waits for an answer instead of running, which is the floor');
 
   // With the opt-out the floor lets the call through; whether it then runs depends on the desktop helper, which this harness does
   // not have, so the assertion is on the floor and not on the helper: the refusal is no longer the floor's.
