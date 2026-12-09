@@ -24,6 +24,15 @@ Developers working on the source use `npm install` and `npm run dev` below.
    `npm run dev` (serves on http://127.0.0.1:3000)
 4. To use the desktop helper with this local server, start the helper with `--origin http://127.0.0.1:3000` (see DESKTOP-TOOLS.md).
 
+## Opening `index.html` straight from disk (`file://`)
+
+Double-clicking `index.html` opens the app from a `file://` page. The editor and the cloud providers you reach over HTTPS work that way. Two things do not, and no setting in Forge changes it, because the limit is the browser and the other program, not this app:
+
+- **Ollama (and LM Studio) refuse the request.** A `file://` page sends `Origin: null`, and Ollama accepts cross-origin requests only from `127.0.0.1` and `0.0.0.0` unless it is started with extra origins allowed through `OLLAMA_ORIGINS`. So the local model has to be told to accept that origin, for example by setting `OLLAMA_ORIGINS` before `ollama serve`. `OLLAMA_ORIGINS=*` accepts every origin, which is wider than this needs. Without it Ollama rejects the call and Forge reports a connection failure; that refusal comes from Ollama.
+- **The desktop helper and `/machine` cannot work.** The helper is a local server the page talks to over HTTP with a paired token. A `file://` page has no origin to pair with and no served address to call, so the Tools panel and everything that runs on the PC stay unavailable.
+
+To use the helper, the toolchains or a local model without changing Ollama's settings, serve the folder instead: `npm run dev` (http://127.0.0.1:3000), and start the helper with `--origin http://127.0.0.1:3000`. That is the supported way to use them today.
+
 ## Forge desktop development preview
 
 The additive desktop helper, Tools panel, specialist roles, game starter templates and Skills UI are documented in [DESKTOP-TOOLS.md](DESKTOP-TOOLS.md). These additions are a development preview, not a verified Windows release. The guide separates registered tools from paths tested with real programs, covers pairing and approvals, and explains the security limits.
