@@ -85,8 +85,10 @@ test('with a kept copy it names it in the page language and offers one save', as
   const line = texts.find((t) => t.includes('2'));
   assert.ok(line && line.includes('shell.keptcopy') === false, 'the line carries the count');
   const buttons = root.children.filter((c) => c.tag === 'button');
-  assert.equal(buttons.length, 1);
+  // Two actions now: save the copy, and put it back. This store holds a live `forge.files` that differs from the kept one and no
+  // app copy, so the way back is offered as well; that it is offered only when there is something to do is pinned below.
   assert.equal(buttons[0].textContent, SHELL_STRINGS.en['shell.keptcopy.save']);
+  assert.equal(buttons[1].textContent, SHELL_STRINGS.en['shell.keptrestore.open']);
 });
 
 test('pressing save downloads the file and says so', async () => {
@@ -119,4 +121,79 @@ test('every sentence this panel can draw exists in both languages', () => {
   const keys = ['shell.keptcopy.title', 'shell.keptcopy.line', 'shell.keptcopy.save', 'shell.keptcopy.saved', 'shell.keptcopy.failed'];
   for (const lang of ['ar', 'en']) for (const k of keys) assert.equal(typeof SHELL_STRINGS[lang][k], 'string', `${lang} ${k}`);
   assert.ok(KEPT_PREFIX.endsWith('.'), 'the prefix ends at a name boundary');
+});
+
+// The way back, from the panel's side: it asks, it never acts on one press, and it says what happened. The rules about writing
+// live in kept-restore.js and are pinned by tests/persistence/kept-restore.test.js; what is pinned here is that the panel offers
+// the action, asks before it, and draws the outcome in the page language.
+const ONLY_KEPT = { 'forge.unreadable.forge.files': '{"a.js":"1"}', 'forge.unreadable.forge.hist': '[]' };
+function fakeRawCopy(initial = {}) {
+  const map = new Map(Object.entries(initial));
+  return { getItem: (k) => (map.has(k) ? map.get(k) : null), setItem: (k, v) => { map.set(String(k), String(v)); }, removeItem: (k) => { map.delete(k); } };
+}
+
+test('with kept keys that are not in the project, the panel offers the way back beside the save', async () => {
+  const { doc } = fakeDoc();
+  const root = host();
+  const panel = mountKeptCopyPanel({ doc, root, store: memoryKeyStore(KEPT), raw: fakeRawCopy(), lang: 'en' });
+  await panel.draw();
+  const buttons = root.children.filter((c) => c.tag === 'button');
+  assert.deepEqual(buttons.map((b) => b.textContent), [SHELL_STRINGS.en['shell.keptcopy.save'], SHELL_STRINGS.en['shell.keptrestore.open']]);
+});
+
+test('a copy already in the project offers no way back, and says nothing extra', async () => {
+  const { doc } = fakeDoc();
+  const root = host();
+  const inPlace = { 'forge.unreadable.forge.files': '{"a":1}', 'forge.files': '{"a":1}' };
+  const panel = mountKeptCopyPanel({ doc, root, store: memoryKeyStore(inPlace), raw: fakeRawCopy({ 'forge.files': '{"a":1}' }), lang: 'en' });
+  await panel.draw();
+  assert.equal(root.children.filter((c) => c.tag === 'button').length, 1, 'only the save button');
+});
+
+test('the first press only asks: it shows the numbers and writes nothing', async () => {
+  const { doc } = fakeDoc();
+  const root = host();
+  const store = memoryKeyStore(ONLY_KEPT);
+  const raw = fakeRawCopy();
+  const panel = mountKeptCopyPanel({ doc, root, store, raw, lang: 'en' });
+  await panel.draw();
+  const open = root.children.filter((c) => c.tag === 'button')[1];
+  await open.on.click();
+  const said = root.children.map((c) => c.textContent).join(' | ');
+  assert.ok(said.includes(SHELL_STRINGS.en['shell.keptrestore.confirm'].replace('{n}', '2').replace('{m}', '0')), 'the confirm line carries both numbers: two keys to fill, none that differ');
+  const buttons = root.children.filter((c) => c.tag === 'button');
+  assert.ok(buttons.some((b) => b.textContent === SHELL_STRINGS.en['shell.keptrestore.go']));
+  assert.ok(buttons.some((b) => b.textContent === SHELL_STRINGS.en['shell.keptrestore.cancel']));
+  assert.equal(await store.get('forge.files'), null, 'nothing was written by asking');
+  assert.equal(raw.getItem('forge.files'), null);
+});
+
+test('the second press puts the work back and says how many keys, in the page language', async () => {
+  const { doc } = fakeDoc();
+  const root = host();
+  const store = memoryKeyStore(ONLY_KEPT);
+  const raw = fakeRawCopy();
+  const panel = mountKeptCopyPanel({ doc, root, store, raw, lang: 'ar', now: () => new Date(1765000000000) });
+  await panel.draw();
+  await root.children.filter((c) => c.tag === 'button')[1].on.click();
+  const go = root.children.filter((c) => c.tag === 'button').find((b) => b.textContent === SHELL_STRINGS.ar['shell.keptrestore.go']);
+  await go.on.click();
+  const said = root.children.map((c) => c.textContent).join(' | ');
+  assert.ok(said.includes(SHELL_STRINGS.ar['shell.keptrestore.done'].replace('{n}', '2')), 'the result line is drawn');
+  assert.equal(await store.get('forge.files'), '{"a.js":"1"}');
+  assert.equal(raw.getItem('forge.hist'), '[]');
+});
+
+test('cancelling asks nothing further and writes nothing', async () => {
+  const { doc } = fakeDoc();
+  const root = host();
+  const store = memoryKeyStore(ONLY_KEPT);
+  const panel = mountKeptCopyPanel({ doc, root, store, raw: fakeRawCopy(), lang: 'en' });
+  await panel.draw();
+  await root.children.filter((c) => c.tag === 'button')[1].on.click();
+  const cancel = root.children.filter((c) => c.tag === 'button').find((b) => b.textContent === SHELL_STRINGS.en['shell.keptrestore.cancel']);
+  await cancel.on.click();
+  const buttons = root.children.filter((c) => c.tag === 'button');
+  assert.equal(buttons.length, 2, 'back to save and the way back');
+  assert.equal(await store.get('forge.files'), null);
 });
