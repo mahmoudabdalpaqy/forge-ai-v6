@@ -113,6 +113,29 @@
     return { ok: true, decision: decision };
   }
 
+  /**
+   * Accept an envelope and then start the work it asks for. `accept` stays the decision alone, so a caller that wants to look
+   * before it starts can still do that; this is the path that runs. The target brain's port is invoked once, and its answer comes
+   * back as it came - a served model answer when the model port is installed (`Forge.modelInvoke`, `core/forge-model-port.js`), and
+   * the port's own refusal when it is not. A start that cannot happen names the missing piece instead of reporting success.
+   * @param {any} envelope
+   * @param {{parent?: any}} [opts]
+   * @returns {Promise<{ok: boolean, code?: string, reason?: string, decision?: any, started?: boolean, result?: any}>}
+   */
+  async function start(envelope, opts) {
+    var accepted = accept(envelope, opts);
+    if (!accepted.ok) return accepted;
+    var to = envelope && envelope.to ? envelope.to : {};
+    var port = Forge.brainsPorts && typeof Forge.brainsPorts.get === 'function' ? Forge.brainsPorts.get(to.brainId, to.version) : null;
+    if (!port) return { ok: false, code: 'E_HANDOFF_NO_PORT', reason: 'no port for ' + String(to.brainId) + ': the accepted work has nothing to run it', decision: accepted.decision };
+    try {
+      var result = await port.invoke(envelope);
+      return { ok: true, decision: accepted.decision, started: true, result: result };
+    } catch (e) {
+      return { ok: false, code: 'E_HANDOFF_INVOKE_FAILED', reason: String((e && e.message) || e), decision: accepted.decision };
+    }
+  }
+
   function grant() {
     var g = Forge.brain && Forge.brain.permissions;
     if (!g || typeof g.grantPermission !== 'function') return { ok: false, error: 'no policy guard in this runtime' };
@@ -124,6 +147,7 @@
     permission: PERMISSION,
     produce: produce,
     accept: accept,
+    start: start,
     grant: grant,
     broker: broker,
     readInputHash: readInputHash,
