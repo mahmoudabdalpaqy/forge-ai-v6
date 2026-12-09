@@ -166,3 +166,25 @@ test('policy: a candidate that needs a package installed is not usable on a free
   assert.equal(r.ok, false);
   assert.equal(r.reasons.length, 2);
 });
+
+test('stuck: an import failure of a file the agent just fetched is searched as the tool, not as the error', async () => {
+  const { selfInflicted } = await import('../../scripts/agent/stuck.mjs');
+  const steps = [{ tool: 'github_fetch', observation: 'vendored benita1024/SOCKS5-Proxy-Server/socks5proxy.py (MIT, 9365 bytes, commit a8c3643094) to vendor/socks5proxy.py' }];
+  const own = selfInflicted("VPN_CAUSE the program raised ModuleNotFoundError: No module named 'vendor' at socks5.py:6", steps);
+  assert.ok(own);
+  assert.equal(own.repo, 'benita1024/SOCKS5-Proxy-Server');
+  assert.ok(own.plan.every((q) => q.query.includes('benita1024/SOCKS5-Proxy-Server')));
+  assert.equal(selfInflicted('TypeError: not enough values to unpack', steps), null);
+  assert.equal(selfInflicted("No module named 'vendor'", []), null);
+});
+
+test('agent: the stuck handler searches the fetched tool when the error is the agent own import', async () => {
+  const queries = [];
+  const fetchStep = { run: async () => ({ ok: true, output: 'vendored o/r/srv.py (MIT, 900 bytes, commit abc) to vendor/srv.py' }) };
+  const r = await runAgent({ ...base,
+    research: async (q) => { queries.push(q.query); return []; },
+    model: script([act('github_fetch', { repo: 'o/r', file: 'srv.py', dest: 'vendor/srv.py' }), act('run_check'), act('run_check'), JSON.stringify({ done: true })]),
+    tools: { github_fetch: fetchStep, run_check: { run: async () => ({ ok: false, output: "VPN_CAUSE the program raised ModuleNotFoundError: No module named 'vendor'" }) } } });
+  assert.ok(queries.some((q) => q.includes('o/r')), queries.join(' | '));
+  assert.ok(r.stuckHandled >= 1);
+});
