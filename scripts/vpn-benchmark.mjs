@@ -12,6 +12,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
+import { explainFailure } from './vpn-cause.mjs';
 
 // Absolute, because the child is started with cwd=DIR and a relative DIR would then be joined twice.
 const DIR = path.resolve(process.argv[2] || 'vpn-out');
@@ -152,10 +153,13 @@ async function main() {
     console.log('VPN_SERVER_OUTPUT_BEGIN\n' + serverOut.slice(0, 3000) + '\nVPN_SERVER_OUTPUT_END');
     child.kill();
     origin.close();
+    const cause0 = explainFailure({ errors: [], serverOut, exited });
+    if (cause0) console.log(cause0);
     fail('nothing is listening on 127.0.0.1:' + PORT + ' after 20 s');
   }
 
   let failures = 0;
+  const connectErrors = [];
   for (let i = 1; i <= 3; i++) {
     const payload = Buffer.from('GET / HTTP/1.1\r\nHost: origin\r\nConnection: close\r\n\r\n');
     try {
@@ -166,6 +170,7 @@ async function main() {
       if (!ok) { failures++; console.log('VPN_BODY_' + i + '_BEGIN\n' + text.slice(0, 400) + '\nVPN_BODY_' + i + '_END'); }
     } catch (e) {
       failures++;
+      connectErrors.push(String((e && e.message) || e));
       console.log('VPN_CONNECT_' + i + ' error=' + String((e && e.message) || e));
     }
   }
@@ -174,6 +179,8 @@ async function main() {
   origin.close();
   if (failures) {
     console.log('VPN_SERVER_OUTPUT_BEGIN\n' + serverOut.slice(0, 3000) + '\nVPN_SERVER_OUTPUT_END');
+    const cause = explainFailure({ errors: connectErrors, serverOut, exited });
+    if (cause) console.log(cause);
     fail(failures + ' of 3 tunneled requests did not come back');
   }
   console.log('VPN_LIMIT userspace SOCKS5 tunnel over TCP only; no TUN device, no encryption, no admin, no kernel VPN');
