@@ -100,7 +100,7 @@ async function listModels(e){
  const apiKey=getApiKey(e);
  if(e.kind==='gemini'){
   let r,j;
-  try{r=await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key='+encodeURIComponent(apiKey));j=await r.json()}
+  try{r=await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200',{headers:apiKey?{'x-goog-api-key':apiKey}:{}});j=await r.json()}
   catch(x){throw Forge.errors.normalizeError(x,'PROVIDER_NETWORK_ERROR',{kind:e.kind})}
   if(!r.ok)throw Forge.errors.normalizeError(new Error(j.error?.message||String(r.status)),'PROVIDER_API_ERROR',{kind:e.kind,status:r.status});
   return j.models.filter(m=>(m.supportedGenerationMethods||[]).includes('generateContent')).map(m=>m.name.replace('models/','')).filter(n=>/gemini|gemma/.test(n)&&!/embed|image|tts|audio|live|robotics|vision/.test(n))}
@@ -125,6 +125,14 @@ const stallMsFor=(k,lim)=>{if(lim&&lim.stallMs)return lim.stallMs;const f=window
 // output cap are stated, and done_reason==='length' is reported to the person as a cut answer instead of passing for a
 // finished one. The OpenAI path below is unchanged for every other provider.
 let lastCut=null;
+// One loud line for a reply a model stopped short of finishing, whichever path carried it. Without it the repair prompt asks the
+// model to fix a file that was never finished, and a file that happens to parse gets written as if it were complete.
+function cutNotice(e,numCtx){let line='';try{const T=window.ForgeToolRuntime;if(T&&typeof T.cutLine==='function')line=T.cutLine(epName(e),numCtx)}catch(x){}
+ if(!line){const w=numCtx?(' inside the '+numCtx+'-token window this model was given'):'';line='⚠️ The answer was cut off: '+epName(e)+' stopped at its output limit'+w+', so the last file in it is incomplete.'}
+ add('sys err',line)}
+function isCutChunk(kind,j){try{const T=window.ForgeToolRuntime;if(T&&typeof T.isCut==='function')return T.isCut(kind,j)}catch(x){}
+ if(kind==='gemini')return (j&&j.candidates&&j.candidates[0]&&j.candidates[0].finishReason)==='MAX_TOKENS';
+ return /^(length|max_tokens)$/i.test((j&&j.choices&&j.choices[0]&&j.choices[0].finish_reason)||'')}
 const NATIVE_MODEL=()=>{try{const M=window.ForgeV6Model;return M&&typeof M.nativeChatBody==='function'&&typeof M.readNativeLine==='function'&&typeof M.nativeBaseUrl==='function'?M:null}catch(e){return null}};
 // The window and the output cap for the model in use, read from what the daemon declares for it (and cached per model).
 // Until this existed every local model, 3B or 32B, was asked for the same 8192-token window and the same 4096-token
@@ -160,11 +168,11 @@ async function _streamNative(M,e,messages,onTok,signal,arm){
  const fb=typeof M.fallbackNumCtx==='function'?M.fallbackNumCtx({status:r.status,requestedCtx:body.options.num_ctx,alreadyRetried:tried}):null;
  if(fb){tried=true;body=M.nativeChatBody({model:e.model,messages,temperature:0.4,numCtx:fb,numPredict:lim.numPredict});continue}
  const er=Forge.errors.normalizeError(new Error(epName(e)+' '+r.status+': '+t),'PROVIDER_HTTP_ERROR',{kind:e.kind,status:r.status});er.status=r.status;er.text=t;throw er}
- const rd=r.body.getReader(),dec=new TextDecoder();let buf='',got=false,cut=false;const window=body.options.num_ctx;
+ const rd=r.body.getReader(),dec=new TextDecoder();let buf='',got=false,cut=false;const numCtxWindow=body.options.num_ctx;
  for(;;){const{done,value}=await rd.read();if(done)break;arm(got?stallMsFor(e.kind,lim):firstMsFor(e.kind,lim));buf+=dec.decode(value,{stream:true});const lines=buf.split('\n');buf=lines.pop();
   for(const l of lines){const read=M.readNativeLine(l);if(!read)continue;if(read.text){got=true;onTok(read.text)}if(read.done&&M.wasCutOff(read.doneReason))cut=true}}
- lastCut=cut?{model:e.model,numCtx:window}:null;
- if(cut)add('sys err','⚠️ The answer was cut off: it hit the output limit inside the '+window+'-token window this model was given, so the last file is incomplete.');
+ lastCut=cut?{model:e.model,numCtx:numCtxWindow}:null;
+ if(cut)cutNotice(e,numCtxWindow);
  Forge.workflow=Forge.workflow||{};Forge.workflow.replyCut=()=>lastCut;
  if(!got)throw Forge.errors.normalizeError(new Error(epName(e)+': empty reply'),'PROVIDER_EMPTY_REPLY',{kind:e.kind})}
 async function stream(e,messages,onTok,signal){
@@ -180,16 +188,25 @@ async function _stream(e,messages,onTok,signal,arm){
  if(e.kind==='ollama'){const M=NATIVE_MODEL();if(M){await _streamNative(M,e,messages,onTok,signal,arm);return}}
  const apiKey=getApiKey(e);
  let url,headers={'Content-Type':'application/json'},body;
- if(e.kind==='gemini'){url=`https://generativelanguage.googleapis.com/v1beta/models/${e.model}:streamGenerateContent?alt=sse&key=${encodeURIComponent(apiKey)}`;
+ // The key travels in a header, not in the query string: a URL is copied into a tab, a log and an error message far more
+ // easily than a header is. forge-hardening.js and app15.js still move a stray ?key= into a header at load time, but a
+ // default that only holds if a later script rewrites it is not a default.
+ if(e.kind==='gemini'){url=`https://generativelanguage.googleapis.com/v1beta/models/${e.model}:streamGenerateContent?alt=sse`;if(apiKey)headers['x-goog-api-key']=apiKey;
   body={systemInstruction:{parts:[{text:messages[0].content}]},contents:messages.slice(1).map(m=>({role:m.role==='user'?'user':'model',parts:[{text:m.content}]})),generationConfig:{temperature:0.4}}}
  else{url=base(e)+'/chat/completions';if(apiKey)headers.Authorization='Bearer '+apiKey;body={model:e.model,messages,stream:true,temperature:0.4}}
  let r;try{r=await fetch(url,{method:'POST',headers,body:JSON.stringify(body),signal})}catch(x){if(x.name==='AbortError')throw x;const er=Forge.errors.normalizeError(new Error(epName(e)+': cannot connect'+(/localhost|127\./.test(url)?' (is it running? CORS/origin allowed? see Settings)':' (network/CORS)')),'PROVIDER_NETWORK_ERROR',{kind:e.kind});er.status=0;throw er}
  if(!r.ok){let t='';try{t=redactSecrets((await r.text()).slice(0,300))}catch{}const er=Forge.errors.normalizeError(new Error(`${epName(e)} ${r.status}: ${t}`),'PROVIDER_HTTP_ERROR',{kind:e.kind,status:r.status});er.status=r.status;er.retryAfter=parseFloat(r.headers.get('retry-after'))||0;er.text=t;throw er}
- const rd=r.body.getReader(),dec=new TextDecoder();let buf='',got=false;
+ const rd=r.body.getReader(),dec=new TextDecoder();let buf='',got=false,cut=false;
  for(;;){const{done,value}=await rd.read();if(done)break;arm(got?stallMsFor(e.kind):firstMsFor(e.kind));buf+=dec.decode(value,{stream:true});const lines=buf.split('\n');buf=lines.pop();
   for(const l of lines){if(!l.startsWith('data:'))continue;const d=l.slice(5).trim();if(!d||d==='[DONE]')continue;let j;try{j=JSON.parse(d)}catch{continue}
    const tok=e.kind==='gemini'?(j.candidates?.[0]?.content?.parts||[]).map(x=>x.text||'').join(''):(j.choices?.[0]?.delta?.content||'');
+   // The local path has always read its done reason; the cloud stream did not, so a reply that stopped at the output limit was
+   // saved as if it were whole. Both OpenAI-shaped providers report finish_reason and Gemini reports finishReason.
+   if(isCutChunk(e.kind,j))cut=true;
    if(j.error){const er=Forge.errors.normalizeError(new Error(j.error.message||'stream error'),'PROVIDER_STREAM_ERROR',{kind:e.kind});er.status=429;throw er}if(tok){got=true;onTok(tok)}}}
+ lastCut=cut?{model:e.model,numCtx:null,provider:epName(e)}:null;
+ Forge.workflow=Forge.workflow||{};Forge.workflow.replyCut=()=>lastCut;
+ if(cut)cutNotice(e,null);
  if(!got)throw Forge.errors.normalizeError(new Error(epName(e)+': empty reply'),'PROVIDER_EMPTY_REPLY',{kind:e.kind})}
 function coolSeconds(e,err){const f=window.ForgeToolRuntime&&window.ForgeToolRuntime.coolSecondsFor;if(typeof f==='function')return f(e.kind,err.status,err.retryAfter||0,err.text||'');
  if(LOCALK(e.kind))return 0;let s=60;if(err.status===429||err.status===402){const t=(err.text||'').toLowerCase();s=err.retryAfter||(/day|daily|quota|exhaust/.test(t)?3600:60);if(s>7200)s=7200}else if(err.status>=500||err.status===0)s=120;else if(err.status===401||err.status===403){s=86400}else s=300;return s}
