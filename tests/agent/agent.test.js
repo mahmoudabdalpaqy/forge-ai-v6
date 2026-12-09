@@ -148,9 +148,14 @@ test('scout: a candidate is wired only if its probe passed, and a refused licenc
     if (u.startsWith('https://raw.githubusercontent.com/')) { fetched.push(u); return { ok: true, status: 200, text: async () => body }; }
     return { ok: false, status: 404 };
   };
-  // the probe passes for the first candidate it is given and fails the next, so the wiring follows the probe, not the search order
-  let n = 0;
-  const probes = { p: (d) => ({ passed: ++n === 1 && fs.readFileSync(path.join(d, 'vpn/socks5.py'), 'utf8').includes('socket'), note: 'fake' }) };
+  // the probe passes for the first candidate it is given and fails the next, so the wiring follows the probe, not the search
+  // order. The probe now runs three times per candidate (the median of the runs is the number a swap is decided on), so the
+  // verdict is keyed by the candidate's own directory rather than by call count.
+  const verdict = new Map();
+  const probes = { p: (d) => {
+    if (!verdict.has(d)) verdict.set(d, verdict.size === 0);
+    return { passed: verdict.get(d) && fs.readFileSync(path.join(d, 'vpn/socks5.py'), 'utf8').includes('socket'), note: 'fake' };
+  } };
   const cap = { id: 'c', need: 'n', queries: ['q'], filePattern: '\\.py$', contentMustHave: ['socket'], contentAnyOf: ['socks'], dest: 'vpn/socks5.py', probe: 'p', maxTrials: 5 };
   const m = await scout({ manifestPath, capabilities: [cap], probes, log: () => {} });
   assert.equal(fetched.length, 2, 'the GPL repo was never fetched');
@@ -187,4 +192,48 @@ test('agent: the stuck handler searches the fetched tool when the error is the a
     tools: { github_fetch: fetchStep, run_check: { run: async () => ({ ok: false, output: "VPN_CAUSE the program raised ModuleNotFoundError: No module named 'vendor'" }) } } });
   assert.ok(queries.some((q) => q.includes('o/r')), queries.join(' | '));
   assert.ok(r.stuckHandled >= 1);
+});
+
+test('done: a completion claim with nothing on disk and no check run is not accepted', async () => {
+  const { acceptDone } = await import('../../scripts/agent/loop.mjs');
+  assert.equal(acceptDone([]).ok, false);
+  assert.match(acceptDone([]).reason, /no work on disk/);
+  assert.equal(acceptDone([{ tool: 'run_check', ok: false }]).ok, false);
+  assert.equal(acceptDone([{ tool: 'write_file', ok: true }, { tool: 'run_check', ok: false }]).ok, true);
+  assert.equal(acceptDone([{ tool: 'copy_file', ok: true }, { tool: 'run_check', ok: true }]).ok, true);
+  assert.equal(acceptDone([{ tool: 'write_file', ok: true }]).ok, false, 'a write with no check is still not a result');
+});
+
+test('escalation: a stall with nothing on disk hands the row to the cloud model, and the report keeps both halves', async () => {
+  const { runAgent, shouldEscalate } = await import('../../scripts/agent/loop.mjs');
+  assert.equal(shouldEscalate({ why: 'stuck, out of attempts' }, []), true);
+  assert.equal(shouldEscalate({ why: 'done', detail: 'all good' }, []), false);
+  assert.equal(shouldEscalate({ why: 'done', detail: 'x (rejected: no work on disk)' }, []), true);
+  const tools = { write_file: { run: async () => ({ ok: true, output: 'wrote game/index.html' }) }, run_check: { run: async () => ({ ok: true, output: 'GAME_RESULT PASS' }) } };
+  const local = async () => '{"done":true,"summary":"I think it is fine"}';
+  const cloud = async (msgs) => {
+    const last = msgs[msgs.length - 1].content;
+    if (/Not done/.test(last)) return '{"tool":"write_file","args":{"path":"game/index.html","content":"x"}}';
+    if (/Result of write_file/.test(last)) return '{"tool":"run_check","args":{}}';
+    return '{"done":true,"summary":"wrote it and the check passed"}';
+  };
+  const r = await runAgent({ system: 's', task: 't', tools, research: async () => [], model: local, escalate: { model: cloud } }, { maxSteps: 8, maxStuckHandlings: 2, maxDoneRejections: 1, maxMs: 60000, obsChars: 500 });
+  assert.equal(r.escalated, true, 'the row was handed to the cloud model');
+  assert.equal(r.escalatedFrom.stopped, 'done');
+  assert.equal(r.stopped, 'done');
+  assert.ok(r.steps.some((s) => s.tool === 'write_file' && s.ok), 'the cloud model did the work');
+  assert.ok(r.steps.some((s) => s.tool === 'run_check'), 'and ran the check');
+});
+
+test('escalation: a row that did the work and passed is never escalated', async () => {
+  const { runAgent } = await import('../../scripts/agent/loop.mjs');
+  const tools = { write_file: { run: async () => ({ ok: true, output: 'wrote' }) }, run_check: { run: async () => ({ ok: true, output: 'PASS' }) } };
+  const seq = ['{"tool":"write_file","args":{"path":"a"}}', '{"tool":"run_check","args":{}}', '{"done":true,"summary":"done"}'];
+  let i = 0;
+  const local = async () => seq[Math.min(i++, seq.length - 1)];
+  let cloudCalls = 0;
+  const cloud = async () => { cloudCalls++; return '{"done":true,"summary":"never"}'; };
+  const r = await runAgent({ system: 's', task: 't', tools, research: async () => [], model: local, escalate: { model: cloud } }, { maxSteps: 8, maxStuckHandlings: 2, maxDoneRejections: 1, maxMs: 60000, obsChars: 500 });
+  assert.equal(r.escalated, undefined);
+  assert.equal(cloudCalls, 0);
 });
