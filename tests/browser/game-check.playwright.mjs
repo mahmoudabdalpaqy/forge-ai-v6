@@ -181,6 +181,22 @@ try {
     f1 = f2;
   }
   if (!changed) finish(false, 'the canvas is frozen: the same pixels for 1.5 s while the game runs');
+  // Restart: a game over has to be recoverable with Enter, or the advertised restart does not exist. The snake is left to
+  // run into whatever is in front of it until the round ends, then Enter must bring the loop back.
+  let sOver = await st();
+  let died = sOver.over === true;
+  for (let i = 0; i < 60 && !died; i++) { await tab.waitForTimeout(150); sOver = await st(); died = sOver.over === true; }
+  if (!died) finish(false, 'the round never ended: the snake hit the wall or itself and over stayed false, so a restart cannot be tested');
+  await tab.keyboard.press('Enter').catch(() => {});
+  await tab.waitForTimeout(400);
+  let sAfter = await st();
+  for (let i = 0; i < 10 && sAfter.over; i++) { await tab.waitForTimeout(200); sAfter = await st(); }
+  if (sAfter.over) finish(false, 'Enter did not start a new round: over stayed true after Enter');
+  const r1 = await st();
+  await tab.waitForTimeout(500);
+  const r2 = await st();
+  if (!(r2.ticks > r1.ticks)) finish(false, 'Enter started a new round but the loop did not resume: ticks stayed at ' + r1.ticks + ' for 500 ms after Enter');
+
   // The keyboard: the direction the task names changes when the arrow key is pressed.
   { const sv = await st(); if (sv && sv.over) { await tab.keyboard.press('Enter').catch(() => {}); await tab.waitForTimeout(400); } }
   const before = await st();
