@@ -23,6 +23,10 @@ const NO_HOOK = process.argv.includes('--no-hook');
 // model's own page is never judged this way: without the hook it fails. The mode is chosen by the row from where the bytes
 // came from, never by the model.
 const ASSET = process.argv.includes('--asset');
+// --restart: the task asks for restart-on-Enter, so the page has to show a round that ends and a round that starts again
+// when Enter is pressed. In hook mode that is read from state(); in asset mode, where there is no state to read, it is read
+// from the page itself: the game-over panel appears and the picture stops, then Enter makes both go away and move again.
+const RESTART = process.argv.includes('--restart');
 const PAGE = '/game/index.html';
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' };
 
@@ -179,8 +183,36 @@ try {
     const keyDetail = paintDetail + ' keydown listeners ' + probe.listeners + ' keys seen ' + probe.keys + ' consumed ' + probe.consumed;
     if (!probe.listeners && !probe.keys) finish(false, 'the asset registers no keyboard input: nothing on the page listens for a key', keyDetail);
     if (!probe.consumed && pre === mid && mid === post) finish(false, 'the asset receives arrow keys and nothing changes: it does not answer input', keyDetail);
+    let restartDetail = '';
+    if (RESTART) {
+      const overText = () => tab.evaluate(() => /game\s*over|you (died|lost)|again/i.test(document.body.innerText || ''));
+      const staticFor = async (n) => {
+        let prev = await frameHash();
+        for (let i = 0; i < n; i++) { await tab.waitForTimeout(200); const now = await frameHash(); if (now !== prev) return false; prev = now; }
+        return true;
+      };
+      // The end of a round is visible in one of two ways: the page shows a game-over panel, or the picture stops. Either
+      // counts, because a game may say it on the canvas and never in the DOM.
+      let ended = false;
+      for (let i = 0; i < 100 && !ended; i++) {
+        await tab.waitForTimeout(200);
+        if (await overText()) { ended = true; break; }
+        if (await staticFor(8)) { ended = true; break; }
+      }
+      if (!ended) finish(false, 'the round never ended within 20 s of the game running, so restart cannot be tested', keyDetail);
+      await tab.keyboard.press('Enter');
+      let back = false;
+      for (let i = 0; i < 25 && !back; i++) {
+        await tab.waitForTimeout(200);
+        const gone = !(await overText());
+        const moved = !(await staticFor(3));
+        if (gone && moved) back = true;
+      }
+      if (!back) finish(false, 'Enter did not restart the game: the game-over panel stayed or the picture never moved again', keyDetail);
+      restartDetail = ' restarted after the round ended';
+    }
     if (errors.length) finish(false, 'the page raised an error while running', errors[0]);
-    finish(true, 'asset: loads, draws, starts, runs and answers the arrow keys (a third-party asset is not asked for our state hook)', keyDetail);
+    finish(true, 'asset: loads, draws, starts, runs and answers the arrow keys' + (RESTART ? ', and starts a new round on Enter' : '') + ' (a third-party asset is not asked for our state hook)', keyDetail + restartDetail);
   }
 
   const hasHook = await tab.evaluate(() => !!(window.__game && typeof window.__game.state === 'function'));
