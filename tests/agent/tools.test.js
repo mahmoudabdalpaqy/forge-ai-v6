@@ -74,3 +74,16 @@ test('tools: write_file and run refuse protected targets even when the model ask
   const ok = await t.run.run({ cmd: 'echo hi' });
   assert.equal(ok.output, 'hi');
 });
+
+test('tools: copy_file copies a vendored tool to the path the task names, and stays inside the project', async () => {
+  const root = tmp();
+  fs.mkdirSync(path.join(root, 'vendor'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'vendor/srv.py'), 'print("server")\n');
+  const t = makeTools({ root, repoRoot: root, manifestPath: path.join(root, 'm.json') });
+  const r = await t.copy_file.run({ from: 'vendor/srv.py', to: 'vpn/socks5.py' });
+  assert.equal(r.ok, true);
+  assert.equal(fs.readFileSync(path.join(root, 'vpn/socks5.py'), 'utf8'), 'print("server")\n');
+  await assert.rejects(() => t.copy_file.run({ from: 'vendor/srv.py', to: 'scripts/vpn-benchmark.mjs' }), /protected/);
+  const miss = await t.copy_file.run({ from: 'vendor/none.py', to: 'vpn/x.py' });
+  assert.equal(miss.ok, false);
+});
