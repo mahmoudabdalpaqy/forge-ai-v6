@@ -57,7 +57,10 @@ const clip = (s, n) => { s = String(s == null ? '' : s); return s.length > n ? s
 export async function runAgent(deps, limits = LIMITS) {
   const { model, tools, research, now = Date.now } = deps;
   const t0 = now();
-  const messages = [{ role: 'system', content: deps.system }, { role: 'user', content: deps.task }];
+  // prior is the trace of an earlier attempt at the same task - a local model's transcript when the cloud model takes over.
+  // It goes in as real turns so the cloud model continues the work instead of starting over, and the task text stays the
+  // last instruction it sees.
+  const messages = [{ role: 'system', content: deps.system }, ...(Array.isArray(deps.prior) ? deps.prior : []), { role: 'user', content: deps.task }];
   const steps = [];
   const searched = [];
   let stuckHandled = 0;
