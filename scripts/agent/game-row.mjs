@@ -14,6 +14,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runAgent, LIMITS } from './loop.mjs';
 import { makeTools, research, ollamaModel } from './tools.mjs';
+import { makeGeminiModel } from './cloud.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const CHECK = path.join(REPO_ROOT, 'tests', 'browser', 'game-check.playwright.mjs');
@@ -224,14 +225,52 @@ const tools = toolMode === 'local'
 fs.mkdirSync(path.join(out, 'game'), { recursive: true });
 
 const t0 = Date.now();
-const report = await runAgent({
-  system: buildSystem(Object.keys(tools), { network: toolMode !== 'local' }),
-  task: taskLang === 'en' ? EN_TASK : TASK,
+const system = buildSystem(Object.keys(tools), { network: toolMode !== 'local' });
+const task = taskLang === 'en' ? EN_TASK : TASK;
+const limits = { ...LIMITS, maxSteps: Number(get('--max-steps', 20)) };
+let report = await runAgent({
+  system,
+  task,
   model: ollamaModel({ model, seed }),
   tools,
   research,
   searchContext: 'html5 canvas snake game javascript',
-}, { ...LIMITS, maxSteps: Number(get('--max-steps', 20)) });
+}, limits);
+
+// The cloud half of the hybrid, behind a switch so a local-only row stays exactly comparable: when the local model runs out
+// of its own moves, the same row continues on a free cloud model, with the local trace as real turns and the project left
+// where the local model left it. Nothing is written over the asset by this hand-over; it is the same toolbelt and the same
+// check. The key is read here and nowhere else.
+const cloudSwitch = String(get('--cloud', process.env.FORGE_CLOUD || 'off')).toLowerCase();
+const cloudModelName = get('--cloud-model', process.env.FORGE_CLOUD_MODEL || 'gemini-2.0-flash');
+const cloudKey = process.env.GEMINI_API_KEY || '';
+let cloud = null;
+let cloudUsage = null;
+if (cloudSwitch === 'on' && /^stuck/.test(String(report.stopped || ''))) {
+  if (!cloudKey) {
+    console.log('TOOLROW_CLOUD off :: the local run stalled and the switch is on, but GEMINI_API_KEY is not set on this job');
+  } else {
+    const prior = [];
+    for (const st of report.steps) {
+      if (!st.tool || st.tool === 'done') continue;
+      prior.push({ role: 'assistant', content: JSON.stringify({ tool: st.tool, args: st.args || {} }) });
+      prior.push({ role: 'user', content: 'tool output: ' + String(st.observation || '').slice(0, 600) });
+    }
+    const cloudFn = makeGeminiModel({ apiKey: cloudKey, model: cloudModelName });
+    console.log('TOOLROW_CLOUD take-over :: ' + cloudModelName + ' after the local model stalled with ' + report.steps.length + ' steps of trace');
+    report = await runAgent({
+      system,
+      task: task + '\n\nA smaller local model already worked on this and stalled. Its tool trace is above; the project on disk is where it left it. Continue from there, change the existing file rather than writing a new one, and run the check.',
+      model: cloudFn,
+      tools,
+      research,
+      prior,
+      searchContext: 'html5 canvas snake game javascript',
+    }, limits);
+    cloud = cloudModelName;
+    cloudUsage = cloudFn.usage();
+  }
+}
 
 // The acceptance check, run by this script and not by the agent, so the verdict is independent of the loop.
 const { spawnSync } = await import('node:child_process');
@@ -267,13 +306,15 @@ const walk = (d) => {
 try { walk(path.join(out, 'game')); } catch { /* nothing written */ }
 const modelFiles = files.filter((f) => f.source === 'model');
 const rec = {
-  model, seed, passed, check_passed: checkPassed, check_mode: finalMode, retention, retention_ok: retentionOk, check_causes: checkCauses, write_refusals: writeRefusals, abandoned, refused_fetches: refusedFetches, verdict, cause, files, stopped: report.stopped, detail: report.detail,
+  model, cloud, cloud_usage: cloudUsage, seed, passed, check_passed: checkPassed, check_mode: finalMode, retention, retention_ok: retentionOk, check_causes: checkCauses, write_refusals: writeRefusals, abandoned, refused_fetches: refusedFetches, verdict, cause, files, stopped: report.stopped, detail: report.detail,
   wall_ms: Date.now() - t0, agent_ms: report.wallMs, stuck_handled: report.stuckHandled, check_runs: report.checkRuns,
   tools_in_order: report.steps.map((s) => s.tool + (s.ok ? '' : '(failed)')),
   steps: report.steps, searched: report.searched,
 };
 fs.writeFileSync(path.join(out, 'gamerow.json'), JSON.stringify(rec, null, 2));
 console.log('TOOLROW_MODEL ' + model + ' seed=' + seed + ' tools=' + toolMode + ' task=game lang=' + taskLang);
+console.log('TOOLROW_CLOUD_MODEL ' + (cloud || 'off'));
+if (cloudUsage) console.log('TOOLROW_CLOUD_USAGE calls=' + cloudUsage.calls + ' prompt_tokens=' + cloudUsage.prompt_tokens + ' output_tokens=' + cloudUsage.output_tokens + ' total_tokens=' + cloudUsage.total_tokens);
 console.log('TOOLROW_AVAILABLE ' + Object.keys(tools).join(','));
 console.log('TOOLROW_TOOLS ' + (rec.tools_in_order.join(' > ') || '(none)'));
 console.log('TOOLROW_STOPPED ' + report.stopped + ' :: ' + report.detail);
