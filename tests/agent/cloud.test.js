@@ -29,3 +29,19 @@ test('cloud: a failed call and an empty answer are errors, not silent passes', a
   await assert.rejects(() => empty([{ role: 'user', content: 'u' }]), /no text/);
   assert.throws(() => makeGeminiModel({}), /needs a key/);
 });
+
+test('cloud: what the run cost comes from the API usage metadata, not an estimate', async () => {
+  let n = 0;
+  const fake = async () => {
+    n++;
+    return { ok: true, status: 200, json: async () => ({
+      candidates: [{ content: { parts: [{ text: '{"done":true}' }] } }],
+      usageMetadata: { promptTokenCount: 100 * n, candidatesTokenCount: 20 * n, totalTokenCount: 120 * n },
+    }) };
+  };
+  const model = makeGeminiModel({ apiKey: 'k', fetchImpl: fake });
+  assert.deepEqual(model.usage(), { calls: 0, prompt_tokens: 0, output_tokens: 0, total_tokens: 0 });
+  await model([{ role: 'user', content: 'u' }]);
+  await model([{ role: 'user', content: 'u' }]);
+  assert.deepEqual(model.usage(), { calls: 2, prompt_tokens: 300, output_tokens: 60, total_tokens: 360 });
+});
