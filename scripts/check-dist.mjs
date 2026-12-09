@@ -15,7 +15,8 @@ while ((m = re.exec(html))) {
   const u = m[1];
   if (/^(https?:)?\/\//.test(u) || u.startsWith('data:') || u.startsWith('#')) continue;
   if (u.startsWith('/')) { console.error(`ABSOLUTE ref in dist/index.html (breaks file://): ${u}`); process.exitCode = 1; continue; }
-  refs.add(u.replace(/^\.\//, ''));
+  // The build stamps local script tags with ?v=<content hash>; the file on disk is named without it.
+  refs.add(u.replace(/^\.\//, '').split('?')[0]);
 }
 const missing = [...refs].filter(r => !existsSync(path.join(dist, r)));
 const runtimeRefs = new Set();
