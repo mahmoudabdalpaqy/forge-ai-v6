@@ -592,4 +592,5 @@ export { sha256 as backupHash } from '../planning-ui/sha256.js';
 export { createFoldLauncher, stepFailureSentence, sentenceOf as foldSentenceOf } from './fold-launcher.js';
 export { mountFoldPanel } from './fold-panel.js';
 export { readKeptCopy, keptCopyPayload, mountKeptCopyPanel, KEPT_PREFIX } from './kept-copy.js';
+export { planRestore, restoreKeptCopy, restoreTarget, beforeRestoreName, WORK_KEYS } from './kept-restore.js';
 export { writerOf } from './lock.js';
