@@ -457,7 +457,7 @@
           return;
         }
         const made = planning.scaffoldSite(said);
-        Forge.state.setFiles(Object.assign({}, made.files), 'site scaffold');
+        Forge.v6write('brain', 'setFiles', Object.assign({}, made.files), 'site scaffold');
         pathInp.value = made.entry;
         lastSiteWrite = { state: 'wrote', text: 'Wrote ' + made.names.length + ' files: ' + made.names.join(', ') + '. They are the files a handoff will hash.' };
         wroteLine.setAttribute('data-site-write', lastSiteWrite.state);
