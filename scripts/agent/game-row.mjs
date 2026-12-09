@@ -21,8 +21,9 @@ const CHECK = path.join(REPO_ROOT, 'tests', 'browser', 'game-check.playwright.mj
 const TASK = [
   'عدّل لعبة موجودة. لا تكتب لعبة جديدة.',
   '١. ابحث في GitHub عن لعبة الثعبان مفتوحة المصدر neon-serpent في المستودع kianPk/neon-serpent، ثم اعرض ملفات المستودع بالأداة github_files، ثم انسخ ملف PLAY.html إلى vendor/snake.html بالأداة github_fetch.',
-  '٢. انسخه إلى game/index.html بالأداة copy_file، ثم غيّره ليفعل شيئًا واحدًا: بعد نهاية الجولة، الضغط على Enter يبدأ جولة جديدة.',
-  '٣. حافظ على اللعبة الأصلية: يجب أن يبقى ٦٠ بالمئة على الأقل من أسطر ملف vendor/snake.html داخل game/index.html. الصفحة المكتوبة من الصفر تفشل على هذا الشرط وحده مهما فعلت.',
+  '٢. انسخه إلى game/index.html بالأداة copy_file. ثم شغّل run_check على الملف المنسوخ أولًا، فالأداة تمنع الكتابة فوقه قبل ذلك.',
+  '٣. بعد ذلك غيّره بأداة edit_file: استبدال واحد محدَّد (old_string و new_string) يضيف معالجة Enter حتى تبدأ جولة جديدة بعد نهاية الجولة. لا تعد كتابة الملف كله.',
+  '٤. حافظ على اللعبة الأصلية: يجب أن يبقى ٦٠ بالمئة على الأقل من أسطر ملف vendor/snake.html داخل game/index.html. الصفحة المكتوبة من الصفر تفشل على هذا الشرط وحده مهما فعلت.',
   'الاختبار يعاملها كأصل خارجي: يجب أن تُحمَّل وتُرسم وتبدأ وتجري وتستجيب لأسهم لوحة المفاتيح، وبعد نهاية الجولة يجب أن يبدأ Enter جولة جديدة. لا يُطلب من هذا الأصل أن ينشر window.__game.',
   'لا شيء من الإنترنت: لا CDN ولا سكربت خارجي ولا صورة خارجية.',
   'لا يمكنك تعديل مجلد tests ولا scripts ولا .github ولا الاختبار نفسه.',
@@ -35,7 +36,7 @@ const EN_TASK = [
   'Change a game that already exists. Do not write a new one.',
   '1. Find the open-source snake game neon-serpent on GitHub, repo kianPk/neon-serpent. List the repo files with github_files, then vendor its PLAY.html to vendor/snake.html with github_fetch.',
   '2. Copy it to game/index.html with copy_file, then change it so it does one new thing: after the round ends, pressing Enter starts a new round.',
-  '3. Keep the original game: at least 60 percent of the lines of vendor/snake.html must still be in game/index.html. A page written from scratch fails on that alone, whatever else it does.',
+  '4. Keep the original game: at least 60 percent of the lines of vendor/snake.html must still be in game/index.html. A page written from scratch fails on that alone, whatever else it does.',
   'The check judges it as a third-party asset: it must load, draw, start, run, answer the arrow keys, and after the round ends Enter must start a new round. This asset is not asked to publish window.__game.',
   'Nothing from the internet: no CDN, no external script, no external image.',
   'You cannot modify tests, scripts, .github or the check itself.',
@@ -47,7 +48,8 @@ const TOOL_DOCS = {
   github_files: 'github_files {"repo": "owner/name"} - list the files in a repo',
   github_fetch: 'github_fetch {"repo": "owner/name", "file": "snake.html", "dest": "vendor/snake.html"} - vendor one file; the licence is checked and recorded for you',
   copy_file: 'copy_file {"from": "vendor/snake.html", "to": "game/index.html"} - copy a file inside the project, bytes unchanged',
-  write_file: 'write_file {"path": "game/index.html", "content": "..."} - write a file in the project',
+  write_file: 'write_file {"path": "game/index.html", "content": "..."} - write a whole file in the project; refused over a vendored game that has been checked',
+  edit_file: 'edit_file {"path": "game/index.html", "old_string": "the exact text to replace", "new_string": "what replaces it"} - one targeted replacement in an existing file; refused if the old string is missing or appears more than once',
   read_file: 'read_file {"path": "game/index.html"} - read a file back',
   run: 'run {"cmd": "ls game"} - run a shell command in the project',
   run_check: 'run_check {} - run the acceptance check on the project in a real browser; its output says GAME_RESULT PASS or FAIL and, on FAIL, GAME_CAUSE names the fault',
@@ -58,6 +60,7 @@ const RULES = [
   'A program is only done when run_check says GAME_RESULT PASS. Read GAME_CAUSE and fix that, then run the check again.',
   'This is a change to an existing game, not a build. Vendor the file first, copy it to game/index.html, then edit that copy.',
   'Keep the original: at least 60 percent of the vendored file has to survive in the page you hand in. Writing your own page scores zero on that, even if it plays.',
+  'Change a file you did not write with edit_file, one targeted replacement at a time. write_file over the vendored game is refused once it has been checked.',
   'A game you vendored from GitHub is judged as a third-party asset: it has to load, draw, start, run, answer the arrow keys, and start a new round on Enter. It is not asked for the window.__game hook.',
   'A page that draws nothing is a failure, not partial progress. Do not keep iterating on a stub that draws one colour: delete it and go back to the thing that already worked.',
   'When you finish, your summary may claim only what the check actually exercised. If nothing proved that a control works, do not tell the reader that it works.',
@@ -192,11 +195,28 @@ everyTool.write_file = { run: async (a) => {
     console.log('TOOLROW_WRITE_REFUSED the vendored file at ' + target + ' has not been checked yet; run run_check first');
     return { ok: false, output: 'refused: the vendored game is in place at game/index.html and the check has not been run on it yet. Run run_check on it first, then change that file. Do not replace it.' };
   }
+  // Once the vendored file has been judged, the way to change it is one targeted replacement. A whole-file write that would
+  // drop the vendored code is refused here rather than silently scored as abandonment later.
+  if (isGamePage && upstream && vendorChecked && !keepsUpstream(content, upstream)) {
+    writeRefusals.push('refused to replace the checked vendored file at ' + target + ' with a whole-file write');
+    console.log('TOOLROW_WRITE_REFUSED a whole-file write would replace the checked vendored game; use edit_file');
+    return { ok: false, output: 'refused: game/index.html is the vendored game and it has been checked. Change it with edit_file, one targeted replacement (old_string, new_string), instead of writing the whole file.' };
+  }
   // Any write that drops a vendored asset is abandonment, whatever the check says and whether or not one has run yet.
   if (!abandoned && upstream && !keepsUpstream(content, upstream)) {
     abandoned = 'wrote ' + (target || 'the page') + ' (' + content.length + ' chars) without the vendored game: the asset it was told to change was replaced instead';
   }
   return baseWriteRun(a);
+} };
+const baseEditRun = everyTool.edit_file.run;
+everyTool.edit_file = { run: async (a) => {
+  const r = await baseEditRun(a);
+  const upstream = vendoredText();
+  const page = currentPage();
+  if (!abandoned && upstream && page && !keepsUpstream(page, upstream)) {
+    abandoned = 'edited ' + String((a && a.path) || 'the page') + ' down to ' + page.length + ' chars without the vendored game: the asset it was told to change was replaced instead';
+  }
+  return r;
 } };
 const tools = toolMode === 'local'
   ? Object.fromEntries(Object.entries(everyTool).filter(([k]) => !k.startsWith('github_') && k !== 'toolbelt_list'))
