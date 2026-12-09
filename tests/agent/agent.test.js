@@ -1,0 +1,168 @@
+// The agent loop, the stuck handler and the scout policy. Every case uses a fake model and fake tools.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { runAgent, parseAction, LIMITS } from '../../scripts/agent/loop.mjs';
+import { detectStuck, failureDigest, searchPlan, errorLine } from '../../scripts/agent/stuck.mjs';
+import { judgeRepo, judgeFile } from '../../scripts/agent/policy.mjs';
+
+const script = (replies) => { let i = 0; return async () => replies[Math.min(i++, replies.length - 1)]; };
+const act = (tool, args = {}) => JSON.stringify({ tool, args });
+const base = { system: 's', task: 't', research: async () => [] };
+
+test('agent: it acts, sees the real output, and acts again until done', async () => {
+  const seen = [];
+  const r = await runAgent({ ...base,
+    model: script([act('write_file', { path: 'a' }), act('run_check'), JSON.stringify({ done: true, summary: 'ok' })]),
+    tools: { write_file: { run: async () => ({ ok: true, output: 'wrote a' }) }, run_check: { run: async () => { seen.push(1); return { ok: true, output: 'PASS' }; } } } });
+  assert.equal(r.stopped, 'done');
+  assert.deepEqual(r.steps.map((s) => s.tool), ['write_file', 'run_check', 'done']);
+  assert.equal(r.lastCheckOk, true);
+  assert.equal(seen.length, 1);
+});
+
+test('agent: a reply that is not an action is a stuck step, not a crash', async () => {
+  const r = await runAgent({ ...base, model: script(['I will think', JSON.stringify({ done: true })]), tools: {} });
+  assert.equal(r.steps[0].ok, false);
+  assert.equal(r.stopped, 'done');
+});
+
+test('agent: parseAction takes the first JSON action out of prose and fences', () => {
+  assert.deepEqual(parseAction('sure\n```json\n{"tool":"run","args":{"cmd":"ls {x}"}}\n```'), { tool: 'run', args: { cmd: 'ls {x}' } });
+  assert.equal(parseAction('no json here'), null);
+  assert.equal(parseAction('{"other":1}'), null);
+});
+
+test('agent: the same failure twice is stuck, and the handler searches for the actual error text', async () => {
+  const queries = [];
+  const failing = { run: async () => ({ ok: false, output: 'VPN_CAUSE your program raised ValueError: not enough values to unpack (expected 2, got 1) at socks5.py:12' }) };
+  const r = await runAgent({ ...base,
+    research: async (q) => { queries.push(q); return [{ title: 'unpack bytes', url: 'https://example.test/q', snippet: 'indexing bytes gives int' }]; },
+    model: script([act('run_check'), act('run_check'), JSON.stringify({ done: true, summary: 'x' })]),
+    tools: { run_check: failing } });
+  assert.ok(r.stuckHandled >= 1);
+  assert.ok(queries.length >= 1);
+  assert.ok(queries.some((q) => /not enough values to unpack/.test(q.query)));
+  assert.ok(r.searched[0].results[0].includes('https://example.test/q'));
+});
+
+test('agent: the stuck handler is bounded and the report names the wall', async () => {
+  const r = await runAgent({ ...base, model: script([act('run_check')]),
+    tools: { run_check: { run: async () => ({ ok: false, output: 'Error: boom 1' }) } } }, { ...LIMITS, maxSteps: 40, maxStuckHandlings: 2 });
+  assert.equal(r.stopped, 'stuck, out of attempts');
+  assert.match(r.detail, /boom/);
+  assert.equal(r.stuckHandled, 2);
+});
+
+test('agent: it cannot loop forever, a step limit and a time limit stop it', async () => {
+  const r = await runAgent({ ...base, model: script([act('noop')]), tools: { noop: { run: async () => ({ ok: true, output: 'fine' }) } } }, { ...LIMITS, maxSteps: 3 });
+  assert.equal(r.stopped, 'step limit');
+  let t = 0;
+  const r2 = await runAgent({ ...base, now: () => (t += 1000), model: script([act('noop')]), tools: { noop: { run: async () => ({ ok: true, output: 'fine' }) } } }, { ...LIMITS, maxMs: 2500 });
+  assert.equal(r2.stopped, 'time limit');
+});
+
+test('agent: an unknown tool is told what exists and does not run anything', async () => {
+  const r = await runAgent({ ...base, model: script([act('rm_everything'), JSON.stringify({ done: true })]), tools: {} });
+  assert.equal(r.steps[0].ok, false);
+  assert.match(r.steps[0].observation, /no such tool/);
+});
+
+test('stuck: an empty step, a tool error and a missing dependency are each stuck', () => {
+  assert.equal(detectStuck([{ ok: true, observation: '  ' }]).stuck, true);
+  assert.equal(detectStuck([{ ok: false, toolError: true, observation: 'EACCES' }]).stuck, true);
+  assert.equal(detectStuck([{ ok: false, observation: "ModuleNotFoundError: No module named 'curio'" }]).stuck, true);
+  assert.equal(detectStuck([{ ok: true, observation: 'all good' }]).stuck, false);
+});
+
+test('stuck: a changed line number is still the same failure', () => {
+  assert.equal(failureDigest('Error at socks5.py:12 in /tmp/a/x'), failureDigest('Error at socks5.py:48 in /work/b/x'));
+  assert.equal(detectStuck([{ ok: false, tool: 'run_check', observation: 'Error line 12' }, { ok: false, tool: 'run_check', observation: 'Error line 40' }]).stuck, true);
+});
+
+test('stuck: the search is built from the real error, with paths removed', () => {
+  assert.equal(errorLine('x\nTypeError: a bytes-like object is required, not int (/tmp/q/socks5.py)'), 'TypeError: a bytes-like object is required, not int ()');
+  const p = searchPlan('ValueError: not enough values to unpack', 'python');
+  assert.equal(p[0].source, 'github-issues');
+  assert.ok(p.some((x) => x.source === 'stackoverflow'));
+  assert.deepEqual(searchPlan(''), []);
+});
+
+const repo = (o = {}) => ({ license: { spdx_id: 'MIT' }, archived: false, fork: false, pushed_at: '2026-06-01T00:00:00Z', size: 100, ...o });
+const NOW = Date.parse('2026-12-09T00:00:00Z');
+
+test('policy: only a licence that permits use passes; none and NOASSERTION and GPL are refused', () => {
+  assert.equal(judgeRepo(repo(), NOW).ok, true);
+  for (const l of [null, 'NOASSERTION', 'GPL-3.0', 'AGPL-3.0', 'LGPL-2.1']) {
+    const r = judgeRepo(repo({ license: l === null ? null : { spdx_id: l } }), NOW);
+    assert.equal(r.ok, false, String(l));
+    assert.match(r.reasons[0], /licence/);
+  }
+});
+
+test('policy: archived, forked, stale and oversized repos are each refused with their own reason', () => {
+  assert.match(judgeRepo(repo({ archived: true }), NOW).reasons.join(), /archived/);
+  assert.match(judgeRepo(repo({ fork: true }), NOW).reasons.join(), /fork/);
+  assert.match(judgeRepo(repo({ pushed_at: '2023-01-01T00:00:00Z' }), NOW).reasons.join(), /no push in/);
+  assert.match(judgeRepo(repo({ size: 99999 }), NOW).reasons.join(), /KB/);
+  assert.equal(judgeFile({ size: 100000 }).ok, false);
+  assert.equal(judgeFile({ size: 5000 }).ok, true);
+});
+
+import { pickFiles, upsert, scout } from '../../scripts/agent/scout.mjs';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+test('scout: it picks small, shallow source files and leaves tests and oversized files', () => {
+  const cap = { filePattern: '\\.py$' };
+  const tree = [
+    { path: 'srv.py', type: 'blob', size: 4000 }, { path: 'tests/test_srv.py', type: 'blob', size: 4000 }, { path: 'setup.py', type: 'blob', size: 900 },
+    { path: 'big.py', type: 'blob', size: 900000 }, { path: 'a/b/deep.py', type: 'blob', size: 2000 }, { path: 'README.md', type: 'blob', size: 3000 }, { path: 'tiny.py', type: 'blob', size: 100 },
+  ];
+  assert.deepEqual(pickFiles(tree, cap).map((t) => t.path), ['srv.py', 'a/b/deep.py']);
+});
+
+test('scout: upsert replaces the same repo and file instead of listing it twice', () => {
+  const m = { tools: [] };
+  upsert(m, { repo_url: 'u', file: 'a.py', wired: false });
+  upsert(m, { repo_url: 'u', file: 'a.py', wired: true });
+  assert.equal(m.tools.length, 1);
+  assert.equal(m.tools[0].wired, true);
+});
+
+test('scout: a candidate is wired only if its probe passed, and a refused licence is never fetched', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scout-t-'));
+  const manifestPath = path.join(dir, 'm.json');
+  fs.writeFileSync(manifestPath, JSON.stringify({ tools: [] }));
+  const body = 'import socket\n# socks server\n' + 'x = 1\n'.repeat(200);
+  const repos = { 'o/good': { license: { spdx_id: 'MIT' } }, 'o/gpl': { license: { spdx_id: 'GPL-3.0' } }, 'o/bad': { license: { spdx_id: 'MIT' } } };
+  const fetched = [];
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    const j = (o) => ({ ok: true, status: 200, json: async () => o });
+    if (u.includes('/search/repositories')) return j({ items: Object.keys(repos).map((n) => ({ full_name: n, name: n.split('/')[1], html_url: 'https://github.com/' + n, default_branch: 'main', archived: false, fork: false, pushed_at: new Date().toISOString(), size: 10, stargazers_count: 5, ...repos[n] })) });
+    const m = u.match(/\/repos\/(o\/\w+)(\/.*)?$/);
+    if (m && !m[2]) return j({ full_name: m[1], name: m[1].split('/')[1], html_url: 'https://github.com/' + m[1], default_branch: 'main', archived: false, fork: false, pushed_at: new Date().toISOString(), size: 10, ...repos[m[1]] });
+    if (u.includes('/commits/')) return j({ sha: 'b'.repeat(40) });
+    if (u.includes('/git/trees/')) return j({ tree: [{ path: 'srv.py', type: 'blob', size: body.length }] });
+    if (u.startsWith('https://raw.githubusercontent.com/')) { fetched.push(u); return { ok: true, status: 200, text: async () => body }; }
+    return { ok: false, status: 404 };
+  };
+  // the probe passes for the first candidate it is given and fails the next, so the wiring follows the probe, not the search order
+  let n = 0;
+  const probes = { p: (d) => ({ passed: ++n === 1 && fs.readFileSync(path.join(d, 'vpn/socks5.py'), 'utf8').includes('socket'), note: 'fake' }) };
+  const cap = { id: 'c', need: 'n', queries: ['q'], filePattern: '\\.py$', contentMustHave: ['socket'], contentAnyOf: ['socks'], dest: 'vpn/socks5.py', probe: 'p', maxTrials: 5 };
+  const m = await scout({ manifestPath, capabilities: [cap], probes, log: () => {} });
+  assert.equal(fetched.length, 2, 'the GPL repo was never fetched');
+  assert.deepEqual(m.tools.map((t) => [t.repo_url.split('/').pop(), t.wired]).sort(), [['bad', false], ['good', true]].sort());
+  for (const t of m.tools) assert.equal(t.probe.ran, true);
+  assert.ok(m.tools.every((t) => t.licence === 'MIT' && /^https:\/\/github\.com\//.test(t.repo_url)));
+});
+
+test('policy: a candidate that needs a package installed is not usable on a free runner', async () => {
+  const { stdlibOnly } = await import('../../scripts/agent/policy.mjs');
+  assert.equal(stdlibOnly('import socket\nimport struct\nfrom socketserver import TCPServer\n').ok, true);
+  const r = stdlibOnly('import socket\nimport curio\nfrom asysocks.common import x\n');
+  assert.equal(r.ok, false);
+  assert.equal(r.reasons.length, 2);
+});
