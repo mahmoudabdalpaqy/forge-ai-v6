@@ -17,6 +17,10 @@ on:
         description: 'language of the task text handed to the model: ar (default) or en'
         required: false
         default: 'ar'
+      cloud:
+        description: 'hand a stalled local run to the free cloud model: on (default) or off'
+        required: false
+        default: 'on'
 permissions:
   contents: read
 jobs:
@@ -138,10 +142,13 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           FORGE_MODEL: qwen2.5-coder:7b
+          # The cloud half of the hybrid. The row reads this only when the local model stalls, and only when --cloud is on;
+          # it never appears in a URL, a log line or a file. A job without the secret still runs, local only.
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
           set -u
           set +e
-          node scripts/agent/game-row.mjs --out game-out --max-steps ${{ inputs.max_steps }} --task-lang ${{ inputs.task_lang }} 2>&1 | tee gamerow.log
+          node scripts/agent/game-row.mjs --out game-out --max-steps ${{ inputs.max_steps }} --task-lang ${{ inputs.task_lang }} --cloud ${{ inputs.cloud }} 2>&1 | tee gamerow.log
           set -e
           { echo '### game build · qwen2.5-coder:7b'; echo ''; echo '```'; grep -E '^(TOOLROW|GAMEROW)' gamerow.log | head -140; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           if grep -q '^GAMEROW_PASS true' gamerow.log; then exit 0; fi
