@@ -254,7 +254,10 @@ $helper = Join-Path (Split-Path -Parent $PSScriptRoot) 'helper\forge-helper.cjs'
 if (-not (Test-Path $helper)) { $helper = Join-Path $PSScriptRoot 'helper\forge-helper.cjs' }
 if (-not (Test-Path $helper)) { Fail 'لم أجد ملف الجزء المحلي داخل حزمة Forge. أعد فك الحزمة كاملة.' }
 $serve = Join-Path (Split-Path -Parent $helper) 'forge-serve.cjs'
-$appDir = Split-Path -Parent (Split-Path -Parent $helper)
+# The built app, not the repository: serving the folder above it exposes a source checkout (.git, .env, the test tree) on the
+# same port as the page. The packaged zip keeps index.html at its root, so that layout is still served as it is.
+$appRoot = Split-Path -Parent (Split-Path -Parent $helper)
+$appDir = if (Test-Path (Join-Path $appRoot 'dist\index.html')) { Join-Path $appRoot 'dist' } else { $appRoot }
 Start-Process -FilePath $node -ArgumentList ('"' + $serve + '" "' + $appDir + '" ' + $script:AppPort) -WindowStyle Hidden | Out-Null
 Start-Sleep -Seconds 1
 if (-not $env:FORGE_NO_BROWSER) { Start-Process ("http://127.0.0.1:$script:AppPort/") }
