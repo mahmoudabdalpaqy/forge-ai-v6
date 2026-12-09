@@ -1,0 +1,76 @@
+name: file-loop
+# One new-file row: the model writes a parser from nothing and the row's own check decides whether the file is any good.
+# The bar is behaviour, not size. Before any model is asked to satisfy it, this job proves in this environment that the check
+# rejects a stub and a naive split and accepts a real implementation, so a pass here means something.
+on:
+  workflow_dispatch:
+    inputs:
+      max_steps:
+        description: 'how many model steps the build may take'
+        required: false
+        default: '16'
+      cloud:
+        description: 'hand a stalled local run to the free cloud model: on (default) or off'
+        required: false
+        default: 'on'
+permissions:
+  contents: read
+jobs:
+  file:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: The suite, before anything is built
+        run: node --test tests/agent/*.test.js
+
+      - name: The bar is real in this environment before a model is asked to clear it
+        run: |
+          set -euo pipefail
+          d=$(mktemp -d); mkdir -p "$d/lib"
+          printf 'export function parseCsv() { return []; }\n' > "$d/lib/parse-csv.mjs"
+          if node scripts/checks/parse-check.mjs "$d" > control-stub.log 2>&1; then echo "PARSE_BAR_FAIL: the check passed a stub"; exit 1; fi
+          echo "PARSE_BAR_STUB_REFUSED $(grep -m1 CHECK_CAUSE control-stub.log)"
+          printf 'export function parseCsv(t) { return String(t).split(/\\r?\\n/).filter(Boolean).map(function (l) { return l.split(","); }); }\n' > "$d/lib/parse-csv.mjs"
+          if node scripts/checks/parse-check.mjs "$d" > control-naive.log 2>&1; then echo "PARSE_BAR_FAIL: the check passed a naive split"; exit 1; fi
+          echo "PARSE_BAR_NAIVE_REFUSED $(grep -m1 CHECK_CAUSE control-naive.log)"
+
+      - name: Install Ollama and pull the model
+        run: |
+          set -u
+          curl -fsSL https://ollama.com/install.sh | sh
+          nohup ollama serve > /tmp/ollama.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -sf -m 10 http://127.0.0.1:11434/api/tags >/dev/null; then break; fi
+            sleep 2
+          done
+          curl -sf -m 10 http://127.0.0.1:11434/api/tags | head -c 300 || { echo "OLLAMA_TAGS unreachable"; tail -20 /tmp/ollama.log; exit 1; }
+          ollama pull qwen2.5-coder:7b
+          ollama list
+
+      - name: The build, judged by the check
+        env:
+          FORGE_MODEL: qwen2.5-coder:7b
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          set -u
+          set +e
+          node scripts/agent/file-row.mjs --out file-out --max-steps ${{ inputs.max_steps }} --cloud ${{ inputs.cloud }} 2>&1 | tee filerow.log
+          set -e
+          { echo '### new file · qwen2.5-coder:7b'; echo ''; echo '```'; grep -E '^(FILEROW|FILELOOP)' filerow.log | head -120; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          if grep -q '^FILELOOP_PASS true' filerow.log; then exit 0; fi
+          exit 1
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: file-loop
+          path: |
+            file-out/**
+            filerow.log
+            control-stub.log
+            control-naive.log
