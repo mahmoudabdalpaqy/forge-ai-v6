@@ -1,0 +1,107 @@
+name: game-loop
+# One real build, watched. The model is given a small self-contained game with a visible finish line - a page a person can
+# open and play - and has to get it past tests/browser/game-check.playwright.mjs, which is run by the row itself and never by
+# the agent. The point is not the game: it is what happens at the moment the build hits a wall. Every obstacle here is real,
+# the check is not softened, and a row that cannot clear a real obstacle is the result, not a failure to hide.
+#
+# The bot also runs in this job, before the build, so the report carries the candidate comparison it made: what it measured
+# against the tool Forge already holds, both numbers, and any candidate that was rejected as slower or worse.
+on:
+  workflow_dispatch:
+    inputs:
+      max_steps:
+        description: 'how many model steps the build may take'
+        required: false
+        default: '20'
+permissions:
+  contents: read
+jobs:
+  game:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+
+      - name: The toolbelt tests
+        run: node --test tests/agent/*.test.js
+
+      # The check is only worth running if it can fail. This writes a page that draws once and publishes a state hook that
+      # never advances, and the check must reject it here, in this environment, before any model is asked to satisfy it.
+      - name: The check rejects a page that only looks like a game
+        run: |
+          set -u
+          mkdir -p /tmp/selfcheck/game
+          cat > /tmp/selfcheck/game/index.html <<'HTML'
+          <!doctype html><html><body style="background:#111">
+          <canvas id="game" width="480" height="480" style="background:#000"></canvas>
+          <script>
+          var g = document.getElementById('game').getContext('2d');
+          g.fillStyle = '#000'; g.fillRect(0,0,480,480);
+          g.fillStyle = '#0f0'; g.fillRect(200,200,24,24);
+          g.fillStyle = '#f33'; g.fillRect(300,300,24,24);
+          window.__game = { state: function(){ return { score: 0, ticks: 0, over: false, dir: 'right', head: { x: 8, y: 8 } }; } };
+          </script></body></html>
+          HTML
+          set +e
+          node tests/browser/game-check.playwright.mjs /tmp/selfcheck 2>&1 | tee selfcheck.log
+          code=${PIPESTATUS[0]}
+          set -e
+          { echo '### the check on a stub that must fail it'; echo ''; echo '```'; cat selfcheck.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$code" -eq 0 ]; then echo "GAME_SELFCHECK FAIL: the check passed a stub that does not play"; exit 1; fi
+          echo "GAME_SELFCHECK PASS: the check rejects a stub that does not play"
+
+      - name: Install Ollama and pull the model
+        run: |
+          set -u
+          curl -fsSL https://ollama.com/install.sh | sh
+          export OLLAMA_ORIGINS='*'
+          nohup ollama serve > /tmp/ollama.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf -m 2 http://127.0.0.1:11434/api/tags >/dev/null && break; sleep 1; done
+          curl -sf -m 10 http://127.0.0.1:11434/api/tags | head -c 300 || { echo "OLLAMA_TAGS unreachable"; tail -20 /tmp/ollama.log; exit 1; }
+          echo "MACHINE before the pull:"
+          free -g || true
+          echo "RUNNER_CPUS $(nproc)"
+          ollama pull qwen2.5-coder:7b
+          ollama list
+
+      - name: The bot measures candidates against the tool Forge already holds
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -u
+          set +e
+          node scripts/agent/scout.mjs --max 4 2>&1 | tee scout.log
+          echo "SCOUT_EXIT $?"
+          set -e
+          { echo '### tool scout'; echo ''; echo '```'; grep -E '^SCOUT' scout.log | head -80; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          cat forge-toolbelt.json
+
+      - name: The build, through the toolbelt, judged by the game check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FORGE_MODEL: qwen2.5-coder:7b
+        run: |
+          set -u
+          set +e
+          node scripts/agent/game-row.mjs --out game-out --max-steps ${{ inputs.max_steps }} 2>&1 | tee gamerow.log
+          set -e
+          { echo '### game build · qwen2.5-coder:7b'; echo ''; echo '```'; grep -E '^(TOOLROW|GAMEROW)' gamerow.log | head -140; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          if grep -q '^GAMEROW_PASS true' gamerow.log; then exit 0; fi
+          exit 1
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: game-loop
+          if-no-files-found: ignore
+          path: |
+            game-out
+            forge-toolbelt.json
+            scout.log
+            selfcheck.log
+            gamerow.log
