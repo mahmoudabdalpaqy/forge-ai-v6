@@ -157,12 +157,28 @@
     }
     var reason = String(r.reason || r.code || 'no reason given');
     if (r.code === 'E_HANDOFF_INVOKE_FAILED') {
+      // The port's own message carries phase and slice references for the log; a person reading the card needs what is
+      // missing and what to do. The known not-wired case is said in a person's words, and any other cause keeps its
+      // detail with the planning parentheticals removed.
+      var plain = String(reason).replace(/\s*\([^)]*\bP\d+\b[^)]*\)/g, '').replace(/\s*\([^)]*slice[^)]*\)/g, '').replace(/\s+/g, ' ').trim();
+      if (plain.indexOf('is not wired to a model gateway yet') >= 0) {
+        return en
+          ? 'No model is connected, so the handoff stopped before the brain ran. Connect a model in Settings, or start the scripted one, then accept again.'
+          : 'لا يوجد نموذج موصول، فتوقف التسليم قبل أن يعمل العقل. وصّل نموذجًا من الإعدادات أو شغّل النموذج التجريبي ثم اقبل مرة أخرى.';
+      }
       return en
-        ? 'Nothing answered the model call, so the handoff stopped before the brain ran: ' + reason + '. Set up a local model, or run the scripted one, and accept again.'
-        : 'لم يجب أي نموذج، فتوقف التسليم قبل أن يعمل العقل: ' + reason + '. شغّل نموذجًا محليًا أو النموذج التجريبي ثم اقبل مرة أخرى.';
+        ? 'No model answered, so the handoff stopped before the brain ran: ' + plain + '. Connect a model in Settings, or start the scripted one, then accept again.'
+        : 'لم يجب أي نموذج، فتوقف التسليم قبل أن يعمل العقل: ' + plain + '. وصّل نموذجًا من الإعدادات أو شغّل النموذج التجريبي ثم اقبل مرة أخرى.';
+    }
+    if (r.code === 'E_HANDOFF_INVALID') {
+      var first = Array.isArray(r.errors) && r.errors.length ? r.errors[0] : null;
+      var why = first ? String(first.message || first.code || first) : 'no reason was given';
+      return en
+        ? 'The envelope was refused before it started: ' + why + '.'
+        : 'رُفض التسليم قبل أن يبدأ: ' + why + '.';
     }
     if (r.code === 'E_HANDOFF_NO_PORT') {
-      return en ? 'There is no brain port to run the accepted work: ' + reason + '.' : 'لا يوجد منفذ عقل يشغّل العمل المقبول: ' + reason + '.';
+      return en ? 'Nothing built here can run the accepted work: ' + reason + '.' : 'لا يوجد ما يشغّل العمل المقبول هنا: ' + reason + '.';
     }
     return en ? 'The handoff did not start: ' + reason + '.' : 'لم يبدأ التسليم: ' + reason + '.';
   }
