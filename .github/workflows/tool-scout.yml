@@ -1,0 +1,65 @@
+name: tool-scout
+
+# The discovery bot, on its own clock. Its one job is to find open-source tools on GitHub that suit Forge, try each one in
+# isolation, connect only the ones that work, and keep one manifest that ships with Forge: tool name, repo URL, licence, the
+# capability it adds, and whether it is wired in.
+#
+# What it does in a run: search GitHub for each capability in forge-capabilities.json, judge every candidate (licence must
+# permit use, not archived, not a fork, pushed in the last two years, small enough for a free runner), fetch the ones that
+# pass into a throwaway directory, RUN the candidate against that capability's probe, and record the verdict. A candidate
+# is wired only if the probe passed; a candidate that failed stays in the manifest unwired with the reason, so the next run
+# does not re-try it. The manifest is committed only when the run changed it.
+#
+# What it does not do: it never installs anything that costs money, it never touches the acceptance check, and it runs no
+# model. It costs nothing but runner minutes.
+on:
+  schedule:
+    - cron: '0 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  scout:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: The toolbelt tests
+        run: node --test tests/agent/*.test.js
+
+      - name: The bot searches GitHub and wires only what it ran
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -u
+          set +e
+          node scripts/agent/scout.mjs --max 4 2>&1 | tee scout.log
+          echo "SCOUT_EXIT $?"
+          set -e
+          { echo '### tool scout'; echo ''; echo '```'; grep -E '^SCOUT' scout.log | head -80; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Commit the manifest when the run changed it
+        run: |
+          set -u
+          if git diff --quiet -- forge-toolbelt.json; then echo "SCOUT_COMMIT none"; exit 0; fi
+          git config user.name "forge-scout"
+          git config user.email "forge-scout@users.noreply.github.com"
+          git add forge-toolbelt.json
+          git commit -m "chore(toolbelt): the scout records what it tried and what it wired"
+          git push
+          echo "SCOUT_COMMIT pushed"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tool-scout
+          if-no-files-found: ignore
+          path: |
+            forge-toolbelt.json
+            scout.log
