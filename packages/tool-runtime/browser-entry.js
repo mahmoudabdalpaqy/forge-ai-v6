@@ -34,10 +34,14 @@ import { createPageSnapshots, snapshotLines, ensureIds, messageId, reasonKey } f
 import { createPresetEngine, decide, readPreset, PRESETS, DEFAULT_PRESET, PRESET_KEY, PAID_HOSTS } from '../approvals/preset.js';
 import { describeVerdict, REASONS } from '../approvals/words.js';
 import { createSettingsSurface } from '../approvals/settings.js';
+import { protectionState, protectionLine, mountProtectionStatus, LEVELS as PROTECTION_LEVELS } from '../approvals/protection-status.js';
 
 const root = /** @type {any} */ (typeof globalThis !== 'undefined' ? globalThis : {});
 
 root.ForgeToolStrings = Object.freeze({ t, readLang, keys, direction, MESSAGES, LANGS, DEFAULT_LANG, LANG_KEY });
+// The protection line gets its own global: it is not a shell string and it is not part of the tool runtime's surface, and the
+// architecture test that keeps shell.js exports reachable would otherwise read these names as shell exports that do not exist.
+root.ForgeProtection = Object.freeze({ protectionState, protectionLine, mountProtectionStatus, LEVELS: PROTECTION_LEVELS });
 root.ForgeToolRuntime = Object.freeze({ installToolRuntime, pendingLines, mountPendingSurface, isCut, cutLine, renderPanel, panelText, FLAG, LANG_KEY, TOOL_RECORDS, TOOL_LABELS, LATIN_LABEL_IDS, toolLabel, labelIds, SHELL_STRINGS, shellT, shellKeys, applyShell, showSecondInstance, showStorageTooSmall, showFlushFailed, showImportBlocked, shellLang, describeLocalModel, localModelSentence, isLightModel, pickDefaultModel, defaultModelNote, reviewNoChangeLine, gateLine, refusalKind, refusalNudge, refusalSentence, probePlan, behaviourCheck, behaviourLine, probeError, probeOnly, LOCAL_KINDS, isLocalKind, firstTokenMs, localFirstTokenMs, stallMs, coolSecondsFor, stopAfterLocalFailure, waitNote, localFailureLine, localFailureReason, localFailureNext });
 // The snapshots: the same store slice 1 proved, the IndexedDB adapter under it, and the page's step boundary and restores.
 root.ForgeSnapshots = Object.freeze({
