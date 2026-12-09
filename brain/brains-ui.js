@@ -15,6 +15,10 @@
   let lastLocalProbe = null;
   let lastDiagnosticResult = null;
   let lastWorkflowProposal = null;
+  // D2: the last thing the accept button and the write button said, kept here so a redraw (files:changed re-renders this panel)
+  // does not wipe the sentence a person is reading.
+  let lastHandoffOutcome = null;
+  let lastSiteWrite = null;
   let uiNotice = null;
   let isRendering = false;
 
@@ -427,6 +431,42 @@
     controls.append(pathInp, runBtn);
     card.append(controls);
 
+    // D2: the file half. A description is written into the page's own file map (the map the editor and the handoff both read),
+    // so the envelope has something real to hash and the quality gate later checks the same bytes. The builder is pure and lives
+    // in packages/planning/site-scaffold.js; this only puts its files where the rest of the app already looks.
+    const planning = root.ForgeV6Planning;
+    if (planning && typeof planning.scaffoldSite === 'function' && Forge.state && typeof Forge.state.setFiles === 'function') {
+      const siteRow = el('div', 'brain-actions');
+      const descInp = el('input', 'brain-path-input');
+      descInp.type = 'text';
+      descInp.placeholder = 'Describe the website (e.g. a bakery site with a menu and hours)';
+      const writeBtn = el('button', 'pri', 'Write the website files');
+      writeBtn.type = 'button';
+      const wroteLine = el('div', 'small', '');
+      wroteLine.setAttribute('data-site-write', lastSiteWrite ? lastSiteWrite.state : 'none');
+      if (lastSiteWrite) wroteLine.textContent = lastSiteWrite.text;
+      wroteLine.style.color = '#e6edf3';
+      wroteLine.style.fontWeight = '600';
+      wroteLine.style.marginTop = '6px';
+      writeBtn.onclick = () => {
+        const said = String(descInp.value || '').trim();
+        if (!said) {
+          lastSiteWrite = { state: 'stopped', text: 'Nothing was written: type a description first, because a page with no description has nothing to say.' };
+          wroteLine.setAttribute('data-site-write', lastSiteWrite.state);
+          wroteLine.textContent = lastSiteWrite.text;
+          return;
+        }
+        const made = planning.scaffoldSite(said);
+        Forge.state.setFiles(Object.assign({}, made.files), 'site scaffold');
+        pathInp.value = made.entry;
+        lastSiteWrite = { state: 'wrote', text: 'Wrote ' + made.names.length + ' files: ' + made.names.join(', ') + '. They are the files a handoff will hash.' };
+        wroteLine.setAttribute('data-site-write', lastSiteWrite.state);
+        wroteLine.textContent = lastSiteWrite.text;
+      };
+      siteRow.append(descInp, writeBtn);
+      card.append(siteRow, wroteLine);
+    }
+
     // D2: the accept action. Producing an envelope and accepting it used to stop at the broker decision, so nothing ran; this
     // button starts the accepted work (Forge.handoff.start) and says what came back in one sentence, including the model's own
     // refusal when nothing is running to answer it. The sentence comes from core/forge-handoff.js so it is tested without a page.
@@ -445,34 +485,77 @@
         const startBtn = el('button', 'pri', 'Accept and run a handoff');
         startBtn.type = 'button';
         const out = el('div', 'small', '');
-        out.setAttribute('data-handoff-outcome', 'none');
+        out.setAttribute('data-handoff-outcome', lastHandoffOutcome ? lastHandoffOutcome.state : 'none');
+        if (lastHandoffOutcome) out.textContent = lastHandoffOutcome.text;
         // The one sentence a person must be able to read after pressing the button: the same weight and colour as the line
         // above it, because a dim grey sentence on a dark card is the same as no sentence.
         out.style.color = '#e6edf3';
         out.style.fontWeight = '600';
         out.style.marginTop = '6px';
+        let paint = () => {};
         startBtn.onclick = async () => {
           startBtn.disabled = true;
           out.setAttribute('data-handoff-outcome', 'starting');
           out.textContent = 'Accepting and running...';
+          try {
+            await runAccept();
+          } catch (e) {
+            // A throw in the middle must not leave a disabled button and no words: the sentence says what broke.
+            paint('stopped', 'The handoff did not start: ' + String((e && e.message) || e) + '.');
+          } finally {
+            startBtn.disabled = false;
+          }
+        };
+        const runAccept = async () => {
+          const senderPort = Forge.brainsPorts.get(selectedBrainId);
+          const targetPort = Forge.brainsPorts.get(targetSel.value);
           const made = Forge.handoff.produce({
-            from: { role: 'brain', brainId: selectedBrainId },
-            to: { role: 'brain', brainId: targetSel.value },
+            from: { role: 'brain', brainId: selectedBrainId, version: senderPort && senderPort.version },
+            to: { role: 'brain', brainId: targetSel.value, version: targetPort && targetPort.version },
             intent: 'review ' + pathInp.value,
             refs: [pathInp.value],
             scopes: [pathInp.value],
             requestedAction: 'code.review',
           });
+          // The run changes state, and a state change redraws this card, so the sentence is written to the stored outcome
+          // first and then onto whichever node is live now. Writing only to the node captured here loses it on a redraw.
+          paint = (state, text) => {
+            lastHandoffOutcome = { state, text };
+            const live = document.querySelector('[data-handoff-outcome]');
+            if (live) {
+              live.setAttribute('data-handoff-outcome', state);
+              live.textContent = text;
+            }
+          };
+          const say = (result) => {
+            paint(result.ok ? 'ran' : 'stopped', Forge.handoff.outcomeLine(result, 'en'));
+          };
           if (!made.ok) {
-            out.setAttribute('data-handoff-outcome', 'stopped');
-            out.textContent = Forge.handoff.outcomeLine(made, 'en');
-            startBtn.disabled = false;
+            say(made);
             return;
           }
+          // The guard denies brain.communicate until the host grants it, and it refuses a brain granting itself. Accepting
+          // a handoff is the person's decision, so the grant is asked for here in words and only for this permission.
+          const guard = Forge.brain && Forge.brain.permissions;
+          const held = guard && typeof guard.getGrantedPermissions === 'function'
+            ? guard.getGrantedPermissions(Forge.handoff.deciderBrainId) : [];
+          if (held.indexOf(Forge.handoff.permission) < 0) {
+            const ask = typeof window.confirm === 'function' ? window.confirm(
+              'Run this handoff? Forge will be allowed to hand work between brains (' + Forge.handoff.permission + ').'
+            ) : false;
+            if (!ask) {
+              paint('stopped', 'The handoff did not run: you did not allow ' + Forge.handoff.permission + '.');
+              return;
+            }
+            const granted = Forge.handoff.grant();
+            if (!granted || granted.ok !== true) {
+              paint('stopped', 'The handoff did not run: the permission could not be granted ('
+                + String((granted && (granted.error || granted.reason)) || 'no reason given') + ').');
+              return;
+            }
+          }
           const started = await Forge.handoff.start(made.envelope);
-          out.setAttribute('data-handoff-outcome', started.ok ? 'ran' : 'stopped');
-          out.textContent = Forge.handoff.outcomeLine(started, 'en');
-          startBtn.disabled = false;
+          say(started);
         };
         row.append(targetSel, startBtn);
         card.append(row, out);
