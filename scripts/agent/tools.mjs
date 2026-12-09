@@ -101,7 +101,7 @@ export function makeTools({ root, repoRoot, manifestPath, check }) {
     read_file: { run: async ({ path: p, offset, limit }) => {
       const text = fs.readFileSync(path.resolve(root, String(p)), 'utf8');
       const from = Math.max(0, Math.min(text.length, Math.trunc(Number(offset ?? 0)) || 0));
-      const size = Math.max(1, Math.trunc(Number(limit ?? 6000)) || 6000);
+      const size = Math.max(1, Math.trunc(Number(limit ?? 12000)) || 12000);
       const to = Math.min(text.length, from + size);
       const chunk = text.slice(from, to);
       if (from === 0 && to >= text.length) return { ok: true, output: chunk };
