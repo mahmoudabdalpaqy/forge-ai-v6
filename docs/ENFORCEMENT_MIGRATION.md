@@ -50,10 +50,12 @@ has no approval surface for V5's own calls yet. With `full-auto` nothing stalls,
 money, a call to a paid host, an unrecorded tool, and a helper command (helper tiers ask by their own rule).
 
 - Owner: P7 slice 10 (tool runtime), with P6 for the approval surface.
-- Migration step, one of two, and it is a decision rather than a build: (i) flag on with `full-auto` as the shipped default
-  preset, which adds the record, egress and money nets without changing what V5 can do today; or (ii) flag on with `ask-all`
-  and an approval surface in the page that shows a pending call and takes a yes or a no. (i) is additive today; (ii) is the
-  fuller floor and is a build.
+- Migration step, decided 2026-12-09: build the approval surface FIRST, then turn the flag on with `ask-all` in the same
+  change, so the moment the flag flips there is somewhere for the ask to land.
+  Why the flip is gated on the surface, in the numbers above: with the flag on and no surface, 73 of 83 calls stop and wait for
+  an approval nobody can see, which breaks a working project. The other shape considered and rejected was shipping
+  `full-auto` as the default preset: it approves all 83, so the page would look enforced while nothing is ever asked, and the
+  next person to read it would believe there is a net. An honest off is better than a net that only looks like one.
 
 ## forge.policy.enforce - the policy layer (helper paths, egress, resources)
 
@@ -81,5 +83,7 @@ V5's own provider calls still work with a key.
 ## The rule these four share
 
 None of them is turned on because it is off; each is turned on when the measurement says the shipped page still does everything
-it did before, and the switch adds a refusal that only ever blocks what the project already forbids. The probe is the gate: a
+it did before, and the switch adds a refusal that only ever blocks what the project already forbids. Where the measurement says
+the switch would stop something that works today (the broker at 82 of 82, the tool runtime at 73 of 83), the switch waits for
+the work that makes it honest: grants in the first case, an approval surface in the second. The probe is the gate: a
 flag goes on when its number matches V5's behaviour, and not before.
