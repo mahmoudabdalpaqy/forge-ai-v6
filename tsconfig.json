@@ -15,7 +15,6 @@
     "app*.js",
     "core/**/*.js",
     "tools/**/*.js",
-    "src/**/*.js",
     "packages/**/*.js"
   ],
   "exclude": [
