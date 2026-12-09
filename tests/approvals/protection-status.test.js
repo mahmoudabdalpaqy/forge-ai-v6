@@ -2,7 +2,7 @@
 // default state is `partial` and the line has to say which part is missing rather than showing a green "on".
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { protectionState, protectionLine, mountProtectionStatus, LEVELS } from '../../packages/approvals/protection-status.js';
+import { protectionState, protectionLine, mountProtectionStatus, protectionMark, MARKS, LEVELS } from '../../packages/approvals/protection-status.js';
 import { PRESETS, DEFAULT_PRESET, DANGER_OPT_OUT } from '../../packages/approvals/preset.js';
 
 test('the default profile is reported as partly on, never as on', () => {
@@ -55,7 +55,7 @@ test('the mount draws the level it read and can redraw after a settings change',
   assert.equal(first.level, 'partial');
   assert.equal(attrs['data-protection'], 'partial');
   assert.match(root.textContent, /Protection/);
-  assert.equal(attrs.title, first.detail);
+  assert.equal(attrs.title, first.text, 'the tooltip carries the whole sentence, label included');
   stored = { preset: 'ask-all' };
   const second = bar.draw();
   assert.equal(second.level, 'on');
@@ -68,4 +68,32 @@ test('a store that throws is reported as the default, not as an error or as off'
   const root = { setAttribute: () => {}, textContent: '' };
   const bar = mountProtectionStatus({ doc: {}, root, read: () => { throw new Error('store gone'); }, lang: 'en' });
   assert.equal(bar.draw().level, 'partial');
+});
+
+test('each level has its own shape, not only its own words', () => {
+  const seen = new Set();
+  for (const level of LEVELS) {
+    const mark = protectionMark(level);
+    assert.equal(mark, MARKS[level]);
+    assert.ok(mark.glyph && mark.glyph.length >= 1, level + ' has a glyph');
+    assert.ok(!seen.has(mark.glyph), level + ' reuses another level\'s glyph: the states must differ without colour');
+    seen.add(mark.glyph);
+  }
+  assert.deepEqual([protectionMark('on').glyph, protectionMark('partial').glyph, protectionMark('off').glyph], ['\u25CF', '\u25D0', '\u25CB']);
+});
+
+test('an unknown level gets the middle mark, never the reassuring one', () => {
+  assert.equal(protectionMark('nonsense').glyph, MARKS.partial.glyph);
+  assert.notEqual(protectionMark('nonsense').glyph, MARKS.on.glyph);
+});
+
+test('the drawn line carries its level, its tone and its mark', () => {
+  const attrs = {};
+  const root = { setAttribute: (k, v) => { attrs[k] = v; }, textContent: '', title: '' };
+  const bar = mountProtectionStatus({ doc: {}, root, read: () => ({}), lang: 'en' });
+  const line = bar.draw();
+  assert.equal(attrs['data-protection'], 'partial');
+  assert.equal(attrs['data-tone'], 'warn');
+  assert.ok(root.textContent.includes(line.mark.glyph), 'the mark is in the drawn text');
+  assert.ok(root.textContent.includes(line.label));
 });
