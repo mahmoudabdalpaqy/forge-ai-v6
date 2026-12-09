@@ -27,7 +27,9 @@ function machineBody() {
 }
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.ico': 'image/x-icon', '.woff': 'font/woff', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.wasm': 'application/wasm', '.txt': 'text/plain; charset=utf-8', '.map': 'application/json' };
 function create(appDir, port) {
-  const root = path.resolve(appDir);
+  // The real path, resolved once: the containment test below compares real paths, and a folder reached through a symlink would
+  // otherwise compare a resolved file against an unresolved root and let the check pass for the wrong reason.
+  const root = fs.realpathSync(path.resolve(appDir));
   const hosts = new Set(['127.0.0.1:' + port, 'localhost:' + port]);
   return http.createServer((req, res) => {
     const deny = (c) => { res.writeHead(c, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end(String(c)); };
@@ -43,19 +45,37 @@ function create(appDir, port) {
       return res.end(body);
     }
     if (rel.endsWith('/')) rel += 'index.html';
+    // Nothing whose name starts with a dot. This folder is the built app, but a source checkout is one level up from dist and
+    // has .git, .env and .github in it; served from there, those were readable by any page on this port. Checked on the request
+    // path first, so an encoded or repeated dot never reaches the disk.
+    if (rel.split('/').some(seg => seg.length > 1 && seg.startsWith('.'))) return deny(403);
     const file = path.resolve(root, '.' + path.sep + rel.split('/').join(path.sep));
     if (file !== root && !file.startsWith(root + path.sep)) return deny(403);
-    fs.stat(file, (e, st) => {
+    // Then again on the real path: a symlink inside the folder points outside it while the string above still looks contained.
+    // realpathSync throws for a name that is not there, and that is the 404 case, not a 500.
+    let real;
+    try { real = fs.realpathSync(file); } catch (e) { return deny(404); }
+    if (real !== root && !real.startsWith(root + path.sep)) return deny(403);
+    fs.stat(real, (e, st) => {
       if (e || !st.isFile()) return deny(404);
-      res.writeHead(200, { 'Content-Type': TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream', 'Content-Length': st.size, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+      res.writeHead(200, { 'Content-Type': TYPES[path.extname(real).toLowerCase()] || 'application/octet-stream', 'Content-Length': st.size, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
       if (req.method === 'HEAD') return res.end();
-      fs.createReadStream(file).pipe(res);
+      fs.createReadStream(real).pipe(res);
     });
   });
 }
 module.exports = { create };
 if (require.main === module) {
   const port = parseInt(process.argv[3] || '8787', 10);
-  const dir = process.argv[2] || path.resolve(__dirname, '..');
+  // The built app, not the repository. Serving the folder above it put package.json, the test tree and (through the server's own
+  // read of it) anything else in a source checkout behind the same port as the app.
+  const dist = path.resolve(__dirname, '..', 'dist');
+  const dir = process.argv[2] || dist;
+  try {
+    fs.realpathSync(dir);
+  } catch (e) {
+    console.error('Nothing to serve at ' + dir + '. Run "npm run build" first, or pass the folder that holds index.html as the first argument.');
+    process.exit(2);
+  }
   create(dir, port).listen(port, '127.0.0.1', () => console.log('Forge app is served on http://127.0.0.1:' + port));
 }
