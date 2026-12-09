@@ -28,7 +28,8 @@ function page(values) {
 }
 
 test('wiring: with the flag off nothing is installed and the registry is exactly what V5 made', () => {
-  const ctx = page({});
+  // The flag is on by default now; the off switch still has to mean exactly this, so the test asks for it by name.
+  const ctx = page({ [FLAG]: 'off' });
   const before = Object.keys(ctx.Forge.tools).sort().join(',');
   const result = installToolRuntime({ approval: createPresetEngine({ preset: 'full-auto' }), Forge: ctx.Forge, store: ctx.localStorage, records: TOOL_RECORDS, fetchImpl: async () => ({ ok: true }) });
   assert.equal(result.installed, false);
