@@ -103,7 +103,12 @@ test('API keys are used in outbound provider requests and redacted from error me
         return true;
       }
     );
-    assert.ok(calls[0].url.includes(encodeURIComponent(FAKE_GEMINI_KEY)));
+    // The key is still sent, and it is sent in a header rather than in the URL: a URL is copied into a tab, a log and an error
+    // message far more easily than a header is.
+    assert.equal(calls[0].url.includes(encodeURIComponent(FAKE_GEMINI_KEY)), false, 'the key is not in the Gemini URL');
+    const geminiHeaders = calls[0].headers || {};
+    const sentKey = typeof geminiHeaders.get === 'function' ? geminiHeaders.get('x-goog-api-key') : geminiHeaders['x-goog-api-key'];
+    assert.equal(sentKey, FAKE_GEMINI_KEY, 'and it is in the x-goog-api-key header');
 
     // Groq request sends Bearer token and redacts any leakage
     await assert.rejects(
