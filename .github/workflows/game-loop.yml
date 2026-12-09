@@ -13,6 +13,10 @@ on:
         description: 'how many model steps the build may take'
         required: false
         default: '20'
+      task_lang:
+        description: 'language of the task text handed to the model: ar (default) or en'
+        required: false
+        default: 'ar'
 permissions:
   contents: read
 jobs:
@@ -104,7 +108,7 @@ jobs:
         run: |
           set -u
           set +e
-          node scripts/agent/game-row.mjs --out game-out --max-steps ${{ inputs.max_steps }} 2>&1 | tee gamerow.log
+          node scripts/agent/game-row.mjs --out game-out --max-steps ${{ inputs.max_steps }} --task-lang ${{ inputs.task_lang }} 2>&1 | tee gamerow.log
           set -e
           { echo '### game build · qwen2.5-coder:7b'; echo ''; echo '```'; grep -E '^(TOOLROW|GAMEROW)' gamerow.log | head -140; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           if grep -q '^GAMEROW_PASS true' gamerow.log; then exit 0; fi
