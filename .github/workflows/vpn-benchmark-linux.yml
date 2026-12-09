@@ -17,7 +17,9 @@ on:
   workflow_dispatch:
     inputs:
       # Which rows to run. 'all' is today's behaviour: the four one-shot rows. 'path-a-loop' runs only the three
-      # path-A runs, which drive Forge's own repair loop from the harness with FORGE_LOOP=1. The one-shot rows are
+      # path-A runs, which drive Forge's own repair loop from the harness with FORGE_LOOP=1. 'tool-loop' runs the same
+      # three rows with the model driving the toolbelt instead of writing one program from memory: it searches GitHub,
+      # vendors a licence-checked file, writes, runs the check, and searches again when it is stuck. The one-shot rows are
       # unchanged either way; the input only decides whether they run at all.
       rows:
         description: 'all = the four one-shot rows; path-a-loop = three 7b runs that drive the repair loop'
@@ -27,6 +29,7 @@ on:
         options:
           - all
           - path-a-loop
+          - tool-loop
       # The repair-path experiment. 'yes' writes a deliberately broken program into the project before the loop's first check, so
       # attempt 1 fails and the loop has something to repair; the model stays the same, and the only thing that changes is whether
       # there is a failure to fix. A row with this on is a row about the repair path, never a row about building a VPN.
@@ -259,3 +262,80 @@ jobs:
             vpn-out-loop-${{ matrix.run }}
             bench.log
             serve.log
+
+  # The toolbelt path: the same three rows, the same acceptance check, but the model drives tools instead of writing one
+  # program from memory. It searches GitHub for an existing implementation, vendors it (the licence is checked in code and
+  # recorded), writes and runs the project, reads the check's own output, and when it is stuck it searches for the actual
+  # error and re-runs the step. scripts/vpn-benchmark.mjs then decides the row, unchanged, run by row.mjs and not by the model.
+  # The discovery bot runs first in the same job so the row has a toolbelt to draw on; its manifest travels as an artifact.
+  tool-loop:
+    needs: gate-control
+    if: ${{ inputs.rows == 'tool-loop' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        run: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+
+      - name: Install Ollama and pull the model
+        run: |
+          set -u
+          curl -fsSL https://ollama.com/install.sh | sh
+          export OLLAMA_ORIGINS='*'
+          nohup ollama serve > /tmp/ollama.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf -m 2 http://127.0.0.1:11434/api/tags >/dev/null && break; sleep 1; done
+          curl -sf -m 10 http://127.0.0.1:11434/api/tags | head -c 300 || { echo "OLLAMA_TAGS unreachable"; tail -20 /tmp/ollama.log; exit 1; }
+          echo "MACHINE before the pull:"
+          free -g || true
+          echo "RUNNER_CPUS $(nproc)"
+          ollama pull qwen2.5-coder:7b
+          ollama list
+
+      - name: The toolbelt tests
+        run: node --test tests/agent/*.test.js
+
+      - name: The discovery bot searches GitHub and wires only what it ran
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -u
+          set +e
+          node scripts/agent/scout.mjs --max 4 2>&1 | tee scout.log
+          echo "SCOUT_EXIT $?"
+          set -e
+          { echo '### tool scout'; echo ''; echo '```'; grep -E '^SCOUT' scout.log | head -60; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          cat forge-toolbelt.json
+
+      - name: The row, through the toolbelt, judged by the same check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FORGE_MODEL: qwen2.5-coder:7b
+        run: |
+          set -u
+          set +e
+          node scripts/agent/row.mjs --out vpn-out-tool-${{ matrix.run }} 2>&1 | tee toolrow.log
+          set -e
+          { echo "### tool-loop run ${{ matrix.run }} · qwen2.5-coder:7b"; echo ''; echo '```'; grep -E '^TOOLROW' toolrow.log | head -60; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          # the row's verdict is the job's status, exactly as the other rows do it
+          if grep -q '^TOOLROW_PASS true' toolrow.log; then exit 0; fi
+          exit 1
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tool-loop-${{ matrix.run }}
+          if-no-files-found: ignore
+          path: |
+            vpn-out-tool-${{ matrix.run }}
+            forge-toolbelt.json
+            scout.log
+            toolrow.log
