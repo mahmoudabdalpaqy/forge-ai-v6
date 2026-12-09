@@ -15,6 +15,9 @@ import path from 'node:path';
 import { chromium } from 'playwright-core';
 
 const DIR = path.resolve(process.argv[2] || 'game-out');
+// --no-hook: positive-control mode. Runs everything that does not depend on our own state contract, so a real
+// third-party game can prove the drawing and liveness parts of this check can pass at all.
+const NO_HOOK = process.argv.includes('--no-hook');
 const PAGE = '/game/index.html';
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' };
 
@@ -51,7 +54,8 @@ const ctx = await browser.newContext({ viewport: { width: 900, height: 800 } });
 const tab = await ctx.newPage();
 const errors = [];
 tab.on('pageerror', (e) => errors.push('pageerror: ' + String(e && e.message || e)));
-tab.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
+// A blocked stylesheet or font is a network failure, not a broken page: only real script errors are fatal.
+tab.on('console', (m) => { const t = m.text(); if (m.type() === 'error' && !/Failed to load resource|net::ERR_|ERR_FAILED/.test(t)) errors.push('console: ' + t); });
 // No network: a game that needs a CDN is not a game that runs here.
 await tab.route('**', (route) => (route.request().url().startsWith('http://127.0.0.1:' + port) ? route.continue() : route.abort()));
 
@@ -68,8 +72,9 @@ try {
   if (!canvas) finish(false, 'no <canvas id="game"> on the page');
   if (canvas.w < 300 || canvas.h < 300) finish(false, 'the canvas is ' + canvas.w + 'x' + canvas.h + ': too small to play on');
 
-  // The drawing itself: distinct colours and a background that is not the whole canvas.
-  const paint = await tab.evaluate(() => {
+  // Give the page its chance to start. Many games draw nothing until they are told to begin, so send the keys a player
+  // would send, then poll for up to three seconds instead of sampling one instant after load.
+  const sample = () => tab.evaluate(() => {
     const c = document.querySelector('canvas#game') || document.querySelector('canvas');
     const g = c.getContext('2d');
     const d = g.getImageData(0, 0, c.width, c.height).data;
@@ -82,8 +87,61 @@ try {
     }
     return { colors: seen.size, ink: ink / (d.length / 4) };
   });
+  const frameHash = () => tab.evaluate(() => {
+    const c = document.querySelector('canvas#game') || document.querySelector('canvas');
+    const g = c.getContext('2d');
+    const d = g.getImageData(0, 0, c.width, c.height).data;
+    let h = 0;
+    for (let i = 0; i < d.length; i += 7) h = (h * 31 + d[i]) % 2147483647;
+    return h;
+  });
+
+  // A page that is already running is left alone. A page that is standing still gets the start a player would give it:
+  // click a start control if there is one, then send Space, Enter and an arrow. Most real games open on a start screen and
+  // draw a static board until they are told to begin; pressing keys into a game that is already running can pause it, so
+  // this only runs while the picture is not moving.
+  let paint = await sample();
+  let moving = (await frameHash()) !== (await (async () => { await tab.waitForTimeout(400); return frameHash(); })());
+  if (!moving) {
+    const clicked = await tab.evaluate(() => {
+      const els = [...document.querySelectorAll('button, a, [role="button"], input[type="button"]')];
+      const hit = els.find((e) => /start|play|again|begin|go\b/i.test(((e.textContent || '') + ' ' + (e.id || '')).trim()));
+      if (hit && typeof hit.click === 'function') { hit.click(); return (hit.textContent || hit.id || '').trim().slice(0, 40); }
+      return '';
+    });
+    if (clicked) say('GAME_START clicked: ' + clicked);
+    await tab.keyboard.press('Space').catch(() => {});
+    await tab.keyboard.press('Enter').catch(() => {});
+    await tab.keyboard.press('ArrowUp').catch(() => {});
+    for (let i = 0; i < 15; i++) {
+      await tab.waitForTimeout(200);
+      paint = await sample();
+      if (await frameHash() !== await frameHash()) { moving = true; break; }
+      if (i === 14) break;
+    }
+  }
+  for (let i = 0; i < 15 && (paint.colors < 3 || paint.ink < 0.002); i++) {
+    await tab.waitForTimeout(200);
+    paint = await sample();
+  }
   if (paint.colors < 3) finish(false, 'the canvas draws ' + paint.colors + ' colour(s): nothing is being drawn', JSON.stringify(paint));
   if (paint.ink < 0.002) finish(false, 'the canvas is ' + (paint.ink * 100).toFixed(2) + '% drawn: effectively blank', JSON.stringify(paint));
+
+  if (NO_HOOK) {
+    const hashNow = () => tab.evaluate(() => {
+      const c = document.querySelector('canvas#game') || document.querySelector('canvas');
+      const g = c.getContext('2d');
+      const d = g.getImageData(0, 0, c.width, c.height).data;
+      let h = 0;
+      for (let i = 0; i < d.length; i += 7) h = (h * 31 + d[i]) % 2147483647;
+      return h;
+    });
+    const shotA = await hashNow();
+    await tab.waitForTimeout(500);
+    const shotB = await hashNow();
+    if (shotA === shotB) finish(false, 'the control page draws but never moves: the same pixels 500 ms apart');
+    finish(true, 'control: a real game draws and moves under this check (state hook not required in control mode)', 'colors=' + paint.colors + ' ink=' + (paint.ink * 100).toFixed(2) + '%');
+  }
 
   const hasHook = await tab.evaluate(() => !!(window.__game && typeof window.__game.state === 'function'));
   if (!hasHook) finish(false, 'window.__game.state() is missing: the task names it, and it is how the game is judged');
@@ -100,16 +158,12 @@ try {
   const b = await st();
   if (!(b.ticks > a.ticks)) finish(false, 'the game loop does not advance: ticks stayed at ' + a.ticks + ' for 700 ms', JSON.stringify(b));
 
-  // The keyboard: the direction the task names changes when the arrow key is pressed.
-  const before = await st();
-  const target = before.dir === 'up' ? 'down' : 'up';
-  await tab.keyboard.press(target === 'up' ? 'ArrowUp' : 'ArrowDown');
-  await tab.waitForTimeout(250);
-  const after = await st();
-  const moved = before.head && after.head && (before.head.x !== after.head.x || before.head.y !== after.head.y);
-  if (after.dir !== target && !moved) finish(false, 'Arrow' + target + ' changed neither the direction (' + before.dir + ' -> ' + after.dir + ') nor the head position');
+  // A snake that ran into a wall is a snake that was playing. If the round is over, start it again before judging the
+  // picture, rather than calling a finished game frozen.
+  if (!NO_HOOK) { const sv = await st(); if (sv && sv.over) { await tab.keyboard.press('Enter').catch(() => {}); await tab.waitForTimeout(400); } }
 
-  // Still drawing while it plays: two frames 400 ms apart must not be identical.
+  // Still drawing while it plays: poll for up to 1.5 s and require the picture to change at least once. A slow game
+  // ticks every half second, so a single 400 ms window can legitimately show no change.
   const shot = () => tab.evaluate(() => {
     const c = document.querySelector('canvas#game') || document.querySelector('canvas');
     const g = c.getContext('2d');
@@ -118,10 +172,24 @@ try {
     for (let i = 0; i < d.length; i += 7) h = (h * 31 + d[i]) % 2147483647;
     return h;
   });
-  const f1 = await shot();
-  await tab.waitForTimeout(400);
-  const f2 = await shot();
-  if (f1 === f2) finish(false, 'the canvas is frozen: the same pixels 400 ms apart while the game runs');
+  let f1 = await shot();
+  let changed = false;
+  for (let i = 0; i < 8; i++) {
+    await tab.waitForTimeout(200);
+    const f2 = await shot();
+    if (f2 !== f1) { changed = true; break; }
+    f1 = f2;
+  }
+  if (!changed) finish(false, 'the canvas is frozen: the same pixels for 1.5 s while the game runs');
+  // The keyboard: the direction the task names changes when the arrow key is pressed.
+  { const sv = await st(); if (sv && sv.over) { await tab.keyboard.press('Enter').catch(() => {}); await tab.waitForTimeout(400); } }
+  const before = await st();
+  const target = before.dir === 'up' ? 'down' : 'up';
+  await tab.keyboard.press(target === 'up' ? 'ArrowUp' : 'ArrowDown');
+  await tab.waitForTimeout(250);
+  const after = await st();
+  const moved = before.head && after.head && (before.head.x !== after.head.x || before.head.y !== after.head.y);
+  if (after.dir !== target && !moved) finish(false, 'Arrow' + target + ' changed neither the direction (' + before.dir + ' -> ' + after.dir + ') nor the head position');
 
   if (errors.length) finish(false, 'the page raised an error while playing', errors[0]);
   finish(true, 'the page loads clean, draws, ticks, answers the arrow keys and exposes state()', 'colors=' + paint.colors + ' ink=' + (paint.ink * 100).toFixed(2) + '% ticks ' + a.ticks + '->' + b.ticks);
