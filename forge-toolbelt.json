@@ -1,0 +1,115 @@
+{
+  "about": "Written by scripts/agent/scout.mjs. A tool is wired only after it was run in isolation against its capability's probe and passed. Failed candidates stay listed with the reason, unwired.",
+  "updated_at": "2026-12-09T11:34:57.447Z",
+  "infrastructure": [
+    {
+      "name": "ollama",
+      "repo_url": "https://github.com/ollama/ollama",
+      "licence": "MIT",
+      "capability": "runs the local model that drives the agent loop",
+      "wired": true
+    }
+  ],
+  "tools": [
+    {
+      "name": "shadowproxy",
+      "repo_url": "https://github.com/guyingbo/shadowproxy",
+      "licence": "MIT",
+      "capability": "socks5-tunnel: a SOCKS5 server in Python using only the standard library, listening on 127.0.0.1:1080 with no authentication",
+      "file": "shadowproxy/__main__.py",
+      "commit": "e1f303d1727b1253efd4e132723d7ac080bc17a6",
+      "sha256": "397d694c64bf18697d921a8413acaa92f3dacd8422290206ab4809668ddd1fe2",
+      "stars": 201,
+      "pushed_at": "2025-11-12T11:21:48Z",
+      "size_kb": 329,
+      "tried_at": "2026-12-09T11:34:05.180Z",
+      "probe": {
+        "ran": true,
+        "passed": false,
+        "note": "VPN_CAUSE the program raised ModuleNotFoundError: No module named 'curio' at socks5.py:10 in <module> (import curio)",
+        "ms": 20778
+      },
+      "wired": false
+    },
+    {
+      "name": "shadowproxy",
+      "repo_url": "https://github.com/guyingbo/shadowproxy",
+      "licence": "MIT",
+      "capability": "socks5-tunnel: a SOCKS5 server in Python using only the standard library, listening on 127.0.0.1:1080 with no authentication",
+      "file": "legacy/shadowproxy_v0_2_5.py",
+      "commit": "e1f303d1727b1253efd4e132723d7ac080bc17a6",
+      "sha256": "e7724c2dd1e31cce18fdc69731a07077e72e4d3ce3745ee9a57072d0bab4cb5a",
+      "stars": 201,
+      "pushed_at": "2025-11-12T11:21:48Z",
+      "size_kb": 329,
+      "tried_at": "2026-12-09T11:34:05.180Z",
+      "probe": {
+        "ran": true,
+        "passed": false,
+        "note": "VPN_CAUSE the program raised ModuleNotFoundError: No module named 'curio' at socks5.py:59 in <module> (import curio)",
+        "ms": 20848
+      },
+      "wired": false
+    },
+    {
+      "name": "turbo-tunnel",
+      "repo_url": "https://github.com/drunkdream/turbo-tunnel",
+      "licence": "MIT",
+      "capability": "socks5-tunnel: a SOCKS5 server in Python using only the standard library, listening on 127.0.0.1:1080 with no authentication",
+      "file": "turbo_tunnel/__init__.py",
+      "commit": "07c3667fec8284dfb45ce5ce6d6b97635286cd30",
+      "sha256": "156670ef87425dfbecb233d73a19ef0ab857c2e55c9aa3ef6d13b5b6b5ab02dd",
+      "stars": 104,
+      "pushed_at": "2026-12-03T17:25:28Z",
+      "size_kb": 369,
+      "tried_at": "2026-12-09T11:34:57.447Z",
+      "probe": {
+        "ran": true,
+        "passed": false,
+        "note": "VPN_CAUSE the program raised ImportError: attempted relative import with no known parent package at socks5.py:18 in <module> (from . import https)",
+        "ms": 20851
+      },
+      "wired": false
+    },
+    {
+      "name": "asysocks",
+      "repo_url": "https://github.com/skelsec/asysocks",
+      "licence": "MIT",
+      "capability": "socks5-tunnel: a SOCKS5 server in Python using only the standard library, listening on 127.0.0.1:1080 with no authentication",
+      "file": "asysocks/server.py",
+      "commit": "4a7931b8bfea400f56f22f5bbc0b276385110a85",
+      "sha256": "f9d7ff299275c4f5ec4d9cd3ef09404312ac9b38151d8c88a301b287d4f44f1e",
+      "stars": 72,
+      "pushed_at": "2026-11-04T21:28:20Z",
+      "size_kb": 250,
+      "tried_at": "2026-12-09T11:34:57.447Z",
+      "probe": {
+        "ran": true,
+        "passed": false,
+        "note": "VPN_CAUSE the program raised ModuleNotFoundError: No module named 'asysocks' at socks5.py:11 in <module> (from asysocks.common.constants import SocksServerVersion, SocksCommsMode)",
+        "ms": 20776
+      },
+      "wired": false
+    },
+    {
+      "name": "simple-socks5",
+      "repo_url": "https://github.com/j0shcap/simple-socks5",
+      "licence": "MIT",
+      "capability": "socks5-tunnel: a SOCKS5 server in Python using only the standard library, listening on 127.0.0.1:1080 with no authentication",
+      "file": "benchmarks/variants.py",
+      "commit": "17ef1d7ccdb2824314b70d95ce7f6ae4d6539c5b",
+      "sha256": "a9e237799b4ac97eb67d44aad32c4bbc0c25a9d5242eb514133e612d62bdff07",
+      "stars": 3,
+      "pushed_at": "2026-10-18T09:05:51Z",
+      "size_kb": 484,
+      "tried_at": "2026-12-09T11:34:57.447Z",
+      "probe": {
+        "ran": true,
+        "passed": false,
+        "note": "VPN_CAUSE the program raised ModuleNotFoundError: No module named 'simple_socks5' at socks5.py:25 in <module> (from simple_socks5 import main)",
+        "ms": 20774
+      },
+      "wired": false
+    }
+  ]
+}
