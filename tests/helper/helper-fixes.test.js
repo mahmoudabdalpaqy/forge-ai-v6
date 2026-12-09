@@ -15,7 +15,7 @@ fs.writeFileSync(path.join(root, '..notes.txt'), 'dots in a name are legal');
 const logFile = path.join(tmp, 'log.jsonl');
 
 async function setup(tc) {
-  const h = create({ roots: [root], logFile, trashDir: path.join(tmp, 'trash'), askTerminal: (rec, cb) => cb(false) }); // auto-deny: terminal mode admits one pending command at a time
+  const h = create({ origins: [ORIGIN], roots: [root], logFile, trashDir: path.join(tmp, 'trash'), askTerminal: (rec, cb) => cb(false) }); // auto-deny: terminal mode admits one pending command at a time
   await h.listen(0);
   tc.after(() => h.close());
   const base = `http://127.0.0.1:${h.state.port}`;
