@@ -149,6 +149,24 @@ export function renderPanel(input) {
     box.appendChild(row);
     box.appendChild(el(doc, 'p', t(lang, `preset.what.${keyOf(current).slice('preset.'.length)}`)));
     box.appendChild(el(doc, 'p', t(lang, 'preset.moneyLine')));
+    // The one switch this row owns: the dangerous tools. It is drawn with its state in words as well as the box being ticked, and
+    // the hint says what turning it on means, because a checkbox labelled "allow" is not an explanation.
+    if (presets.dangerous) {
+      const on = presets.dangerous.on === true;
+      const wrap = el(doc, 'label');
+      wrap.className = 'preset-dangerous';
+      wrap.setAttribute('data-forge-dangerous', on ? 'on' : 'off');
+      const box2 = doc.createElement('input');
+      box2.setAttribute('type', 'checkbox');
+      if (on) box2.setAttribute('checked', 'checked');
+      if (typeof presets.dangerous.onToggle === 'function' && typeof box2.addEventListener === 'function') {
+        box2.addEventListener('change', () => { presets.dangerous.onToggle(!!box2.checked); });
+      }
+      wrap.appendChild(box2);
+      wrap.appendChild(el(doc, 'span', ' ' + t(lang, 'preset.dangerousLabel')));
+      box.appendChild(wrap);
+      box.appendChild(el(doc, 'p', t(lang, 'preset.dangerousHint')));
+    }
     root.appendChild(box);
   }
 
