@@ -237,7 +237,8 @@
           throw new Forge.errors.ForgeError('MODEL_NOT_SELECTED', `No model selected for "${providerId}".`);
         }
         if (providerId === 'gemini') {
-          const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`;
+          // Header, not query string: see app.js. A key in a URL survives in places a header does not.
+          const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
           const contents = (req.messages || []).filter(m => m.role !== 'system').map(m => ({
             role: m.role === 'user' ? 'user' : 'model',
             parts: [{ text: String(m.content || '') }],
@@ -247,7 +248,7 @@
           if (sys) payload.systemInstruction = { parts: [{ text: String(sys.content || '') }] };
           const res = await fetchWithTimeout(url, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
             body: JSON.stringify(payload),
             signal: req.signal,
           }, config.timeoutMs || 15000);
@@ -257,6 +258,10 @@
           const data = await res.json();
           const content = (data?.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('');
           if (!content) throw new Forge.errors.ForgeError('MODEL_INVALID_RESPONSE', 'Empty Gemini response.');
+          // A reply that stopped at the output limit is incomplete, and the caller must not treat it as whole.
+          if (data?.candidates?.[0]?.finishReason === 'MAX_TOKENS') {
+            throw new Forge.errors.ForgeError('MODEL_REPLY_TRUNCATED', `Gemini stopped at its output limit (finishReason MAX_TOKENS) after ${content.length} characters; the reply is incomplete.`);
+          }
           return { modelId: model, content, usageMetadata: data.usageMetadata || {} };
         }
         const kindMap = { groq: 'https://api.groq.com/openai/v1', openrouter: 'https://openrouter.ai/api/v1' };
