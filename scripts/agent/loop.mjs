@@ -1,7 +1,7 @@
 // The agent loop: the model picks a tool, sees the real output, and acts again. When it gets stuck it searches for the answer
 // from the actual error, reads it, applies it and re-runs the step, within hard bounds. Everything outside the loop (the model,
 // the tools, the search) is injected, so each rule here is provable with a fake.
-import { detectStuck, searchPlan, errorLine } from './stuck.mjs';
+import { detectStuck, searchPlan, errorLine, selfInflicted } from './stuck.mjs';
 
 export const LIMITS = { maxSteps: 14, maxStuckHandlings: 4, maxMs: 40 * 60 * 1000, obsChars: 1800 };
 
@@ -70,7 +70,10 @@ export async function runAgent(deps, limits = LIMITS) {
       if (stuckHandled >= limits.maxStuckHandlings) { stop = { why: 'stuck, out of attempts', detail: st.reason + ' | last error: ' + errorLine(steps[steps.length - 1].observation) }; break; }
       stuckHandled++;
       const last = steps[steps.length - 1];
-      const plan = searchPlan(last.observation, deps.searchContext || '');
+      // When the failure is an import of a file the agent just fetched, search for how that tool runs, not for the error text.
+      const own = selfInflicted(last.observation, steps);
+      const plan = own ? [...own.plan, ...searchPlan(last.observation, deps.searchContext || '')] : searchPlan(last.observation, deps.searchContext || '');
+      if (own) steps[steps.length - 1].stuckReason = (st.stuckReason || '') + ' (self-inflicted: importing ' + own.module + ')';
       const found = [];
       for (const q of plan) {
         let hits = [];
