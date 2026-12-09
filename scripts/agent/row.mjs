@@ -29,12 +29,16 @@ const SYSTEM = [
   '  github_files {"repo": "owner/name"} - list the files in a repo',
   '  github_fetch {"repo": "owner/name", "file": "server.py", "dest": "vendor/server.py"} - vendor one file; the licence is checked and recorded for you',
   '  write_file {"path": "vpn/socks5.py", "content": "..."} - write a file in the project',
+  '  copy_file {"from": "vendor/server.py", "to": "vpn/socks5.py"} - copy a file inside the project, bytes unchanged',
   '  read_file {"path": "vpn/socks5.py"} - read a file back',
   '  run {"cmd": "python3 vpn/socks5.py"} - run a shell command in the project',
   '  run_check {} - run the acceptance check on the project; its output says PASS or FAIL and, on FAIL, the cause',
   '  toolbelt_list {} - the tools already found and wired for this project',
   'Rules: you cannot write under scripts/, tests/ or .github/, and you cannot change the acceptance check. Nothing costs money.',
   'A program is only done when run_check says PASS.',
+  'If a tool you fetch already does the job, the tool file itself is the program: fetch it straight to the path the task names,',
+  'or copy it there with copy_file. Do not write a small program that imports a vendored file - the check runs vpn/socks5.py on',
+  'its own, so an import of a file sitting elsewhere fails.',
 ].join('\n');
 
 const args = process.argv.slice(2);
