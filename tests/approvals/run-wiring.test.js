@@ -97,10 +97,10 @@ test('run wiring: a spending record and an unmarked paid-host record never reach
   }
 });
 
-test('run wiring: no engine means the shipped default, so a dangerous call nobody allowed does not run', async () => {
-  // The default is deny-dangerous now: a plain write runs, and the tools that run a program or change files on the user's own
-  // computer are refused until the opt-out is written. This used to say "no engine means ask-all"; the guarantee that matters is
-  // kept and narrowed: a call nobody allowed does not run.
+test('run wiring: no engine means the shipped default, so a dangerous call is refused and an ordinary one waits', async () => {
+  // The default is ask-all with the dangerous refusal kept inside it: an ordinary write is held for an answer, and the tools that
+  // run a program or change files on the user's own computer are refused until the opt-out is written. The guarantee that matters
+  // is the same one as before: a call nobody allowed does not run.
   const tools = registry();
   const g = createGuardedTools({
     tools,
@@ -113,7 +113,8 @@ test('run wiring: no engine means the shipped default, so a dangerous call nobod
   assert.equal(danger.why, 'dangerous-tool');
   assert.equal(tools.runs.length, 0, 'the dangerous call never reached the tool');
   const plain = await g.run('b.write', { path: 'src/a.js' });
-  assert.equal(plain.ok, true, 'and an ordinary write is not held, because nothing in the page can answer a hold yet');
+  assert.equal(plain.code, 'E_TOOL_PENDING_APPROVAL', 'and an ordinary write waits for an answer instead of running');
+  assert.equal(tools.runs.length, 0, 'so nothing ran without an answer');
 });
 
 test('run wiring: a granted call runs once, cannot be replayed, and a refused one never runs', async () => {
