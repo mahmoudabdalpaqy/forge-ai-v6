@@ -87,3 +87,34 @@ test('tools: copy_file copies a vendored tool to the path the task names, and st
   const miss = await t.copy_file.run({ from: 'vendor/none.py', to: 'vpn/x.py' });
   assert.equal(miss.ok, false);
 });
+
+test('tools: edit_file replaces one unique string and refuses a missing or ambiguous one', async () => {
+  const root = tmp();
+  fs.mkdirSync(path.join(root, 'game'), { recursive: true });
+  const page = '<html><body><script>\nconst a = 1;\nconst b = 2;\n</script></body></html>';
+  fs.writeFileSync(path.join(root, 'game/index.html'), page);
+  const t = makeTools({ root, repoRoot: root, manifestPath: path.join(root, 'm.json') });
+
+  const ok = await t.edit_file.run({ path: 'game/index.html', old_string: 'const a = 1;', new_string: 'const a = 1;\nconst c = 3;' });
+  assert.equal(ok.ok, true);
+  assert.match(ok.output, /one replacement/);
+  const after = fs.readFileSync(path.join(root, 'game/index.html'), 'utf8');
+  assert.match(after, /const c = 3;/);
+  assert.match(after, /const b = 2;/, 'the rest of the file is untouched');
+
+  const missing = await t.edit_file.run({ path: 'game/index.html', old_string: 'const zzz = 9;', new_string: 'x' });
+  assert.equal(missing.ok, false);
+  assert.match(missing.output, /was not found/);
+
+  const ambiguous = await t.edit_file.run({ path: 'game/index.html', old_string: 'const ', new_string: 'let ' });
+  assert.equal(ambiguous.ok, false);
+  assert.match(ambiguous.output, /appears 3 times/);
+  assert.equal(fs.readFileSync(path.join(root, 'game/index.html'), 'utf8'), after, 'a refused edit changes nothing');
+
+  const empty = await t.edit_file.run({ path: 'game/index.html', old_string: '', new_string: 'x' });
+  assert.equal(empty.ok, false);
+
+  const nowhere = await t.edit_file.run({ path: 'game/none.html', old_string: 'a', new_string: 'b' });
+  assert.equal(nowhere.ok, false);
+  assert.match(nowhere.output, /no file/);
+});
