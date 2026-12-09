@@ -47,3 +47,25 @@ export function searchPlan(text, context = '') {
   ];
   return plan.map((p) => ({ ...p, query: p.query.replace(/\s+/g, ' ').trim() })).filter((p, i, a) => p.query.length > 6 && a.findIndex((x) => x.source === p.source && x.query === p.query) === i);
 }
+
+// A failure the agent caused itself is not a bug in someone else's project. When the error is an import of a file the agent
+// just fetched, searching the error text finds nothing useful (it did exactly that on the runner: "No module named 'vendor'"
+// returned unrelated issues). The useful search is the tool it tried to use and how that tool is meant to be run.
+export function selfInflicted(observation, steps) {
+  const text = String(observation || '');
+  const m = text.match(/No module named '([^']+)'/);
+  if (!m) return null;
+  const fetch = [...steps].reverse().find((s) => s.tool === 'github_fetch' && /^vendored /.test(String(s.observation || '')));
+  if (!fetch) return null;
+  const repo = (String(fetch.observation).match(/^vendored (\S+)\/[^\/\s]+ \(/) || [])[1] || '';
+  const file = (String(fetch.observation).match(/to (\S+)/) || [])[1] || '';
+  return {
+    module: m[1],
+    repo,
+    file,
+    plan: [
+      { source: 'github-issues', query: repo + ' how to run the file as a script' },
+      { source: 'github-issues', query: repo + ' ' + file.split('/').pop() + ' usage import' },
+    ].filter((q) => q.query.trim().length > 6),
+  };
+}
