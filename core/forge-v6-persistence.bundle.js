@@ -3572,6 +3572,8 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       "preset.askAll": "\u064A\u0633\u0623\u0644\u0646\u064A \u0642\u0628\u0644 \u0623\u064A \u0634\u064A\u0621",
       "preset.safeAuto": "\u064A\u0639\u0645\u0644 \u0648\u062D\u062F\u0647 \u062F\u0627\u062E\u0644 \u0627\u0644\u0645\u0634\u0631\u0648\u0639",
       "preset.fullAuto": "\u064A\u0639\u0645\u0644 \u0641\u064A \u0643\u0644 \u0634\u064A\u0621",
+      "preset.denyDangerous": "\u064A\u0631\u0641\u0636 \u0623\u062F\u0648\u0627\u062A \u062C\u0647\u0627\u0632\u0643",
+      "preset.what.denyDangerous": "\u064A\u0639\u0645\u0644 \u0648\u062D\u062F\u0647 \u0641\u064A \u0643\u0644 \u0645\u0627 \u062A\u0633\u0645\u062D \u0628\u0647 \u0627\u0644\u0623\u062F\u0627\u0629 \u0646\u0641\u0633\u0647\u0627\u060C \u0648\u064A\u0631\u0641\u0636 \u0627\u0644\u0623\u062F\u0648\u0627\u062A \u0627\u0644\u062A\u064A \u062A\u0634\u063A\u0651\u0644 \u0628\u0631\u0646\u0627\u0645\u062C\u064B\u0627 \u0623\u0648 \u062A\u063A\u064A\u0651\u0631 \u0645\u0644\u0641\u0627\u062A \u0639\u0644\u0649 \u062C\u0647\u0627\u0632\u0643 \u062D\u062A\u0649 \u062A\u0633\u0645\u062D \u0628\u0647\u0627 \u0628\u0646\u0641\u0633\u0643.",
       "preset.what.askAll": "\u0643\u0644 \u0634\u064A\u0621 \u064A\u0633\u0623\u0644 \u0642\u0628\u0644 \u0623\u0646 \u064A\u0639\u0645\u0644\u060C \u0645\u0627 \u0639\u062F\u0627 \u0642\u0631\u0627\u0621\u0629 \u0645\u0644\u0641\u0627\u062A \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u062F\u0627\u062E\u0644 \u0627\u0644\u062A\u0637\u0628\u064A\u0642.",
       "preset.what.safeAuto": "\u064A\u0639\u0645\u0644 \u0648\u062D\u062F\u0647 \u062F\u0627\u062E\u0644 \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0641\u064A \u0627\u0644\u0642\u0631\u0627\u0621\u0629 \u0648\u0627\u0644\u0643\u062A\u0627\u0628\u0629\u060C \u0648\u064A\u0633\u0623\u0644 \u0642\u0628\u0644 \u0627\u0644\u0642\u0631\u0627\u0621\u0629 \u0623\u0648 \u0627\u0644\u0643\u062A\u0627\u0628\u0629 \u062E\u0627\u0631\u062C\u0647\u060C \u0648\u0642\u0628\u0644 \u0623\u0648\u0627\u0645\u0631 \u062C\u0647\u0627\u0632\u0643\u060C \u0648\u0642\u0628\u0644 \u0623\u064A \u0627\u062A\u0635\u0627\u0644 \u0628\u0627\u0644\u0634\u0628\u0643\u0629.",
       "preset.what.fullAuto": "\u064A\u0639\u0645\u0644 \u0648\u062D\u062F\u0647 \u0641\u064A \u0643\u0644 \u0645\u0627 \u062A\u0633\u0645\u062D \u0628\u0647 \u0627\u0644\u0623\u062F\u0627\u0629 \u0646\u0641\u0633\u0647\u0627\u060C \u0648\u0644\u0627 \u064A\u0639\u0645\u0644 \u0623\u064A \u0623\u0645\u0631 \u0639\u0644\u0649 \u062C\u0647\u0627\u0632\u0643 \u062F\u0648\u0646 \u0645\u0648\u0627\u0641\u0642\u0629.",
@@ -3603,6 +3605,8 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       "preset.why.read-local": "\u0642\u0631\u0627\u0621\u0629 \u0645\u062D\u0644\u064A\u0629",
       "preset.why.project-write": "\u0643\u062A\u0627\u0628\u0629 \u062F\u0627\u062E\u0644 \u0627\u0644\u0645\u0634\u0631\u0648\u0639",
       "preset.why.full-auto": "\u0627\u0644\u0625\u0630\u0646 \u0627\u0644\u062D\u0627\u0644\u064A: \u064A\u0639\u0645\u0644 \u0641\u064A \u0643\u0644 \u0634\u064A\u0621",
+      "preset.why.not-dangerous": "\u0644\u064A\u0633\u062A \u0645\u0646 \u0627\u0644\u0623\u062F\u0648\u0627\u062A \u0627\u0644\u062A\u064A \u062A\u0639\u0645\u0644 \u0639\u0644\u0649 \u062C\u0647\u0627\u0632\u0643",
+      "preset.why.dangerous-tool": "\u0647\u0630\u0647 \u0627\u0644\u0623\u062F\u0627\u0629 \u062A\u0634\u063A\u0651\u0644 \u0628\u0631\u0646\u0627\u0645\u062C\u064B\u0627 \u0623\u0648 \u062A\u063A\u064A\u0651\u0631 \u0645\u0644\u0641\u0627\u062A \u0639\u0644\u0649 \u062C\u0647\u0627\u0632\u0643\u060C \u0648\u0647\u064A \u0645\u062A\u0648\u0642\u0641\u0629 \u062D\u062A\u0649 \u062A\u0633\u0645\u062D \u0628\u0647\u0627 \u0628\u0646\u0641\u0633\u0643 \u0645\u0646 \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A",
       "notice.close": "\u0625\u063A\u0644\u0627\u0642",
       "notice.title": "\u0647\u0630\u0627 \u0627\u0644\u0631\u062F \u064A\u0623\u062A\u064A \u0645\u0646 \u062E\u0627\u0631\u062C \u062C\u0647\u0627\u0632\u0643",
       "notice.cause.down": "\u0627\u0644\u0646\u0645\u0648\u0630\u062C \u0627\u0644\u0645\u062D\u0644\u064A \u063A\u064A\u0631 \u0645\u0634\u063A\u0651\u0644 \u0627\u0644\u0622\u0646\u060C \u0641\u062A\u062D\u0648\u0651\u0644 \u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0625\u0644\u0649 \u0627\u0644\u0631\u062F \u0639\u0628\u0631 \u0627\u0644\u0625\u0646\u062A\u0631\u0646\u062A.",
@@ -3703,6 +3707,8 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       "preset.askAll": "Asks me before anything",
       "preset.safeAuto": "Runs on its own inside the project",
       "preset.fullAuto": "Runs on everything",
+      "preset.denyDangerous": "Refuse the tools on my computer",
+      "preset.what.denyDangerous": "Works on its own for everything these tools permit, and refuses the tools that run a program or change files on your computer until you allow them yourself.",
       "preset.what.askAll": "Everything asks before it runs, except reading the project's files inside the app.",
       "preset.what.safeAuto": "Works on its own inside the project, reading and writing, and asks before reading or writing outside it, before commands on your computer, and before any network call.",
       "preset.what.fullAuto": "Works on its own for everything the tool itself permits, and no command on your computer runs without an approval.",
@@ -3734,6 +3740,8 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       "preset.why.read-local": "a local read",
       "preset.why.project-write": "a write inside the project",
       "preset.why.full-auto": "the current setting allows everything the app can do",
+      "preset.why.not-dangerous": "not one of the tools that run on your computer",
+      "preset.why.dangerous-tool": "this tool runs a program or changes files on your own computer, and it stays off until you allow it yourself in Settings",
       "notice.close": "Close",
       "notice.title": "This reply came from outside your machine",
       "notice.cause.down": "The local model is not usable right now, so the app fell back to answering online.",
@@ -3759,6 +3767,10 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
   }
   var PRESET_SENTENCES = Object.freeze({
     ar: {
+      "deny-dangerous": [
+        { behs: ["readLocal", "readInside", "writeInside", "writeOutside", "readOutside", "run", "egress"], expect: "run", text: "\u064A\u0639\u0645\u0644 \u0648\u062D\u062F\u0647 \u0641\u064A \u0643\u0644 \u0645\u0627 \u062A\u0633\u0645\u062D \u0628\u0647 \u0627\u0644\u0623\u062F\u0627\u0629 \u0646\u0641\u0633\u0647\u0627\u060C" },
+        { behs: ["writeInsideHelper"], expect: "refuse", text: "\u0648\u064A\u0631\u0641\u0636 \u0627\u0644\u0623\u062F\u0648\u0627\u062A \u0627\u0644\u062A\u064A \u062A\u0634\u063A\u0651\u0644 \u0628\u0631\u0646\u0627\u0645\u062C\u064B\u0627 \u0623\u0648 \u062A\u063A\u064A\u0651\u0631 \u0645\u0644\u0641\u0627\u062A \u0639\u0644\u0649 \u062C\u0647\u0627\u0632\u0643 \u062D\u062A\u0649 \u062A\u0633\u0645\u062D \u0628\u0647\u0627 \u0628\u0646\u0641\u0633\u0643." }
+      ],
       "ask-all": [
         { behs: ["readInside", "writeInside", "writeInsideHelper", "writeOutside", "readOutside", "run", "egress"], expect: "ask", text: "\u0643\u0644 \u0634\u064A\u0621 \u064A\u0633\u0623\u0644 \u0642\u0628\u0644 \u0623\u0646 \u064A\u0639\u0645\u0644\u060C" },
         { behs: ["readLocal"], expect: "run", text: "\u0645\u0627 \u0639\u062F\u0627 \u0642\u0631\u0627\u0621\u0629 \u0645\u0644\u0641\u0627\u062A \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u062F\u0627\u062E\u0644 \u0627\u0644\u062A\u0637\u0628\u064A\u0642." }
@@ -3775,6 +3787,10 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       ]
     },
     en: {
+      "deny-dangerous": [
+        { behs: ["readLocal", "readInside", "writeInside", "writeOutside", "readOutside", "run", "egress"], expect: "run", text: "Works on its own for everything these tools permit," },
+        { behs: ["writeInsideHelper"], expect: "refuse", text: "and refuses the tools that run a program or change files on your computer until you allow them yourself." }
+      ],
       "ask-all": [
         { behs: ["readInside", "writeInside", "writeInsideHelper", "writeOutside", "readOutside", "run", "egress"], expect: "ask", text: "Everything asks before it runs," },
         { behs: ["readLocal"], expect: "run", text: "except reading the project's files inside the app." }
@@ -3950,6 +3966,13 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       "shell.keptrestore.none": "\u0644\u0627 \u0634\u064A\u0621 \u064A\u064F\u0639\u0627\u062F: \u0643\u0644 \u0645\u0627 \u062D\u064F\u0641\u0638 \u062C\u0627\u0646\u0628\u064B\u0627 \u0645\u0648\u062C\u0648\u062F \u0628\u0627\u0644\u0641\u0639\u0644 \u0641\u064A \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0628\u0627\u0644\u0646\u0635 \u0646\u0641\u0633\u0647.",
       "shell.keptrestore.failed": "\u062A\u0639\u0630\u0651\u0631\u062A \u0642\u0631\u0627\u0621\u0629 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0622\u0646\u060C \u0641\u0644\u0645 \u064A\u064F\u0643\u062A\u0628 \u0634\u064A\u0621. \u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621.",
       "shell.keptrestore.unknown": "{n} \u0645\u0646 \u0627\u0644\u0645\u0641\u0627\u062A\u064A\u062D \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629 \u0644\u0627 \u064A\u064F\u0639\u0631\u0641 \u0645\u0643\u0627\u0646\u0647\u0627 \u0641\u064A \u0627\u0644\u0645\u0634\u0631\u0648\u0639\u060C \u0641\u0644\u0645 \u062A\u064F\u0643\u062A\u0628. \u0627\u062D\u0641\u0638\u0647\u0627 \u0641\u064A \u0645\u0644\u0641 \u0644\u062A\u062D\u062A\u0641\u0638 \u0628\u0647\u0627.",
+      "shell.pending.title": "{n} \u0645\u0646 \u0627\u0644\u0623\u062F\u0648\u0627\u062A \u062A\u0646\u062A\u0638\u0631 \u0645\u0648\u0627\u0641\u0642\u062A\u0643\u060C \u0648\u0644\u0645 \u062A\u064F\u0646\u0641\u064E\u0651\u0630 \u0628\u0639\u062F.",
+      "shell.pending.args": "\u0627\u0644\u0645\u062F\u062E\u0644\u0627\u062A: {keys}",
+      "shell.pending.grant": "\u0646\u0641\u0651\u0630\u0647\u0627",
+      "shell.pending.refuse": "\u0644\u0627 \u062A\u0646\u0641\u0651\u0630\u0647\u0627",
+      "shell.pending.granted": "\u0646\u064F\u0641\u0650\u0651\u0630\u062A {tool} \u0645\u0631\u0629 \u0648\u0627\u062D\u062F\u0629. \u0627\u0644\u0645\u0648\u0627\u0641\u0642\u0629 \u0644\u0627 \u062A\u0633\u0631\u064A \u0639\u0644\u0649 \u0627\u0633\u062A\u062F\u0639\u0627\u0621 \u0622\u062E\u0631.",
+      "shell.pending.refused": "\u0644\u0645 \u062A\u064F\u0646\u0641\u064E\u0651\u0630 {tool}.",
+      "shell.pending.failed": "\u062A\u0639\u0630\u0651\u0631 \u062A\u0646\u0641\u064A\u0630 {tool} \u0628\u0639\u062F \u0645\u0648\u0627\u0641\u0642\u062A\u0643\u060C \u0641\u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621.",
       "shell.fold.reason.reset-in-progress": "\u0625\u0639\u0627\u062F\u0629 \u0627\u0644\u0646\u0642\u0644 \u0645\u0646 \u0627\u0644\u0628\u062F\u0627\u064A\u0629 \u0644\u0645 \u062A\u0646\u062A\u0647\u0650 \u0628\u0639\u062F\u060C \u0641\u0644\u0627 \u064A\u0628\u062F\u0623 \u0646\u0642\u0644 \u0622\u062E\u0631 \u062D\u062A\u0649 \u062A\u0643\u062A\u0645\u0644.",
       "shell.fold.reason.steps-written-since-move": "\u062D\u064F\u0641\u0638\u062A \u062E\u0637\u0648\u0627\u062A \u0628\u0639\u062F \u0627\u0644\u0646\u0642\u0644\u060C \u0641\u0644\u0627 \u064A\u0645\u0643\u0646 \u0627\u0644\u0631\u062C\u0648\u0639 \u0625\u0644\u0649 \u0645\u0627 \u0642\u0628\u0644\u0647 \u0648\u0644\u0627 \u0627\u0633\u062A\u0639\u0627\u062F\u0629 \u0646\u0633\u062E\u0629 \u0627\u062D\u062A\u064A\u0627\u0637\u064A\u0629 \u0641\u064A \u0647\u0630\u0627 \u0627\u0644\u0645\u062A\u0635\u0641\u062D \u062D\u062A\u0649 \u064A\u062A\u0648\u0641\u0631 \u062F\u0645\u062C \u0627\u0644\u062E\u0637\u0648\u0627\u062A. \u062E\u0637\u0648\u0627\u062A\u0643 \u0627\u0644\u062D\u0627\u0644\u064A\u0629 \u0643\u0645\u0627 \u0647\u064A.",
       "shell.fold.reason.reset-backup-failed": "\u062A\u0639\u0630\u0651\u0631 \u062D\u0641\u0638 \u0646\u0633\u062E\u0629 \u0627\u062D\u062A\u064A\u0627\u0637\u064A\u0629 \u0645\u0646 \u062E\u0637\u0648\u0627\u062A\u0643 \u0627\u0644\u062D\u0627\u0644\u064A\u0629\u060C \u0641\u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621 \u0648\u0644\u0645 \u062A\u0628\u062F\u0623 \u0625\u0639\u0627\u062F\u0629 \u0627\u0644\u0646\u0642\u0644.",
@@ -4468,6 +4491,13 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       "shell.keptrestore.none": "Nothing to put back: everything kept aside is already in the project with the same text.",
       "shell.keptrestore.failed": "The copy could not be read just now, so nothing was written. Nothing changed.",
       "shell.keptrestore.unknown": "{n} kept keys name no place in the project, so they were not written. Save them to a file to keep them.",
+      "shell.pending.title": "{n} tools are waiting for your approval and have not run.",
+      "shell.pending.args": "Inputs: {keys}",
+      "shell.pending.grant": "Run it",
+      "shell.pending.refuse": "Do not run it",
+      "shell.pending.granted": "{tool} ran once. The approval does not carry to another call.",
+      "shell.pending.refused": "{tool} was not run.",
+      "shell.pending.failed": "{tool} could not run after your approval, so nothing changed.",
       "shell.fold.reason.reset-in-progress": "Starting the move again from the beginning has not finished, so no other move starts until it does.",
       "shell.fold.reason.steps-written-since-move": "Steps were saved after the move, so going back to before it or restoring a backup is not possible in this browser until steps can be merged. Your current steps are as they were.",
       "shell.fold.reason.reset-backup-failed": "A backup of your current steps could not be saved, so nothing changed and starting again did not begin.",

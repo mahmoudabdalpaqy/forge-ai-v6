@@ -132,8 +132,10 @@ var ForgeV6Tools = (() => {
   var ONLINE_PROVIDER_HOSTS = Object.freeze(["generativelanguage.googleapis.com"]);
 
   // packages/approvals/preset.js
-  var PRESETS = Object.freeze(["ask-all", "safe-auto", "full-auto"]);
-  var DEFAULT_PRESET = "ask-all";
+  var PRESETS = Object.freeze(["deny-dangerous", "ask-all", "safe-auto", "full-auto"]);
+  var DEFAULT_PRESET = "deny-dangerous";
+  var DANGER_KEY = "forge.approval.dangerous-tools";
+  var DANGER_OPT_OUT = "allow";
   var PRESET_KEY = "forge.approval.preset";
   var HELPER_TIERS = Object.freeze(["pc", "desktop", "helper"]);
   var PAID_HOSTS = Object.freeze([.../* @__PURE__ */ new Set([
@@ -208,6 +210,23 @@ var ForgeV6Tools = (() => {
       return DEFAULT_PRESET;
     }
   }
+  function isDangerous(record) {
+    const r = record && typeof record === "object" ? (
+      /** @type {any} */
+      record
+    ) : null;
+    if (!r) return false;
+    if (!HELPER_TIERS.includes(String(r.tier || ""))) return false;
+    return String(r.risk || "") !== "read";
+  }
+  function readDangerousOptOut(store) {
+    try {
+      const raw = store && typeof store.getItem === "function" ? store.getItem(DANGER_KEY) : null;
+      return raw === DANGER_OPT_OUT;
+    } catch {
+      return false;
+    }
+  }
   function decide(input) {
     const i = (
       /** @type {any} */
@@ -243,6 +262,10 @@ var ForgeV6Tools = (() => {
         if (!real.ok) return verdict("deny", "outside-helper-root", preset);
       }
       const inside = !!(resolved && resolved.ok);
+      if (preset === "deny-dangerous") {
+        if (isDangerous(record) && i.dangerousOptOut !== true) return verdict("deny", "dangerous-tool", preset);
+        return verdict("allow", "helper-read", preset);
+      }
       if (preset === "ask-all") return verdict("ask", "helper-asks", preset);
       if (preset === "full-auto") return verdict("allow", "helper-full-auto", preset);
       if (leavesMachine) return verdict("ask", "egress", preset);
@@ -251,6 +274,10 @@ var ForgeV6Tools = (() => {
       return verdict("ask", "helper-asks", preset);
     }
     if (localRead) return verdict("allow", "read-local", preset);
+    if (preset === "deny-dangerous") {
+      if (isDangerous(record) && i.dangerousOptOut !== true) return verdict("deny", "dangerous-tool", preset);
+      return verdict("allow", "not-dangerous", preset);
+    }
     if (preset === "ask-all") return verdict("ask", "ask-all", preset);
     if (preset === "safe-auto") {
       if (leavesMachine) return verdict("ask", "egress", preset);
@@ -278,6 +305,7 @@ var ForgeV6Tools = (() => {
     const now = typeof i.now === "function" ? i.now : () => 0;
     const authority = i.authority && typeof i.authority === "object" ? i.authority : null;
     let preset = PRESETS.includes(i.preset) ? i.preset : DEFAULT_PRESET;
+    const optOut = i.dangerousOptOut === true;
     return Object.freeze({
       preset: () => preset,
       trail: () => trail.slice(),
@@ -288,7 +316,7 @@ var ForgeV6Tools = (() => {
           /** @type {any} */
           call || {}
         );
-        const answer = decide({ record: c.record, call: c.call, preset });
+        const answer = decide({ record: c.record, call: c.call, preset, dangerousOptOut: c.dangerousOptOut !== void 0 ? c.dangerousOptOut === true : optOut });
         if (answer.decision === "allow") {
           trail.push(Object.freeze({
             at: now(),
@@ -334,7 +362,7 @@ var ForgeV6Tools = (() => {
     const mode = NETWORK_MODES.includes(i.mode) ? i.mode : "local-only";
     const log = Array.isArray(i.log) ? i.log : [];
     const timeoutMs = Number.isFinite(Number(i.timeoutMs)) && Number(i.timeoutMs) > 0 ? Number(i.timeoutMs) : DEFAULT_RUN_TIMEOUT_MS;
-    const approval = i.approval && typeof i.approval.evaluate === "function" ? i.approval : createPresetEngine({ preset: i.preset });
+    const approval = i.approval && typeof i.approval.evaluate === "function" ? i.approval : createPresetEngine({ preset: i.preset, dangerousOptOut: i.dangerousOptOut === true });
     const now = typeof i.now === "function" ? i.now : () => Date.now();
     const pending = [];
     let pendingSeq = 0;
@@ -640,9 +668,9 @@ var ForgeV6Tools = (() => {
   var FLAG = "forge.toolruntime.enforce";
   function flagOn(store) {
     try {
-      return !!store && typeof store.getItem === "function" && store.getItem(FLAG) === "on";
+      return !(store && typeof store.getItem === "function" && store.getItem(FLAG) === "off");
     } catch {
-      return false;
+      return true;
     }
   }
   function installToolRuntime(input) {
@@ -664,7 +692,7 @@ var ForgeV6Tools = (() => {
     const base = { run: originalRun, configure: (c) => originalConfigure.call(tools, c) };
     const trail = Array.isArray(i.log) ? i.log : [];
     let mode = toolMode(store);
-    let guarded2 = createGuardedTools({ tools: base, records, mode, fetchImpl: i.fetchImpl, log: trail, timeoutMs: i.timeoutMs, approval: i.approval });
+    let guarded2 = createGuardedTools({ tools: base, records, mode, fetchImpl: i.fetchImpl, log: trail, timeoutMs: i.timeoutMs, approval: i.approval, dangerousOptOut: readDangerousOptOut(store) });
     const describer = createDescriber({ now: i.now });
     const apiMode = { value: guarded2.mode };
     const api = Object.freeze({
@@ -677,7 +705,7 @@ var ForgeV6Tools = (() => {
       /** Re-read the mode (and with it the guard) without reinstalling. */
       refresh() {
         mode = toolMode(store);
-        guarded2 = createGuardedTools({ tools: base, records, mode, fetchImpl: i.fetchImpl, log: trail, timeoutMs: i.timeoutMs, approval: i.approval });
+        guarded2 = createGuardedTools({ tools: base, records, mode, fetchImpl: i.fetchImpl, log: trail, timeoutMs: i.timeoutMs, approval: i.approval, dangerousOptOut: readDangerousOptOut(store) });
         apiMode.value = guarded2.mode;
         return guarded2.mode;
       },
@@ -812,6 +840,8 @@ var ForgeV6Tools = (() => {
       "preset.askAll": "\u064A\u0633\u0623\u0644\u0646\u064A \u0642\u0628\u0644 \u0623\u064A \u0634\u064A\u0621",
       "preset.safeAuto": "\u064A\u0639\u0645\u0644 \u0648\u062D\u062F\u0647 \u062F\u0627\u062E\u0644 \u0627\u0644\u0645\u0634\u0631\u0648\u0639",
       "preset.fullAuto": "\u064A\u0639\u0645\u0644 \u0641\u064A \u0643\u0644 \u0634\u064A\u0621",
+      "preset.denyDangerous": "\u064A\u0631\u0641\u0636 \u0623\u062F\u0648\u0627\u062A \u062C\u0647\u0627\u0632\u0643",
+      "preset.what.denyDangerous": "\u064A\u0639\u0645\u0644 \u0648\u062D\u062F\u0647 \u0641\u064A \u0643\u0644 \u0645\u0627 \u062A\u0633\u0645\u062D \u0628\u0647 \u0627\u0644\u0623\u062F\u0627\u0629 \u0646\u0641\u0633\u0647\u0627\u060C \u0648\u064A\u0631\u0641\u0636 \u0627\u0644\u0623\u062F\u0648\u0627\u062A \u0627\u0644\u062A\u064A \u062A\u0634\u063A\u0651\u0644 \u0628\u0631\u0646\u0627\u0645\u062C\u064B\u0627 \u0623\u0648 \u062A\u063A\u064A\u0651\u0631 \u0645\u0644\u0641\u0627\u062A \u0639\u0644\u0649 \u062C\u0647\u0627\u0632\u0643 \u062D\u062A\u0649 \u062A\u0633\u0645\u062D \u0628\u0647\u0627 \u0628\u0646\u0641\u0633\u0643.",
       "preset.what.askAll": "\u0643\u0644 \u0634\u064A\u0621 \u064A\u0633\u0623\u0644 \u0642\u0628\u0644 \u0623\u0646 \u064A\u0639\u0645\u0644\u060C \u0645\u0627 \u0639\u062F\u0627 \u0642\u0631\u0627\u0621\u0629 \u0645\u0644\u0641\u0627\u062A \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u062F\u0627\u062E\u0644 \u0627\u0644\u062A\u0637\u0628\u064A\u0642.",
       "preset.what.safeAuto": "\u064A\u0639\u0645\u0644 \u0648\u062D\u062F\u0647 \u062F\u0627\u062E\u0644 \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0641\u064A \u0627\u0644\u0642\u0631\u0627\u0621\u0629 \u0648\u0627\u0644\u0643\u062A\u0627\u0628\u0629\u060C \u0648\u064A\u0633\u0623\u0644 \u0642\u0628\u0644 \u0627\u0644\u0642\u0631\u0627\u0621\u0629 \u0623\u0648 \u0627\u0644\u0643\u062A\u0627\u0628\u0629 \u062E\u0627\u0631\u062C\u0647\u060C \u0648\u0642\u0628\u0644 \u0623\u0648\u0627\u0645\u0631 \u062C\u0647\u0627\u0632\u0643\u060C \u0648\u0642\u0628\u0644 \u0623\u064A \u0627\u062A\u0635\u0627\u0644 \u0628\u0627\u0644\u0634\u0628\u0643\u0629.",
       "preset.what.fullAuto": "\u064A\u0639\u0645\u0644 \u0648\u062D\u062F\u0647 \u0641\u064A \u0643\u0644 \u0645\u0627 \u062A\u0633\u0645\u062D \u0628\u0647 \u0627\u0644\u0623\u062F\u0627\u0629 \u0646\u0641\u0633\u0647\u0627\u060C \u0648\u0644\u0627 \u064A\u0639\u0645\u0644 \u0623\u064A \u0623\u0645\u0631 \u0639\u0644\u0649 \u062C\u0647\u0627\u0632\u0643 \u062F\u0648\u0646 \u0645\u0648\u0627\u0641\u0642\u0629.",
@@ -843,6 +873,8 @@ var ForgeV6Tools = (() => {
       "preset.why.read-local": "\u0642\u0631\u0627\u0621\u0629 \u0645\u062D\u0644\u064A\u0629",
       "preset.why.project-write": "\u0643\u062A\u0627\u0628\u0629 \u062F\u0627\u062E\u0644 \u0627\u0644\u0645\u0634\u0631\u0648\u0639",
       "preset.why.full-auto": "\u0627\u0644\u0625\u0630\u0646 \u0627\u0644\u062D\u0627\u0644\u064A: \u064A\u0639\u0645\u0644 \u0641\u064A \u0643\u0644 \u0634\u064A\u0621",
+      "preset.why.not-dangerous": "\u0644\u064A\u0633\u062A \u0645\u0646 \u0627\u0644\u0623\u062F\u0648\u0627\u062A \u0627\u0644\u062A\u064A \u062A\u0639\u0645\u0644 \u0639\u0644\u0649 \u062C\u0647\u0627\u0632\u0643",
+      "preset.why.dangerous-tool": "\u0647\u0630\u0647 \u0627\u0644\u0623\u062F\u0627\u0629 \u062A\u0634\u063A\u0651\u0644 \u0628\u0631\u0646\u0627\u0645\u062C\u064B\u0627 \u0623\u0648 \u062A\u063A\u064A\u0651\u0631 \u0645\u0644\u0641\u0627\u062A \u0639\u0644\u0649 \u062C\u0647\u0627\u0632\u0643\u060C \u0648\u0647\u064A \u0645\u062A\u0648\u0642\u0641\u0629 \u062D\u062A\u0649 \u062A\u0633\u0645\u062D \u0628\u0647\u0627 \u0628\u0646\u0641\u0633\u0643 \u0645\u0646 \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A",
       "notice.close": "\u0625\u063A\u0644\u0627\u0642",
       "notice.title": "\u0647\u0630\u0627 \u0627\u0644\u0631\u062F \u064A\u0623\u062A\u064A \u0645\u0646 \u062E\u0627\u0631\u062C \u062C\u0647\u0627\u0632\u0643",
       "notice.cause.down": "\u0627\u0644\u0646\u0645\u0648\u0630\u062C \u0627\u0644\u0645\u062D\u0644\u064A \u063A\u064A\u0631 \u0645\u0634\u063A\u0651\u0644 \u0627\u0644\u0622\u0646\u060C \u0641\u062A\u062D\u0648\u0651\u0644 \u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0625\u0644\u0649 \u0627\u0644\u0631\u062F \u0639\u0628\u0631 \u0627\u0644\u0625\u0646\u062A\u0631\u0646\u062A.",
@@ -943,6 +975,8 @@ var ForgeV6Tools = (() => {
       "preset.askAll": "Asks me before anything",
       "preset.safeAuto": "Runs on its own inside the project",
       "preset.fullAuto": "Runs on everything",
+      "preset.denyDangerous": "Refuse the tools on my computer",
+      "preset.what.denyDangerous": "Works on its own for everything these tools permit, and refuses the tools that run a program or change files on your computer until you allow them yourself.",
       "preset.what.askAll": "Everything asks before it runs, except reading the project's files inside the app.",
       "preset.what.safeAuto": "Works on its own inside the project, reading and writing, and asks before reading or writing outside it, before commands on your computer, and before any network call.",
       "preset.what.fullAuto": "Works on its own for everything the tool itself permits, and no command on your computer runs without an approval.",
@@ -974,6 +1008,8 @@ var ForgeV6Tools = (() => {
       "preset.why.read-local": "a local read",
       "preset.why.project-write": "a write inside the project",
       "preset.why.full-auto": "the current setting allows everything the app can do",
+      "preset.why.not-dangerous": "not one of the tools that run on your computer",
+      "preset.why.dangerous-tool": "this tool runs a program or changes files on your own computer, and it stays off until you allow it yourself in Settings",
       "notice.close": "Close",
       "notice.title": "This reply came from outside your machine",
       "notice.cause.down": "The local model is not usable right now, so the app fell back to answering online.",
@@ -1036,6 +1072,10 @@ var ForgeV6Tools = (() => {
   }
   var PRESET_SENTENCES = Object.freeze({
     ar: {
+      "deny-dangerous": [
+        { behs: ["readLocal", "readInside", "writeInside", "writeOutside", "readOutside", "run", "egress"], expect: "run", text: "\u064A\u0639\u0645\u0644 \u0648\u062D\u062F\u0647 \u0641\u064A \u0643\u0644 \u0645\u0627 \u062A\u0633\u0645\u062D \u0628\u0647 \u0627\u0644\u0623\u062F\u0627\u0629 \u0646\u0641\u0633\u0647\u0627\u060C" },
+        { behs: ["writeInsideHelper"], expect: "refuse", text: "\u0648\u064A\u0631\u0641\u0636 \u0627\u0644\u0623\u062F\u0648\u0627\u062A \u0627\u0644\u062A\u064A \u062A\u0634\u063A\u0651\u0644 \u0628\u0631\u0646\u0627\u0645\u062C\u064B\u0627 \u0623\u0648 \u062A\u063A\u064A\u0651\u0631 \u0645\u0644\u0641\u0627\u062A \u0639\u0644\u0649 \u062C\u0647\u0627\u0632\u0643 \u062D\u062A\u0649 \u062A\u0633\u0645\u062D \u0628\u0647\u0627 \u0628\u0646\u0641\u0633\u0643." }
+      ],
       "ask-all": [
         { behs: ["readInside", "writeInside", "writeInsideHelper", "writeOutside", "readOutside", "run", "egress"], expect: "ask", text: "\u0643\u0644 \u0634\u064A\u0621 \u064A\u0633\u0623\u0644 \u0642\u0628\u0644 \u0623\u0646 \u064A\u0639\u0645\u0644\u060C" },
         { behs: ["readLocal"], expect: "run", text: "\u0645\u0627 \u0639\u062F\u0627 \u0642\u0631\u0627\u0621\u0629 \u0645\u0644\u0641\u0627\u062A \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u062F\u0627\u062E\u0644 \u0627\u0644\u062A\u0637\u0628\u064A\u0642." }
@@ -1052,6 +1092,10 @@ var ForgeV6Tools = (() => {
       ]
     },
     en: {
+      "deny-dangerous": [
+        { behs: ["readLocal", "readInside", "writeInside", "writeOutside", "readOutside", "run", "egress"], expect: "run", text: "Works on its own for everything these tools permit," },
+        { behs: ["writeInsideHelper"], expect: "refuse", text: "and refuses the tools that run a program or change files on your computer until you allow them yourself." }
+      ],
       "ask-all": [
         { behs: ["readInside", "writeInside", "writeInsideHelper", "writeOutside", "readOutside", "run", "egress"], expect: "ask", text: "Everything asks before it runs," },
         { behs: ["readLocal"], expect: "run", text: "except reading the project's files inside the app." }
@@ -1068,6 +1112,1406 @@ var ForgeV6Tools = (() => {
       ]
     }
   });
+
+  // packages/approvals/words.js
+  var REASONS = Object.freeze([
+    "spends",
+    "spends-host",
+    "bad-hosts",
+    "host-not-in-record",
+    "switched-off",
+    "no-record",
+    "unresolvable",
+    "outside-project",
+    "outside-helper-root",
+    "helper-asks",
+    "helper-read",
+    "helper-full-auto",
+    "ask-all",
+    "egress",
+    "run",
+    "read-local",
+    "project-write",
+    "full-auto",
+    "not-dangerous",
+    "dangerous-tool"
+  ]);
+  function describeVerdict(lang, verdict2) {
+    const v = verdict2 || {};
+    const reason = t(lang, `preset.why.${v.why}`);
+    const key = v.decision === "deny" ? "preset.denied" : "preset.pending";
+    return t(lang, key, { reason });
+  }
+
+  // packages/tool-runtime/local-model-status.js
+  var BYTES_PER_GB = 1e9;
+  var LIGHT_MODEL_PATTERN = /:(1\.5|3)b$/;
+  var LIGHT_TAG = "qwen2.5-coder:3b";
+  var LARGE_TAG = "qwen2.5-coder:7b";
+  function pickDefaultModel(ramGB) {
+    const gb = Number(ramGB);
+    const effective = Number.isFinite(gb) && gb > 0 ? gb : 8;
+    return effective >= 8 ? LARGE_TAG : LIGHT_TAG;
+  }
+  function defaultModelNote(lang, ramGB) {
+    const gb = Number(ramGB);
+    const ram = Number.isFinite(gb) && gb > 0 ? String(Math.round(gb)) : "8";
+    const key = pickDefaultModel(gb) === LARGE_TAG ? "shell.local.ramLarge" : "shell.local.ramLight";
+    return shellT(lang, key, { ram });
+  }
+  function isLightModel(name) {
+    return typeof name === "string" && LIGHT_MODEL_PATTERN.test(name.trim());
+  }
+  function describeLocalModel(tags, chosen) {
+    const want = typeof chosen === "string" ? chosen.trim() : "";
+    if (!tags || tags.reachable !== true) return { state: "down", name: "", sizeGB: "", light: false };
+    const list = Array.isArray(tags.models) ? tags.models.filter((m) => m && typeof m.name === "string" && m.name) : [];
+    if (!list.length) return { state: "none", name: "", sizeGB: "", light: false };
+    const hit = want ? list.find((m) => m.name === want) : list[0];
+    if (!hit) return { state: "missing", name: want, sizeGB: "", light: isLightModel(want) };
+    const size = typeof hit.size === "number" && hit.size > 0 ? (hit.size / BYTES_PER_GB).toFixed(1) : "";
+    return { state: "ready", name: (
+      /** @type {string} */
+      hit.name
+    ), sizeGB: size, light: isLightModel(
+      /** @type {string} */
+      hit.name
+    ) };
+  }
+  function localModelSentence(lang, s) {
+    if (s.state === "ready") {
+      const main = s.sizeGB ? shellT(lang, "shell.local.ready", { name: s.name, size: s.sizeGB }) : shellT(lang, "shell.local.readyNoSize", { name: s.name });
+      return s.light ? main + " " + shellT(lang, "shell.local.light") : main;
+    }
+    if (s.state === "missing") return shellT(lang, "shell.local.missing", { name: s.name });
+    if (s.state === "none") return shellT(lang, "shell.local.none");
+    return shellT(lang, "shell.local.down");
+  }
+
+  // packages/tool-runtime/review-line.js
+  function reviewNoChangeLine(who) {
+    const name = typeof who === "string" && who.trim() ? who.trim() : "the reviewer model";
+    return "\u2139\uFE0F Review by " + name + ": read the files and asked for no changes. That is the reviewer model's opinion, not a test - nothing here checked that the program does what you asked. Run it and see for yourself.";
+  }
+
+  // packages/tool-runtime/local-failure-line.js
+  var statusOf = (x) => {
+    const n = x && typeof x === "object" && x.status != null ? Number(x.status) : NaN;
+    return Number.isFinite(n) ? n : null;
+  };
+  var codeOf = (x) => x && typeof x === "object" && typeof x.code === "string" ? x.code : "";
+  function localFailureReason(x) {
+    const s = statusOf(x);
+    const code = codeOf(x);
+    if (code === "PROVIDER_EMPTY_REPLY") return "answered with nothing at all";
+    if (s === 500) return "failed to start: the model could not load";
+    if (s === 503 || s === 502) return "is busy (high demand)";
+    if (s === 504) return "did not answer in time";
+    if (s === 429) return "hit its limit";
+    if (s === 401 || s === 403) return "rejected the key";
+    if (s === 404) return "is not available";
+    if (s === 400) return "rejected the request";
+    if (s === 0) return "cannot be reached";
+    return "had an error";
+  }
+  function localFailureNext(x) {
+    const s = statusOf(x);
+    const code = codeOf(x);
+    if (code === "PROVIDER_EMPTY_REPLY") return "Try again; if it answers with nothing twice, pick a larger model in the model menu.";
+    if (s === 500) return "Try again; if it fails twice the model is too big for this machine, so pick a smaller one in the model menu.";
+    if (s === 0) return "Check that Ollama is running, and that Settings shows this address.";
+    if (s === 404) return "Pick another model in the model menu: this one is not installed.";
+    if (s === 504) return "Try again, or pick a smaller model in the model menu: a big model takes longer to read off the disk.";
+    return "Try again, or pick another model in the model menu.";
+  }
+  function localFailureLine(label, x) {
+    const who = String(label == null ? "" : label).trim() || "The local model";
+    return `${who} ${localFailureReason(x)}. It is the only model available, so there is nothing to switch to. ${localFailureNext(x)}`;
+  }
+
+  // packages/tool-runtime/shell.js
+  var SHELL_STRINGS = Object.freeze({
+    ar: Object.freeze({
+      "shell.title": "\u2066Forge\u2069 - \u0645\u0647\u0646\u062F\u0633 \u0628\u0631\u0645\u062C\u064A\u0627\u062A \u0645\u062C\u0627\u0646\u064A",
+      // The second-instance state (ADR-P8-08 §3). It is a sentence the user has to be able to act on, so it is a table entry in
+      // both languages like every other visible string, not a literal at the place that renders it.
+      "shell.secondInstance": "\u0647\u0630\u0627 \u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0645\u0641\u062A\u0648\u062D \u0641\u064A \u0646\u0627\u0641\u0630\u0629 \u0623\u062E\u0631\u0649",
+      "shell.secondInstance.hint": "\u0633\u062A\u0635\u0628\u062D \u0647\u0630\u0647 \u0627\u0644\u0646\u0627\u0641\u0630\u0629 \u062C\u0627\u0647\u0632\u0629 \u0644\u0644\u0643\u062A\u0627\u0628\u0629 \u0639\u0646\u062F\u0645\u0627 \u062A\u064F\u063A\u0644\u0642 \u0627\u0644\u0646\u0627\u0641\u0630\u0629 \u0627\u0644\u0623\u062E\u0631\u0649.",
+      "shell.storageTooSmall": "\u0627\u0644\u062A\u062E\u0632\u064A\u0646 \u0645\u0645\u062A\u0644\u0626 \u0623\u0648 \u063A\u064A\u0631 \u0643\u0627\u0641\u064D \u0644\u0647\u0630\u0627 \u0627\u0644\u0645\u0634\u0631\u0648\u0639",
+      "shell.storageTooSmall.hint": "\u0639\u0645\u0644\u0643 \u0645\u062D\u0641\u0648\u0638 \u0641\u064A \u0627\u0644\u0645\u0644\u0641 \u0627\u0644\u0630\u064A \u062A\u0641\u062A\u062D\u0647 \u0628\u0646\u0641\u0633\u0643\u061B \u0644\u0627 \u064A\u0645\u0643\u0646 \u062D\u0641\u0638 \u0627\u0644\u062A\u063A\u064A\u064A\u0631\u0627\u062A \u062D\u062A\u0649 \u062A\u0641\u0631\u063A \u0645\u0633\u0627\u062D\u0629 \u0627\u0644\u062A\u062E\u0632\u064A\u0646.",
+      "shell.flushFailed": "\u062A\u0639\u0630\u0651\u0631 \u062D\u0641\u0638 \u0627\u0644\u0639\u0645\u0644 \u0639\u0644\u0649 \u0627\u0644\u062C\u0647\u0627\u0632",
+      "shell.flushFailed.hint": "\u0622\u062E\u0631 \u062A\u063A\u064A\u064A\u0631 \u0644\u0645 \u064A\u064F\u062D\u0641\u0638. \u0639\u0645\u0644\u0643 \u0645\u0627 \u0632\u0627\u0644 \u0641\u064A \u0647\u0630\u0647 \u0627\u0644\u0635\u0641\u062D\u0629\u061B \u0646\u0639\u064A\u062F \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629 \u0643\u0644 \u0628\u0636\u0639 \u062B\u0648\u0627\u0646\u064D\u060C \u0648\u064A\u0645\u0643\u0646\u0643 \u062A\u0635\u062F\u064A\u0631 \u0627\u0644\u0645\u0644\u0641.",
+      "shell.import.entry": "\u0627\u0633\u062A\u064A\u0631\u0627\u062F \u0645\u0634\u0631\u0648\u0639 \u0645\u0646 \u0646\u0633\u062E\u0629 \u0623\u0642\u062F\u0645",
+      "shell.import.title": "\u0645\u0627 \u0627\u0644\u0630\u064A \u0633\u064A\u064F\u0633\u062A\u0648\u0631\u062F \u0645\u0646 \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0627\u0644\u0623\u0642\u062F\u0645",
+      // The counts carry Arabic number agreement: 3-10 takes the plural, 11-99 the singular accusative, and zero takes no numeral at
+      // all. Five forms, chosen by the number in import-ui, so no line is written in a form that only fits one count.
+      "shell.import.moves.zero": "\u0644\u0646 \u064A\u064F\u0633\u062A\u0648\u0631\u062F \u0623\u064A \u0639\u0646\u0635\u0631",
+      "shell.import.moves.one": "\u0633\u064A\u064F\u0633\u062A\u0648\u0631\u062F \u0639\u0646\u0635\u0631 \u0648\u0627\u062D\u062F",
+      "shell.import.moves.two": "\u0633\u064A\u064F\u0633\u062A\u0648\u0631\u062F \u0639\u0646\u0635\u0631\u0627\u0646",
+      "shell.import.moves.few": "\u0633\u064A\u064F\u0633\u062A\u0648\u0631\u062F {n} \u0639\u0646\u0627\u0635\u0631",
+      "shell.import.moves.many": "\u0633\u064A\u064F\u0633\u062A\u0648\u0631\u062F {n} \u0639\u0646\u0635\u0631\u064B\u0627",
+      "shell.import.refused.zero": "\u0644\u0646 \u064A\u0628\u0642\u0649 \u0623\u064A \u0639\u0646\u0635\u0631 \u062E\u0627\u0631\u062C \u0627\u0644\u0627\u0633\u062A\u064A\u0631\u0627\u062F",
+      "shell.import.refused.one": "\u0639\u0646\u0635\u0631 \u0648\u0627\u062D\u062F \u0644\u0646 \u064A\u064F\u0633\u062A\u0648\u0631\u062F",
+      "shell.import.refused.two": "\u0639\u0646\u0635\u0631\u0627\u0646 \u0644\u0646 \u064A\u064F\u0633\u062A\u0648\u0631\u062F\u0627",
+      "shell.import.refused.few": "{n} \u0639\u0646\u0627\u0635\u0631 \u0644\u0646 \u062A\u064F\u0633\u062A\u0648\u0631\u062F",
+      "shell.import.refused.many": "{n} \u0639\u0646\u0635\u0631\u064B\u0627 \u0644\u0646 \u064A\u064F\u0633\u062A\u0648\u0631\u062F",
+      "shell.import.absent.zero": "\u0643\u0644 \u0627\u0644\u0639\u0646\u0627\u0635\u0631 \u0645\u0648\u062C\u0648\u062F\u0629 \u0641\u064A \u0647\u0630\u0627 \u0627\u0644\u0645\u062A\u0635\u0641\u062D",
+      "shell.import.absent.one": "\u0639\u0646\u0635\u0631 \u0648\u0627\u062D\u062F \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F \u0641\u064A \u0647\u0630\u0627 \u0627\u0644\u0645\u062A\u0635\u0641\u062D",
+      "shell.import.absent.two": "\u0639\u0646\u0635\u0631\u0627\u0646 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F\u064A\u0646 \u0641\u064A \u0647\u0630\u0627 \u0627\u0644\u0645\u062A\u0635\u0641\u062D",
+      "shell.import.absent.few": "{n} \u0639\u0646\u0627\u0635\u0631 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F\u0629 \u0641\u064A \u0647\u0630\u0627 \u0627\u0644\u0645\u062A\u0635\u0641\u062D",
+      "shell.import.absent.many": "{n} \u0639\u0646\u0635\u0631\u064B\u0627 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F \u0641\u064A \u0647\u0630\u0627 \u0627\u0644\u0645\u062A\u0635\u0641\u062D",
+      "shell.import.copyNote": "\u0633\u064A\u064F\u0646\u0633\u062E \u0645\u0627 \u0633\u0628\u0642 \u0625\u0644\u0649 \u0646\u0633\u062E\u0629 \u0645\u062D\u0641\u0648\u0638\u0629 \u0641\u064A \u0647\u0630\u0627 \u0627\u0644\u0645\u062A\u0635\u0641\u062D. \u0645\u0634\u0631\u0648\u0639\u0643 \u0646\u0641\u0633\u0647 \u0644\u0627 \u064A\u062A\u063A\u064A\u0651\u0631 \u0648\u0644\u0627 \u064A\u064F\u0639\u0627\u062F \u0643\u062A\u0627\u0628\u062A\u0647.",
+      "shell.import.backupTick": "\u0645\u0639\u064A \u0646\u0633\u062E\u0629 \u0645\u0646 \u0627\u0644\u0645\u0634\u0631\u0648\u0639",
+      "shell.import.export": "\u0627\u062D\u0641\u0638 \u0646\u0633\u062E\u0629 \u0645\u0646 \u0627\u0644\u0645\u0634\u0631\u0648\u0639",
+      "shell.import.start": "\u0627\u0628\u062F\u0623 \u0627\u0644\u0627\u0633\u062A\u064A\u0631\u0627\u062F",
+      "shell.import.start.needBackup": "\u0627\u062D\u0641\u0638 \u0646\u0633\u062E\u0629 \u0645\u0646 \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0623\u0648\u0644\u064B\u0627\u060C \u062B\u0645 \u064A\u0645\u0643\u0646\u0643 \u0628\u062F\u0621 \u0627\u0644\u0627\u0633\u062A\u064A\u0631\u0627\u062F.",
+      "shell.import.backupTaken": "\u062D\u064F\u0641\u0638\u062A \u0627\u0644\u0646\u0633\u062E\u0629 \u0639\u0644\u0649 \u062C\u0647\u0627\u0632\u0643. \u064A\u0645\u0643\u0646\u0643 \u0627\u0644\u0622\u0646 \u0628\u062F\u0621 \u0627\u0644\u0627\u0633\u062A\u064A\u0631\u0627\u062F.",
+      "shell.import.start.ready": "\u062C\u0627\u0647\u0632 \u0644\u0644\u0628\u062F\u0621\u060C \u0648\u0645\u0634\u0631\u0648\u0639\u0643 \u0646\u0641\u0633\u0647 \u0644\u0627 \u064A\u062A\u063A\u064A\u0651\u0631.",
+      "shell.import.stale": "\u062A\u063A\u064A\u0651\u0631 \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0645\u0646\u0630 \u0627\u0644\u0645\u0639\u0627\u064A\u0646\u0629. \u062E\u064F\u0630 \u0645\u0639\u0627\u064A\u0646\u0629 \u062C\u062F\u064A\u062F\u0629.",
+      "shell.import.running": "\u062C\u0627\u0631\u064D \u0646\u0633\u062E \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0625\u0644\u0649 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629\u2026",
+      "shell.import.done.one": "\u0627\u0643\u062A\u0645\u0644 \u0627\u0644\u0627\u0633\u062A\u064A\u0631\u0627\u062F: \u0646\u064F\u0633\u062E \u0639\u0646\u0635\u0631 \u0648\u0627\u062D\u062F \u0625\u0644\u0649 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629 \u0648\u062A\u062D\u0642\u0651\u0642\u0646\u0627 \u0645\u0646\u0647. \u0645\u0634\u0631\u0648\u0639\u0643 \u0646\u0641\u0633\u0647 \u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631.",
+      "shell.import.done.two": "\u0627\u0643\u062A\u0645\u0644 \u0627\u0644\u0627\u0633\u062A\u064A\u0631\u0627\u062F: \u0646\u064F\u0633\u062E \u0639\u0646\u0635\u0631\u0627\u0646 \u0625\u0644\u0649 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629 \u0648\u062A\u062D\u0642\u0651\u0642\u0646\u0627 \u0645\u0646\u0647\u0645\u0627. \u0645\u0634\u0631\u0648\u0639\u0643 \u0646\u0641\u0633\u0647 \u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631.",
+      "shell.import.done.few": "\u0627\u0643\u062A\u0645\u0644 \u0627\u0644\u0627\u0633\u062A\u064A\u0631\u0627\u062F: \u0646\u064F\u0633\u062E\u062A {n} \u0639\u0646\u0627\u0635\u0631 \u0625\u0644\u0649 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629 \u0648\u062A\u062D\u0642\u0651\u0642\u0646\u0627 \u0645\u0646\u0647\u0627. \u0645\u0634\u0631\u0648\u0639\u0643 \u0646\u0641\u0633\u0647 \u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631.",
+      "shell.import.done.many": "\u0627\u0643\u062A\u0645\u0644 \u0627\u0644\u0627\u0633\u062A\u064A\u0631\u0627\u062F: \u0646\u064F\u0633\u062E {n} \u0639\u0646\u0635\u0631\u064B\u0627 \u0625\u0644\u0649 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629 \u0648\u062A\u062D\u0642\u0651\u0642\u0646\u0627 \u0645\u0646\u0647\u0627. \u0645\u0634\u0631\u0648\u0639\u0643 \u0646\u0641\u0633\u0647 \u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631.",
+      "shell.import.unmarked": "\u062D\u064F\u0641\u0638\u062A \u0627\u0644\u0646\u0633\u062E\u0629 \u0644\u0643\u0646 \u062A\u0639\u0630\u0651\u0631 \u0639\u0644\u0649 \u0647\u0630\u0627 \u0627\u0644\u0645\u062A\u0635\u0641\u062D \u062A\u0633\u062C\u064A\u0644 \u0630\u0644\u0643\u060C \u0641\u0644\u0627 \u062A\u064F\u0633\u062A\u062E\u062F\u0645 \u0625\u0644\u0627 \u0625\u0630\u0627 \u0641\u064F\u0642\u062F \u0627\u0644\u0645\u0634\u0631\u0648\u0639. \u0645\u0634\u0631\u0648\u0639\u0643 \u0646\u0641\u0633\u0647 \u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631.",
+      "shell.import.unavailable": "\u0644\u0627 \u064A\u0633\u0645\u062D \u0647\u0630\u0627 \u0627\u0644\u0645\u062A\u0635\u0641\u062D \u0628\u0646\u0633\u062E\u0629 \u0645\u062D\u0641\u0648\u0638\u0629 \u0647\u0646\u0627\u060C \u0641\u0644\u0645 \u064A\u064F\u0646\u0633\u062E \u0634\u064A\u0621. \u0645\u0634\u0631\u0648\u0639\u0643 \u0646\u0641\u0633\u0647 \u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631.",
+      "shell.import.refusedRun": "\u0644\u0627 \u064A\u0645\u0643\u0646 \u0627\u0644\u0627\u0633\u062A\u064A\u0631\u0627\u062F \u0644\u0623\u0646 \u0628\u0639\u0636 \u0627\u0644\u0639\u0646\u0627\u0635\u0631 \u0627\u0644\u0645\u0630\u0643\u0648\u0631\u0629 \u0623\u0639\u0644\u0627\u0647 \u0644\u0627 \u062A\u064F\u0642\u0631\u0623 \u0643\u0645\u0627 \u0647\u064A\u060C \u0641\u0644\u0645 \u064A\u064F\u0646\u0633\u062E \u0634\u064A\u0621. \u0645\u0634\u0631\u0648\u0639\u0643 \u0646\u0641\u0633\u0647 \u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631.",
+      "shell.import.nothingWritten": "\u0644\u0645 \u064A\u0643\u062A\u0645\u0644 \u0627\u0644\u0627\u0633\u062A\u064A\u0631\u0627\u062F \u0648\u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621. \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629 \u0627\u0644\u0633\u0627\u0628\u0642\u0629 \u0643\u0645\u0627 \u0647\u064A\u060C \u0648\u0645\u0634\u0631\u0648\u0639\u0643 \u0646\u0641\u0633\u0647 \u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631.",
+      "shell.import.close": "\u0625\u063A\u0644\u0627\u0642",
+      "shell.copy.title": "\u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629 \u0645\u0646 \u0645\u0634\u0631\u0648\u0639\u0643",
+      "shell.backup.title": "\u0627\u0644\u0646\u0633\u062E \u0627\u0644\u0627\u062D\u062A\u064A\u0627\u0637\u064A\u0629 \u0644\u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A",
+      "shell.backup.empty": "\u0644\u0627 \u062A\u0648\u062C\u062F \u0646\u0633\u062E\u0629 \u0627\u062D\u062A\u064A\u0627\u0637\u064A\u0629 \u0628\u0639\u062F\u060C \u0641\u0644\u0627 \u0634\u064A\u0621 \u0647\u0646\u0627 \u0644\u0644\u0627\u0633\u062A\u0639\u0627\u062F\u0629.",
+      "shell.backup.kind.preFold": "\u0646\u0633\u062E\u0629 \u0627\u062D\u062A\u064A\u0627\u0637\u064A\u0629 \u0642\u0628\u0644 \u0627\u0644\u0646\u0642\u0644",
+      "shell.backup.kind.beforeRestore": "\u0646\u0633\u062E\u0629 \u0627\u062D\u062A\u064A\u0627\u0637\u064A\u0629 \u0642\u0628\u0644 \u0627\u0644\u0627\u0633\u062A\u0639\u0627\u062F\u0629",
+      "shell.backup.kind.other": "\u0646\u0633\u062E\u0629 \u0627\u062D\u062A\u064A\u0627\u0637\u064A\u0629",
+      "shell.backup.steps.zero": "\u0628\u0644\u0627 \u062E\u0637\u0648\u0627\u062A",
+      "shell.backup.steps.one": "\u062E\u0637\u0648\u0629 \u0648\u0627\u062D\u062F\u0629",
+      "shell.backup.steps.two": "\u062E\u0637\u0648\u062A\u0627\u0646",
+      "shell.backup.steps.few": "{n} \u062E\u0637\u0648\u0627\u062A",
+      "shell.backup.steps.many": "{n} \u062E\u0637\u0648\u0629",
+      "shell.backup.state.ok": "\u0633\u0644\u064A\u0645\u0629 \u0648\u062C\u0627\u0647\u0632\u0629 \u0644\u0644\u0627\u0633\u062A\u0639\u0627\u062F\u0629",
+      "shell.backup.state.bad": "\u062A\u0627\u0644\u0641\u0629\u060C \u0648\u0644\u0627 \u062A\u064F\u0633\u062A\u0639\u0627\u062F",
+      "shell.backup.reason.checksum": "\u062A\u063A\u064A\u0651\u0631 \u0645\u062D\u062A\u0648\u0627\u0647\u0627 \u0639\u0645\u0651\u0627 \u062D\u064F\u0641\u0638\u060C \u0641\u0644\u0627 \u064A\u0645\u0643\u0646 \u0627\u0644\u0648\u062B\u0648\u0642 \u0628\u0647\u0627.",
+      "shell.backup.reason.manifest": "\u0644\u064A\u0633\u062A \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u062A\u064A \u0633\u062C\u0651\u0644\u0647\u0627 \u0627\u0644\u0646\u0642\u0644\u060C \u0641\u0644\u0627 \u062A\u064F\u0633\u062A\u062E\u062F\u0645.",
+      "shell.backup.reason.pin": "\u062E\u062A\u0645\u0647\u0627 \u0644\u0627 \u064A\u0637\u0627\u0628\u0642\u060C \u0641\u0644\u0627 \u064A\u0645\u0643\u0646 \u0627\u0644\u0648\u062B\u0648\u0642 \u0628\u0647\u0627.",
+      "shell.backup.reason.unreadable": "\u062A\u0639\u0630\u0651\u0631\u062A \u0642\u0631\u0627\u0621\u062A\u0647\u0627.",
+      "shell.backup.blocked.fold-running": "\u0627\u0644\u0646\u0642\u0644 \u062C\u0627\u0631\u064D \u0627\u0644\u0622\u0646\u060C \u0641\u0644\u0627 \u062A\u064F\u0633\u062A\u0639\u0627\u062F \u0646\u0633\u062E\u0629 \u062D\u062A\u0649 \u064A\u0646\u062A\u0647\u064A.",
+      "shell.backup.blocked.rollback-predates-fold": "\u0623\u064F\u062E\u0630\u062A \u0642\u0628\u0644 \u0628\u062F\u0621 \u0627\u0644\u0646\u0642\u0644\u060C \u0648\u0625\u0639\u0627\u062F\u062A\u0647\u0627 \u062A\u064F\u0636\u064A\u0651\u0639 \u062E\u0637\u0648\u0627\u062A \u0646\u064F\u0642\u0644\u062A \u0628\u0639\u062F\u0647\u0627. \u0627\u0644\u0645\u062A\u0627\u062D \u0647\u0648 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u062A\u064A \u0623\u062E\u0630\u0647\u0627 \u0627\u0644\u0646\u0642\u0644 \u0646\u0641\u0633\u0647.",
+      "shell.backup.blocked.not-the-writer": "\u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0645\u0641\u062A\u0648\u062D \u0641\u064A \u0646\u0627\u0641\u0630\u0629 \u0623\u062E\u0631\u0649\u060C \u0641\u062A\u0643\u0648\u0646 \u0627\u0644\u0627\u0633\u062A\u0639\u0627\u062F\u0629 \u0645\u0646 \u062A\u0644\u0643 \u0627\u0644\u0646\u0627\u0641\u0630\u0629.",
+      "shell.backup.blocked.not-restorable": "\u0644\u0627 \u064A\u0645\u0643\u0646 \u0627\u0633\u062A\u0639\u0627\u062F\u0629 \u0647\u0630\u0647 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0622\u0646.",
+      "shell.backup.restore": "\u0627\u0633\u062A\u0639\u0627\u062F\u0629 \u0647\u0630\u0647 \u0627\u0644\u0646\u0633\u062E\u0629",
+      "shell.backup.rollback.title": "\u0627\u0644\u0631\u062C\u0648\u0639 \u0625\u0644\u0649 \u0645\u0627 \u0642\u0628\u0644 \u0627\u0644\u0646\u0642\u0644",
+      "shell.backup.rollback.warn": "\u062A\u0646\u0628\u064A\u0647: \u0645\u0627 \u0623\u064F\u0636\u064A\u0641 \u0628\u0639\u062F \u0627\u0644\u0646\u0642\u0644 \u0644\u0646 \u064A\u0628\u0642\u0649 \u0641\u064A \u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u062D\u0627\u0644\u064A. \u062A\u064F\u062D\u0641\u0638 \u0645\u0646\u0647 \u0646\u0633\u062E\u0629 \u0627\u062D\u062A\u064A\u0627\u0637\u064A\u0629 \u0642\u0628\u0644 \u0623\u064A \u062A\u063A\u064A\u064A\u0631.",
+      "shell.backup.rollback.button": "\u0627\u0644\u0631\u062C\u0648\u0639 \u0625\u0644\u0649 \u0645\u0627 \u0642\u0628\u0644 \u0627\u0644\u0646\u0642\u0644",
+      "shell.backup.rollback.gone": "\u0627\u0644\u0631\u062C\u0648\u0639 \u063A\u064A\u0631 \u0645\u062A\u0627\u062D \u0644\u0623\u0646 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u062A\u064A \u0623\u062E\u0630\u0647\u0627 \u0627\u0644\u0646\u0642\u0644 \u062A\u0627\u0644\u0641\u0629.",
+      "shell.backup.rollback.notDone": "\u0644\u0645 \u064A\u062A\u0645 \u0627\u0644\u0646\u0642\u0644 \u0628\u0639\u062F\u060C \u0641\u0644\u0627 \u064A\u0648\u062C\u062F \u0645\u0627 \u064A\u064F\u0631\u062C\u064E\u0639 \u0639\u0646\u0647.",
+      "shell.backup.done": "\u062A\u0645\u062A \u0627\u0644\u0627\u0633\u062A\u0639\u0627\u062F\u0629. \u062D\u064F\u0641\u0638\u062A \u0646\u0633\u062E\u0629 \u0627\u062D\u062A\u064A\u0627\u0637\u064A\u0629 \u0645\u0645\u0627 \u0643\u0627\u0646 \u0642\u0628\u0644\u0647\u0627\u060C \u0641\u064A\u0645\u0643\u0646\u0643 \u0627\u0644\u062A\u0631\u0627\u062C\u0639 \u0639\u0646\u0647\u0627 \u0645\u0646 \u0627\u0644\u0642\u0627\u0626\u0645\u0629.",
+      "shell.backup.refused": "\u0644\u0645 \u062A\u062A\u0645 \u0627\u0644\u0627\u0633\u062A\u0639\u0627\u062F\u0629: {why}",
+      "shell.fold.reason.old-changed-after-cutover": "\u062A\u063A\u064A\u0651\u0631 \u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u0642\u062F\u064A\u0645 \u0628\u0639\u062F \u0623\u0646 \u062D\u064F\u0648\u0651\u0644 \u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0625\u0644\u0649 \u0627\u0644\u0645\u0643\u0627\u0646 \u0627\u0644\u062C\u062F\u064A\u062F\u060C \u0641\u0644\u0627 \u064A\u0645\u0643\u0646 \u0625\u0643\u0645\u0627\u0644 \u0627\u0644\u0646\u0642\u0644. \u0627\u0644\u0645\u062A\u0627\u062D \u0647\u0648 \u0625\u0639\u0627\u062F\u0629 \u0627\u0644\u0646\u0642\u0644 \u0645\u0646 \u0627\u0644\u0628\u062F\u0627\u064A\u0629. \u0644\u0627 \u062A\u064F\u062D\u0630\u0641 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u062A\u064A \u062D\u0641\u0638\u062A\u0647\u0627 \u0628\u0639\u062F \u0627\u0644\u0646\u0642\u0644\u060C \u0644\u0643\u0646 \u0623\u064A \u062E\u0637\u0648\u0629 \u0642\u062F\u064A\u0645\u0629 \u0639\u064F\u062F\u0651\u0644\u062A \u0641\u064A \u0645\u0643\u0627\u0646\u0647\u0627 \u062A\u0639\u0648\u062F \u0625\u0644\u0649 \u0645\u0627 \u0643\u0627\u0646\u062A \u0639\u0644\u064A\u0647\u060C \u0648\u062A\u0628\u0642\u0649 \u0646\u0633\u062E\u062A\u0647\u0627 \u0627\u0644\u0633\u0627\u0628\u0642\u0629 \u0641\u064A \u0627\u0644\u0646\u0633\u062E \u0627\u0644\u0627\u062D\u062A\u064A\u0627\u0637\u064A\u0629. \u0648\u0642\u062F \u062A\u0639\u0648\u062F \u062E\u0637\u0648\u0627\u062A \u0643\u0646\u062A \u0642\u062F \u062D\u0630\u0641\u062A\u0647\u0627 \u0628\u0639\u062F \u0627\u0644\u0646\u0642\u0644. \u062A\u064F\u062D\u0630\u0641 \u0627\u0644\u0646\u0633\u062E \u0627\u0644\u0627\u062D\u062A\u064A\u0627\u0637\u064A\u0629 \u0627\u0644\u0623\u0642\u062F\u0645 \u0644\u0625\u0641\u0633\u0627\u062D \u0627\u0644\u0645\u0643\u0627\u0646\u060C \u0648\u062A\u0628\u0642\u0649 \u0623\u062D\u062F\u062B \u062B\u0644\u0627\u062B \u0646\u0633\u062E.",
+      "shell.fold.reason.already-running": "\u0647\u0646\u0627\u0643 \u0639\u0645\u0644\u064A\u0629 \u0646\u0642\u0644 \u0623\u0648 \u0625\u0639\u0627\u062F\u0629 \u0646\u0642\u0644 \u062C\u0627\u0631\u064A\u0629 \u0627\u0644\u0622\u0646 \u0641\u064A \u0647\u0630\u0647 \u0627\u0644\u0646\u0627\u0641\u0630\u0629\u060C \u0641\u0627\u0646\u062A\u0638\u0631 \u062D\u062A\u0649 \u062A\u0646\u062A\u0647\u064A \u062B\u0645 \u0623\u0639\u062F \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629. \u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621.",
+      "shell.steps.state.2": "\u064A\u062C\u0631\u064A \u0627\u0644\u0622\u0646 \u0646\u0642\u0644 \u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0625\u0644\u0649 \u0627\u0644\u0645\u0643\u0627\u0646 \u0627\u0644\u062C\u062F\u064A\u062F. \u0644\u0627 \u062A\u064F\u063A\u0644\u0642 \u0647\u0630\u0647 \u0627\u0644\u0646\u0627\u0641\u0630\u0629 \u062D\u062A\u0649 \u064A\u0646\u062A\u0647\u064A.",
+      "shell.steps.state.3": "\u0646\u0627\u0641\u0630\u0629 \u0623\u062E\u0631\u0649 \u062A\u0646\u0642\u0644 \u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u0622\u0646. \u0627\u0646\u062A\u0638\u0631 \u062D\u062A\u0649 \u062A\u0646\u062A\u0647\u064A \u062B\u0645 \u0623\u0639\u062F \u0641\u062A\u062D \u0627\u0644\u062A\u0637\u0628\u064A\u0642.",
+      "shell.steps.state.4": "\u0628\u062F\u0623 \u0646\u0642\u0644 \u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0648\u0644\u0645 \u064A\u0643\u062A\u0645\u0644. \u0633\u062C\u0644\u0651\u0643 \u0627\u0644\u0642\u062F\u064A\u0645 \u0643\u0645\u0627 \u0647\u0648. \u064A\u0645\u0643\u0646\u0643 \u0645\u062A\u0627\u0628\u0639\u0629 \u0627\u0644\u0646\u0642\u0644.",
+      "shell.steps.state.4.lost": "\u0641\u0642\u062F \u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u0642\u062F\u064A\u0645 \u0628\u0639\u0636 \u062E\u0637\u0648\u0627\u062A\u0647 \u0642\u0628\u0644 \u0623\u0646 \u064A\u0643\u062A\u0645\u0644 \u0627\u0644\u0646\u0642\u0644\u060C \u0641\u062A\u0648\u0642\u0651\u0641 \u0627\u0644\u0646\u0642\u0644 \u0648\u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621. \u062A\u0628\u0642\u0649 \u062E\u0637\u0648\u0627\u062A\u0643 \u062A\u064F\u062D\u0641\u0638 \u0641\u064A \u0627\u0644\u0645\u0643\u0627\u0646 \u0627\u0644\u0642\u062F\u064A\u0645\u060C \u0648\u0644\u0627 \u064A\u0645\u0643\u0646 \u0625\u0643\u0645\u0627\u0644 \u0627\u0644\u0646\u0642\u0644 \u0645\u0646 \u0647\u0646\u0627.",
+      "shell.steps.state.4.unsure": "\u062A\u0648\u0642\u0651\u0641 \u0627\u0644\u0646\u0642\u0644 \u0639\u0646\u062F \u0644\u062D\u0638\u0629 \u0644\u0627 \u0646\u0639\u0631\u0641 \u0645\u0639\u0647\u0627 \u0625\u0646 \u0643\u0627\u0646 \u0627\u0644\u062A\u062D\u0648\u064A\u0644 \u0642\u062F \u062A\u0645\u0651\u060C \u0641\u0644\u0627 \u0646\u062A\u0627\u0628\u0639\u0647 \u0645\u0646 \u062A\u0644\u0642\u0627\u0621 \u0623\u0646\u0641\u0633\u0646\u0627. \u0627\u0644\u0645\u062A\u0627\u062D \u0647\u0648 \u0625\u0639\u0627\u062F\u0629 \u0627\u0644\u0646\u0642\u0644 \u0645\u0646 \u0627\u0644\u0628\u062F\u0627\u064A\u0629.",
+      "shell.steps.state.5": "\u0646\u064F\u0643\u0645\u0644 \u0627\u0644\u0646\u0642\u0644 \u0627\u0644\u0630\u064A \u0628\u062F\u0623\u062A\u064E\u0647.",
+      "shell.steps.state.5.held": "\u062A\u0639\u0630\u0651\u0631 \u0625\u0643\u0645\u0627\u0644 \u0627\u0644\u0646\u0642\u0644 \u0627\u0644\u0630\u064A \u0628\u062F\u0623\u062A\u064E\u0647\u060C \u0641\u062A\u0648\u0642\u0651\u0641 \u062D\u0641\u0638 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u062C\u062F\u064A\u062F\u0629 \u0645\u0624\u0642\u062A\u064B\u0627. \u0627\u0636\u063A\u0637 \u0645\u062A\u0627\u0628\u0639\u0629 \u0627\u0644\u0646\u0642\u0644.",
+      "shell.steps.state.6": "\u062A\u0648\u0642\u0651\u0641 \u0627\u0644\u0646\u0642\u0644 \u0628\u0639\u062F \u0625\u063A\u0644\u0627\u0642 \u0627\u0644\u0633\u062C\u0644\u0651 \u0627\u0644\u0642\u062F\u064A\u0645 \u0648\u0644\u0645 \u064A\u0643\u062A\u0645\u0644. \u064A\u0645\u0643\u0646\u0643 \u0645\u062A\u0627\u0628\u0639\u0629 \u0627\u0644\u0646\u0642\u0644.",
+      "shell.steps.state.7": "\u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0641\u064A \u0627\u0644\u0645\u0643\u0627\u0646 \u0627\u0644\u062C\u062F\u064A\u062F.",
+      "shell.steps.state.8": "\u0627\u0643\u062A\u0645\u0644 \u0627\u0644\u0646\u0642\u0644 \u0648\u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0641\u064A \u0627\u0644\u0645\u0643\u0627\u0646 \u0627\u0644\u062C\u062F\u064A\u062F. \u0645\u0627 \u0632\u0627\u0644\u062A \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0642\u062F\u064A\u0645\u0629 \u0645\u0648\u062C\u0648\u062F\u0629\u060C \u0648\u0625\u0632\u0627\u0644\u062A\u0647\u0627 \u0647\u064A \u0645\u0627 \u062A\u0628\u0642\u0651\u0649 \u0645\u0646 \u0627\u0644\u0639\u0645\u0644\u064A\u0629\u060C \u0648\u0644\u064A\u0633 \u0641\u064A \u0628\u0642\u0627\u0626\u0647\u0627 \u062E\u0637\u0631 \u0639\u0644\u0649 \u062E\u0637\u0648\u0627\u062A\u0643.",
+      "shell.steps.state.9": "\u0638\u0647\u0631 \u0627\u0644\u0646\u0642\u0644 \u0645\u0643\u062A\u0645\u0644\u064B\u0627 \u0648\u0645\u0644\u063A\u064B\u0649 \u0645\u0639\u064B\u0627\u060C \u0641\u0644\u0627 \u0646\u062E\u062A\u0627\u0631 \u0645\u0643\u0627\u0646\u064B\u0627 \u0644\u0644\u062E\u0637\u0648\u0627\u062A. \u0627\u0644\u0645\u062A\u0627\u062D \u0647\u0648 \u0625\u0639\u0627\u062F\u0629 \u0627\u0644\u0646\u0642\u0644 \u0645\u0646 \u0627\u0644\u0628\u062F\u0627\u064A\u0629.",
+      "shell.steps.state.10": "\u0623\u064F\u0639\u064A\u062F\u062A \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0625\u0644\u0649 \u0627\u0644\u0645\u0643\u0627\u0646 \u0627\u0644\u0642\u062F\u064A\u0645 \u0643\u0645\u0627 \u0643\u0627\u0646\u062A.",
+      "shell.steps.state.11": "\u062A\u0639\u0630\u0651\u0631 \u0641\u062A\u062D \u0645\u0643\u0627\u0646 \u062D\u0641\u0638 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u0622\u0646\u060C \u0641\u0644\u0646 \u062A\u064F\u062D\u0641\u0638 \u062E\u0637\u0648\u0627\u062A \u062C\u062F\u064A\u062F\u0629 \u062D\u062A\u0649 \u064A\u064F\u0641\u062A\u062D.",
+      "shell.switch.reason.moving": "\u064A\u064F\u0646\u0642\u0644 \u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u0622\u0646\u060C \u0641\u0644\u0645 \u062A\u064F\u062D\u0641\u0638 \u0646\u0633\u062E\u0629 \u0647\u0630\u0647 \u0627\u0644\u062E\u0637\u0648\u0629. \u0623\u0639\u062F \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629 \u0628\u0639\u062F \u0627\u0646\u062A\u0647\u0627\u0621 \u0627\u0644\u0646\u0642\u0644.",
+      "shell.switch.reason.no-store": "\u0644\u0627 \u064A\u0648\u062C\u062F \u0645\u0643\u0627\u0646 \u0645\u0641\u062A\u0648\u062D \u0644\u062D\u0641\u0638 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u0622\u0646\u060C \u0641\u0644\u0645 \u062A\u064F\u062D\u0641\u0638 \u0646\u0633\u062E\u0629 \u0647\u0630\u0647 \u0627\u0644\u062E\u0637\u0648\u0629.",
+      "shell.switch.reason.already-running": "\u0627\u0644\u0646\u0642\u0644 \u062C\u0627\u0631\u064D \u0628\u0627\u0644\u0641\u0639\u0644.",
+      "shell.switch.reason.already-moved": "\u062A\u0645\u0651 \u0646\u0642\u0644 \u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0645\u0646 \u0642\u0628\u0644.",
+      "shell.switch.reason.busy": "\u0645\u0627 \u0632\u0627\u0644 \u062D\u0641\u0638 \u062E\u0637\u0648\u0629 \u0633\u0627\u0628\u0642\u0629 \u062C\u0627\u0631\u064A\u064B\u0627\u060C \u0641\u0644\u0645 \u064A\u0628\u062F\u0623 \u0627\u0644\u0646\u0642\u0644. \u0623\u0639\u062F \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629 \u0628\u0639\u062F \u0642\u0644\u064A\u0644.",
+      "shell.switch.reason.new-unavailable": "\u0627\u0643\u062A\u0645\u0644 \u0627\u0644\u0646\u0642\u0644 \u0648\u062A\u0639\u0630\u0651\u0631 \u0641\u062A\u062D \u0627\u0644\u0645\u0643\u0627\u0646 \u0627\u0644\u062C\u062F\u064A\u062F \u0627\u0644\u0622\u0646. \u0644\u0627 \u062A\u064F\u062D\u0641\u0638 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u062C\u062F\u064A\u062F\u0629 \u062D\u062A\u0649 \u064A\u064F\u0641\u062A\u062D\u060C \u0648\u0644\u0627 \u0646\u0639\u0648\u062F \u0625\u0644\u0649 \u0627\u0644\u0642\u062F\u064A\u0645.",
+      "shell.switch.reason.old-unavailable": "\u0644\u0645 \u064A\u062A\u0645\u0651 \u0627\u0644\u0646\u0642\u0644 \u0648\u062A\u0639\u0630\u0651\u0631 \u0641\u062A\u062D \u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u0642\u062F\u064A\u0645\u060C \u0641\u062A\u0648\u0642\u0651\u0641 \u062D\u0641\u0638 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u062C\u062F\u064A\u062F\u0629.",
+      "shell.switch.reason.old-sealed": "\u0644\u0645 \u064A\u062A\u0645\u0651 \u0627\u0644\u0646\u0642\u0644 \u0648\u0627\u0644\u0633\u062C\u0644\u0651 \u0627\u0644\u0642\u062F\u064A\u0645 \u0645\u0627 \u0632\u0627\u0644 \u0645\u063A\u0644\u0642\u064B\u0627\u060C \u0641\u062A\u0648\u0642\u0651\u0641 \u062D\u0641\u0638 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u062C\u062F\u064A\u062F\u0629.",
+      "shell.switch.reason.fold-threw": "\u062A\u0639\u0630\u0651\u0631 \u0627\u0644\u0646\u0642\u0644 \u0644\u062E\u0637\u0623 \u063A\u064A\u0631 \u0645\u062A\u0648\u0642\u0651\u0639. \u0633\u062C\u0644\u0651\u0643 \u0627\u0644\u0642\u062F\u064A\u0645 \u0643\u0645\u0627 \u0647\u0648 \u0625\u0646 \u0644\u0645 \u064A\u064F\u063A\u0644\u0642.",
+      "shell.switch.reason.fold-not-done": "\u0644\u0645 \u064A\u0643\u062A\u0645\u0644 \u0627\u0644\u0646\u0642\u0644. \u0633\u062C\u0644\u0651\u0643 \u0627\u0644\u0642\u062F\u064A\u0645 \u0643\u0645\u0627 \u0647\u0648 \u0625\u0646 \u0644\u0645 \u064A\u064F\u063A\u0644\u0642.",
+      "shell.switch.reason.not-moved": "\u0644\u0645 \u064A\u062A\u0645\u0651 \u0646\u0642\u0644 \u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0628\u0639\u062F\u060C \u0641\u0644\u0627 \u0634\u064A\u0621 \u0644\u0625\u0639\u0627\u062F\u0629 \u0641\u062A\u062D\u0647.",
+      "shell.launcher.unit.mb": "\u0645\u064A\u063A\u0627\u0628\u0627\u064A\u062A",
+      "shell.launcher.unit.gb": "\u063A\u064A\u063A\u0627\u0628\u0627\u064A\u062A",
+      "shell.launcher.state1": "\u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0641\u064A \u0645\u0643\u0627\u0646\u0647 \u0627\u0644\u0642\u062F\u064A\u0645 \u0648\u0644\u0645 \u064A\u064F\u0646\u0642\u0644.",
+      "shell.launcher.warning": "\u062A\u0646\u0628\u064A\u0647 \u0642\u0628\u0644 \u0627\u0644\u0646\u0642\u0644: \u0628\u0639\u062F \u062D\u0641\u0638 \u0623\u064A \u062E\u0637\u0648\u0629 \u0641\u064A \u0627\u0644\u0645\u0643\u0627\u0646 \u0627\u0644\u062C\u062F\u064A\u062F \u0644\u0627 \u064A\u0645\u0643\u0646\u0643 \u0627\u0633\u062A\u0639\u0627\u062F\u0629 \u062E\u0637\u0648\u0629 \u0648\u0644\u0627 \u0627\u0644\u0631\u062C\u0648\u0639 \u0625\u0644\u0649 \u0627\u0644\u0645\u0643\u0627\u0646 \u0627\u0644\u0642\u062F\u064A\u0645\u060C \u0625\u0644\u0649 \u0623\u0646 \u062A\u062A\u0648\u0641\u0631 \u0645\u064A\u0632\u0629 \u0627\u0644\u062F\u0645\u062C.",
+      "shell.launcher.cost": "\u064A\u062D\u062A\u0641\u0638 \u0627\u0644\u0646\u0642\u0644 \u0628\u0646\u0633\u062E \u0627\u062D\u062A\u064A\u0627\u0637\u064A\u0629 \u062A\u0634\u063A\u0644 \u062D\u062A\u0649 {size} \u0645\u0646 \u0627\u0644\u0645\u0633\u0627\u062D\u0629.",
+      "shell.launcher.action.start": "\u0628\u062F\u0621 \u0627\u0644\u0646\u0642\u0644",
+      "shell.launcher.action.continue": "\u0645\u062A\u0627\u0628\u0639\u0629 \u0627\u0644\u0646\u0642\u0644",
+      "shell.launcher.action.reset": "\u0625\u0639\u0627\u062F\u0629 \u0627\u0644\u0646\u0642\u0644 \u0645\u0646 \u0627\u0644\u0628\u062F\u0627\u064A\u0629",
+      "shell.launcher.action.resume-reset": "\u0625\u0643\u0645\u0627\u0644 \u0627\u0644\u0625\u0639\u0627\u062F\u0629",
+      "shell.launcher.action.finish-abort": "\u0625\u0643\u0645\u0627\u0644 \u0627\u0644\u0625\u0631\u062C\u0627\u0639",
+      "shell.launcher.action.acknowledge": "\u0627\u0637\u0651\u0644\u0639\u062A \u0639\u0644\u0649 \u0627\u0644\u062E\u0637\u0648\u0627\u062A",
+      "shell.launcher.action.reopen": "\u0625\u0639\u0627\u062F\u0629 \u0627\u0644\u0641\u062D\u0635",
+      "shell.launcher.action.retry-store": "\u0625\u0639\u0627\u062F\u0629 \u0641\u062A\u062D \u0645\u0643\u0627\u0646 \u062D\u0641\u0638 \u0627\u0644\u062E\u0637\u0648\u0627\u062A",
+      "shell.launcher.noSave": "\u0645\u0643\u0627\u0646 \u062D\u0641\u0638 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u063A\u064A\u0631 \u0645\u0641\u062A\u0648\u062D \u0627\u0644\u0622\u0646\u060C \u0641\u0644\u0627 \u062A\u064F\u062D\u0641\u0638 \u0646\u0633\u062E \u0644\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u062C\u062F\u064A\u062F\u0629 \u0625\u0644\u0649 \u0623\u0646 \u064A\u064F\u0641\u062A\u062D.",
+      "shell.launcher.refuse.not-offered": "\u0647\u0630\u0627 \u0627\u0644\u0625\u062C\u0631\u0627\u0621 \u063A\u064A\u0631 \u0645\u062A\u0627\u062D \u0641\u064A \u0627\u0644\u062D\u0627\u0644\u0629 \u0627\u0644\u062D\u0627\u0644\u064A\u0629.",
+      "shell.launcher.refuse.no-writer": "\u0647\u0630\u0647 \u0627\u0644\u0646\u0627\u0641\u0630\u0629 \u0644\u064A\u0633\u062A \u0627\u0644\u0646\u0627\u0641\u0630\u0629 \u0627\u0644\u062A\u064A \u062A\u0643\u062A\u0628 \u0627\u0644\u0622\u0646\u060C \u0641\u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621. \u0627\u0633\u062A\u062E\u062F\u0645 \u0627\u0644\u0646\u0627\u0641\u0630\u0629 \u0627\u0644\u0623\u062E\u0631\u0649.",
+      "shell.launcher.refuse.no-writer-check": "\u0644\u0627 \u064A\u0645\u0643\u0646 \u0627\u0644\u062A\u0623\u0643\u062F \u0627\u0644\u0622\u0646 \u0645\u0646 \u0623\u0646 \u0647\u0630\u0647 \u0627\u0644\u0646\u0627\u0641\u0630\u0629 \u062A\u0643\u062A\u0628\u060C \u0641\u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621.",
+      "shell.launcher.refuse.no-seal-check": "\u0644\u0627 \u064A\u0645\u0643\u0646 \u0627\u0644\u062A\u0623\u0643\u062F \u0645\u0646 \u062D\u0627\u0644\u0629 \u0627\u0644\u0633\u062C\u0644\u0651 \u0627\u0644\u0642\u062F\u064A\u0645\u060C \u0641\u0644\u0645 \u064A\u0628\u062F\u0623 \u0627\u0644\u0646\u0642\u0644 \u0648\u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621.",
+      "shell.launcher.refuse.heartbeat": "\u0647\u0630\u0627 \u0627\u0644\u0645\u062A\u0635\u0641\u062D \u0644\u0627 \u064A\u0648\u0641\u0651\u0631 \u0642\u0641\u0644\u064B\u0627 \u0645\u0648\u062B\u0648\u0642\u064B\u0627 \u0628\u064A\u0646 \u0627\u0644\u0646\u0648\u0627\u0641\u0630\u060C \u0641\u0644\u0627 \u064A\u064F\u0646\u0642\u0644 \u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0647\u0646\u0627 \u062D\u062A\u0649 \u0644\u0627 \u062A\u0643\u062A\u0628 \u0646\u0627\u0641\u0630\u062A\u0627\u0646 \u0645\u0639\u064B\u0627. \u0627\u0641\u062A\u062D \u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0639\u0644\u0649 \u0639\u0646\u0648\u0627\u0646\u0647 \u0627\u0644\u0622\u0645\u0646 (https) \u0641\u064A \u0645\u062A\u0635\u0641\u062D \u062D\u062F\u064A\u062B \u062B\u0645 \u0623\u0639\u062F \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629. \u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621.",
+      // Next to a move that was left half-done, "not moved here" and "nothing changed" would claim what this window cannot know.
+      "shell.launcher.heartbeat.move-uncertain": "\u0647\u0630\u0627 \u0627\u0644\u0645\u062A\u0635\u0641\u062D \u0644\u0627 \u064A\u0648\u0641\u0651\u0631 \u0642\u0641\u0644\u064B\u0627 \u0645\u0648\u062B\u0648\u0642\u064B\u0627 \u0628\u064A\u0646 \u0627\u0644\u0646\u0648\u0627\u0641\u0630\u060C \u0641\u0644\u0627 \u0646\u0633\u062A\u0637\u064A\u0639 \u0645\u0646 \u0647\u0646\u0627 \u0645\u0639\u0631\u0641\u0629 \u0647\u0644 \u0627\u0643\u062A\u0645\u0644 \u0646\u0642\u0644 \u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0623\u0645 \u0644\u0627. \u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621. \u0627\u0641\u062A\u062D \u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0639\u0644\u0649 \u0639\u0646\u0648\u0627\u0646\u0647 \u0627\u0644\u0622\u0645\u0646 (https) \u0641\u064A \u0645\u062A\u0635\u0641\u062D \u062D\u062F\u064A\u062B \u0644\u062A\u0631\u0649 \u0623\u064A\u0646 \u0648\u0642\u0641 \u0627\u0644\u0646\u0642\u0644.",
+      "shell.launcher.refuse.no-cutover": "\u0644\u0627 \u064A\u0645\u0643\u0646 \u0628\u062F\u0621 \u0627\u0644\u0646\u0642\u0644 \u0627\u0644\u0622\u0646\u060C \u0641\u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621.",
+      "shell.launcher.refuse.changed": "\u062A\u063A\u064A\u0651\u0631\u062A \u0642\u0627\u0626\u0645\u0629 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0628\u0639\u062F \u0623\u0646 \u0631\u0623\u064A\u062A\u0647\u0627\u060C \u0641\u0644\u0645 \u0646\u0633\u062C\u0651\u0644 \u0634\u064A\u0626\u064B\u0627. \u0631\u0627\u062C\u0639 \u0627\u0644\u0642\u0627\u0626\u0645\u0629 \u0627\u0644\u062C\u062F\u064A\u062F\u0629.",
+      "shell.launcher.refuse.failed": "\u062A\u0639\u0630\u0651\u0631 \u062A\u0646\u0641\u064A\u0630 \u0627\u0644\u0625\u062C\u0631\u0627\u0621. \u0644\u0645 \u0646\u062D\u0630\u0641 \u0634\u064A\u0626\u064B\u0627\u060C \u0648\u062A\u064F\u0639\u0631\u0636 \u062D\u0627\u0644\u0629 \u0627\u0644\u0633\u062C\u0644\u0651 \u0643\u0645\u0627 \u0647\u064A \u0627\u0644\u0622\u0646.",
+      "shell.steps.state.unknown": "\u0644\u0627 \u062A\u0639\u0631\u0641 \u0647\u0630\u0647 \u0627\u0644\u0634\u0627\u0634\u0629 \u062D\u0627\u0644\u0629 \u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u062D\u0627\u0644\u064A\u0629. \u0644\u0627 \u0634\u064A\u0621 \u062A\u0641\u0639\u0644\u0647 \u0647\u0646\u0627\u060C \u0648\u0644\u0645 \u062A\u063A\u064A\u0651\u0631 \u0647\u0630\u0647 \u0627\u0644\u0634\u0627\u0634\u0629 \u0634\u064A\u0626\u064B\u0627.",
+      "shell.steps.state.unreadable": "\u062A\u0639\u0630\u0651\u0631\u062A \u0642\u0631\u0627\u0621\u0629 \u062D\u0627\u0644\u0629 \u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A\u060C \u0641\u0644\u0645 \u0646\u063A\u064A\u0651\u0631 \u0634\u064A\u0626\u064B\u0627. \u0644\u0627 \u0634\u064A\u0621 \u062A\u0641\u0639\u0644\u0647 \u0647\u0646\u0627.",
+      "shell.steps.state.11.unswitched": "\u062A\u0639\u0630\u0651\u0631 \u0641\u062D\u0635 \u0627\u0644\u0645\u0643\u0627\u0646 \u0627\u0644\u062C\u062F\u064A\u062F \u0644\u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u0622\u0646\u060C \u0648\u0644\u0645 \u0646\u062C\u062F \u0645\u0627 \u064A\u062F\u0644\u0651 \u0639\u0644\u0649 \u0623\u0646\u0643 \u0646\u0642\u0644\u062A\u064E\u0647. \u062A\u064F\u062D\u0641\u0638 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u062C\u062F\u064A\u062F\u0629 \u0641\u064A \u0627\u0644\u0645\u0643\u0627\u0646 \u0627\u0644\u0642\u062F\u064A\u0645 \u0643\u0645\u0627 \u0643\u0627\u0646\u062A.",
+      "shell.steps.state.1.sealed": "\u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u0642\u062F\u064A\u0645 \u0645\u063A\u0644\u0642 \u0648\u0644\u0627 \u0646\u062C\u062F \u0633\u062C\u0644\u064B\u0651\u0627 \u0644\u0644\u0646\u0642\u0644 \u0627\u0644\u0630\u064A \u0623\u063A\u0644\u0642\u0647\u060C \u0641\u062A\u0648\u0642\u0651\u0641 \u062D\u0641\u0638 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u062C\u062F\u064A\u062F\u0629 \u062D\u062A\u0649 \u0644\u0627 \u0646\u0643\u062A\u0628 \u0641\u064A \u0645\u0643\u0627\u0646 \u062E\u0627\u0637\u0626.",
+      "shell.steps.state.1.unmigrated": "\u062E\u0637\u0648\u0627\u062A\u0643 \u0645\u062D\u0641\u0648\u0638\u0629 \u0641\u064A \u0627\u0644\u0645\u0643\u0627\u0646 \u0627\u0644\u0642\u062F\u064A\u0645 \u0648\u062A\u064F\u062D\u0641\u064E\u0638 \u0641\u064A\u0647. \u0627\u0644\u0646\u0642\u0644 \u063A\u064A\u0631 \u0645\u062A\u0627\u062D \u0641\u064A \u0647\u0630\u0627 \u0627\u0644\u0625\u0635\u062F\u0627\u0631 \u0628\u0639\u062F.",
+      "shell.steps.state.11.hint": "\u062E\u0637\u0648\u0627\u062A\u0643 \u0641\u064A \u0627\u0644\u0645\u0643\u0627\u0646 \u0627\u0644\u062C\u062F\u064A\u062F \u0648\u062A\u0639\u0630\u0651\u0631 \u0641\u062A\u062D\u0647 \u0627\u0644\u0622\u0646\u060C \u0641\u0644\u0627 \u0646\u0641\u062A\u062D \u0627\u0644\u0633\u062C\u0644\u0651 \u0627\u0644\u0642\u062F\u064A\u0645 \u0628\u062F\u0644\u064B\u0627 \u0645\u0646\u0647.",
+      "shell.steps.state.12": "\u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0641\u064A \u0627\u0644\u0645\u0643\u0627\u0646 \u0627\u0644\u062C\u062F\u064A\u062F \u063A\u064A\u0631 \u0645\u0643\u062A\u0645\u0644\u060C \u0641\u0644\u0627 \u0646\u062E\u062A\u0627\u0631 \u0645\u0643\u0627\u0646\u064B\u0627 \u0644\u0644\u062E\u0637\u0648\u0627\u062A \u0648\u0644\u0627 \u0646\u0641\u062A\u062D \u0627\u0644\u0633\u062C\u0644\u0651 \u0627\u0644\u0642\u062F\u064A\u0645 \u0628\u062F\u0644\u064B\u0627 \u0645\u0646\u0647. \u0644\u0645 \u064A\u064F\u062D\u0630\u0641 \u0634\u064A\u0621.",
+      "shell.steps.state.13": "\u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0641\u064A \u0627\u0644\u0645\u0643\u0627\u0646 \u0627\u0644\u062C\u062F\u064A\u062F \u062A\u0627\u0644\u0641\u060C \u0641\u0644\u0627 \u0646\u062E\u062A\u0627\u0631 \u0645\u0643\u0627\u0646\u064B\u0627 \u0644\u0644\u062E\u0637\u0648\u0627\u062A \u0648\u0644\u0627 \u0646\u0641\u062A\u062D \u0627\u0644\u0633\u062C\u0644\u0651 \u0627\u0644\u0642\u062F\u064A\u0645 \u0628\u062F\u0644\u064B\u0627 \u0645\u0646\u0647. \u0644\u0645 \u064A\u064F\u062D\u0630\u0641 \u0634\u064A\u0621.",
+      "shell.steps.state.14": "\u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0641\u064A \u0627\u0644\u0645\u0643\u0627\u0646 \u0627\u0644\u062C\u062F\u064A\u062F \u0623\u0642\u062F\u0645 \u0645\u0645\u0627 \u0643\u0627\u0646 \u0639\u0646\u062F \u0627\u0643\u062A\u0645\u0627\u0644 \u0627\u0644\u0646\u0642\u0644\u060C \u0641\u0644\u0627 \u0646\u062E\u062A\u0627\u0631 \u0645\u0643\u0627\u0646\u064B\u0627 \u0644\u0644\u062E\u0637\u0648\u0627\u062A. \u0644\u0645 \u064A\u064F\u062D\u0630\u0641 \u0634\u064A\u0621.",
+      "shell.steps.state.15": "\u062A\u0648\u0642\u0651\u0641\u062A \u0625\u0639\u0627\u062F\u0629 \u0627\u0644\u0646\u0642\u0644 \u0642\u0628\u0644 \u0623\u0646 \u062A\u0646\u062A\u0647\u064A. \u064A\u0645\u0643\u0646\u0643 \u0645\u062A\u0627\u0628\u0639\u062A\u0647\u0627.",
+      "shell.steps.state.16": "\u062A\u063A\u064A\u0651\u0631 \u0627\u0644\u0633\u062C\u0644\u0651 \u0627\u0644\u0642\u062F\u064A\u0645 \u0628\u0639\u062F \u0627\u0644\u0646\u0642\u0644\u060C \u0641\u0644\u0627 \u0646\u0628\u062F\u0651\u0644 \u0645\u0643\u0627\u0646 \u0627\u0644\u062E\u0637\u0648\u0627\u062A. \u0627\u0644\u0645\u062A\u0627\u062D \u0647\u0648 \u0625\u0639\u0627\u062F\u0629 \u0627\u0644\u0646\u0642\u0644 \u0645\u0646 \u0627\u0644\u0628\u062F\u0627\u064A\u0629.",
+      "shell.steps.state.17": "\u0623\u0639\u062F\u062A\u064E \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0625\u0644\u0649 \u0627\u0644\u0645\u0643\u0627\u0646 \u0627\u0644\u0642\u062F\u064A\u0645 \u0628\u0646\u0641\u0633\u0643.",
+      "shell.steps.state.17.unfinished": "\u0644\u0645 \u064A\u0643\u062A\u0645\u0644 \u0625\u0631\u062C\u0627\u0639 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0625\u0644\u0649 \u0627\u0644\u0645\u0643\u0627\u0646 \u0627\u0644\u0642\u062F\u064A\u0645\u060C \u0648\u0642\u062F \u064A\u0643\u0648\u0646 \u0627\u0644\u0633\u062C\u0644\u0651 \u0627\u0644\u0642\u062F\u064A\u0645 \u0645\u0627 \u0632\u0627\u0644 \u0645\u063A\u0644\u0642\u064B\u0627\u060C \u0641\u062A\u0648\u0642\u0651\u0641 \u062D\u0641\u0638 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u062C\u062F\u064A\u062F\u0629. \u0627\u0636\u063A\u0637 \u0625\u0643\u0645\u0627\u0644 \u0627\u0644\u0625\u0631\u062C\u0627\u0639.",
+      "shell.steps.state.18": "\u062A\u063A\u064A\u0651\u0631 \u0645\u0643\u0627\u0646 \u062D\u0641\u0638 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0623\u062B\u0646\u0627\u0621 \u0641\u062A\u062D \u0627\u0644\u062A\u0637\u0628\u064A\u0642. \u0623\u0639\u062F \u0641\u062A\u062D \u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0644\u064A\u0639\u0645\u0644 \u0628\u0627\u0644\u0645\u0643\u0627\u0646 \u0627\u0644\u0635\u062D\u064A\u062D.",
+      "shell.steps.state.19": "\u0643\u064F\u062A\u0628\u062A \u062E\u0637\u0648\u0627\u062A \u0628\u0625\u0635\u062F\u0627\u0631 \u0623\u0642\u062F\u0645 \u0645\u0646 \u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0648\u0628\u0642\u064A\u062A \u0641\u064A \u0627\u0644\u0633\u062C\u0644\u0651 \u0627\u0644\u0642\u062F\u064A\u0645 \u062F\u0648\u0646 \u0646\u0642\u0644\u0647\u0627 \u0625\u0644\u0649 \u0627\u0644\u0645\u0643\u0627\u0646 \u0627\u0644\u062C\u062F\u064A\u062F\u060C \u0648\u0639\u062F\u062F\u0647\u0627 {n}. \u0644\u0645 \u064A\u064F\u062D\u0630\u0641 \u0634\u064A\u0621.",
+      "shell.keptcopy.title": "\u0646\u0633\u062E\u0629 \u0645\u0646 \u0645\u0634\u0631\u0648\u0639\u0643 \u0645\u062D\u0641\u0648\u0638\u0629 \u062C\u0627\u0646\u0628\u064B\u0627",
+      "shell.keptcopy.line": "\u062D\u064F\u0641\u0638\u062A {n} \u0645\u0641\u0627\u062A\u064A\u062D ({size}) \u0644\u0623\u0646 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629 \u062A\u0639\u0630\u0651\u0631\u062A \u0642\u0631\u0627\u0621\u062A\u0647\u0627. \u0644\u0645 \u062A\u064F\u0633\u062A\u0628\u062F\u0644 \u0648\u0644\u0645 \u062A\u064F\u062D\u0630\u0641. \u0627\u062D\u0641\u0638\u0647\u0627 \u0641\u064A \u0645\u0644\u0641 \u0644\u062A\u062D\u062A\u0641\u0638 \u0628\u0647\u0627 \u0623\u0648 \u0644\u062A\u0631\u0633\u0644\u0647\u0627.",
+      "shell.keptcopy.save": "\u0627\u062D\u0641\u0638 \u0646\u0633\u062E\u0629 \u0645\u0646\u0647\u0627 \u0641\u064A \u0645\u0644\u0641",
+      "shell.keptcopy.saved": "\u062D\u064F\u0641\u0638 \u0627\u0644\u0645\u0644\u0641. \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629 \u062C\u0627\u0646\u0628\u064B\u0627 \u0644\u0645 \u062A\u062A\u063A\u064A\u0651\u0631.",
+      "shell.keptcopy.failed": "\u062A\u0639\u0630\u0651\u0631\u062A \u0642\u0631\u0627\u0621\u0629 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629 \u062C\u0627\u0646\u0628\u064B\u0627 \u0627\u0644\u0622\u0646\u060C \u0641\u0644\u0645 \u064A\u064F\u062D\u0641\u0638 \u0645\u0644\u0641. \u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621.",
+      "shell.keptrestore.open": "\u0623\u0639\u0650\u062F \u0627\u0644\u0646\u0633\u062E\u0629 \u0625\u0644\u0649 \u0627\u0644\u0645\u0634\u0631\u0648\u0639",
+      "shell.keptrestore.confirm": "\u0633\u064A\u064F\u0639\u0627\u062F {n} \u0645\u0646 \u0627\u0644\u0645\u0641\u0627\u062A\u064A\u062D \u0625\u0644\u0649 \u0645\u062E\u0632\u0646 \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0648\u0625\u0644\u0649 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u062A\u064A \u064A\u0642\u0631\u0623\u0647\u0627 \u0627\u0644\u062A\u0637\u0628\u064A\u0642\u060C \u0648{m} \u0645\u0646 \u0627\u0644\u0645\u0641\u0627\u062A\u064A\u062D \u062A\u062D\u0645\u0644 \u0627\u0644\u0622\u0646 \u0646\u0635\u064B\u0651\u0627 \u0645\u062E\u062A\u0644\u0641\u064B\u0627 \u0633\u062A\u0628\u0642\u0649 \u0643\u0645\u0627 \u0647\u064A \u0625\u0644\u0627 \u0625\u0630\u0627 \u0627\u062E\u062A\u0631\u062A \u0627\u0633\u062A\u0628\u062F\u0627\u0644\u0647\u0627.",
+      "shell.keptrestore.replace": "\u0627\u0633\u062A\u0628\u062F\u0644 \u0623\u064A\u0636\u064B\u0627 \u0627\u0644\u0645\u0641\u0627\u062A\u064A\u062D \u0627\u0644\u062A\u064A \u062A\u062D\u0645\u0644 \u0646\u0635\u064B\u0651\u0627 \u0645\u062E\u062A\u0644\u0641\u064B\u0627\u060C \u0645\u0639 \u0627\u0644\u0627\u062D\u062A\u0641\u0627\u0638 \u0628\u0646\u0635\u0647\u0627 \u0627\u0644\u062D\u0627\u0644\u064A \u062C\u0627\u0646\u0628\u064B\u0627 \u0623\u0648\u0644\u064B\u0627",
+      "shell.keptrestore.go": "\u0646\u0639\u0645\u060C \u0623\u0639\u0650\u062F\u0647\u0627",
+      "shell.keptrestore.cancel": "\u0625\u0644\u063A\u0627\u0621",
+      "shell.keptrestore.done": "\u0623\u064F\u0639\u064A\u062F {n} \u0645\u0646 \u0627\u0644\u0645\u0641\u0627\u062A\u064A\u062D\u060C \u0648\u0642\u064F\u0631\u0626 \u0643\u0644 \u0645\u0646\u0647\u0627 \u0645\u0631\u0629 \u0623\u062E\u0631\u0649 \u0628\u0639\u062F \u0627\u0644\u0643\u062A\u0627\u0628\u0629. \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629 \u062C\u0627\u0646\u0628\u064B\u0627 \u0628\u0627\u0642\u064A\u0629 \u0643\u0645\u0627 \u0647\u064A.",
+      "shell.keptrestore.partial": "\u0623\u064F\u0639\u064A\u062F {n} \u0645\u0646 \u0627\u0644\u0645\u0641\u0627\u062A\u064A\u062D \u0648\u062A\u0639\u0630\u0651\u0631 {m}. \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629 \u062C\u0627\u0646\u0628\u064B\u0627 \u0628\u0627\u0642\u064A\u0629\u060C \u0648\u064A\u0645\u0643\u0646 \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629 \u0645\u0631\u0629 \u0623\u062E\u0631\u0649.",
+      "shell.keptrestore.none": "\u0644\u0627 \u0634\u064A\u0621 \u064A\u064F\u0639\u0627\u062F: \u0643\u0644 \u0645\u0627 \u062D\u064F\u0641\u0638 \u062C\u0627\u0646\u0628\u064B\u0627 \u0645\u0648\u062C\u0648\u062F \u0628\u0627\u0644\u0641\u0639\u0644 \u0641\u064A \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0628\u0627\u0644\u0646\u0635 \u0646\u0641\u0633\u0647.",
+      "shell.keptrestore.failed": "\u062A\u0639\u0630\u0651\u0631\u062A \u0642\u0631\u0627\u0621\u0629 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0622\u0646\u060C \u0641\u0644\u0645 \u064A\u064F\u0643\u062A\u0628 \u0634\u064A\u0621. \u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621.",
+      "shell.keptrestore.unknown": "{n} \u0645\u0646 \u0627\u0644\u0645\u0641\u0627\u062A\u064A\u062D \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629 \u0644\u0627 \u064A\u064F\u0639\u0631\u0641 \u0645\u0643\u0627\u0646\u0647\u0627 \u0641\u064A \u0627\u0644\u0645\u0634\u0631\u0648\u0639\u060C \u0641\u0644\u0645 \u062A\u064F\u0643\u062A\u0628. \u0627\u062D\u0641\u0638\u0647\u0627 \u0641\u064A \u0645\u0644\u0641 \u0644\u062A\u062D\u062A\u0641\u0638 \u0628\u0647\u0627.",
+      "shell.pending.title": "{n} \u0645\u0646 \u0627\u0644\u0623\u062F\u0648\u0627\u062A \u062A\u0646\u062A\u0638\u0631 \u0645\u0648\u0627\u0641\u0642\u062A\u0643\u060C \u0648\u0644\u0645 \u062A\u064F\u0646\u0641\u064E\u0651\u0630 \u0628\u0639\u062F.",
+      "shell.pending.args": "\u0627\u0644\u0645\u062F\u062E\u0644\u0627\u062A: {keys}",
+      "shell.pending.grant": "\u0646\u0641\u0651\u0630\u0647\u0627",
+      "shell.pending.refuse": "\u0644\u0627 \u062A\u0646\u0641\u0651\u0630\u0647\u0627",
+      "shell.pending.granted": "\u0646\u064F\u0641\u0650\u0651\u0630\u062A {tool} \u0645\u0631\u0629 \u0648\u0627\u062D\u062F\u0629. \u0627\u0644\u0645\u0648\u0627\u0641\u0642\u0629 \u0644\u0627 \u062A\u0633\u0631\u064A \u0639\u0644\u0649 \u0627\u0633\u062A\u062F\u0639\u0627\u0621 \u0622\u062E\u0631.",
+      "shell.pending.refused": "\u0644\u0645 \u062A\u064F\u0646\u0641\u064E\u0651\u0630 {tool}.",
+      "shell.pending.failed": "\u062A\u0639\u0630\u0651\u0631 \u062A\u0646\u0641\u064A\u0630 {tool} \u0628\u0639\u062F \u0645\u0648\u0627\u0641\u0642\u062A\u0643\u060C \u0641\u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621.",
+      "shell.fold.reason.reset-in-progress": "\u0625\u0639\u0627\u062F\u0629 \u0627\u0644\u0646\u0642\u0644 \u0645\u0646 \u0627\u0644\u0628\u062F\u0627\u064A\u0629 \u0644\u0645 \u062A\u0646\u062A\u0647\u0650 \u0628\u0639\u062F\u060C \u0641\u0644\u0627 \u064A\u0628\u062F\u0623 \u0646\u0642\u0644 \u0622\u062E\u0631 \u062D\u062A\u0649 \u062A\u0643\u062A\u0645\u0644.",
+      "shell.fold.reason.steps-written-since-move": "\u062D\u064F\u0641\u0638\u062A \u062E\u0637\u0648\u0627\u062A \u0628\u0639\u062F \u0627\u0644\u0646\u0642\u0644\u060C \u0641\u0644\u0627 \u064A\u0645\u0643\u0646 \u0627\u0644\u0631\u062C\u0648\u0639 \u0625\u0644\u0649 \u0645\u0627 \u0642\u0628\u0644\u0647 \u0648\u0644\u0627 \u0627\u0633\u062A\u0639\u0627\u062F\u0629 \u0646\u0633\u062E\u0629 \u0627\u062D\u062A\u064A\u0627\u0637\u064A\u0629 \u0641\u064A \u0647\u0630\u0627 \u0627\u0644\u0645\u062A\u0635\u0641\u062D \u062D\u062A\u0649 \u064A\u062A\u0648\u0641\u0631 \u062F\u0645\u062C \u0627\u0644\u062E\u0637\u0648\u0627\u062A. \u062E\u0637\u0648\u0627\u062A\u0643 \u0627\u0644\u062D\u0627\u0644\u064A\u0629 \u0643\u0645\u0627 \u0647\u064A.",
+      "shell.fold.reason.reset-backup-failed": "\u062A\u0639\u0630\u0651\u0631 \u062D\u0641\u0638 \u0646\u0633\u062E\u0629 \u0627\u062D\u062A\u064A\u0627\u0637\u064A\u0629 \u0645\u0646 \u062E\u0637\u0648\u0627\u062A\u0643 \u0627\u0644\u062D\u0627\u0644\u064A\u0629\u060C \u0641\u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621 \u0648\u0644\u0645 \u062A\u0628\u062F\u0623 \u0625\u0639\u0627\u062F\u0629 \u0627\u0644\u0646\u0642\u0644.",
+      "shell.fold.reason.old-gone": "\u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0642\u062F\u064A\u0645\u0629 \u0645\u062D\u0630\u0648\u0641\u0629\u060C \u0641\u0644\u0627 \u064A\u0645\u0643\u0646 \u0627\u0644\u0631\u062C\u0648\u0639 \u0625\u0644\u064A\u0647\u0627. \u062E\u0637\u0648\u0627\u062A\u0643 \u0645\u062D\u0641\u0648\u0638\u0629 \u0641\u064A \u0627\u0644\u0645\u0643\u0627\u0646 \u0627\u0644\u062C\u062F\u064A\u062F.",
+      "shell.backup.blocked.steps-written-since-move": "\u062D\u064F\u0641\u0638\u062A \u062E\u0637\u0648\u0627\u062A \u0628\u0639\u062F \u0627\u0644\u0646\u0642\u0644\u060C \u0641\u0644\u0627 \u062A\u064F\u0633\u062A\u0639\u0627\u062F \u0623\u064A \u0646\u0633\u062E\u0629 \u0627\u062D\u062A\u064A\u0627\u0637\u064A\u0629 \u0641\u064A \u0647\u0630\u0627 \u0627\u0644\u0645\u062A\u0635\u0641\u062D \u062D\u062A\u0649 \u064A\u062A\u0648\u0641\u0631 \u062F\u0645\u062C \u0627\u0644\u062E\u0637\u0648\u0627\u062A. \u062E\u0637\u0648\u0627\u062A\u0643 \u0627\u0644\u062D\u0627\u0644\u064A\u0629 \u0643\u0645\u0627 \u0647\u064A.",
+      "shell.fold.reason.not-the-writer": "\u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0645\u0641\u062A\u0648\u062D \u0641\u064A \u0646\u0627\u0641\u0630\u0629 \u0623\u062E\u0631\u0649\u060C \u0641\u064A\u0643\u0648\u0646 \u0627\u0644\u0646\u0642\u0644 \u0645\u0646 \u062A\u0644\u0643 \u0627\u0644\u0646\u0627\u0641\u0630\u0629. \u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621.",
+      "shell.fold.reason.no-cutover": "\u0644\u0627 \u064A\u0645\u0643\u0646 \u0628\u062F\u0621 \u0627\u0644\u0646\u0642\u0644 \u0645\u0646 \u0647\u0630\u0647 \u0627\u0644\u0646\u0633\u062E\u0629 \u0645\u0646 \u0627\u0644\u062A\u0637\u0628\u064A\u0642. \u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621.",
+      "shell.fold.reason.fold-precondition": "\u0644\u0645 \u064A\u0643\u062A\u0645\u0644 \u0628\u0639\u062F \u0646\u0642\u0644 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629 \u0645\u0646 \u0645\u0634\u0631\u0648\u0639\u0643\u060C \u0641\u0644\u0627 \u064A\u0628\u062F\u0623 \u0646\u0642\u0644 \u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u0622\u0646. \u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621.",
+      "shell.fold.reason.source-missing": "\u0644\u0645 \u0646\u062C\u062F \u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u0642\u062F\u064A\u0645\u060C \u0641\u0644\u0627 \u064A\u0648\u062C\u062F \u0645\u0627 \u064A\u064F\u0646\u0642\u0644.",
+      "shell.fold.reason.abort-in-progress": "\u0627\u0644\u0631\u062C\u0648\u0639 \u0639\u0646 \u0627\u0644\u0646\u0642\u0644 \u062C\u0627\u0631\u064D \u0627\u0644\u0622\u0646\u060C \u0641\u0644\u0627 \u064A\u0628\u062F\u0623 \u0646\u0642\u0644 \u062C\u062F\u064A\u062F \u062D\u062A\u0649 \u064A\u0646\u062A\u0647\u064A.",
+      "shell.fold.reason.sealed-by-someone-else": "\u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u0642\u062F\u064A\u0645 \u0645\u064F\u063A\u0644\u0642 \u0644\u0644\u0643\u062A\u0627\u0628\u0629 \u0642\u0628\u0644 \u0623\u0646 \u064A\u0628\u062F\u0623 \u0647\u0630\u0627 \u0627\u0644\u0646\u0642\u0644\u060C \u0641\u0644\u0627 \u064A\u064F\u0643\u0645\u064E\u0644 \u0627\u0644\u0646\u0642\u0644 \u0641\u0648\u0642\u0647. \u0644\u0645 \u064A\u064F\u062D\u0630\u0641 \u0634\u064A\u0621.",
+      "shell.fold.reason.open-connection": "\u0646\u0627\u0641\u0630\u0629 \u0623\u062E\u0631\u0649 \u062A\u0633\u062A\u062E\u062F\u0645 \u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u0642\u062F\u064A\u0645. \u0623\u063A\u0644\u0642\u0647\u0627 \u062B\u0645 \u0623\u0639\u062F \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629. \u0644\u0645 \u064A\u064F\u062D\u0630\u0641 \u0634\u064A\u0621.",
+      "shell.fold.reason.old-database-changed-after-manifest": "\u062A\u063A\u064A\u0651\u0631 \u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u0642\u062F\u064A\u0645 \u0623\u062B\u0646\u0627\u0621 \u0627\u0644\u0646\u0642\u0644\u060C \u0641\u0644\u0645 \u064A\u0643\u062A\u0645\u0644 \u0627\u0644\u0646\u0642\u0644 \u0648\u0644\u0645 \u064A\u064F\u062D\u0630\u0641 \u0634\u064A\u0621.",
+      "shell.fold.reason.unknown-store": "\u0648\u062C\u062F\u0646\u0627 \u0641\u064A \u0645\u0643\u0627\u0646 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u0642\u062F\u064A\u0645\u0629 \u0634\u064A\u0626\u064B\u0627 \u0644\u0627 \u064A\u0639\u0631\u0641\u0647 \u0647\u0630\u0627 \u0627\u0644\u0625\u0635\u062F\u0627\u0631\u060C \u0641\u062A\u0648\u0642\u0651\u0641 \u0627\u0644\u0646\u0642\u0644 \u0648\u0644\u0645 \u064A\u064F\u062D\u0630\u0641 \u0634\u064A\u0621.",
+      "shell.fold.reason.cutover-failed": "\u062A\u0639\u0630\u0651\u0631 \u062A\u062D\u0648\u064A\u0644 \u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0625\u0644\u0649 \u0627\u0644\u0645\u0643\u0627\u0646 \u0627\u0644\u062C\u062F\u064A\u062F\u060C \u0641\u062A\u0648\u0642\u0651\u0641 \u0627\u0644\u0646\u0642\u0644 \u0648\u0644\u0645 \u064A\u064F\u062D\u0630\u0641 \u0634\u064A\u0621.",
+      "shell.fold.reason.cutover-unsure": "\u0644\u0627 \u0646\u0639\u0631\u0641 \u0625\u0646 \u0627\u0643\u062A\u0645\u0644 \u062A\u062D\u0648\u064A\u0644 \u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0625\u0644\u0649 \u0627\u0644\u0645\u0643\u0627\u0646 \u0627\u0644\u062C\u062F\u064A\u062F \u0641\u064A \u0627\u0644\u0645\u0631\u0629 \u0627\u0644\u0633\u0627\u0628\u0642\u0629\u060C \u0641\u0644\u0627 \u0646\u0643\u0631\u0651\u0631\u0647 \u0645\u0646 \u062A\u0644\u0642\u0627\u0621 \u0623\u0646\u0641\u0633\u0646\u0627. \u0644\u0645 \u064A\u064F\u062D\u0630\u0641 \u0634\u064A\u0621. \u0627\u0644\u0645\u062A\u0627\u062D \u0647\u0648 \u0625\u0639\u0627\u062F\u0629 \u0627\u0644\u0646\u0642\u0644 \u0645\u0646 \u0627\u0644\u0628\u062F\u0627\u064A\u0629.",
+      "shell.fold.reason.seal-missing": "\u062A\u0639\u0630\u0651\u0631 \u0625\u063A\u0644\u0627\u0642 \u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u0642\u062F\u064A\u0645 \u0644\u0644\u0643\u062A\u0627\u0628\u0629\u060C \u0641\u0644\u0645 \u064A\u0643\u062A\u0645\u0644 \u0627\u0644\u0646\u0642\u0644 \u0648\u0644\u0645 \u064A\u064F\u062D\u0630\u0641 \u0634\u064A\u0621.",
+      "shell.fold.reason.old-already-deleted": "\u0637\u064F\u0644\u0628 \u0625\u0628\u0642\u0627\u0621 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0642\u062F\u064A\u0645\u0629\u060C \u0644\u0643\u0646\u0647\u0627 \u062D\u064F\u0630\u0641\u062A \u0641\u064A \u0646\u0642\u0644 \u0633\u0627\u0628\u0642. \u062E\u0637\u0648\u0627\u062A\u0643 \u0645\u062D\u0641\u0648\u0638\u0629 \u0641\u064A \u0627\u0644\u0645\u0643\u0627\u0646 \u0627\u0644\u062C\u062F\u064A\u062F.",
+      "shell.fold.reason.fold-complete": "\u0627\u0643\u062A\u0645\u0644 \u0627\u0644\u0646\u0642\u0644\u060C \u0641\u0644\u0627 \u064A\u0645\u0643\u0646 \u0627\u0644\u0631\u062C\u0648\u0639 \u0639\u0646\u0647 \u0645\u0646 \u0647\u0646\u0627.",
+      "shell.fold.reason.uncutover-needed": "\u0644\u0627 \u064A\u0645\u0643\u0646 \u0627\u0644\u0631\u062C\u0648\u0639 \u0639\u0646 \u0627\u0644\u0646\u0642\u0644 \u0645\u0646 \u0647\u0646\u0627 \u0627\u0644\u0622\u0646. \u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621.",
+      "shell.fold.reason.close-other-window": "\u0623\u063A\u0644\u0642 \u0627\u0644\u0646\u0648\u0627\u0641\u0630 \u0627\u0644\u0623\u062E\u0631\u0649 \u0644\u0644\u062A\u0637\u0628\u064A\u0642 \u062B\u0645 \u0623\u0639\u062F \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629. \u0627\u0643\u062A\u0645\u0644 \u0646\u0633\u062E \u062E\u0637\u0648\u0627\u062A\u0643 \u0648\u0644\u0645 \u062A\u064F\u062D\u0630\u0641 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0642\u062F\u064A\u0645\u0629 \u0628\u0639\u062F.",
+      "shell.fold.reason.fold:unstable": "\u0644\u0645 \u064A\u0633\u062A\u0642\u0631 \u0627\u0644\u0646\u0642\u0644: \u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621 \u0623\u062B\u0646\u0627\u0621 \u0627\u0644\u0646\u0642\u0644\u060C \u0641\u064A \u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u0642\u062F\u064A\u0645 \u0623\u0648 \u0641\u064A \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u062C\u062F\u064A\u062F\u0629\u060C \u0648\u0631\u0628\u0645\u0627 \u062A\u0643\u062A\u0628 \u0646\u0627\u0641\u0630\u0629 \u0623\u062E\u0631\u0649 \u0644\u0647\u0630\u0627 \u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0627\u0644\u0622\u0646. \u062A\u0648\u0642\u0651\u0641 \u0627\u0644\u0646\u0642\u0644 \u0642\u0628\u0644 \u0623\u0646 \u064A\u0643\u062A\u0645\u0644 \u0648\u0644\u0645 \u064A\u064F\u062D\u0630\u0641 \u0634\u064A\u0621. \u0623\u063A\u0644\u0642 \u0627\u0644\u0646\u0648\u0627\u0641\u0630 \u0627\u0644\u0623\u062E\u0631\u0649 \u062B\u0645 \u0623\u0639\u062F \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629.",
+      "shell.fold.reason.old-lost-rows": "\u0641\u0642\u062F \u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u0642\u062F\u064A\u0645 \u0628\u0639\u0636 \u062E\u0637\u0648\u0627\u062A\u0647 \u0642\u0628\u0644 \u0623\u0646 \u064A\u0643\u062A\u0645\u0644 \u0627\u0644\u0646\u0642\u0644\u060C \u0641\u0644\u0645 \u064A\u0643\u062A\u0645\u0644 \u0627\u0644\u0646\u0642\u0644 \u0648\u0644\u0645 \u064A\u064F\u062D\u0630\u0641 \u0634\u064A\u0621 \u0648\u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621 \u0641\u064A \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u062C\u062F\u064A\u062F\u0629.",
+      "shell.backup.total": "\u0639\u062F\u062F \u0627\u0644\u0646\u0633\u062E: {n}\u060C \u0648\u062D\u062C\u0645\u0647\u0627 \u0645\u0639\u064B\u0627 \u0646\u062D\u0648 {size}.",
+      "shell.backup.retention.warn": "\u0627\u0644\u0646\u0633\u062E \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629 \u0635\u0627\u0631\u062A {n}\u060C \u0623\u0643\u062B\u0631 \u0645\u0646 {kept} \u0627\u0644\u062A\u064A \u064A\u064F\u0628\u0642\u064A\u0647\u0627 \u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0639\u0627\u062F\u0629\u064B\u060C \u0648\u062D\u062C\u0645\u0647\u0627 \u0645\u0639\u064B\u0627 \u0646\u062D\u0648 {size}. \u0644\u0627 \u064A\u064F\u062D\u0630\u0641 \u0645\u0646\u0647\u0627 \u0634\u064A\u0621 \u062A\u0644\u0642\u0627\u0626\u064A\u064B\u0627 \u0623\u0628\u062F\u064B\u0627: \u0625\u0646 \u0623\u0631\u062F\u062A \u062A\u0642\u0644\u064A\u0644\u0647\u0627\u060C \u0627\u062D\u0630\u0641 \u0646\u0633\u062E\u0629 \u0648\u0627\u062D\u062F\u0629 \u0628\u064A\u062F\u0643 \u0645\u0646 \u0627\u0644\u0642\u0627\u0626\u0645\u0629 \u0623\u062F\u0646\u0627\u0647.",
+      "shell.backup.remove": "\u062D\u0630\u0641 \u0647\u0630\u0647 \u0627\u0644\u0646\u0633\u062E\u0629",
+      "shell.backup.remove.ask": "\u062D\u0630\u0641 \u0647\u0630\u0647 \u0627\u0644\u0646\u0633\u062E\u0629\u061F \u0627\u0644\u062D\u0630\u0641 \u0644\u0627 \u064A\u064F\u0633\u062A\u0639\u0627\u062F\u060C \u0648\u0644\u0646 \u062A\u064F\u062D\u0630\u0641 \u063A\u064A\u0631\u0647\u0627.",
+      "shell.backup.remove.yes": "\u0646\u0639\u0645\u060C \u0627\u062D\u0630\u0641\u0647\u0627",
+      "shell.backup.remove.no": "\u0644\u0627\u060C \u0627\u062A\u0631\u0643\u0647\u0627",
+      "shell.backup.removed": "\u062D\u064F\u0630\u0641\u062A \u0627\u0644\u0646\u0633\u062E\u0629. \u0627\u0644\u0646\u0633\u062E \u0627\u0644\u0623\u062E\u0631\u0649 \u0643\u0645\u0627 \u0647\u064A.",
+      "shell.backup.blocked.manifest-backup": "\u0647\u0630\u0647 \u0627\u0644\u0646\u0633\u062E\u0629 \u0647\u064A \u0637\u0631\u064A\u0642 \u0627\u0644\u0631\u062C\u0648\u0639 \u0625\u0644\u0649 \u0645\u0627 \u0642\u0628\u0644 \u0627\u0644\u0646\u0642\u0644\u060C \u0641\u0644\u0627 \u062A\u064F\u062D\u0630\u0641 \u0645\u0646 \u0647\u0646\u0627.",
+      "shell.backup.refused.manifest-backup": "\u0647\u0630\u0647 \u0627\u0644\u0646\u0633\u062E\u0629 \u0647\u064A \u0637\u0631\u064A\u0642 \u0627\u0644\u0631\u062C\u0648\u0639 \u0625\u0644\u0649 \u0645\u0627 \u0642\u0628\u0644 \u0627\u0644\u0646\u0642\u0644\u060C \u0641\u0644\u0627 \u062A\u064F\u062D\u0630\u0641. \u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621.",
+      "shell.backup.unit.b": "\u0628\u0627\u064A\u062A",
+      "shell.backup.unit.kb": "\u0643\u064A\u0644\u0648\u0628\u0627\u064A\u062A",
+      "shell.backup.unit.mb": "\u0645\u064A\u063A\u0627\u0628\u0627\u064A\u062A",
+      "shell.backup.blocked.write-failed": "\u062A\u0639\u0630\u0651\u0631\u062A \u0627\u0644\u0643\u062A\u0627\u0628\u0629 \u0641\u064A \u0645\u062E\u0632\u0646 \u0627\u0644\u0645\u062A\u0635\u0641\u062D\u060C \u0648\u0642\u062F \u062A\u0643\u0648\u0646 \u0627\u0644\u0645\u0633\u0627\u062D\u0629 \u0645\u0645\u062A\u0644\u0626\u0629. \u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621\u060C \u0648\u0627\u0644\u0646\u0633\u062E\u0629 \u0645\u0627 \u0632\u0627\u0644\u062A \u0633\u0644\u064A\u0645\u0629.",
+      "shell.backup.unknown.found": "\u0644\u0645 \u064A\u0643\u062A\u0645\u0644 \u0627\u0644\u0627\u0646\u062A\u0642\u0627\u0644: \u0648\u064F\u062C\u062F\u062A \u0641\u064A \u0642\u0627\u0639\u062F\u0629 \u0627\u0644\u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0642\u062F\u064A\u0645\u0629 \u0645\u062E\u0627\u0632\u0646 \u0644\u0627 \u064A\u0639\u0631\u0641\u0647\u0627 \u0627\u0644\u062A\u0637\u0628\u064A\u0642: {stores}.",
+      "shell.backup.unknown.nothing": "\u0644\u0645 \u064A\u064F\u062D\u0630\u0641 \u0634\u064A\u0621\u060C \u0648\u0645\u0634\u0631\u0648\u0639\u0643 \u0648\u062E\u0637\u0648\u0627\u062A\u0643 \u0643\u0645\u0627 \u0647\u064A.",
+      "shell.backup.unknown.choice": "\u0625\u0646 \u0627\u062E\u062A\u0631\u062A\u064E \u0627\u0644\u0645\u062A\u0627\u0628\u0639\u0629\u060C \u064A\u062D\u0630\u0641 \u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0645\u062E\u0627\u0632\u0646\u0647 \u0627\u0644\u0642\u062F\u064A\u0645\u0629 \u0627\u0644\u0623\u0631\u0628\u0639\u0629 \u0641\u0642\u0637\u060C \u0648\u064A\u064F\u0628\u0642\u064A \u0647\u0630\u0647 \u0627\u0644\u0645\u062E\u0627\u0632\u0646 \u0641\u064A \u0645\u0643\u0627\u0646\u0647\u0627 \u062F\u0648\u0646 \u0645\u0633\u0627\u0633.",
+      "shell.backup.unknown.button": "\u0623\u0628\u0642\u0650 \u0647\u0630\u0647 \u0627\u0644\u0645\u062E\u0627\u0632\u0646 \u0648\u062A\u0627\u0628\u0639",
+      "shell.backup.refused.failed": "\u062A\u0639\u0630\u0651\u0631\u062A \u0627\u0644\u0627\u0633\u062A\u0639\u0627\u062F\u0629 \u0644\u0633\u0628\u0628 \u063A\u064A\u0631 \u0645\u062A\u0648\u0642\u0639. \u0627\u0644\u0646\u0633\u062E \u0627\u0644\u0645\u0648\u062C\u0648\u062F\u0629 \u0641\u064A \u0627\u0644\u0642\u0627\u0626\u0645\u0629 \u0644\u0645 \u062A\u064F\u062D\u0630\u0641.",
+      "shell.backup.refused.already-running": "\u0639\u0645\u0644\u064A\u0629 \u0623\u062E\u0631\u0649 \u062A\u0639\u0645\u0644 \u0639\u0644\u0649 \u0627\u0644\u0646\u0633\u062E \u0627\u0644\u0622\u0646. \u0627\u0646\u062A\u0638\u0631 \u062D\u062A\u0649 \u062A\u0646\u062A\u0647\u064A \u062B\u0645 \u0623\u0639\u062F \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629.",
+      "shell.backup.refused.source-missing": "\u0644\u0645 \u064A\u0639\u062F \u0627\u0644\u0646\u0642\u0644 \u064A\u062C\u062F \u0642\u0627\u0639\u062F\u0629 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u0642\u062F\u064A\u0645\u0629\u060C \u0641\u0644\u0627 \u064A\u0645\u0643\u0646 \u0625\u0643\u0645\u0627\u0644\u0647.",
+      "shell.backup.refused.no-such-backup": "\u0647\u0630\u0647 \u0627\u0644\u0646\u0633\u062E\u0629 \u0644\u0645 \u062A\u0639\u062F \u0645\u0648\u062C\u0648\u062F\u0629.",
+      "shell.backup.refused.backup-damaged": "\u0647\u0630\u0647 \u0627\u0644\u0646\u0633\u062E\u0629 \u062A\u0627\u0644\u0641\u0629.",
+      "shell.backup.busy": "\u062C\u0627\u0631\u064D \u0627\u0644\u0639\u0645\u0644\u2026",
+      "shell.copy.ok": "\u062A\u0648\u062C\u062F \u0646\u0633\u062E\u0629 \u0645\u062A\u062D\u0642\u064E\u0651\u0642 \u0645\u0646\u0647\u0627 \u0628\u062A\u0627\u0631\u064A\u062E {time}. \u062A\u064F\u0639\u064A\u062F \u0647\u0630\u0647 \u0627\u0644\u0646\u0633\u062E\u0629 \u0645\u0634\u0631\u0648\u0639\u0643 \u0625\u0630\u0627 \u0641\u064F\u0642\u062F\u062A \u0646\u0633\u062E\u0629 \u0627\u0644\u0645\u062A\u0635\u0641\u062D.",
+      "shell.copy.partial": "\u062A\u0648\u062C\u062F \u0646\u0633\u062E\u0629 \u0645\u062D\u0641\u0648\u0638\u0629\u060C \u0644\u0643\u0646\u0647\u0627 \u0644\u0627 \u062A\u064F\u0633\u062A\u062E\u062F\u0645 \u0644\u0623\u0646 \u0641\u064A \u0645\u0634\u0631\u0648\u0639\u0643 \u0627\u0644\u062D\u0627\u0644\u064A \u062C\u0632\u0621\u064B\u0627 \u0646\u0627\u0642\u0635\u064B\u0627. \u062A\u064F\u0631\u0643\u062A \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629 \u0643\u0645\u0627 \u0647\u064A\u060C \u0641\u0644\u0627 \u064A\u0639\u0648\u062F \u0625\u0644\u064A\u0643 \u0634\u064A\u0621 \u062D\u0630\u0641\u062A\u064E\u0647.",
+      "shell.copy.bad": "\u062A\u0639\u0630\u0651\u0631 \u0627\u0644\u062A\u062D\u0642\u0642 \u0645\u0646 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629 \u0627\u0644\u0622\u0646\u060C \u0648\u0644\u0646 \u062A\u064F\u0633\u062A\u062E\u062F\u0645 \u0644\u0625\u0639\u0627\u062F\u0629 \u0645\u0634\u0631\u0648\u0639\u0643.",
+      "shell.copy.behind": "\u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629 \u0623\u0642\u062F\u0645 \u0645\u0646 \u0639\u0645\u0644\u0643 \u0627\u0644\u0623\u062E\u064A\u0631\u060C \u0648\u062A\u0644\u062D\u0642 \u0628\u0647 \u0645\u0639 \u0643\u0644 \u062D\u0641\u0638.",
+      "shell.copy.source.app": "\u0622\u062E\u0631 \u0627\u0633\u062A\u0639\u0627\u062F\u0629 \u0641\u064A \u0647\u0630\u0647 \u0627\u0644\u062C\u0644\u0633\u0629 \u0643\u0627\u0646\u062A \u0645\u0646 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u062A\u064A \u064A\u062D\u062A\u0641\u0638 \u0628\u0647\u0627 \u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0646\u0641\u0633\u0647\u060C \u0628\u062A\u0627\u0631\u064A\u062E {time}.",
+      "shell.copy.source.appNoTime": "\u0622\u062E\u0631 \u0627\u0633\u062A\u0639\u0627\u062F\u0629 \u0641\u064A \u0647\u0630\u0647 \u0627\u0644\u062C\u0644\u0633\u0629 \u0643\u0627\u0646\u062A \u0645\u0646 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u062A\u064A \u064A\u062D\u062A\u0641\u0638 \u0628\u0647\u0627 \u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0646\u0641\u0633\u0647.",
+      "shell.copy.source.late": "\u062A\u0639\u0630\u0651\u0631 \u0641\u062D\u0635 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629 \u0641\u064A \u0627\u0644\u0648\u0642\u062A \u0627\u0644\u0645\u0646\u0627\u0633\u0628\u060C \u0641\u0639\u0627\u062F \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0645\u0646 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u062A\u064A \u064A\u062D\u062A\u0641\u0638 \u0628\u0647\u0627 \u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0646\u0641\u0633\u0647\u060C \u0628\u062A\u0627\u0631\u064A\u062E {time}.",
+      "shell.copy.source.lateNoTime": "\u062A\u0639\u0630\u0651\u0631 \u0641\u062D\u0635 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629 \u0641\u064A \u0627\u0644\u0648\u0642\u062A \u0627\u0644\u0645\u0646\u0627\u0633\u0628\u060C \u0641\u0639\u0627\u062F \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0645\u0646 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u062A\u064A \u064A\u062D\u062A\u0641\u0638 \u0628\u0647\u0627 \u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0646\u0641\u0633\u0647.",
+      "shell.gate.loading": "\u0628\u062A\u062D\u0642\u0651\u0642 \u0645\u0646 \u0646\u0633\u062E\u0629 \u0645\u0634\u0631\u0648\u0639\u0643 \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629",
+      "shell.notes.title": "\u0645\u0644\u0627\u062D\u0638\u0627\u062A",
+      "shell.notes.limits": "\u062D\u062F\u0648\u062F \u0627\u0644\u0627\u0633\u062A\u062E\u062F\u0627\u0645 \u0627\u0644\u0645\u062C\u0627\u0646\u064A \u062A\u062E\u0635\u0651 \u0643\u0644 \u062D\u0633\u0627\u0628 \u0623\u0648 \u0645\u0634\u0631\u0648\u0639 \u0648\u062A\u062A\u063A\u064A\u0651\u0631. \u0625\u0646\u0634\u0627\u0621 \u062D\u0633\u0627\u0628\u0627\u062A \u0625\u0636\u0627\u0641\u064A\u0629 \u0644\u0644\u062A\u062D\u0627\u064A\u0644 \u0639\u0644\u0649 \u0627\u0644\u062D\u062F\u0648\u062F \u0642\u062F \u064A\u062E\u0627\u0644\u0641 \u0642\u0648\u0627\u0639\u062F \u0627\u0644\u0645\u0632\u0648\u0651\u062F\u060C \u0648\u0644\u0630\u0644\u0643 \u0644\u0627 \u064A\u0641\u0639\u0644 \u2066Forge\u2069 \u0630\u0644\u0643 \u0646\u064A\u0627\u0628\u0629\u064B \u0639\u0646\u0643. \u0648\u0644\u0644\u0639\u0645\u0644 \u0628\u0644\u0627 \u0633\u0642\u0641 \u0627\u0633\u062A\u062E\u062F\u0645 \u2066Ollama\u2069 \u0623\u0648 \u2066LM Studio\u2069 \u0639\u0644\u0649 \u062D\u0627\u0633\u0648\u0628\u0643.",
+      "shell.notes.local": "\u2066Ollama\u2069 \u0648\u2066LM Studio\u2069: \u064A\u062C\u0628 \u0623\u0646 \u064A\u064F\u0633\u0645\u062D \u0644\u0644\u0645\u062A\u0635\u0641\u062D \u0628\u0627\u0644\u0627\u062A\u0635\u0627\u0644 \u0628\u062D\u0627\u0633\u0648\u0628\u0643 \u0645\u0646 \u0647\u0630\u0647 \u0627\u0644\u0635\u0641\u062D\u0629. \u0641\u064A \u2066Ollama\u2069 \u0627\u0636\u0628\u0637 \u0645\u062A\u063A\u064A\u0651\u0631 \u0627\u0644\u0628\u064A\u0626\u0629 \u2066OLLAMA_ORIGINS\u2069 \u0639\u0644\u0649 \u0639\u0646\u0648\u0627\u0646 \u0647\u0630\u0627 \u0627\u0644\u0645\u0648\u0642\u0639 \u062B\u0645 \u0623\u0639\u062F \u0627\u0644\u062A\u0634\u063A\u064A\u0644. \u0648\u0641\u064A \u2066LM Studio\u2069 \u0641\u0639\u0651\u0644 \xAB\u2066Serve on local network\u2069\xBB \u0648\u2066CORS\u2069 \u0641\u064A \u0625\u0639\u062F\u0627\u062F\u0627\u062A \u0627\u0644\u062E\u0627\u062F\u0645. \u064A\u0639\u0645\u0644 \u0647\u0630\u0627 \u0645\u0646 \u0645\u062A\u0635\u0641\u062D \u0639\u0644\u0649 \u0627\u0644\u062D\u0627\u0633\u0648\u0628 \u0646\u0641\u0633\u0647. \u0623\u0645\u0627 \u0645\u0646 \u0647\u0627\u062A\u0641\u0643 \u0641\u0625\u0646 \u2066localhost\u2069 \u0647\u0648 \u0627\u0644\u0647\u0627\u062A\u0641 \u0646\u0641\u0633\u0647\u060C \u0648\u0644\u0627 \u062A\u0633\u062A\u0637\u064A\u0639 \u0635\u0641\u062D\u0629 \u2066https\u2069 \u0627\u0633\u062A\u062F\u0639\u0627\u0621 \u0639\u0646\u0648\u0627\u0646 \u2066http\u2069 \u0639\u0627\u062F\u064A \u0644\u062D\u0627\u0633\u0648\u0628\u0643\u060C \u0641\u0627\u0633\u062A\u062E\u062F\u0645 \u0646\u0641\u0642\u064B\u0627 \u0622\u0645\u0646\u064B\u0627 (\u0645\u062B\u0644 \u2066Cloudflare Tunnel\u2069 \u0623\u0648 \u2066Tailscale Serve\u2069) \u0625\u0644\u0649 \u062D\u0627\u0633\u0648\u0628\u0643.",
+      "shell.notes.security.label": "\u0627\u0644\u062D\u062F\u0651 \u0627\u0644\u0623\u0645\u0646\u064A",
+      "shell.notes.security.body": "\u062A\u0628\u0642\u0649 \u0645\u0641\u0627\u062A\u064A\u062D \u0627\u0644\u0648\u0627\u062C\u0647\u0627\u062A \u0627\u0644\u0628\u0631\u0645\u062C\u064A\u0629 \u0641\u064A \u0627\u0644\u0630\u0627\u0643\u0631\u0629 \u0641\u0642\u0637 \u0648\u062A\u064F\u0645\u062D\u0649 \u0639\u0646\u062F \u0625\u0639\u0627\u062F\u0629 \u062A\u062D\u0645\u064A\u0644 \u0627\u0644\u0635\u0641\u062D\u0629. \u0648\u0639\u0644\u0649 \u0627\u0644\u0623\u062C\u0647\u0632\u0629 \u0627\u0644\u0645\u0634\u062A\u0631\u0643\u0629 \u0623\u0648 \u0639\u0646\u062F \u062E\u062F\u0645\u0629 \u0639\u062F\u0629 \u0645\u0633\u062A\u062E\u062F\u0645\u064A\u0646\u060C \u0627\u0633\u062A\u062E\u062F\u0645 \u0644\u0627\u062D\u0642\u064B\u0627 \u0648\u0633\u064A\u0637\u064B\u0627 \u062E\u0644\u0641\u064A\u064B\u0627 \u0627\u062E\u062A\u064A\u0627\u0631\u064A\u064B\u0627 \u062D\u062A\u0649 \u0644\u0627 \u062A\u062F\u062E\u0644 \u0627\u0644\u0645\u0641\u0627\u062A\u064A\u062D \u0627\u0644\u0645\u062A\u0635\u0641\u062D \u0623\u0628\u062F\u064B\u0627.",
+      "shell.notes.selling.label": "\u0642\u0628\u0644 \u0623\u0646 \u062A\u0628\u064A\u0639 \u0645\u0627 \u062A\u0628\u0646\u064A\u0647",
+      "shell.notes.selling.body": "\u064A\u0643\u062A\u0628 \u2066Forge\u2069 \u0645\u0644\u0641 \u2066THIRD_PARTY.md\u2069 \u064A\u0633\u0631\u062F \u0627\u0644\u0645\u0643\u062A\u0628\u0627\u062A \u0648\u062A\u0631\u0627\u062E\u064A\u0635\u0647\u0627 \u0644\u0643\u0644 \u0628\u0646\u0627\u0621. \u0631\u0627\u062C\u0639\u0647. \u0641\u0636\u0651\u0644 \u0627\u0644\u0645\u0643\u062A\u0628\u0627\u062A \u0628\u062A\u0631\u0627\u062E\u064A\u0635 \u2066MIT\u2069 \u0648\u2066Apache\u2069 \u0648\u2066BSD\u2069. \u0644\u0627 \u062A\u064F\u0636\u0645\u0651\u0646 \u0623\u0639\u0645\u0627\u0644\u064B\u0627 \u0641\u0646\u064A\u0629 \u0623\u0648 \u0645\u0648\u0633\u064A\u0642\u0649 \u0623\u0648 \u062E\u0637\u0648\u0637\u064B\u0627 \u0645\u062D\u0645\u064A\u0629 \u0628\u062D\u0642\u0648\u0642 \u0627\u0644\u0646\u0634\u0631\u060C \u0648\u0644\u0627 \u0623\u0633\u0645\u0627\u0621 \u0639\u0644\u0627\u0645\u0627\u062A \u062A\u062C\u0627\u0631\u064A\u0629 \u0642\u062F \u064A\u0642\u0644\u0651\u062F\u0647\u0627 \u0627\u0644\u0630\u0643\u0627\u0621 \u0627\u0644\u0627\u0635\u0637\u0646\u0627\u0639\u064A. \u0627\u0633\u062A\u062E\u062F\u0645 \u0645\u0648\u0627\u062F\u0651 \u0623\u0635\u0644\u064A\u0629 \u0623\u0648 \u2066CC0\u2069 \u0623\u0648 \u0645\u0631\u062E\u0651\u0635\u0629 \u062A\u0631\u062E\u064A\u0635\u064B\u0627 \u0635\u062D\u064A\u062D\u064B\u0627. \u0627\u0642\u0631\u0623 \u0634\u0631\u0648\u0637 \u0643\u0644 \u0645\u0632\u0648\u0651\u062F \u0630\u0643\u0627\u0621 \u0627\u0635\u0637\u0646\u0627\u0639\u064A \u0628\u0634\u0623\u0646 \u0627\u0644\u0627\u0633\u062A\u062E\u062F\u0627\u0645 \u0627\u0644\u062A\u062C\u0627\u0631\u064A \u0644\u0644\u0645\u062E\u0631\u062C\u0627\u062A \u0648\u0627\u0633\u062A\u062E\u062F\u0627\u0645 \u0627\u0644\u0628\u064A\u0627\u0646\u0627\u062A \u0641\u064A \u0627\u0644\u0637\u0628\u0642\u0629 \u0627\u0644\u0645\u062C\u0627\u0646\u064A\u0629 \u0642\u0628\u0644 \u0623\u0646 \u062A\u0628\u064A\u0639. \u0648\u0642\u062F \u0644\u0627 \u062A\u0643\u0648\u0646 \u0645\u062E\u0631\u062C\u0627\u062A \u0627\u0644\u0630\u0643\u0627\u0621 \u0627\u0644\u0627\u0635\u0637\u0646\u0627\u0639\u064A \u0645\u062D\u0645\u064A\u0651\u0629 \u0628\u062D\u0642\u0648\u0642 \u0627\u0644\u0646\u0634\u0631 \u0641\u064A \u0628\u0639\u0636 \u0627\u0644\u0628\u0644\u062F\u0627\u0646. \u0647\u0630\u0647 \u0642\u0627\u0626\u0645\u0629 \u062A\u062D\u0642\u0651\u0642 \u0648\u0644\u064A\u0633\u062A \u0627\u0633\u062A\u0634\u0627\u0631\u0629 \u0642\u0627\u0646\u0648\u0646\u064A\u0629.",
+      "shell.notes.clear": "\u0645\u0633\u062D \u0627\u0644\u0645\u062D\u0627\u062F\u062B\u0629 \u0648\u0627\u0644\u0645\u0634\u0631\u0648\u0639",
+      "shell.set.intro": "\u064A\u062C\u0631\u0651\u0628 \u2066Forge\u2069 \u0645\u0632\u0648\u0651\u062F\u064A\u0643 \u0645\u0646 \u0627\u0644\u0623\u0639\u0644\u0649 \u0625\u0644\u0649 \u0627\u0644\u0623\u0633\u0641\u0644. \u0639\u0646\u062F\u0645\u0627 \u064A\u0628\u0644\u063A \u0623\u062D\u062F\u0647\u0645 \u062D\u062F\u0651\u0647 \u0627\u0644\u0645\u062C\u0627\u0646\u064A \u064A\u0646\u062A\u0642\u0644 \u0625\u0644\u0649 \u0627\u0644\u062A\u0627\u0644\u064A \u0648\u064A\u064F\u0638\u0647\u0631 \u0630\u0644\u0643 \u0641\u064A \u0627\u0644\u0634\u0631\u064A\u0637 \u0627\u0644\u0639\u0644\u0648\u064A. \u0648\u0625\u0630\u0627 \u0628\u0644\u063A\u062A \u0643\u0644\u0647\u0627 \u062D\u062F\u0651\u0647\u0627\u060C \u062A\u0646\u062A\u0638\u0631 \u0631\u0633\u0627\u0644\u062A\u0643 \u0641\u064A \u0637\u0627\u0628\u0648\u0631 \u0648\u062A\u064F\u0639\u0627\u062F \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629 \u062A\u0644\u0642\u0627\u0626\u064A\u064B\u0627. \u0627\u0644\u0623\u0645\u0627\u0646: \u062A\u064F\u062D\u0641\u0638 \u0645\u0641\u0627\u062A\u064A\u062D \u0627\u0644\u0648\u0627\u062C\u0647\u0627\u062A \u0627\u0644\u0628\u0631\u0645\u062C\u064A\u0629 \u0641\u064A \u0627\u0644\u0630\u0627\u0643\u0631\u0629 \u0641\u0642\u0637 \u062E\u0644\u0627\u0644 \u062C\u0644\u0633\u0629 \u0647\u0630\u0627 \u0627\u0644\u062A\u0628\u0648\u064A\u0628 \u0648\u062A\u064F\u0645\u062D\u0649 \u0639\u0646\u062F \u0625\u0639\u0627\u062F\u0629 \u0627\u0644\u062A\u062D\u0645\u064A\u0644 (\u0648\u0644\u0627 \u062A\u064F\u062D\u0641\u0638 \u0623\u0628\u062F\u064B\u0627 \u0641\u064A \u2066localStorage\u2069 \u0623\u0648 \u2066IndexedDB\u2069 \u0623\u0648 \u0627\u0644\u0645\u0644\u0641\u0627\u062A \u0627\u0644\u0645\u0635\u062F\u064E\u0651\u0631\u0629). \u0645\u0644\u0627\u062D\u0638\u0629: \u0641\u064A \u062A\u0637\u0628\u064A\u0642 \u0645\u062A\u0635\u0641\u062D \u062E\u0627\u0644\u0635 \u0628\u0644\u0627 \u0648\u0633\u064A\u0637 \u062E\u0644\u0641\u064A\u060C \u062A\u0628\u0642\u0649 \u0645\u0641\u0627\u062A\u064A\u062D \u0627\u0644\u062C\u0644\u0633\u0629 \u0627\u0644\u0646\u0634\u0637\u0629 \u0641\u064A \u0630\u0627\u0643\u0631\u0629 \u2066JavaScript\u2069 \u062F\u0627\u062E\u0644 \u0627\u0644\u0645\u062A\u0635\u0641\u062D \u0645\u0627 \u062F\u0627\u0645\u062A \u0627\u0644\u0635\u0641\u062D\u0629 \u0645\u0641\u062A\u0648\u062D\u0629.",
+      // The two gates the repair loop sits behind. Plain words: what turning it on does, not what it is called in the code.
+      "shell.set.gateModelPort": "\u064A\u062C\u0639\u0644 \u2066Forge\u2069 \u064A\u0635\u0644\u062D \u0627\u0644\u0643\u0648\u062F \u0627\u0644\u0630\u064A \u0623\u0641\u0633\u062F\u0647 \u0628\u0646\u0641\u0633\u0647\u060C \u062F\u0648\u0646 \u0623\u0646 \u062A\u0635\u0644\u062D\u0647 \u0623\u0646\u062A.",
+      "shell.set.gateToolRuntime": "\u064A\u0633\u0645\u062D \u0644\u2066Forge\u2069 \u0628\u0627\u0633\u062A\u062E\u062F\u0627\u0645 \u0623\u062F\u0648\u0627\u062A \u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0648\u0647\u0648 \u0645\u062D\u0645\u064A\u060C \u0648\u0647\u0630\u0627 \u0645\u0627 \u064A\u062C\u0639\u0644\u0647 \u0642\u0627\u062F\u0631\u064B\u0627 \u0639\u0644\u0649 \u0643\u062A\u0627\u0628\u0629 \u0627\u0644\u0625\u0635\u0644\u0627\u062D.",
+      "shell.set.gateOn": "\u0645\u0641\u0639\u0651\u0644: \u064A\u0633\u0631\u064A \u0641\u064A \u0627\u0644\u0645\u0631\u0629 \u0627\u0644\u0642\u0627\u062F\u0645\u0629 \u0627\u0644\u062A\u064A \u062A\u064F\u062D\u0645\u0651\u0644 \u0641\u064A\u0647\u0627 \u0627\u0644\u0635\u0641\u062D\u0629.",
+      "shell.set.gateOff": "\u0645\u062A\u0648\u0642\u0651\u0641: \u0627\u0644\u0635\u0641\u062D\u0629 \u062A\u0639\u0645\u0644 \u062A\u0645\u0627\u0645\u064B\u0627 \u0643\u0645\u0627 \u062A\u0639\u0645\u0644 \u0628\u0644\u0627 \u0647\u0630\u0627 \u0627\u0644\u0645\u0641\u062A\u0627\u062D.",
+      "shell.set.legacyKeys": "\u0623\u064F\u0632\u064A\u0644\u062A \u0644\u0623\u0633\u0628\u0627\u0628 \u0623\u0645\u0646\u064A\u0629 \u0645\u0641\u0627\u062A\u064A\u062D \u0648\u0627\u062C\u0647\u0627\u062A \u0628\u0631\u0645\u062C\u064A\u0629 \u0642\u062F\u064A\u0645\u0629 \u0643\u0627\u0646\u062A \u0645\u062E\u0632\u0651\u0646\u0629 \u0641\u064A \u062A\u062E\u0632\u064A\u0646 \u0627\u0644\u0645\u062A\u0635\u0641\u062D. \u0623\u0639\u062F \u0625\u062F\u062E\u0627\u0644 \u0645\u0641\u062A\u0627\u062D\u0643 \u0623\u0648 \u0645\u0641\u0627\u062A\u064A\u062D\u0643 \u0644\u0647\u0630\u0647 \u0627\u0644\u062C\u0644\u0633\u0629.",
+      "shell.set.pausedUntil": "\u23F8 {why} \u062D\u062A\u0649 {time}",
+      "shell.set.ready": "\u25CF \u062C\u0627\u0647\u0632",
+      "shell.set.notSetUp": "\u25CB \u063A\u064A\u0631 \u0645\u064F\u0639\u062F\u0651",
+      "shell.why.paused": "\u0645\u062A\u0648\u0642\u0641 \u0645\u0624\u0642\u062A\u064B\u0627",
+      "shell.why.cap": "\u0628\u0644\u063A \u0627\u0644\u062D\u062F\u0651",
+      "shell.why.badKey": "\u0627\u0644\u0645\u0641\u062A\u0627\u062D \u063A\u064A\u0631 \u0635\u0627\u0644\u062D",
+      "shell.set.on": "\u0645\u0641\u0639\u0651\u0644",
+      "shell.set.baseUrl": "\u0639\u0646\u0648\u0627\u0646 \u0627\u0644\u0623\u0633\u0627\u0633 (\u0645\u062A\u0648\u0627\u0641\u0642 \u0645\u0639 \u2066OpenAI\u2069\u060C \u0648\u064A\u0646\u062A\u0647\u064A \u0628\u0640 \u2066/v1\u2069)",
+      "shell.set.apiKey": "\u0645\u0641\u062A\u0627\u062D \u0627\u0644\u0648\u0627\u062C\u0647\u0629 \u0627\u0644\u0628\u0631\u0645\u062C\u064A\u0629",
+      "shell.set.getFreeKey": "(\u0627\u062D\u0635\u0644 \u0639\u0644\u0649 \u0645\u0641\u062A\u0627\u062D \u0645\u062C\u0627\u0646\u064A)",
+      "shell.set.keyActive": "\u0646\u0634\u0637 \u0641\u064A \u0627\u0644\u0630\u0627\u0643\u0631\u0629 ({key}). \u0623\u062F\u062E\u0644 \u0645\u0641\u062A\u0627\u062D\u064B\u0627 \u062C\u062F\u064A\u062F\u064B\u0627 \u0644\u0627\u0633\u062A\u0628\u062F\u0627\u0644\u0647",
+      "shell.set.keyEnter": "\u0623\u062F\u062E\u0644 \u0627\u0644\u0645\u0641\u062A\u0627\u062D (\u0641\u064A \u0627\u0644\u0630\u0627\u0643\u0631\u0629 \u0641\u0642\u0637\u060C \u0648\u064A\u064F\u0645\u062D\u0649 \u0639\u0646\u062F \u0625\u0639\u0627\u062F\u0629 \u0627\u0644\u062A\u062D\u0645\u064A\u0644)",
+      "shell.set.clear": "\u0645\u0633\u062D",
+      "shell.set.model": "\u0627\u0644\u0646\u0645\u0648\u0630\u062C",
+      "shell.set.loadFirst": "(\u062D\u0645\u0651\u0644 \u0627\u0644\u0646\u0645\u0627\u0630\u062C \u0623\u0648\u0644\u064B\u0627)",
+      "shell.set.loadModels": "\u062A\u062D\u0645\u064A\u0644 \u0627\u0644\u0646\u0645\u0627\u0630\u062C / \u0627\u062E\u062A\u0628\u0627\u0631",
+      "shell.set.loading": "\u062C\u0627\u0631\u064D \u0627\u0644\u062A\u062D\u0645\u064A\u0644\u2026",
+      "shell.set.modelsFound": "\u0639\u062F\u062F \u0627\u0644\u0646\u0645\u0627\u0630\u062C \u0627\u0644\u062A\u064A \u0648\u064F\u062C\u062F\u062A: {n}. \u062A\u0645 \u0627\u0644\u0627\u062A\u0635\u0627\u0644.",
+      "shell.set.error": "\u062E\u0637\u0623",
+      "shell.set.ollamaHint": "\u0641\u064A \u2066Ollama\u2069 \u0627\u0636\u0628\u0637 \u2066OLLAMA_ORIGINS\u2069 \u0639\u0644\u0649 \u0639\u0646\u0648\u0627\u0646 \u0647\u0630\u0627 \u0627\u0644\u0645\u0648\u0642\u0639 \u062B\u0645 \u0623\u0639\u062F \u062A\u0634\u063A\u064A\u0644\u0647.",
+      "shell.local.down": "Ollama \u0644\u0627 \u064A\u0639\u0645\u0644 \u0627\u0644\u0622\u0646\u060C \u0644\u0630\u0644\u0643 \u0644\u0627 \u064A\u0648\u062C\u062F \u0646\u0645\u0648\u0630\u062C \u0645\u062D\u0644\u064A \u064A\u0639\u0645\u0644.",
+      "shell.local.none": "\u0644\u0627 \u064A\u0648\u062C\u062F \u0646\u0645\u0648\u0630\u062C \u0645\u062D\u0644\u064A \u0639\u0644\u0649 \u062C\u0647\u0627\u0632\u0643 \u062D\u062A\u0649 \u064A\u062A\u0645 \u062A\u0646\u0632\u064A\u0644\u0647. Ollama \u064A\u0639\u0645\u0644\u060C \u0644\u0643\u0646 \u0644\u0645 \u064A\u064F\u0646\u0632\u064E\u0651\u0644 \u0623\u064A \u0646\u0645\u0648\u0630\u062C \u0628\u0639\u062F.",
+      "shell.local.ready": "\u0627\u0644\u0646\u0645\u0648\u0630\u062C \u0627\u0644\u0645\u062D\u0644\u064A \u0627\u0644\u0630\u064A \u064A\u0639\u0645\u0644: {name} (\u062D\u062C\u0645\u0647 \u062D\u0648\u0627\u0644\u064A {size} \u062C\u064A\u062C\u0627\u0628\u0627\u064A\u062A). \u064A\u0645\u0643\u0646\u0643 \u062A\u063A\u064A\u064A\u0631\u0647 \u0645\u0646 \u0627\u0644\u0642\u0627\u0626\u0645\u0629.",
+      "shell.local.readyNoSize": "\u0627\u0644\u0646\u0645\u0648\u0630\u062C \u0627\u0644\u0645\u062D\u0644\u064A \u0627\u0644\u0630\u064A \u064A\u0639\u0645\u0644: {name}. \u064A\u0645\u0643\u0646\u0643 \u062A\u063A\u064A\u064A\u0631\u0647 \u0645\u0646 \u0627\u0644\u0642\u0627\u0626\u0645\u0629.",
+      "shell.local.missing": "\u0627\u0644\u0646\u0645\u0648\u0630\u062C \u0627\u0644\u0645\u062E\u062A\u0627\u0631 {name} \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F \u0639\u0644\u0649 \u062C\u0647\u0627\u0632\u0643. \u0627\u062E\u062A\u0631 \u0646\u0645\u0648\u0630\u062C\u064B\u0627 \u0622\u062E\u0631 \u0645\u0646 \u0627\u0644\u0642\u0627\u0626\u0645\u0629 \u0623\u0648 \u0623\u0646\u0632\u0644\u0647 \u0623\u0648\u0644\u064B\u0627.",
+      "shell.local.ramLarge": "\u0627\u0644\u062C\u0647\u0627\u0632 {ram} \u062C\u064A\u062C\u0627\u0628\u0627\u064A\u062A\u060C \u0641\u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u064A\u0634\u063A\u0651\u0644 \u0627\u0644\u0646\u0645\u0648\u0630\u062C \u0627\u0644\u0623\u062F\u0642\u061B \u0623\u0648\u0644 \u0631\u062F \u0647\u064A\u0627\u062E\u062F \u062F\u0642\u064A\u0642\u0629 \u0648\u0646\u0635\u0641 \u062A\u0642\u0631\u064A\u0628\u064B\u0627. \u0644\u0648 \u0639\u0627\u064A\u0632 \u0627\u0644\u0633\u0631\u0639\u0629 \u0639\u0644\u0649 \u062D\u0633\u0627\u0628 \u062C\u0648\u062F\u0629 \u0627\u0644\u0639\u0631\u0628\u064A\u0629 \u0627\u062E\u062A\u0627\u0631 \u0627\u0644\u0646\u0645\u0648\u0630\u062C \u0627\u0644\u062E\u0641\u064A\u0641 \u0645\u0646 \u0627\u0644\u0642\u0627\u0626\u0645\u0629.",
+      "shell.local.ramLight": "\u0627\u0644\u062C\u0647\u0627\u0632 {ram} \u062C\u064A\u062C\u0627\u0628\u0627\u064A\u062A\u060C \u0641\u0627\u0644\u0627\u0641\u062A\u0631\u0627\u0636\u064A \u0627\u0644\u0646\u0645\u0648\u0630\u062C \u0627\u0644\u062E\u0641\u064A\u0641\u061B \u0639\u0631\u0628\u064A\u062A\u0647 \u0623\u0636\u0639\u0641 \u0634\u0648\u064A\u0629. \u0644\u0648 \u0639\u0627\u064A\u0632 \u0627\u0644\u0623\u062F\u0642 \u0627\u062E\u062A\u0627\u0631 \u0627\u0644\u0646\u0645\u0648\u0630\u062C \u0627\u0644\u0643\u0628\u064A\u0631\u060C \u0623\u0648\u0644 \u0631\u062F \u0647\u064A\u0627\u062E\u062F \u062F\u0642\u064A\u0642\u0629 \u0648\u0646\u0635\u0641 \u062A\u0642\u0631\u064A\u0628\u064B\u0627.",
+      "shell.local.light": "\u0647\u0630\u0627 \u0647\u0648 \u0627\u0644\u0646\u0645\u0648\u0630\u062C \u0627\u0644\u062E\u0641\u064A\u0641: \u0623\u0633\u0631\u0639 \u0648\u064A\u062D\u062A\u0627\u062C \u0630\u0627\u0643\u0631\u0629 \u0623\u0642\u0644\u060C \u0644\u0643\u0646 \u0639\u0631\u0628\u064A\u062A\u0647 \u0623\u0636\u0639\u0641\u060C \u0648\u0642\u062F \u064A\u0636\u0639 \u062D\u0631\u0648\u0641\u064B\u0627 \u0623\u062C\u0646\u0628\u064A\u0629 \u062F\u0627\u062E\u0644 \u0627\u0644\u062C\u0645\u0644\u0629 \u0623\u0648 \u064A\u0643\u0631\u0631 \u0643\u0644\u0645\u0629. \u0627\u0644\u0646\u0645\u0648\u0630\u062C \u0627\u0644\u0643\u0628\u064A\u0631 \u0623\u062F\u0642 \u0641\u064A \u0627\u0644\u0639\u0631\u0628\u064A\u0629.",
+      "shell.set.addProvider": "+ \u0625\u0636\u0627\u0641\u0629 \u0645\u0632\u0648\u0651\u062F",
+      "shell.kind.gemini": "Google Gemini",
+      "shell.kind.groq": "Groq",
+      "shell.kind.openrouter": "\u2066OpenRouter\u2069 (\u0627\u0644\u0646\u0645\u0627\u0630\u062C \u0627\u0644\u0645\u062C\u0627\u0646\u064A\u0629)",
+      "shell.kind.cerebras": "\u2066Cerebras\u2069 (\u063A\u064A\u0631 \u0645\u062C\u0627\u0646\u064A: \u064A\u062A\u0637\u0644\u0628 \u0648\u0633\u064A\u0644\u0629 \u062F\u0641\u0639)",
+      "shell.kind.mistral": "\u2066Mistral\u2069 (\u063A\u064A\u0631 \u0645\u062C\u0627\u0646\u064A: \u062A\u062A\u0637\u0644\u0628 \u0648\u0627\u062C\u0647\u062A\u0647\u0627 \u0627\u0644\u0628\u0631\u0645\u062C\u064A\u0629 \u062A\u0641\u0639\u064A\u0644 \u0627\u0644\u0641\u0648\u062A\u0631\u0629)",
+      "shell.kind.ollama": "\u2066Ollama\u2069 (\u062D\u0627\u0633\u0648\u0628\u0643\u060C \u0628\u0644\u0627 \u0633\u0642\u0641)",
+      "shell.kind.lmstudio": "\u2066LM Studio\u2069 (\u062D\u0627\u0633\u0648\u0628\u0643\u060C \u0628\u0644\u0627 \u0633\u0642\u0641)",
+      "shell.kind.custom": "\u0645\u062A\u0648\u0627\u0641\u0642 \u0645\u0639 \u2066OpenAI\u2069 (\u0645\u062E\u0635\u0651\u0635)",
+      "shell.cat.gemini.n": "Google Gemini",
+      "shell.cat.gemini.t": "\u0637\u0628\u0642\u0629 \u0645\u062C\u0627\u0646\u064A\u0629 \u062F\u0648\u0646 \u0627\u0644\u062D\u0627\u062C\u0629 \u0625\u0644\u0649 \u0628\u0637\u0627\u0642\u0629 (\u0627\u0644\u062D\u062F\u0648\u062F \u0645\u0639\u0631\u0648\u0636\u0629 \u0641\u064A \u2066AI Studio\u2069)",
+      "shell.cat.groq.n": "Groq",
+      "shell.cat.groq.t": "\u062E\u0637\u0629 \u0645\u062C\u0627\u0646\u064A\u0629 \u062F\u0648\u0646 \u0627\u0644\u062D\u0627\u062C\u0629 \u0625\u0644\u0649 \u0628\u0637\u0627\u0642\u0629 (\u2066gpt-oss\u2069 \u0648\u2066Qwen\u2069\u061B \u0627\u0644\u062D\u062F\u0648\u062F \u0641\u064A \u0644\u0648\u062D\u0629 \u0627\u0644\u062A\u062D\u0643\u0645)",
+      "shell.cat.openrouter.n": "OpenRouter",
+      "shell.cat.openrouter.t": "\u0627\u0644\u0646\u0645\u0627\u0630\u062C \u0627\u0644\u0645\u062C\u0627\u0646\u064A\u0629\u060C \u0646\u062D\u0648 20 \u0641\u064A \u0627\u0644\u062F\u0642\u064A\u0642\u0629 \u064850 \u0641\u064A \u0627\u0644\u064A\u0648\u0645\u060C \u062F\u0648\u0646 \u0627\u0644\u062D\u0627\u062C\u0629 \u0625\u0644\u0649 \u0628\u0637\u0627\u0642\u0629",
+      "shell.cat.ollama.n": "\u2066Ollama\u2069 (\u062D\u0627\u0633\u0648\u0628\u0643)",
+      "shell.cat.ollama.t": "\u0628\u0644\u0627 \u0633\u0642\u0641\u060C \u0645\u062C\u0627\u0646\u064A\u060C \u0648\u064A\u0639\u0645\u0644 \u0639\u0644\u0649 \u062D\u0627\u0633\u0648\u0628\u0643",
+      "shell.cat.lmstudio.n": "\u2066LM Studio\u2069 (\u062D\u0627\u0633\u0648\u0628\u0643)",
+      "shell.cat.lmstudio.t": "\u0628\u0644\u0627 \u0633\u0642\u0641\u060C \u0645\u062C\u0627\u0646\u064A\u060C \u0648\u064A\u0639\u0645\u0644 \u0639\u0644\u0649 \u062D\u0627\u0633\u0648\u0628\u0643",
+      "shell.no.cerebras": "\u064A\u062A\u0637\u0644\u0628 \u0648\u0633\u064A\u0644\u0629 \u062F\u0641\u0639 (\u0631\u0635\u064A\u062F \u062A\u062C\u0631\u064A\u0628\u064A \u0641\u0642\u0637)",
+      "shell.no.mistral": "\u062A\u062A\u0637\u0644\u0628 \u0648\u0627\u062C\u0647\u062A\u0647\u0627 \u0627\u0644\u0628\u0631\u0645\u062C\u064A\u0629 \u062A\u0641\u0639\u064A\u0644 \u0627\u0644\u0641\u0648\u062A\u0631\u0629",
+      "shell.no.cors": "\u062A\u0645\u0646\u0639 \u0627\u0644\u0637\u0644\u0628\u0627\u062A \u0627\u0644\u0635\u0627\u062F\u0631\u0629 \u0645\u0646 \u0635\u0641\u062D\u0629 \u0648\u064A\u0628 (\u0628\u0644\u0627 \u2066CORS\u2069)\u060C \u0641\u0644\u0627 \u064A\u0633\u062A\u0637\u064A\u0639 \u2066Forge\u2069 \u0627\u0633\u062A\u062E\u062F\u0627\u0645\u0647\u0627 \u062F\u0648\u0646 \u0648\u0633\u064A\u0637 \u062E\u0627\u0635 \u0628\u0643",
+      "shell.set.notSetUpShort": "\u063A\u064A\u0631 \u0645\u064F\u0639\u062F\u0651",
+      "shell.set.readyShort": "\u062C\u0627\u0647\u0632",
+      "shell.set.pausedUntilShort": "{why} \u062D\u062A\u0649 {time}",
+      "shell.set.providers": "\u0627\u0644\u0645\u0632\u0648\u0651\u062F\u0648\u0646",
+      "shell.set.providersHint": "(\u0645\u0641\u062A\u0627\u062D \u0648\u0627\u062D\u062F \u0644\u0643\u0644 \u0645\u0632\u0648\u0651\u062F\u060C \u062A\u0646\u0634\u0626\u0647 \u0628\u0646\u0641\u0633\u0643\u060C \u0645\u062C\u0627\u0646\u064A \u0641\u0642\u0637)",
+      "shell.set.install": "\u062B\u0628\u0651\u062A\u0647",
+      "shell.set.getKey": "\u0627\u062D\u0635\u0644 \u0639\u0644\u0649 \u0645\u0641\u062A\u0627\u062D",
+      "shell.set.notFree": "\u063A\u064A\u0631 \u0645\u062F\u0639\u0648\u0645\u0629 \u0643\u062E\u062F\u0645\u0627\u062A \u0645\u062C\u0627\u0646\u064A\u0629:",
+      "shell.set.source": "\u0627\u0644\u0645\u0635\u062F\u0631",
+      "shell.set.order": "\u0627\u0644\u062A\u0631\u062A\u064A\u0628 \u0647\u0648 \u062A\u0631\u062A\u064A\u0628 \u0627\u0644\u0633\u0644\u0633\u0644\u0629. \u0625\u0630\u0627 \u062A\u0648\u0642\u0651\u0641 \u0646\u0645\u0648\u0630\u062C \u0641\u064A \u0645\u0646\u062A\u0635\u0641 \u0627\u0644\u0628\u0646\u0627\u0621\u060C \u064A\u0643\u0645\u0644 \u0627\u0644\u062A\u0627\u0644\u064A \u0645\u0646 \u0627\u0644\u0639\u0645\u0644 \u0627\u0644\u0645\u0646\u062C\u0632 \u062D\u062A\u0649 \u0627\u0644\u0622\u0646. \u0623\u0636\u0641 \u0627\u0644\u0645\u0632\u0648\u0651\u062F \u0623\u062F\u0646\u0627\u0647\u060C \u0648\u0627\u0644\u0635\u0642 \u0645\u0641\u062A\u0627\u062D\u0647\u060C \u062B\u0645 \u0627\u0636\u063A\u0637 \xAB{btn}\xBB.",
+      "shell.set.mem.title": "\u0630\u0627\u0643\u0631\u0629 \u0627\u0644\u0645\u0634\u0631\u0648\u0639",
+      "shell.set.mem.hint": "(\u0642\u0648\u0627\u0639\u062F \u0648\u0642\u0631\u0627\u0631\u0627\u062A \u064A\u0644\u062A\u0632\u0645 \u0628\u0647\u0627 \u2066Forge\u2069 \u062F\u0627\u0626\u0645\u064B\u0627\u061B \u062A\u064F\u062D\u0641\u0638 \u0641\u064A \u0647\u0630\u0627 \u0627\u0644\u0645\u062A\u0635\u0641\u062D)",
+      "shell.set.mem.test": "\u0627\u062E\u062A\u0628\u0631 \u0645\u0632\u0648\u0651\u062F\u064A\u0651",
+      "shell.set.mem.export": "\u062A\u0635\u062F\u064A\u0631 \u0627\u0644\u0645\u0634\u0631\u0648\u0639",
+      "shell.set.mem.import": "\u0627\u0633\u062A\u064A\u0631\u0627\u062F \u0627\u0644\u0645\u0634\u0631\u0648\u0639",
+      "shell.set.mem.none": "\u0644\u0627 \u064A\u0648\u062C\u062F \u0645\u0632\u0648\u0651\u062F \u0645\u064F\u0639\u062F\u0651 \u0628\u0639\u062F.",
+      "shell.set.mem.replace": "\u0647\u0644 \u062A\u0633\u062A\u0628\u062F\u0644 \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0627\u0644\u062D\u0627\u0644\u064A \u0628\u0647\u0630\u0627 \u0627\u0644\u0645\u0644\u0641\u061F",
+      "shell.set.mem.invalid": "\u0647\u0630\u0627 \u0644\u064A\u0633 \u0645\u0644\u0641 \u0645\u0634\u0631\u0648\u0639 \u2066Forge\u2069 \u0635\u0627\u0644\u062D\u064B\u0627",
+      "shell.set.testOk": "\u2713 {name} \xB7 {model}: \u064A\u0639\u0645\u0644 ({secs} \u062B)",
+      "shell.set.timedOut": "\u0627\u0646\u062A\u0647\u062A \u0627\u0644\u0645\u0647\u0644\u0629 \u0628\u0639\u062F 20 \u062B\u0627\u0646\u064A\u0629",
+      "shell.set.q.count": "\u0627\u0644\u0637\u0627\u0628\u0648\u0631: \u0627\u0643\u062A\u0645\u0644\u062A {d} \u0645\u0646 {n}",
+      "shell.set.q.running": "\u0642\u064A\u062F \u0627\u0644\u062A\u0634\u063A\u064A\u0644\u2026",
+      "shell.set.q.title": "\u0637\u0627\u0628\u0648\u0631 \u0627\u0644\u062E\u0637\u0648\u0627\u062A",
+      "shell.set.q.hint": "\u062E\u0637\u0648\u0629 \u0648\u0627\u062D\u062F\u0629 \u0641\u064A \u0643\u0644 \u0633\u0637\u0631. \u062A\u064F\u0634\u063A\u064E\u0651\u0644 \u0643\u0644 \u062E\u0637\u0648\u0629 \u0645\u0631\u0629 \u0648\u0627\u062D\u062F\u0629\u061B \u0648\u0625\u0630\u0627 \u062A\u0648\u0642\u0651\u0641 \u062A\u0634\u063A\u064A\u0644 \u0645\u0627\u060C \u064A\u062A\u0627\u0628\u0639 \xAB\u062A\u0634\u063A\u064A\u0644 \u0627\u0644\u0637\u0627\u0628\u0648\u0631\xBB \u0628\u0627\u0644\u062E\u0637\u0648\u0629 \u0627\u0644\u062A\u0627\u0644\u064A\u0629 \u063A\u064A\u0631 \u0627\u0644\u0645\u0643\u062A\u0645\u0644\u0629.",
+      "shell.set.q.ph": "\u0627\u0644\u062E\u0637\u0648\u0629 1: ...\n\u0627\u0644\u062E\u0637\u0648\u0629 2: ...",
+      "shell.set.q.add": "\u0625\u0636\u0627\u0641\u0629 \u062E\u0637\u0648\u0627\u062A",
+      "shell.set.q.run": "\u062A\u0634\u063A\u064A\u0644 \u0627\u0644\u0637\u0627\u0628\u0648\u0631",
+      "shell.set.q.stop": "\u0625\u064A\u0642\u0627\u0641",
+      "shell.set.q.export": "\u062A\u0635\u062F\u064A\u0631 \u0627\u0644\u0637\u0627\u0628\u0648\u0631",
+      "shell.set.q.clear": "\u0645\u0633\u062D \u0627\u0644\u0645\u0643\u062A\u0645\u0644",
+      "shell.set.cp.none": "\u0644\u0627 \u062A\u0648\u062C\u062F \u0646\u0642\u0627\u0637 \u0627\u0633\u062A\u0639\u0627\u062F\u0629 \u0628\u0639\u062F. \u062A\u064F\u0624\u062E\u0630 \u0648\u0627\u062D\u062F\u0629 \u062A\u0644\u0642\u0627\u0626\u064A\u064B\u0627 \u0642\u0628\u0644 \u0643\u0644 \u062A\u063A\u064A\u064A\u0631 \u0641\u064A \u0627\u0644\u0628\u0646\u0627\u0621.",
+      "shell.set.cp.files": "\u0627\u0644\u0645\u0644\u0641\u0627\u062A: {n}",
+      "shell.set.cp.revert": "\u0627\u0633\u062A\u0639\u0627\u062F\u0629",
+      "shell.set.cp.confirm": "\u0647\u0644 \u062A\u0633\u062A\u0639\u064A\u062F \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0625\u0644\u0649 \u0646\u0642\u0637\u0629 \u0627\u0644\u0627\u0633\u062A\u0639\u0627\u062F\u0629 \u0647\u0630\u0647\u061F \u062A\u064F\u062D\u0641\u0638 \u0627\u0644\u062D\u0627\u0644\u0629 \u0627\u0644\u062D\u0627\u0644\u064A\u0629 \u0643\u0646\u0642\u0637\u0629 \u0627\u0633\u062A\u0639\u0627\u062F\u0629 \u0623\u0648\u0644\u064B\u0627.",
+      "shell.set.cp.title": "\u0646\u0642\u0627\u0637 \u0627\u0644\u0627\u0633\u062A\u0639\u0627\u062F\u0629",
+      "shell.set.cp.hint": "(\u0644\u0642\u0637\u0627\u062A \u0645\u0646 \u0627\u0644\u0645\u0634\u0631\u0648\u0639\u061B \u064A\u0645\u0643\u0646\u0643 \u0627\u0644\u0631\u062C\u0648\u0639 \u0625\u0644\u064A\u0647\u0627 \u0641\u064A \u0623\u064A \u0648\u0642\u062A)",
+      "shell.set.tasks.import": "\u0627\u0633\u062A\u064A\u0631\u0627\u062F \u2066tasks.md\u2069",
+      "shell.set.tasks.none": "\u0644\u0645 \u064A\u064F\u0639\u062B\u0631 \u0639\u0644\u0649 \u0645\u0647\u0627\u0645 \u0645\u0641\u062A\u0648\u062D\u0629 \u0641\u064A \u2066tasks.md\u2069. \u0627\u0633\u062A\u062E\u062F\u0645 \u0648\u0636\u0639 \u2066Spec\u2069 \u0644\u0625\u0646\u0634\u0627\u0626\u0647.",
+      "shell.set.tasks.added": "\u0639\u062F\u062F \u0627\u0644\u0645\u0647\u0627\u0645 \u0627\u0644\u0645\u0636\u0627\u0641\u0629 \u0625\u0644\u0649 \u0627\u0644\u0637\u0627\u0628\u0648\u0631: {n}.",
+      "shell.set.fx.title": "\u0627\u0644\u062E\u0644\u0641\u064A\u0629 \u0627\u0644\u0645\u062A\u062D\u0631\u0643\u0629",
+      "shell.set.fx.auto": "\u062A\u0644\u0642\u0627\u0626\u064A (\u064A\u0636\u0628\u0637 \u0646\u0641\u0633\u0647)",
+      "shell.set.fx.lite": "\u062E\u0641\u064A\u0641",
+      "shell.set.fx.min": "\u0623\u062F\u0646\u0649",
+      "shell.set.fx.off": "\u0645\u062A\u0648\u0642\u0641 (\u0627\u0644\u0623\u0633\u0631\u0639\u060C \u0635\u0648\u0631\u0629 \u062B\u0627\u0628\u062A\u0629)",
+      "shell.set.fx.full": "\u0643\u0627\u0645\u0644",
+      "shell.set.fx.note": "\u0625\u0630\u0627 \u0628\u062F\u0627 \u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u062B\u0642\u064A\u0644\u064B\u0627 \u0623\u0648 \u0628\u0637\u064A\u0621 \u0627\u0644\u0627\u0633\u062A\u062C\u0627\u0628\u0629 \u0644\u0644\u0645\u0633\u060C \u0641\u0627\u062E\u062A\u0631 \xAB\u0645\u062A\u0648\u0642\u0641\xBB.",
+      "shell.copy.source.saved": "\u0622\u062E\u0631 \u0627\u0633\u062A\u0639\u0627\u062F\u0629 \u0641\u064A \u0647\u0630\u0647 \u0627\u0644\u062C\u0644\u0633\u0629 \u0643\u0627\u0646\u062A \u0645\u0646 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629\u060C \u0628\u062A\u0627\u0631\u064A\u062E {time}.",
+      "shell.restored": "\u0627\u0633\u062A\u064F\u0639\u064A\u062F \u0645\u0634\u0631\u0648\u0639\u0643",
+      "shell.restored.unreadable": "\u0648\u064F\u062C\u062F\u062A \u0646\u0633\u062E\u0629 \u0645\u062D\u0641\u0648\u0638\u0629 \u0645\u0646 \u0645\u0634\u0631\u0648\u0639\u0643 \u0644\u0643\u0646 \u062A\u0639\u0630\u0651\u0631 \u0641\u062A\u062D\u0647\u0627",
+      "shell.restored.unreadable.hint": "\u0623\u064F\u0628\u0642\u064A\u062A \u0646\u0633\u062E\u0629 \u0645\u0646\u0647\u0627 \u062C\u0627\u0646\u0628\u064B\u0627 \u062D\u062A\u0649 \u0644\u0627 \u064A\u0633\u062A\u0628\u062F\u0644\u0647\u0627 \u062D\u0641\u0638 \u0645\u0634\u0631\u0648\u0639\u0643 \u0627\u0644\u062D\u0627\u0644\u064A. \u0648\u0645\u0627 \u062A\u0631\u0627\u0647 \u0627\u0644\u0622\u0646 \u0644\u064A\u0633 \u0645\u0646\u0647\u0627.",
+      "shell.restored.unreadable.hint.notkept": "\u062A\u0639\u0630\u0651\u0631 \u0641\u062A\u062D\u0647\u0627 \u0648\u062A\u0639\u0630\u0651\u0631 \u0648\u0636\u0639 \u0646\u0633\u062E\u0629 \u0645\u0646\u0647\u0627 \u062C\u0627\u0646\u0628\u064B\u0627\u060C \u0641\u0642\u062F \u064A\u0633\u062A\u0628\u062F\u0644\u0647\u0627 \u062D\u0641\u0638 \u0645\u0634\u0631\u0648\u0639\u0643 \u0627\u0644\u062D\u0627\u0644\u064A. \u0648\u0645\u0627 \u062A\u0631\u0627\u0647 \u0627\u0644\u0622\u0646 \u0644\u064A\u0633 \u0645\u0646\u0647\u0627.",
+      "shell.restored.hint": "\u0647\u0630\u0647 \u0646\u0633\u062E\u0629 \u0645\u062D\u0641\u0648\u0638\u0629 \u0628\u062A\u0627\u0631\u064A\u062E {time}\u060C \u0648\u0623\u064A \u062A\u063A\u064A\u064A\u0631 \u062A\u062C\u0631\u064A\u0647 \u0627\u0644\u0622\u0646 \u064A\u064F\u062D\u0641\u0638 \u0643\u0627\u0644\u0645\u0639\u062A\u0627\u062F.",
+      "shell.repaired": "\u0639\u0627\u062F \u062C\u0632\u0621 \u0645\u0646 \u0645\u0634\u0631\u0648\u0639\u0643",
+      "shell.repaired.hint": "\u0643\u0627\u0646 \u0646\u0627\u0642\u0635\u064B\u0627 \u0641\u064A \u0647\u0630\u0627 \u0627\u0644\u0645\u062A\u0635\u0641\u062D: {what}. \u0623\u064F\u0639\u064A\u062F \u0645\u0646 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629 \u0628\u062A\u0627\u0631\u064A\u062E {time}\u060C \u0648\u0623\u064A \u062A\u063A\u064A\u064A\u0631 \u062A\u062C\u0631\u064A\u0647 \u0627\u0644\u0622\u0646 \u064A\u064F\u062D\u0641\u0638 \u0643\u0627\u0644\u0645\u0639\u062A\u0627\u062F.",
+      "shell.repaired.hint.notime": "\u0643\u0627\u0646 \u0646\u0627\u0642\u0635\u064B\u0627 \u0641\u064A \u0647\u0630\u0627 \u0627\u0644\u0645\u062A\u0635\u0641\u062D: {what}. \u0623\u064F\u0639\u064A\u062F \u0645\u0646 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629.",
+      "shell.repaired.forge.hist": "\u0627\u0644\u0633\u062C\u0644",
+      "shell.repaired.forge.mem": "\u0627\u0644\u0630\u0627\u0643\u0631\u0629",
+      "shell.repaired.forge.cfg": "\u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A",
+      "shell.repaired.other": "\u0628\u064A\u0627\u0646\u0627\u062A \u0623\u062E\u0631\u0649 \u0645\u0646 \u0627\u0644\u0645\u0634\u0631\u0648\u0639",
+      "shell.importBlocked": "\u0644\u0645 \u064A\u0643\u062A\u0645\u0644 \u0627\u0633\u062A\u064A\u0631\u0627\u062F \u0627\u0644\u0645\u0634\u0631\u0648\u0639",
+      "shell.importBlocked.hint": "\u0644\u0645 \u0646\u062A\u0645\u0643\u0646 \u0645\u0646 \u0625\u0631\u062C\u0627\u0639 \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0643\u0645\u0627 \u0643\u0627\u0646\u060C \u0648\u0644\u0645 \u0646\u0643\u062A\u0628 \u0641\u0648\u0642 \u0639\u0645\u0644\u0643. \u0635\u062F\u0651\u0631 \u0627\u0644\u0645\u0644\u0641 \u0648\u0627\u062D\u062A\u0641\u0638 \u0628\u0646\u0633\u062E\u062A\u0643 \u0627\u0644\u0627\u062D\u062A\u064A\u0627\u0637\u064A\u0629 \u0642\u0628\u0644 \u0623\u0646 \u062A\u062D\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062E\u0631\u0649.",
+      "shell.importStaged": "\u062A\u0648\u0642\u0651\u0641 \u0627\u0633\u062A\u064A\u0631\u0627\u062F \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0641\u064A \u0645\u0646\u062A\u0635\u0641\u0647",
+      "shell.importStaged.hint": "\u0628\u0639\u0636 \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0646\u0633\u062E\u062A\u0647 \u0627\u0644\u0642\u062F\u064A\u0645\u0629 \u0648\u0628\u0639\u0636\u0647 \u0627\u0644\u062C\u062F\u064A\u062F\u0629\u060C \u0648\u0644\u0645 \u0646\u0643\u062A\u0628 \u0623\u064A \u0634\u064A\u0621 \u0622\u062E\u0631. \u0635\u062F\u0651\u0631 \u0627\u0644\u0645\u0644\u0641 \u0648\u0627\u062D\u062A\u0641\u0638 \u0628\u0646\u0633\u062E\u062A\u0643 \u0627\u0644\u0627\u062D\u062A\u064A\u0627\u0637\u064A\u0629 \u0642\u0628\u0644 \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629 \u0645\u0631\u0629 \u0623\u062E\u0631\u0649.",
+      "shell.mode.discuss": "\u0645\u0646\u0627\u0642\u0634\u0629 \u0648\u062A\u062E\u0637\u064A\u0637",
+      "shell.mode.architect": "\u062A\u0635\u0645\u064A\u0645 \u062E\u0637\u0648\u0629 \u0628\u062E\u0637\u0648\u0629",
+      "shell.mode.build": "\u0628\u0646\u0627\u0621",
+      "shell.new": "\u062C\u062F\u064A\u062F",
+      "shell.new.title": "\u0645\u0634\u0631\u0648\u0639 \u062C\u062F\u064A\u062F",
+      "shell.nav.chat": "\u0645\u062D\u0627\u062F\u062B\u0629",
+      "shell.nav.prev": "\u0645\u0639\u0627\u064A\u0646\u0629",
+      "shell.nav.code": "\u0645\u0644\u0641\u0627\u062A",
+      "shell.nav.brains": "Brains",
+      "shell.nav.factory": "Factory",
+      "shell.nav.skills": "\u0645\u0647\u0627\u0631\u0627\u062A",
+      "shell.nav.plan": "\u062E\u0637\u0629",
+      "shell.nav.set": "\u0625\u0639\u062F\u0627\u062F\u0627\u062A",
+      "shell.placeholder": "\u0623\u0631\u064A\u062F \u0645\u0648\u0642\u0639\u064B\u0627 \u0623\u0648 \u0644\u0639\u0628\u0629 \u0623\u0648 \u062A\u0637\u0628\u064A\u0642\u064B\u0627...",
+      "shell.send": "\u0625\u0631\u0633\u0627\u0644",
+      "shell.stop": "\u0625\u064A\u0642\u0627\u0641",
+      "shell.providers.available": "{n} \u0645\u0646 {m} \u0645\u0632\u0648\u0651\u062F \u0645\u062A\u0627\u062D",
+      "shell.providers.capped": " \xB7 \u0645\u062D\u062F\u0648\u062F: {list}",
+      "shell.providers.until": "{name} \u062D\u062A\u0649 {time}",
+      "shell.providers.none": "\u0644\u0627 \u064A\u0648\u062C\u062F \u0645\u0632\u0648\u0651\u062F \u0645\u064F\u0639\u062F\u0651 (\u0623\u062F\u062E\u0644 \u0627\u0644\u0645\u0641\u0627\u062A\u064A\u062D \u0641\u064A \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A)",
+      "shell.run": "\u0627\u0644\u062A\u0634\u063A\u064A\u0644: {state}",
+      "shell.run.working": "\u064A\u0639\u0645\u0644",
+      "shell.run.blocked": "\u0645\u062A\u0648\u0642\u0641 \u0628\u0627\u0646\u062A\u0638\u0627\u0631 \u0645\u0632\u0648\u0651\u062F",
+      "shell.run.idle": "\u062E\u0627\u0645\u0644",
+      "shell.run.interrupted": "\u062A\u0648\u0642\u0641",
+      "shell.auto.on": "\u062A\u0644\u0642\u0627\u0626\u064A",
+      "shell.auto.off": "\u064A\u062F\u0648\u064A",
+      "shell.auto.title.on": "\u2066Forge\u2069 \u064A\u062E\u062A\u0627\u0631 \u0627\u0644\u0648\u0636\u0639 \u0645\u0646 \u0643\u0644\u0627\u0645\u0643. \u0627\u0636\u063A\u0637 \u0644\u0644\u062A\u062D\u0648\u064A\u0644 \u0625\u0644\u0649 \u0627\u0644\u0627\u062E\u062A\u064A\u0627\u0631 \u0627\u0644\u064A\u062F\u0648\u064A.",
+      "shell.auto.title.off": "\u0627\u0644\u0627\u062E\u062A\u064A\u0627\u0631 \u064A\u062F\u0648\u064A. \u0627\u0636\u063A\u0637 \u0644\u064A\u062F\u0639 \u2066Forge\u2069 \u064A\u062E\u062A\u0627\u0631 \u0627\u0644\u0648\u0636\u0639.",
+      "shell.auto.prefix": "\u062A\u0644\u0642\u0627\u0626\u064A \xB7 ",
+      "shell.manual.prefix": "\u064A\u062F\u0648\u064A \xB7 ",
+      "shell.auto.why": "\u0627\u0644\u0633\u0628\u0628: {reason}",
+      "shell.auto.why.hand": "\u0627\u062E\u062A\u0631\u062A\u0647 \u0628\u0646\u0641\u0633\u0643",
+      "shell.mode.planning": "\u062A\u062E\u0637\u064A\u0637",
+      "shell.mode.stepByStep": "\u062E\u0637\u0648\u0629 \u0628\u062E\u0637\u0648\u0629",
+      "shell.mode.building": "\u0628\u0646\u0627\u0621",
+      "shell.mode.spec": "\u0645\u0648\u0627\u0635\u0641\u0629",
+      "shell.welcome": "\u0642\u0644 \u0644\u064A \u0645\u0627 \u062A\u0631\u064A\u062F \u0628\u0646\u0627\u0621\u0647. \u0641\u064A \u0648\u0636\u0639 \xAB\u0627\u0644\u0645\u0646\u0627\u0642\u0634\u0629\xBB \u0623\u062E\u0637\u0637\u0647 \u0645\u0639\u0643 \u062E\u0637\u0648\u0629 \u0628\u062E\u0637\u0648\u0629\u060C \u0648\u0641\u064A \u0648\u0636\u0639 \xAB\u0627\u0644\u0628\u0646\u0627\u0621\xBB \u0623\u0643\u062A\u0628 \u0627\u0644\u0645\u0644\u0641\u0627\u062A. \u0648\u0648\u0636\u0639 \xAB\u0627\u0644\u062A\u0635\u0645\u064A\u0645\xBB \u064A\u0631\u0633\u0645 \u0645\u0639\u0643 \u0646\u0638\u0627\u0645\u064B\u0627 \u0623\u0643\u0628\u0631 \u0648\u064A\u0639\u0637\u064A\u0643 \u0642\u0637\u0639\u0629 \u0643\u0648\u062F \u0648\u0627\u062D\u062F\u0629 \u0641\u064A \u0643\u0644 \u0645\u0631\u0629 \u0644\u062A\u062C\u0631\u0628\u062A\u0647\u0627 \u0641\u064A \u0645\u062D\u0631\u0631\u0643. \u0623\u0636\u0641 \u0645\u0632\u0648\u0651\u062F\u064B\u0627 \u0645\u062C\u0627\u0646\u064A\u064B\u0627 \u0641\u064A \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A \u0623\u0648\u0644\u064B\u0627.",
+      "shell.chip.works": "\u0646\u062C\u062D \u2713\u060C \u0627\u0644\u0642\u0637\u0639\u0629 \u0627\u0644\u062A\u0627\u0644\u064A\u0629",
+      "shell.chip.error": "\u0638\u0647\u0631 \u062E\u0637\u0623",
+      "shell.chip.setup": "\u0633\u0643\u0631\u0628\u062A \u0627\u0644\u062A\u062B\u0628\u064A\u062A",
+      "shell.chip.explain": "\u0627\u0634\u0631\u062D \u0628\u0628\u0633\u0627\u0637\u0629",
+      "shell.chip.second": "\u2696 \u0631\u0623\u064A \u062B\u0627\u0646\u064D",
+      "shell.tools.btn": "\u0627\u0644\u0623\u062F\u0648\u0627\u062A",
+      "shell.tools.btn.pending": "{n} \u0628\u0627\u0646\u062A\u0638\u0627\u0631 \u0627\u0644\u0645\u0648\u0627\u0641\u0642\u0629",
+      "shell.tools.btn.connected": "\u0645\u0633\u0627\u0639\u062F \u0627\u0644\u062D\u0627\u0633\u0648\u0628 \u0645\u062A\u0635\u0644",
+      "shell.tools.btn.off": "\u0627\u0644\u0645\u0633\u0627\u0639\u062F \u063A\u064A\u0631 \u0645\u062A\u0635\u0644",
+      "shell.tools.title": "\u0623\u062F\u0648\u0627\u062A \u2066Forge\u2069",
+      "shell.tools.aria": "\u0627\u0644\u0623\u062F\u0648\u0627\u062A \u0648\u0627\u0644\u0641\u0631\u064A\u0642",
+      "shell.tools.close": "\u0625\u063A\u0644\u0627\u0642",
+      "shell.tools.nav.connect": "\u0627\u0644\u062D\u0627\u0633\u0648\u0628",
+      "shell.tools.nav.approvals": "\u0627\u0644\u0645\u0648\u0627\u0641\u0642\u0627\u062A",
+      "shell.tools.nav.tools": "\u0627\u0644\u0623\u062F\u0648\u0627\u062A",
+      "shell.tools.nav.team": "\u0627\u0644\u0641\u0631\u064A\u0642",
+      "shell.tools.nav.changes": "\u0627\u0644\u0645\u0644\u0641\u0627\u062A \u0627\u0644\u0645\u0639\u062F\u0651\u0644\u0629",
+      "shell.tools.nav.log": "\u0627\u0644\u0633\u062C\u0644",
+      "shell.tools.nav.settings": "\u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A",
+      "shell.tools.helper.title": "\u0645\u0633\u0627\u0639\u062F \u0627\u0644\u062D\u0627\u0633\u0648\u0628",
+      "shell.tools.helper.lead": "\u0627\u0644\u0645\u0633\u0627\u0639\u062F \u0628\u0631\u0646\u0627\u0645\u062C \u0635\u063A\u064A\u0631 \u0639\u0644\u0649 \u062D\u0627\u0633\u0648\u0628\u0643. \u064A\u062A\u064A\u062D \u0644\u0640 \u2066Forge\u2069 \u0642\u0631\u0627\u0621\u0629 \u0645\u0644\u0641\u0627\u062A \u0645\u0634\u0631\u0648\u0639\u0643 \u0648\u062A\u0634\u063A\u064A\u0644 \u0627\u0644\u0645\u062A\u0631\u062C\u0645\u0627\u062A \u0648\u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631\u0627\u062A \u0648\u0627\u0633\u062A\u062E\u062F\u0627\u0645 \u0627\u0644\u0646\u0645\u0627\u0630\u062C \u0627\u0644\u0645\u062D\u0644\u064A\u0629. \u0644\u0627 \u064A\u0633\u062A\u0645\u0639 \u0625\u0644\u0627 \u0639\u0644\u0649 \u062D\u0627\u0633\u0648\u0628\u0643\u060C \u0648\u064A\u0633\u0623\u0644 \u0642\u0628\u0644 \u0643\u0644 \u0623\u0645\u0631\u060C \u0648\u064A\u062D\u0641\u0638 \u0633\u062C\u0644\u064B\u0627 \u064A\u0645\u0643\u0646\u0643 \u0642\u0631\u0627\u0621\u062A\u0647.",
+      "shell.tools.helper.connected": "\u0645\u062A\u0635\u0644",
+      "shell.tools.helper.off": "\u063A\u064A\u0631 \u0645\u062A\u0635\u0644",
+      "shell.tools.helper.address": "\u0627\u0644\u0639\u0646\u0648\u0627\u0646: {url}",
+      "shell.tools.helper.steps": "\u0627\u062A\u0628\u0639 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u062B\u0644\u0627\u062B \u0623\u062F\u0646\u0627\u0647.",
+      "shell.tools.helper.disconnect": "\u0642\u0637\u0639 \u0627\u0644\u0627\u062A\u0635\u0627\u0644",
+      "shell.tools.helper.step1": "\u0634\u063A\u0651\u0644 \u0627\u0644\u0645\u0633\u0627\u0639\u062F",
+      "shell.tools.helper.step1.body": "\u0627\u0641\u062A\u062D \u0637\u0631\u0641\u064A\u0629 \u0639\u0644\u0649 \u062D\u0627\u0633\u0648\u0628\u0643 \u062F\u0627\u062E\u0644 \u0645\u062C\u0644\u062F \u2066Forge\u2069 \u0648\u0646\u0641\u0651\u0630:",
+      "shell.tools.helper.step1.root": "\u0627\u0644\u0645\u062C\u0644\u062F \u0627\u0644\u0630\u064A \u064A\u0644\u064A --\u2066root\u2069 \u0647\u0648 \u0627\u0644\u0645\u0643\u0627\u0646 \u0627\u0644\u0648\u062D\u064A\u062F \u0627\u0644\u0630\u064A \u064A\u062C\u0648\u0632 \u0644\u0640 \u2066Forge\u2069 \u0623\u0646 \u064A\u0644\u0645\u0633\u0647.",
+      "shell.tools.helper.step2": "\u0627\u0642\u0631\u0623 \u0627\u0644\u0631\u0645\u0632",
+      "shell.tools.helper.step2.body": "\u062A\u0639\u0631\u0636 \u0646\u0627\u0641\u0630\u0629 \u0627\u0644\u0645\u0633\u0627\u0639\u062F \u0631\u0645\u0632 \u0627\u0642\u062A\u0631\u0627\u0646 \u0645\u0646 \u0633\u062A\u0629 \u0623\u0631\u0642\u0627\u0645. \u064A\u0639\u0645\u0644 \u0645\u0631\u0629 \u0648\u0627\u062D\u062F\u0629.",
+      "shell.tools.helper.step3": "\u0627\u062A\u0635\u0644",
+      "shell.tools.helper.addr": "\u0639\u0646\u0648\u0627\u0646 \u0627\u0644\u0645\u0633\u0627\u0639\u062F",
+      "shell.tools.helper.code": "\u0631\u0645\u0632 \u0645\u0646 \u0633\u062A\u0629 \u0623\u0631\u0642\u0627\u0645",
+      "shell.tools.helper.code.aria": "\u0631\u0645\u0632 \u0627\u0644\u0627\u0642\u062A\u0631\u0627\u0646",
+      "shell.tools.helper.connect": "\u0627\u062A\u0635\u0627\u0644",
+      "shell.tools.helper.ping.fail": "\u0627\u0644\u0645\u0633\u0627\u0639\u062F \u0644\u0627 \u064A\u0639\u0645\u0644 \u0639\u0644\u0649 \u0647\u0630\u0627 \u0627\u0644\u0639\u0646\u0648\u0627\u0646. \u0634\u063A\u0651\u0644\u0647 \u0623\u0648\u0644\u064B\u0627 (\u0627\u0644\u062E\u0637\u0648\u0629 1).",
+      "shell.tools.helper.adv": "\u062A\u0633\u062A\u062E\u062F\u0645 \u0647\u0627\u062A\u0641\u0643\u061F \u062E\u064A\u0627\u0631\u0627\u062A \u0645\u062A\u0642\u062F\u0645\u0629",
+      "shell.tools.helper.adv.body": '\u0645\u0646 \u0627\u0644\u0647\u0627\u062A\u0641 \u0627\u0633\u062A\u062E\u062F\u0645 \u0639\u0646\u0648\u0627\u0646 Tailscale \u0627\u0644\u062E\u0627\u0635 \u0628\u0643 (\u2066https://NAME.ts.net\u2069\u060C \u0645\u062C\u0627\u0646\u064A). \u0634\u063A\u0651\u0644 \u0627\u0644\u0645\u0633\u0627\u0639\u062F \u0628\u062E\u064A\u0627\u0631 --host NAME.ts.net \u062B\u0645 \u0646\u0641\u0651\u0630 "tailscale serve" \u0639\u0644\u0649 \u0627\u0644\u062D\u0627\u0633\u0648\u0628. \u0623\u062C\u0647\u0632\u062A\u0643 \u0648\u062D\u062F\u0647\u0627 \u062A\u0635\u0644 \u0625\u0644\u064A\u0647.',
+      "shell.tools.helper.roots": "\u0645\u0627 \u064A\u062C\u0648\u0632 \u0644\u0647\u0630\u0627 \u0627\u0644\u0645\u0633\u0627\u0639\u062F \u0623\u0646 \u064A\u0644\u0645\u0633\u0647",
+      "shell.tools.helper.roots.allowed": "\u0627\u0644\u0645\u062C\u0644\u062F\u0627\u062A \u0627\u0644\u0645\u0633\u0645\u0648\u062D \u0628\u0647\u0627:",
+      "shell.tools.helper.approve.mode": "\u0637\u0631\u064A\u0642\u0629 \u0627\u0644\u0645\u0648\u0627\u0641\u0642\u0629: {mode}",
+      "shell.tools.helper.approve.ui": "\u062A\u0648\u0627\u0641\u0642 \u062F\u0627\u062E\u0644 \u2066Forge\u2069",
+      "shell.tools.helper.approve.win": "\u062A\u0648\u0627\u0641\u0642 \u0641\u064A \u0646\u0627\u0641\u0630\u0629 \u0627\u0644\u0645\u0633\u0627\u0639\u062F",
+      "shell.tools.helper.blocked": "\u0627\u0644\u0623\u0648\u0627\u0645\u0631 \u0627\u0644\u062A\u064A \u062A\u0634\u063A\u0651\u0644 \u2066shells\u2069 \u0623\u0648 \u2066curl\u2069 \u0623\u0648 \u2066registry\u2069 \u0623\u0648 \u2066format\u2069 \u0648\u0645\u0627 \u0634\u0627\u0628\u0647\u0647\u0627 \u0645\u062D\u062C\u0648\u0628\u0629 \u062F\u0627\u0626\u0645\u064B\u0627.",
+      "shell.tools.helper.info.fail": "\u062A\u0639\u0630\u0651\u0631\u062A \u0642\u0631\u0627\u0621\u0629 \u0645\u0639\u0644\u0648\u0645\u0627\u062A \u0627\u0644\u0645\u0633\u0627\u0639\u062F: {err}",
+      "shell.tools.helper.found": "\u0627\u0644\u0645\u0648\u062C\u0648\u062F \u0639\u0644\u0649 \u0647\u0630\u0627 \u0627\u0644\u062D\u0627\u0633\u0648\u0628 ({n})",
+      "shell.tools.helper.none": "\u0644\u0645 \u064A\u064F\u0639\u062B\u0631 \u0639\u0644\u0649 \u0634\u064A\u0621. \u062B\u0628\u0651\u062A \u2066Python\u2069 \u0623\u0648 \u2066Node\u2069 \u0623\u0648 \u0645\u062A\u0631\u062C\u0645 \u2066C++\u2069 \u0623\u0648 .\u2066NET\u2069 \u0623\u0648 \u2066Rust\u2069 \u0623\u0648 \u2066Go\u2069 \u0644\u0641\u062A\u062D \u0623\u062F\u0648\u0627\u062A\u0647\u0627.",
+      "shell.tools.appr.title": "\u0627\u0644\u0645\u0648\u0627\u0641\u0642\u0627\u062A",
+      "shell.tools.appr.win.warn": "\u062A\u064F\u0639\u062A\u0645\u062F \u0627\u0644\u0623\u0648\u0627\u0645\u0631 \u0641\u064A \u0646\u0627\u0641\u0630\u0629 \u0627\u0644\u0645\u0633\u0627\u0639\u062F \u0639\u0644\u0649 \u0647\u0630\u0627 \u0627\u0644\u062D\u0627\u0633\u0648\u0628 (\u0627\u0644\u062E\u064A\u0627\u0631 \u0627\u0644\u0623\u0643\u062B\u0631 \u0623\u0645\u0627\u0646\u064B\u0627). \u0623\u062C\u0628 \u0647\u0646\u0627\u0643. \u062A\u0634\u063A\u064A\u0644 \u0627\u0644\u0645\u0633\u0627\u0639\u062F \u0628\u062E\u064A\u0627\u0631 --\u2066approve ui\u2069 \u064A\u0646\u0642\u0644 \u0627\u0644\u0645\u0648\u0627\u0641\u0642\u0629 \u0625\u0644\u0649 \u0647\u0646\u0627\u060C \u0648\u0644\u0643\u0646 \u062D\u064A\u0646\u0647\u0627 \u064A\u0645\u0643\u0646 \u0644\u0623\u064A \u0633\u0643\u0631\u0628\u062A \u0641\u064A \u0647\u0630\u0647 \u0627\u0644\u0635\u0641\u062D\u0629 \u0623\u0646 \u064A\u0639\u062A\u0645\u062F \u0627\u0644\u0623\u0648\u0627\u0645\u0631.",
+      "shell.tools.appr.lead": "\u0644\u0627 \u0634\u064A\u0621 \u064A\u0639\u0645\u0644 \u0639\u0644\u0649 \u062D\u0627\u0633\u0648\u0628\u0643 \u0642\u0628\u0644 \u0645\u0648\u0627\u0641\u0642\u062A\u0643. \u0627\u0642\u0631\u0623 \u0627\u0644\u0623\u0645\u0631 \u0623\u0648\u0644\u064B\u0627. \u0627\u0644\u062A\u062D\u0630\u064A\u0631\u0627\u062A \u0627\u0644\u0643\u0647\u0631\u0645\u0627\u0646\u064A\u0629 \u062A\u0639\u0646\u064A \u0623\u0646 \u0627\u0644\u0623\u0645\u0631 \u064A\u0641\u0639\u0644 \u0634\u064A\u0626\u064B\u0627 \u0625\u0636\u0627\u0641\u064A\u064B\u0627\u060C \u0645\u062B\u0644 \u0627\u0644\u062A\u062B\u0628\u064A\u062A \u0623\u0648 \u062A\u0634\u063A\u064A\u0644 \u0643\u0648\u062F \u0645\u0628\u0627\u0634\u0631.",
+      "shell.tools.appr.none": "\u0644\u0627 \u0634\u064A\u0621 \u0641\u064A \u0627\u0644\u0627\u0646\u062A\u0638\u0627\u0631. \u062D\u064A\u0646 \u062A\u062D\u062A\u0627\u062C \u0623\u062F\u0627\u0629 \u0625\u0644\u0649 \u062A\u0634\u063A\u064A\u0644 \u0623\u0645\u0631\u060C \u064A\u0638\u0647\u0631 \u0647\u0646\u0627 \u0648\u0641\u064A \u0627\u0644\u0645\u062D\u0627\u062F\u062B\u0629.",
+      "shell.tools.appr.run": "\u0647\u0644 \u0646\u0634\u063A\u0651\u0644 \u0647\u0630\u0627 \u0627\u0644\u0623\u0645\u0631\u061F",
+      "shell.tools.appr.cwd": "\u062F\u0627\u062E\u0644 \u0627\u0644\u0645\u062C\u0644\u062F: {cwd}",
+      "shell.tools.appr.warn": "\u062A\u062D\u0630\u064A\u0631: {flags}",
+      "shell.tools.appr.approve": "\u0645\u0648\u0627\u0641\u0642\u0629",
+      "shell.tools.appr.deny": "\u0631\u0641\u0636",
+      "shell.tools.appr.approved": "\u062A\u0645\u062A \u0627\u0644\u0645\u0648\u0627\u0641\u0642\u0629: {cmd}",
+      "shell.tools.appr.approve.fail": "\u062A\u0639\u0630\u0651\u0631\u062A \u0627\u0644\u0645\u0648\u0627\u0641\u0642\u0629: {err}",
+      "shell.tools.appr.denied": "\u0645\u0631\u0641\u0648\u0636: {cmd}",
+      "shell.tools.appr.info.fail": "\u062A\u0639\u0630\u0651\u0631\u062A \u0642\u0631\u0627\u0621\u0629 \u0645\u0639\u0644\u0648\u0645\u0627\u062A \u0627\u0644\u0645\u0633\u0627\u0639\u062F.",
+      "shell.tools.appr.waiting": "\u0623\u0645\u0631 \u0628\u0627\u0646\u062A\u0638\u0627\u0631 \u0645\u0648\u0627\u0641\u0642\u062A\u0643: {cmd}. {where}",
+      "shell.tools.appr.where.ui": "\u0627\u0641\u062A\u062D \u0627\u0644\u0623\u062F\u0648\u0627\u062A \u2190 \u0627\u0644\u0645\u0648\u0627\u0641\u0642\u0627\u062A.",
+      "shell.tools.appr.where.term": "\u0627\u0639\u062A\u0645\u062F\u0647 \u0641\u064A \u0646\u0627\u0641\u0630\u0629 \u0627\u0644\u0645\u0633\u0627\u0639\u062F \u0639\u0644\u0649 \u0647\u0630\u0627 \u0627\u0644\u062D\u0627\u0633\u0648\u0628.",
+      "shell.tools.appr.where.both": "\u0627\u0641\u062A\u062D \u0627\u0644\u0623\u062F\u0648\u0627\u062A \u2190 \u0627\u0644\u0645\u0648\u0627\u0641\u0642\u0627\u062A \u0623\u0648 \u0623\u062C\u0628 \u0641\u064A \u0646\u0627\u0641\u0630\u0629 \u0627\u0644\u0645\u0633\u0627\u0639\u062F.",
+      "shell.tools.appr.done": "\u062A\u0645\u062A \u0627\u0644\u0645\u0648\u0627\u0641\u0642\u0629{mode}: {cmd}. \u0648\u0642\u062F \u0646\u064F\u0641\u0651\u0630.",
+      "shell.tools.appr.done.win": " \u0641\u064A \u0646\u0627\u0641\u0630\u0629 \u0627\u0644\u0645\u0633\u0627\u0639\u062F",
+      "shell.tools.appr.denied.ran": "\u0645\u0631\u0641\u0648\u0636: {cmd}. \u0644\u0645 \u064A\u064F\u0646\u0641\u0651\u0630.",
+      "shell.tools.appr.skipped": "\u0644\u0645 \u064A\u0628\u062F\u0623: {cmd}. \u0643\u0627\u0646 \u0623\u0645\u0631 \u0622\u062E\u0631 \u0645\u0627 \u0632\u0627\u0644 \u064A\u0639\u0645\u0644.",
+      "shell.tools.appr.noanswer": "\u0644\u0627 \u0625\u062C\u0627\u0628\u0629 \u0641\u064A \u0627\u0644\u0648\u0642\u062A \u0627\u0644\u0645\u062D\u062F\u062F\u061B \u0623\u064F\u0644\u063A\u064A: {cmd}",
+      "shell.tools.tools.title": "\u0627\u0644\u0623\u062F\u0648\u0627\u062A",
+      "shell.tools.tools.on": "\u0627\u0644\u0645\u0641\u0639\u0651\u0644\u0629 {n}",
+      "shell.tools.tools.installed": "\u0627\u0644\u0645\u062B\u0628\u0651\u062A\u0629 {n}",
+      "shell.tools.tools.check": "\u0627\u0641\u062D\u0635 \u0627\u0644\u0623\u062F\u0648\u0627\u062A",
+      "shell.tools.tools.checking": "\u062C\u0627\u0631\u064D \u0627\u0644\u0641\u062D\u0635...",
+      "shell.tools.tools.lead": "\u0623\u062E\u0636\u0631 = \u0646\u062C\u062D \u0641\u062D\u0635 \u062D\u0642\u064A\u0642\u064A. \u0631\u0645\u0627\u062F\u064A = \u0644\u0645 \u064A\u064F\u0641\u062D\u0635 \u0628\u0639\u062F. \u0623\u062D\u0645\u0631 = \u0641\u0634\u0644. \u0623\u062F\u0648\u0627\u062A \xAB\u0627\u0644\u062D\u0627\u0633\u0648\u0628\xBB \u062A\u062D\u062A\u0627\u062C \u0627\u0644\u0645\u0633\u0627\u0639\u062F. \u0644\u0643\u0644 \u0623\u062F\u0627\u0629 \u0648\u0644\u0643\u0644 \u0645\u062C\u0645\u0648\u0639\u0629 \u0645\u0641\u062A\u0627\u062D\u0647\u0627 \u0627\u0644\u062E\u0627\u0635.",
+      "shell.tools.tools.tier.pc": "\u0639\u0644\u0649 \u0627\u0644\u062D\u0627\u0633\u0648\u0628",
+      "shell.tools.tools.tier.web": "\u0641\u064A \u0627\u0644\u0645\u062A\u0635\u0641\u062D",
+      "shell.tools.tools.n1": "\u0623\u062F\u0627\u0629 \u0648\u0627\u062D\u062F\u0629",
+      "shell.tools.tools.n": "{n} \u0623\u062F\u0648\u0627\u062A",
+      "shell.tools.tools.group": "\u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0629 \u0643\u0627\u0645\u0644\u0629",
+      "shell.tools.team.title": "\u0641\u0631\u064A\u0642 \u0627\u0644\u0645\u062A\u062E\u0635\u0635\u064A\u0646",
+      "shell.tools.team.lead": "{n} \u0623\u062F\u0648\u0627\u0631. \u0627\u0644\u062F\u0648\u0631 \u0645\u0648\u062C\u0647 \u0648\u0642\u0627\u0626\u0645\u0629 \u0623\u062F\u0648\u0627\u062A \u0639\u0644\u0649 \u0627\u0644\u0646\u0645\u0648\u0630\u062C \u0646\u0641\u0633\u0647\u060C \u062A\u0639\u0645\u0644 \u0628\u062A\u0631\u062A\u064A\u0628 \u062B\u0627\u0628\u062A. \u0648\u0644\u0627 \u064A\u064F\u0648\u062B\u0642 \u0628\u0647\u0627 \u0625\u0644\u0627 \u062D\u064A\u062B \u064A\u062F\u0639\u0645\u0647\u0627 \u0646\u0627\u062A\u062C \u0623\u062F\u0627\u0629 \u062D\u0642\u064A\u0642\u064A (\u062A\u0635\u0631\u064A\u0641\u060C \u062A\u062F\u0642\u064A\u0642\u060C \u0627\u062E\u062A\u0628\u0627\u0631\u0627\u062A). \u0643\u0644 \u062F\u0648\u0631 \u0646\u062F\u0627\u0621 \u0646\u0645\u0648\u0630\u062C \u0648\u0627\u062D\u062F\u060C \u0644\u0630\u0627 \u062A\u0633\u062A\u0647\u0644\u0643 \u0627\u0644\u0623\u0639\u0645\u0627\u0644 \u0627\u0644\u0643\u0628\u064A\u0631\u0629 \u0645\u0632\u064A\u062F\u064B\u0627 \u0645\u0646 \u062D\u0635\u062A\u0643 \u0627\u0644\u0645\u062C\u0627\u0646\u064A\u0629.",
+      "shell.tools.team.ph": "\u0635\u0641 \u0627\u0644\u0645\u0647\u0645\u0629: \u0627\u0644\u0644\u063A\u0629\u060C \u0648\u0645\u0627 \u062A\u0631\u064A\u062F \u0628\u0646\u0627\u0621\u0647...",
+      "shell.tools.team.job": "\u0627\u0644\u0645\u0647\u0645\u0629 \u0644\u0644\u0641\u0631\u064A\u0642",
+      "shell.tools.team.run": "\u0634\u063A\u0651\u0644 \u0627\u0644\u0641\u0631\u064A\u0642",
+      "shell.tools.team.plan": "\u0627\u0644\u062E\u0637\u0629: {steps}",
+      "shell.tools.team.verify": "\n\u0627\u0644\u0641\u062D\u0648\u0635 \u0627\u0644\u062A\u064A \u064A\u0634\u063A\u0651\u0644\u0647\u0627 \u0627\u0644\u0643\u0648\u062F: {list}",
+      "shell.tools.team.nohelper": "\n\u0627\u0644\u0645\u0633\u0627\u0639\u062F \u063A\u064A\u0631 \u0645\u062A\u0635\u0644: \u0644\u0627 \u064A\u0645\u0643\u0646 \u062A\u0634\u063A\u064A\u0644 \u0641\u062D\u0648\u0635 \u0627\u0644\u062A\u0635\u0631\u064A\u0641 \u0648\u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631.",
+      "shell.tools.team.working": "\u062C\u0627\u0631\u064D \u0627\u0644\u0639\u0645\u0644: {title} ({i} \u0645\u0646 {n})",
+      "shell.tools.team.done": "\u062A\u0645.",
+      "shell.tools.team.stopped": "\u062A\u0648\u0642\u0641: {err}",
+      "shell.tools.team.evidence": "\u0646\u0627\u062A\u062C \u0641\u062D\u0635 \u062D\u0642\u064A\u0642\u064A",
+      "shell.tools.team.roles": "\u0643\u0644 \u0627\u0644\u0623\u062F\u0648\u0627\u0631",
+      "shell.tools.team.role.meta": "\u2066{kind}\u2069 \xB7 \u0623\u062F\u0648\u0627\u062A: {n}",
+      "shell.tools.chg.title": "\u0627\u0644\u0645\u0644\u0641\u0627\u062A \u0627\u0644\u0645\u0639\u062F\u0651\u0644\u0629 \u0639\u0644\u0649 \u062D\u0627\u0633\u0648\u0628\u0643",
+      "shell.tools.chg.lead": "\u0643\u0644 \u0645\u0644\u0641 \u0643\u062A\u0628\u0647 \u2066Forge\u2069 \u0639\u0628\u0631 \u0627\u0644\u0645\u0633\u0627\u0639\u062F. \u0627\u0644\u062A\u0631\u0627\u062C\u0639 \u064A\u0639\u064A\u062F \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0642\u062F\u064A\u0645\u0629 (\u0623\u0648 \u064A\u062D\u0630\u0641 \u0645\u0644\u0641\u064B\u0627 \u062C\u062F\u064A\u062F\u064B\u0627). \u0627\u0644\u0646\u0633\u062E \u0627\u0644\u0627\u062D\u062A\u064A\u0627\u0637\u064A\u0629 \u0641\u064A \u0645\u062C\u0644\u062F \u0627\u0644\u0645\u0633\u0627\u0639\u062F \u0639\u0644\u0649 \u062D\u0627\u0633\u0648\u0628\u0643.",
+      "shell.tools.chg.none": "\u0644\u0645 \u062A\u064F\u0643\u062A\u0628 \u0645\u0644\u0641\u0627\u062A \u0628\u0639\u062F \u0641\u064A \u0647\u0630\u0647 \u0627\u0644\u062C\u0644\u0633\u0629.",
+      "shell.tools.chg.new": "\u0645\u0644\u0641 \u062C\u062F\u064A\u062F",
+      "shell.tools.chg.replaced": "\u0645\u0633\u062A\u0628\u062F\u0644",
+      "shell.tools.chg.undone": "\u062A\u0645 \u0627\u0644\u062A\u0631\u0627\u062C\u0639",
+      "shell.tools.chg.undo": "\u062A\u0631\u0627\u062C\u0639",
+      "shell.tools.chg.undo.fail": "\u062A\u0639\u0630\u0651\u0631 \u0627\u0644\u062A\u0631\u0627\u062C\u0639: {err}",
+      "shell.tools.log.title": "\u0633\u062C\u0644 \u0627\u0644\u0645\u0633\u0627\u0639\u062F",
+      "shell.tools.log.refresh": "\u062A\u062D\u062F\u064A\u062B",
+      "shell.tools.log.lead": "\u0643\u0644 \u0645\u0627 \u0641\u0639\u0644\u0647 \u0627\u0644\u0645\u0633\u0627\u0639\u062F\u060C \u0645\u062D\u0641\u0648\u0638 \u0639\u0644\u0649 \u062D\u0627\u0633\u0648\u0628\u0643. \u0627\u0644\u0623\u0633\u0631\u0627\u0631 \u0645\u062D\u062C\u0648\u0628\u0629.",
+      "shell.tools.log.none": "\u0627\u062A\u0635\u0644 \u0628\u0627\u0644\u0645\u0633\u0627\u0639\u062F \u0644\u0639\u0631\u0636 \u0633\u062C\u0644\u0647.",
+      "shell.tools.log.empty": "\u0641\u0627\u0631\u063A.",
+      "shell.tools.log.fail": "\u062A\u0639\u0630\u0651\u0631\u062A \u0642\u0631\u0627\u0621\u0629 \u0627\u0644\u0633\u062C\u0644: {err}",
+      "shell.tools.set.title": "\u062D\u0644\u0642\u0629 \u0627\u0644\u0623\u062F\u0648\u0627\u062A \u0648\u0627\u0644\u0633\u0644\u0627\u0645\u0629",
+      "shell.tools.set.act": "\u062A\u0646\u0641\u064A\u0630 (\u0643\u062A\u0627\u0628\u0629 + \u062A\u0634\u063A\u064A\u0644)",
+      "shell.tools.set.ask": "\u0633\u0624\u0627\u0644 (\u0642\u0631\u0627\u0621\u0629 \u0641\u0642\u0637)",
+      "shell.tools.set.chat": "\u0627\u0633\u062A\u062E\u062F\u0627\u0645 \u0627\u0644\u0623\u062F\u0648\u0627\u062A \u0641\u064A \u0627\u0644\u0645\u062D\u0627\u062F\u062B\u0629",
+      "shell.tools.set.chat.body": "\u064A\u0645\u0643\u0646 \u0644\u0644\u0646\u0645\u0648\u0630\u062C \u0623\u0646 \u064A\u0637\u0644\u0628 \u0623\u062F\u0627\u0629\u060C \u0641\u064A\u0634\u063A\u0651\u0644\u0647\u0627 \u2066Forge\u2069 \u0648\u064A\u0639\u064A\u062F \u0627\u0644\u0646\u062A\u064A\u062C\u0629 \u0643\u0628\u064A\u0627\u0646\u0627\u062A. \u0645\u062A\u0648\u0642\u0641\u0629 \u0627\u0641\u062A\u0631\u0627\u0636\u064A\u064B\u0627.",
+      "shell.tools.set.mode": "\u0627\u0644\u0648\u0636\u0639",
+      "shell.tools.set.mode.body": "\u0633\u0624\u0627\u0644: \u0623\u062F\u0648\u0627\u062A \u0627\u0644\u0642\u0631\u0627\u0621\u0629 \u0641\u0642\u0637. \u062A\u0646\u0641\u064A\u0630: \u0642\u062F \u062A\u0643\u062A\u0628 \u0627\u0644\u0623\u062F\u0648\u0627\u062A \u0645\u0644\u0641\u0627\u062A \u0648\u062A\u0634\u063A\u0651\u0644 \u0623\u0648\u0627\u0645\u0631. \u0627\u0644\u0623\u0648\u0627\u0645\u0631 \u062A\u0638\u0644 \u0628\u062D\u0627\u062C\u0629 \u0625\u0644\u0649 \u0645\u0648\u0627\u0641\u0642\u062A\u0643 \u0639\u0644\u0649 \u0645\u0633\u0627\u0639\u062F \u0627\u0644\u062D\u0627\u0633\u0648\u0628.",
+      "shell.tools.set.all": "\u0643\u0644 \u0627\u0644\u0623\u062F\u0648\u0627\u062A",
+      "shell.tools.set.all.body": "\u0627\u0644\u0645\u0641\u062A\u0627\u062D \u0627\u0644\u0631\u0626\u064A\u0633\u064A. \u0623\u0637\u0641\u0626\u0647 \u0648\u0623\u0639\u062F \u0627\u0644\u062A\u062D\u0645\u064A\u0644 \u0644\u0625\u062E\u0641\u0627\u0621 \u0647\u0630\u0647 \u0627\u0644\u0644\u0648\u062D\u0629 \u0643\u0644\u0647\u0627.",
+      "shell.tools.set.note": "\u0645\u0634\u063A\u0651\u0644 \u0643\u0648\u062F \u0637\u0631\u0641 \u062B\u0627\u0644\u062B (\u2066Wandbox\u2069) \u0623\u062F\u0627\u0629 \u062A\u0631\u0633\u0644 \u0643\u0648\u062F\u0643 \u0625\u0644\u0649 \u062E\u0627\u062F\u0645 \u0622\u062E\u0631. \u064A\u0628\u0642\u0649 \u0645\u062A\u0648\u0642\u0641\u064B\u0627 \u062D\u062A\u0649 \u062A\u0634\u063A\u0651\u0644\u0647 \u0645\u0646 \u0627\u0644\u0623\u062F\u0648\u0627\u062A \u2190 \u2066coderun\u2069. \u0646\u062A\u0627\u0626\u062C \u0627\u0644\u0623\u062F\u0648\u0627\u062A \u0648\u0635\u0641\u062D\u0627\u062A \u0627\u0644\u0648\u064A\u0628 \u062A\u064F\u0639\u0627\u0645\u0644 \u0643\u0628\u064A\u0627\u0646\u0627\u062A\u060C \u0644\u0627 \u0643\u0623\u0648\u0627\u0645\u0631.",
+      "shell.tools.set.on": "\u0645\u0641\u0639\u0651\u0644",
+      "shell.tools.set.off": "\u0645\u063A\u0644\u0642",
+      "shell.tools.note.tool": "\u0623\u062F\u0627\u0629: {id}",
+      "shell.tools.note.tool.ask": "\u0623\u062F\u0627\u0629: {id} (\u0637\u0644\u0628\u062A \u0645\u0648\u0627\u0641\u0642\u062A\u0643 \u0639\u0644\u0649 \u0645\u0633\u0627\u0639\u062F \u0627\u0644\u062D\u0627\u0633\u0648\u0628)",
+      "shell.tools.note.wrote": "\u0643\u064F\u062A\u0628 {path}. \u0627\u0644\u062A\u0631\u0627\u062C\u0639 \u0645\u0646 \u0627\u0644\u0623\u062F\u0648\u0627\u062A \u2190 \u0627\u0644\u0645\u0644\u0641\u0627\u062A \u0627\u0644\u0645\u0639\u062F\u0651\u0644\u0629.",
+      "shell.how.title": "\u0643\u064A\u0641 \u064A\u0639\u0645\u0644",
+      "shell.how.heading": "\u0643\u064A\u0641 \u064A\u0639\u0645\u0644 \u2066Forge\u2069\u061F",
+      // The button's own glyph. It is a word in each language (the Arabic question mark is a different character), so it comes
+      // from the table like every other visible string; a hardcoded one stayed Arabic in English mode.
+      "shell.how.glyph": "\u061F",
+      "shell.how.lead": "\u2066Forge\u2069 \u0635\u0641\u062D\u0629 \u062A\u0639\u0645\u0644 \u062F\u0627\u062E\u0644 \u0645\u062A\u0635\u0641\u062D\u0643 \u0641\u0642\u0637\u060C \u0628\u062F\u0648\u0646 \u0633\u064A\u0631\u0641\u0631 \u0648\u0628\u062F\u0648\u0646 \u062A\u0643\u0644\u0641\u0629. \u062A\u0643\u062A\u0628 \u0645\u0627 \u062A\u0631\u064A\u062F\u060C \u0641\u064A\u0631\u0633\u0644 \u0637\u0644\u0628\u0643 \u0625\u0644\u0649 \u0646\u0645\u0648\u0630\u062C \u0630\u0643\u0627\u0621 \u0627\u0635\u0637\u0646\u0627\u0639\u064A \u0645\u062C\u0627\u0646\u064A (\u2066Gemini\u2069 \u0623\u0648 \u2066Groq\u2069 \u0623\u0648 \u2066OpenRouter\u2069) \u0628\u0627\u0633\u062A\u062E\u062F\u0627\u0645 \u0645\u0641\u062A\u0627\u062D\u0643 \u0623\u0646\u062A. \u0627\u0644\u0645\u0641\u0627\u062A\u064A\u062D \u062A\u0628\u0642\u0649 \u0641\u064A \u0630\u0627\u0643\u0631\u0629 \u0627\u0644\u062C\u0644\u0633\u0629 \u0627\u0644\u062D\u0627\u0644\u064A\u0629 \u0641\u0642\u0637 \u0648\u062A\u064F\u0645\u0633\u062D \u0639\u0646\u062F \u0625\u0639\u0627\u062F\u0629 \u062A\u062D\u0645\u064A\u0644 \u0627\u0644\u0635\u0641\u062D\u0629.",
+      "shell.how.steps.label": "\u0627\u0644\u062E\u0637\u0648\u0627\u062A:",
+      "shell.how.steps.body": "(1) \u0636\u0639 \u0645\u0641\u062A\u0627\u062D\u064B\u0627 \u0645\u062C\u0627\u0646\u064A\u064B\u0627 \u0648\u0627\u062D\u062F\u064B\u0627 \u0639\u0644\u0649 \u0627\u0644\u0623\u0642\u0644 \u0641\u064A \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A. (2) \u0627\u062E\u062A\u0631 \u0627\u0644\u0648\u0636\u0639: \u0646\u0642\u0627\u0634\u060C \u0623\u0648 \u2066Architect\u2069 \u062E\u0637\u0648\u0629 \u0628\u062E\u0637\u0648\u0629\u060C \u0623\u0648 \u2066Build\u2069. (3) \u064A\u0643\u062A\u0628 \u0627\u0644\u0645\u0644\u0641\u0627\u062A \u0648\u064A\u0639\u0631\u0636\u0647\u0627 \u0641\u064A \u0627\u0644\u0645\u0639\u0627\u064A\u0646\u0629. (4) \u0645\u0631\u0627\u062C\u0639 \u0645\u062A\u062E\u0635\u0635 \u064A\u0641\u062D\u0635 \u0627\u0644\u0643\u0648\u062F\u060C \u062B\u0645 \u064A\u064F\u0634\u063A\u064E\u0651\u0644 \u0627\u0644\u0643\u0648\u062F \u0641\u064A \u0627\u0644\u0645\u062A\u0635\u0641\u062D \u0644\u0627\u0643\u062A\u0634\u0627\u0641 \u0627\u0644\u0623\u062E\u0637\u0627\u0621. (5) \u0625\u0646 \u0641\u0634\u0644 \u064A\u0633\u062A\u062F\u0639\u064A \u0646\u0645\u0648\u0630\u062C\u064B\u0627 \u0622\u062E\u0631 \u0643\u0645\u0635\u062D\u0651\u062D (3 \u0645\u062D\u0627\u0648\u0644\u0627\u062A \u0643\u062D\u062F \u0623\u0642\u0635\u0649) \u0648\u062A\u0631\u0627\u0647 \u0641\u064A \u0627\u0644\u0645\u062D\u0627\u062F\u062B\u0629.",
+      "shell.how.quota.label": "\u0625\u0646 \u062A\u0648\u0642\u0641 \u0646\u0645\u0648\u0630\u062C \u0623\u0648 \u0628\u0644\u063A \u062D\u062F\u0647 \u0627\u0644\u0645\u062C\u0627\u0646\u064A:",
+      "shell.how.quota.body": "\u064A\u0646\u062A\u0642\u0644 \u062A\u0644\u0642\u0627\u0626\u064A\u064B\u0627 \u0625\u0644\u0649 \u0627\u0644\u062A\u0627\u0644\u064A \u0648\u064A\u0643\u0645\u0644 \u0645\u0646 \u062D\u064A\u062B \u062A\u0648\u0642\u0641 \u0628\u062F\u0648\u0646 \u0625\u0639\u0627\u062F\u0629 \u0627\u0644\u0628\u0646\u0627\u0621. \u0648\u0625\u0646 \u0648\u0635\u0644\u062A \u0643\u0644\u0647\u0627 \u0625\u0644\u0649 \u0627\u0644\u062D\u062F\u060C \u062A\u0646\u062A\u0638\u0631 \u0631\u0633\u0627\u0644\u062A\u0643 \u0641\u064A \u0637\u0627\u0628\u0648\u0631 \u0648\u062A\u064F\u0639\u0627\u0648\u062F \u062A\u0644\u0642\u0627\u0626\u064A\u064B\u0627.",
+      "shell.how.memory.label": "\u0627\u0644\u0630\u0627\u0643\u0631\u0629:",
+      "shell.how.memory.body": "\u0627\u0643\u062A\u0628 \u0642\u0631\u0627\u0631\u0627\u062A\u0643 \u0648\u0642\u0648\u0627\u0639\u062F \u0645\u0634\u0631\u0648\u0639\u0643 \u0641\u064A \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A (\u0630\u0627\u0643\u0631\u0629 \u0627\u0644\u0645\u0634\u0631\u0648\u0639) \u0648\u0633\u064A\u0644\u062A\u0632\u0645 \u0628\u0647\u0627 \u0641\u064A \u0643\u0644 \u0631\u062F.",
+      "shell.how.limits.label": "\u0627\u0644\u062D\u062F\u0648\u062F \u0627\u0644\u0635\u0627\u062F\u0642\u0629:",
+      "shell.how.limits.body": "\u064A\u0642\u0644\u0644 \u0627\u0644\u0623\u062E\u0637\u0627\u0621 \u0648\u0644\u0627 \u064A\u0636\u0645\u0646 \u0639\u062F\u0645 \u0648\u0642\u0648\u0639\u0647\u0627\u060C \u0648\u0644\u0644\u062D\u062F\u0648\u062F \u0627\u0644\u0645\u062C\u0627\u0646\u064A\u0629 \u0633\u0642\u0641. \u0644\u0644\u0627\u0633\u062A\u062E\u062F\u0627\u0645 \u0628\u0644\u0627 \u0633\u0642\u0641 \u0634\u063A\u0651\u0644 \u2066Ollama\u2069 \u0623\u0648 \u2066LM Studio\u2069 \u0639\u0644\u0649 \u062C\u0647\u0627\u0632\u0643.",
+      "shell.how.ok": "\u062D\u0633\u0646\u064B\u0627"
+    }),
+    en: Object.freeze({
+      "shell.title": "Forge - free AI engineer",
+      "shell.secondInstance": "The app is open in another window",
+      "shell.secondInstance.hint": "This window becomes writable when the other window closes.",
+      "shell.storageTooSmall": "Storage is full or too small for this project",
+      "shell.storageTooSmall.hint": "Your work is safe in the file you open yourself; changes cannot be saved until space is freed.",
+      "shell.mode.discuss": "Discuss / plan",
+      "shell.mode.architect": "Architect / step-by-step",
+      "shell.flushFailed": "The last change could not be saved",
+      "shell.flushFailed.hint": "Your work is still on this page; we try again every few seconds, and you can export the file.",
+      // Capitalised from the first letter, control, heading and sentences alike, because they are read together in one card. The
+      // banners elsewhere in this table are lowercase sentences (shell.flushFailed.hint, shell.storageTooSmall.hint); this panel does
+      // not follow them, and if the app should read one way the banners are the ones to change.
+      "shell.import.entry": "Import a project from an older version",
+      "shell.import.title": "What will be copied from the older project",
+      "shell.import.moves.zero": "No items will be copied",
+      "shell.import.moves.one": "1 item will be copied",
+      "shell.import.moves.two": "{n} items will be copied",
+      "shell.import.moves.few": "{n} items will be copied",
+      "shell.import.moves.many": "{n} items will be copied",
+      "shell.import.refused.zero": "No items will be left out",
+      "shell.import.refused.one": "1 item will be left out",
+      "shell.import.refused.two": "{n} items will be left out",
+      "shell.import.refused.few": "{n} items will be left out",
+      "shell.import.refused.many": "{n} items will be left out",
+      "shell.import.absent.zero": "Every item is in this browser",
+      "shell.import.absent.one": "1 item is not in this browser",
+      "shell.import.absent.two": "{n} items are not in this browser",
+      "shell.import.absent.few": "{n} items are not in this browser",
+      "shell.import.absent.many": "{n} items are not in this browser",
+      "shell.import.copyNote": "This copies the items above into a saved copy in this browser. Your project itself is not changed or rewritten.",
+      "shell.import.backupTick": "I have a copy of my project",
+      "shell.import.export": "Save a copy of the project",
+      "shell.import.start": "Start the import",
+      "shell.import.start.needBackup": "Save a copy of the project first, then you can start the import.",
+      "shell.import.backupTaken": "The copy is saved on your device. You can start the import now.",
+      "shell.import.start.ready": "Ready to start. Your project itself does not change.",
+      "shell.import.stale": "The project changed since the preview. Take a new preview.",
+      "shell.import.running": "Copying the project to the saved copy\u2026",
+      "shell.import.done.one": "The import is done: 1 item was copied to the saved copy and checked. Your project itself did not change.",
+      "shell.import.done.two": "The import is done: {n} items were copied to the saved copy and checked. Your project itself did not change.",
+      "shell.import.done.few": "The import is done: {n} items were copied to the saved copy and checked. Your project itself did not change.",
+      "shell.import.done.many": "The import is done: {n} items were copied to the saved copy and checked. Your project itself did not change.",
+      "shell.import.unmarked": "The copy was saved but this browser could not record it, so it is used only if the project is lost. Your project itself did not change.",
+      "shell.import.unavailable": "This browser does not allow a saved copy here, so nothing was copied. Your project itself did not change.",
+      "shell.import.refusedRun": "The import cannot run because some of the items listed above cannot be read as they are, so nothing was copied. Your project itself did not change.",
+      "shell.import.nothingWritten": "The import did not finish and nothing changed. The earlier saved copy is as it was, and your project itself did not change.",
+      "shell.import.close": "Close",
+      "shell.copy.title": "The saved copy of your project",
+      "shell.backup.title": "Backups of the step history",
+      "shell.backup.empty": "There is no backup yet, so there is nothing here to restore.",
+      "shell.backup.kind.preFold": "Backup before the move",
+      "shell.backup.kind.beforeRestore": "Backup before a restore",
+      "shell.backup.kind.other": "Backup",
+      "shell.backup.steps.zero": "no steps",
+      "shell.backup.steps.one": "1 step",
+      "shell.backup.steps.two": "2 steps",
+      "shell.backup.steps.few": "{n} steps",
+      "shell.backup.steps.many": "{n} steps",
+      "shell.backup.state.ok": "Intact and ready to restore",
+      "shell.backup.state.bad": "Damaged, and will not be restored",
+      "shell.backup.reason.checksum": "Its content no longer matches what was saved, so it cannot be trusted.",
+      "shell.backup.reason.manifest": "It is not the backup the move recorded, so it is not used.",
+      "shell.backup.reason.pin": "Its seal does not match, so it cannot be trusted.",
+      "shell.backup.reason.unreadable": "It could not be read.",
+      "shell.backup.blocked.fold-running": "The move is running right now, so no backup is restored until it finishes.",
+      "shell.backup.blocked.rollback-predates-fold": "It was taken before the move began, and restoring it would lose steps moved after it. The one available is the backup the move itself took.",
+      "shell.backup.blocked.not-the-writer": "The app is open in another window, so restore from that window.",
+      "shell.backup.blocked.not-restorable": "This backup cannot be restored right now.",
+      "shell.backup.restore": "Restore this backup",
+      "shell.backup.rollback.title": "Go back to before the move",
+      "shell.backup.rollback.warn": "Warning: what was added after the move will not stay in the current step history. A backup of it is saved before anything changes.",
+      "shell.backup.rollback.button": "Go back to before the move",
+      "shell.backup.rollback.gone": "Going back is not available because the backup the move took is damaged.",
+      "shell.backup.rollback.notDone": "The move has not happened yet, so there is nothing to go back from.",
+      "shell.backup.done": "Restored. A backup of what was there before was saved, so you can undo this from the list.",
+      "shell.backup.refused": "Not restored: {why}",
+      "shell.fold.reason.old-changed-after-cutover": "The old step history changed after the app was switched to the new place, so the move cannot be completed. What is available is to start the move again from the beginning. Steps you saved since the move are not deleted, but an older step that was edited in place goes back to what it was, and its earlier version stays in the backups. Steps you removed since the move can come back. Older backups are removed to make room: the newest three are kept.",
+      "shell.fold.reason.already-running": "A move or a restart of the move is already running in this window. Wait for it to finish, then try again. Nothing changed.",
+      "shell.steps.state.2": "The step history is being moved to the new place. Do not close this window until it finishes.",
+      "shell.steps.state.3": "Another window is moving the step history. Wait for it to finish, then reopen the app.",
+      "shell.steps.state.4": "A move of the step history started and did not finish. Your old history is as it was. You can continue the move.",
+      "shell.steps.state.4.lost": "The old step history lost some of its steps before the move finished, so the move stopped and nothing changed. Your steps keep saving in the old place, and the move cannot be finished from here.",
+      "shell.steps.state.4.unsure": "The move stopped at a point where we cannot tell whether the switch was made, so we do not continue it on our own. What is available is to start the move again from the beginning.",
+      "shell.steps.state.5": "Finishing the move you started.",
+      "shell.steps.state.5.held": "The move you started could not be finished, so saving new steps is paused. Press continue the move.",
+      "shell.steps.state.6": "The move stopped after the old history was closed and did not finish. You can continue the move.",
+      "shell.steps.state.7": "The step history is in the new place.",
+      "shell.steps.state.8": "The move is complete and the step history is in the new place. The old copy is still there, and removing it is all that is left of the process. Your steps are not at risk while it stays.",
+      "shell.steps.state.9": "The move shows as both complete and cancelled, so no place is chosen for steps. What is available is to start the move again from the beginning.",
+      "shell.steps.state.10": "The steps were moved back to the old place, as they were.",
+      "shell.steps.state.11": "The place where steps are kept could not be opened now, so new steps will not be saved until it opens.",
+      "shell.switch.reason.moving": "The step history is being moved, so no copy of this step was saved. Try again when the move ends.",
+      "shell.switch.reason.no-store": "No place is open to save steps right now, so no copy of this step was saved.",
+      "shell.switch.reason.already-running": "The move is already running.",
+      "shell.switch.reason.already-moved": "The step history was already moved.",
+      "shell.switch.reason.busy": "A previous step is still being saved, so the move did not start. Try again in a moment.",
+      "shell.switch.reason.new-unavailable": "The move finished and the new place could not be opened now. New steps are not saved until it opens, and we do not go back to the old one.",
+      "shell.switch.reason.old-unavailable": "The move did not happen and the old step history could not be opened, so saving new steps is paused.",
+      "shell.switch.reason.old-sealed": "The move did not happen and the old history is still closed, so saving new steps is paused.",
+      "shell.switch.reason.fold-threw": "The move failed with an unexpected error. Your old history is as it was unless it was closed.",
+      "shell.switch.reason.fold-not-done": "The move did not finish. Your old history is as it was unless it was closed.",
+      "shell.switch.reason.not-moved": "The step history has not been moved yet, so there is nothing to reopen.",
+      "shell.launcher.unit.mb": "MB",
+      "shell.launcher.unit.gb": "GB",
+      "shell.launcher.state1": "The step history is in its old place and has not been moved.",
+      "shell.launcher.warning": "Before the move: once a step is saved in the new place you cannot restore a step or go back to the old place until merging exists.",
+      "shell.launcher.cost": "The move keeps backups that take up to {size} of space.",
+      "shell.launcher.action.start": "Start the move",
+      "shell.launcher.action.continue": "Continue the move",
+      "shell.launcher.action.reset": "Start the move again",
+      "shell.launcher.action.resume-reset": "Finish starting again",
+      "shell.launcher.action.finish-abort": "Finish moving back",
+      "shell.launcher.action.acknowledge": "I have seen these steps",
+      "shell.launcher.action.reopen": "Check again",
+      "shell.launcher.action.retry-store": "Reopen the place where steps are kept",
+      "shell.launcher.noSave": "The place where steps are kept is not open right now, so new steps are not being saved until it opens.",
+      "shell.launcher.refuse.not-offered": "This action is not available in the current state.",
+      "shell.launcher.refuse.no-writer": "This window is not the one that writes right now, so nothing changed. Use the other window.",
+      "shell.launcher.refuse.no-writer-check": "We cannot confirm now that this window is the writer, so nothing changed.",
+      "shell.launcher.refuse.no-seal-check": "We cannot check the state of the old history, so the move did not start and nothing changed.",
+      "shell.launcher.refuse.heartbeat": "This browser does not provide a reliable lock between windows, so the step history is not moved here, to keep two windows from writing at once. Open the app at its secure (https) address in a current browser, then try again. Nothing changed.",
+      // Next to a move that was left half-done, "not moved here" and "nothing changed" would claim what this window cannot know.
+      "shell.launcher.heartbeat.move-uncertain": "This browser does not provide a reliable lock between windows, so we cannot tell from here whether the move of the step history finished. Nothing was changed. Open the app at its secure (https) address in a current browser to see where the move stands.",
+      "shell.launcher.refuse.no-cutover": "The move cannot start now, so nothing changed.",
+      "shell.launcher.refuse.changed": "The list of steps changed after you saw it, so nothing was recorded. Look at the new list.",
+      "shell.launcher.refuse.failed": "The action could not be carried out. Nothing was deleted, and the state of the history is shown as it is now.",
+      "shell.steps.state.unknown": "This screen does not know the current state of the step history. There is nothing to do here, and this screen changed nothing.",
+      "shell.steps.state.unreadable": "The state of the step history could not be read, so nothing was changed. There is nothing to do here.",
+      "shell.steps.state.11.unswitched": "The new place for the step history could not be checked now, and nothing shows you moved it. New steps keep saving in the old place as before.",
+      "shell.steps.state.1.sealed": "The old step history is closed and we find no record of the move that closed it, so saving new steps is paused rather than writing to the wrong place.",
+      "shell.steps.state.1.unmigrated": "Your steps are safe in the old place and keep saving there. The move is not available yet in this version.",
+      "shell.steps.state.11.hint": "Your steps are in the new place, which could not be opened now, so we do not open the old history instead.",
+      "shell.steps.state.12": "The step history in the new place is not complete, so no place is chosen for steps and the old history is not opened instead. Nothing was deleted.",
+      "shell.steps.state.13": "The step history in the new place is damaged, so no place is chosen for steps and the old history is not opened instead. Nothing was deleted.",
+      "shell.steps.state.14": "The step history in the new place is older than it was when the move completed, so no place is chosen for steps. Nothing was deleted.",
+      "shell.steps.state.15": "A restart of the move stopped before it finished. You can continue it.",
+      "shell.steps.state.16": "The old history changed after the move, so we do not switch the place of steps. What is available is to start the move again from the beginning.",
+      "shell.steps.state.17": "You moved the steps back to the old place yourself.",
+      "shell.steps.state.17.unfinished": "Moving the steps back to the old place did not finish, and the old history may still be closed, so saving new steps is paused. Press finish moving back.",
+      "shell.steps.state.18": "The place where steps are kept changed while the app was open. Reopen the app so it uses the right place.",
+      "shell.steps.state.19": "Steps written by an older version of the app stayed in the old history and were not brought across. Their number: {n}. Nothing was deleted.",
+      "shell.keptcopy.title": "A copy of your project is kept aside",
+      "shell.keptcopy.line": "It holds {n} keys ({size}) because the saved copy could not be opened. It was not replaced and not deleted. Save it to a file to keep it or to send it on.",
+      "shell.keptcopy.save": "Save a copy to a file",
+      "shell.keptcopy.saved": "The file was saved. The kept-aside copy is unchanged.",
+      "shell.keptcopy.failed": "The kept-aside copy could not be read just now, so no file was saved. Nothing changed.",
+      "shell.keptrestore.open": "Put the copy back into the project",
+      "shell.keptrestore.confirm": "{n} keys will be put back into the project store and into the copy the app reads, and {m} keys that now hold different text will stay as they are unless you choose to replace them.",
+      "shell.keptrestore.replace": "Also replace the keys that now hold different text, keeping their current text aside first",
+      "shell.keptrestore.go": "Yes, put them back",
+      "shell.keptrestore.cancel": "Cancel",
+      "shell.keptrestore.done": "Put back {n} keys and read each one again after writing. The kept-aside copy is unchanged.",
+      "shell.keptrestore.partial": "Put back {n} keys and {m} could not be. The kept-aside copy is unchanged, and this can be tried again.",
+      "shell.keptrestore.none": "Nothing to put back: everything kept aside is already in the project with the same text.",
+      "shell.keptrestore.failed": "The copy could not be read just now, so nothing was written. Nothing changed.",
+      "shell.keptrestore.unknown": "{n} kept keys name no place in the project, so they were not written. Save them to a file to keep them.",
+      "shell.pending.title": "{n} tools are waiting for your approval and have not run.",
+      "shell.pending.args": "Inputs: {keys}",
+      "shell.pending.grant": "Run it",
+      "shell.pending.refuse": "Do not run it",
+      "shell.pending.granted": "{tool} ran once. The approval does not carry to another call.",
+      "shell.pending.refused": "{tool} was not run.",
+      "shell.pending.failed": "{tool} could not run after your approval, so nothing changed.",
+      "shell.fold.reason.reset-in-progress": "Starting the move again from the beginning has not finished, so no other move starts until it does.",
+      "shell.fold.reason.steps-written-since-move": "Steps were saved after the move, so going back to before it or restoring a backup is not possible in this browser until steps can be merged. Your current steps are as they were.",
+      "shell.fold.reason.reset-backup-failed": "A backup of your current steps could not be saved, so nothing changed and starting again did not begin.",
+      "shell.fold.reason.old-gone": "The old copy was deleted, so it cannot be returned to. Your steps are kept in the new place.",
+      "shell.backup.blocked.steps-written-since-move": "Steps were saved after the move, so no backup can be restored in this browser until steps can be merged. Your current steps are as they were.",
+      "shell.fold.reason.not-the-writer": "The app is open in another window, so the move happens from that window. Nothing changed.",
+      "shell.fold.reason.no-cutover": "The move cannot start from this version of the app. Nothing changed.",
+      "shell.fold.reason.fold-precondition": "The saved copy of your project has not been moved yet, so the step history does not move now. Nothing changed.",
+      "shell.fold.reason.source-missing": "The old step history was not found, so there is nothing to move.",
+      "shell.fold.reason.abort-in-progress": "Undoing the move is running now, so a new move does not start until it ends.",
+      "shell.fold.reason.sealed-by-someone-else": "The old step history was closed for writing before this move began, so this move does not continue on top of it. Nothing was deleted.",
+      "shell.fold.reason.open-connection": "Another window is using the old step history. Close it and try again. Nothing was deleted.",
+      "shell.fold.reason.old-database-changed-after-manifest": "The old step history changed during the move, so the move did not finish and nothing was deleted.",
+      "shell.fold.reason.unknown-store": "We found something in the old step history place that this version does not know, so the move stopped and nothing was deleted.",
+      "shell.fold.reason.cutover-failed": "The app could not be switched to the new place, so the move stopped and nothing was deleted.",
+      "shell.fold.reason.cutover-unsure": "We do not know whether the switch of the app to the new place finished last time, so we do not repeat it on our own. Nothing was deleted. What is available is to start the move again from the beginning.",
+      "shell.fold.reason.seal-missing": "The old step history could not be closed for writing, so the move did not finish and nothing was deleted.",
+      "shell.fold.reason.old-already-deleted": "Keeping the old copy was asked for, but it was deleted in an earlier move. Your steps are kept in the new place.",
+      "shell.fold.reason.fold-complete": "The move is complete, so it cannot be undone from here.",
+      "shell.fold.reason.uncutover-needed": "The move cannot be undone from here right now. Nothing changed.",
+      "shell.fold.reason.close-other-window": "Close the other windows of the app and try again. Your steps are copied and the old copy has not been deleted yet.",
+      "shell.fold.reason.fold:unstable": "The move did not settle: something changed during it, in the old step history or in the new copy, and another window of this app may be writing right now. The move stopped before finishing and nothing was deleted. Close any other windows, then try again.",
+      "shell.fold.reason.old-lost-rows": "The old step history lost some of its steps before the move finished, so the move did not finish, nothing was deleted and the new copy was not changed.",
+      "shell.backup.total": "Backups: {n}, about {size} in all.",
+      "shell.backup.retention.warn": "There are {n} backups now, more than the {kept} this app usually keeps, about {size} in all. Nothing is ever deleted automatically: if you want fewer, delete one at a time by hand from the list below.",
+      "shell.backup.remove": "Delete this backup",
+      "shell.backup.remove.ask": "Delete this backup? A delete cannot be undone, and no other backup is touched.",
+      "shell.backup.remove.yes": "Yes, delete it",
+      "shell.backup.remove.no": "No, keep it",
+      "shell.backup.removed": "Deleted. The other backups are untouched.",
+      "shell.backup.blocked.manifest-backup": "This is the backup that holds the way back to before the move, so it cannot be deleted here.",
+      "shell.backup.refused.manifest-backup": "This is the backup that holds the way back to before the move, so it was not deleted. Nothing changed.",
+      "shell.backup.unit.b": "bytes",
+      "shell.backup.unit.kb": "KB",
+      "shell.backup.unit.mb": "MB",
+      "shell.backup.blocked.write-failed": "The browser store refused the write, and its space may be full. Nothing changed, and the backup is still good.",
+      "shell.backup.unknown.found": "The move did not finish: the old database holds stores this app does not know: {stores}.",
+      "shell.backup.unknown.nothing": "Nothing was deleted, and your project and steps are as they were.",
+      "shell.backup.unknown.choice": "If you choose to continue, the app deletes only its own four old stores and leaves these where they are, untouched.",
+      "shell.backup.unknown.button": "Keep these stores and continue",
+      "shell.backup.refused.failed": "The restore failed for a reason the app did not expect. The backups in the list were not deleted.",
+      "shell.backup.refused.already-running": "Another operation is working on the backups right now. Wait for it to finish, then try again.",
+      "shell.backup.refused.source-missing": "The move can no longer find the old step database, so it cannot be finished.",
+      "shell.backup.refused.no-such-backup": "That backup is no longer there.",
+      "shell.backup.refused.backup-damaged": "That backup is damaged.",
+      "shell.backup.busy": "Working\u2026",
+      "shell.copy.ok": "A verified copy exists, from {time}. It brings your project back if this browser's copy goes missing.",
+      "shell.copy.partial": "A saved copy exists, but it is not being used because your current project is missing part of itself. The saved copy is left alone, so nothing you deleted comes back.",
+      "shell.copy.bad": "The saved copy could not be verified now, so it will not be used to bring your project back.",
+      "shell.copy.behind": "The saved copy is older than your latest work and catches up with each save.",
+      "shell.copy.source.app": "The last restore this session came from the copy the app keeps itself, from {time}.",
+      "shell.copy.source.appNoTime": "The last restore this session came from the copy the app keeps itself.",
+      "shell.copy.source.late": "The saved copy could not be checked in time, so the project came back from the copy the app keeps itself, from {time}.",
+      "shell.copy.source.lateNoTime": "The saved copy could not be checked in time, so the project came back from the copy the app keeps itself.",
+      "shell.gate.loading": "Checking your project's saved copy",
+      "shell.notes.title": "Notes",
+      "shell.notes.limits": "Free limits are per account/project and change. Making extra accounts to dodge limits can break a provider's rules, so Forge does not do that for you. For no cap use Ollama or LM Studio on your own PC.",
+      "shell.notes.local": `Ollama/LM Studio: from this page the browser must be allowed to call your PC. Ollama: set environment variable OLLAMA_ORIGINS to this site's address, then restart. LM Studio: enable "Serve on local network" and CORS in its server settings. This works from a browser on the same PC. From your phone, localhost is the phone itself, and an https page cannot call a plain http PC address, so use a secure tunnel (e.g. Cloudflare Tunnel or Tailscale Serve) to your PC.`,
+      "shell.notes.security.label": "Security boundary",
+      "shell.notes.security.body": "API keys stay in memory only and are cleared on page reload. For shared devices or multi-user deployments, use a future optional backend proxy so keys never enter the browser.",
+      "shell.notes.selling.label": "Selling what you build",
+      "shell.notes.selling.body": "Forge writes a THIRD_PARTY.md listing libraries and licences for every build. Check it. Prefer MIT/Apache/BSD libraries. Do not ship copyrighted art, music, fonts or brand names the AI may imitate. Use original, CC0, or properly licensed assets. Read each AI provider's terms on commercial use of outputs and on free-tier data use before you sell. AI output may not be copyrightable in some countries. This is a checklist, not legal advice.",
+      "shell.notes.clear": "Clear chat and project",
+      "shell.set.intro": "Forge tries your providers top to bottom. When one hits its free limit it switches to the next and shows it in the top bar. If all are capped, your message waits in a queue and retries by itself. Security: API keys are kept ONLY in memory for this tab session and cleared on reload (never saved to localStorage, IndexedDB, or exports). Note: in a pure browser app without a backend proxy, active session keys are still in browser JS memory while the page is open.",
+      "shell.set.gateModelPort": "Lets Forge fix the code it broke by itself, without you fixing it.",
+      "shell.set.gateToolRuntime": "Lets Forge use the app's tools while protected, which is what lets it write the fix.",
+      "shell.set.gateOn": "On: it takes effect the next time the page loads.",
+      "shell.set.gateOff": "Off: the page behaves exactly as it does without this switch.",
+      "shell.set.legacyKeys": "Legacy API keys previously stored in browser storage were removed for security. Please re-enter your key(s) for this session.",
+      "shell.set.pausedUntil": "\u23F8 {why} until {time}",
+      "shell.set.ready": "\u25CF ready",
+      "shell.set.notSetUp": "\u25CB not set up",
+      "shell.why.paused": "paused",
+      "shell.why.cap": "cap hit",
+      "shell.why.badKey": "bad key",
+      "shell.set.on": "on",
+      "shell.set.baseUrl": "Base URL (OpenAI-compatible, ends with /v1)",
+      "shell.set.apiKey": "API key",
+      "shell.set.getFreeKey": "(get a free key)",
+      "shell.set.keyActive": "Active in memory ({key}) \u2014 enter to replace",
+      "shell.set.keyEnter": "Enter key (memory only, cleared on reload)",
+      "shell.set.clear": "Clear",
+      "shell.set.model": "Model",
+      "shell.set.loadFirst": "(load models first)",
+      "shell.set.loadModels": "Load models / test",
+      "shell.set.loading": "loading...",
+      "shell.set.modelsFound": "{n} models found. Connected.",
+      "shell.set.error": "error",
+      "shell.set.ollamaHint": "For Ollama set OLLAMA_ORIGINS to this site and restart it.",
+      "shell.local.down": "Ollama is not running, so no local model is running.",
+      "shell.local.none": "There is no local model on your computer until one is downloaded. Ollama is running, but no model has been downloaded yet.",
+      "shell.local.ready": "The local model that runs: {name} (about {size} GB). You can change it from the list.",
+      "shell.local.readyNoSize": "The local model that runs: {name}. You can change it from the list.",
+      "shell.local.missing": "The chosen model {name} is not on your computer. Pick another from the list or download it first.",
+      "shell.local.ramLarge": "This computer has {ram} GB, so the app runs the more accurate model; its first answer takes about a minute and a half. If you want speed over Arabic quality, choose the light model from the list.",
+      "shell.local.ramLight": "This computer has {ram} GB, so the light model is the default; its Arabic is a little weaker. For the most accurate, choose the large model: its first answer takes about a minute and a half.",
+      "shell.local.light": "This is the light model: faster and needs less memory, but its Arabic is weaker. It can put foreign letters inside a sentence or repeat a word. The large model is more accurate in Arabic.",
+      "shell.set.addProvider": "+ Add provider",
+      "shell.kind.gemini": "Google Gemini",
+      "shell.kind.groq": "Groq",
+      "shell.kind.openrouter": "OpenRouter (:free models)",
+      "shell.kind.cerebras": "Cerebras (NOT free: needs payment method)",
+      "shell.kind.mistral": "Mistral (NOT free: API needs billing)",
+      "shell.kind.ollama": "Ollama (your PC, uncapped)",
+      "shell.kind.lmstudio": "LM Studio (your PC, uncapped)",
+      "shell.kind.custom": "Custom OpenAI-compatible",
+      "shell.cat.gemini.n": "Google Gemini",
+      "shell.cat.gemini.t": "Free tier, no card (limits shown in AI Studio)",
+      "shell.cat.groq.n": "Groq",
+      "shell.cat.groq.t": "Free plan, no card (gpt-oss, Qwen; limits in console)",
+      "shell.cat.openrouter.n": "OpenRouter",
+      "shell.cat.openrouter.t": 'Free ":free" models, ~20/min and 50/day, no card',
+      "shell.cat.ollama.n": "Ollama (your PC)",
+      "shell.cat.ollama.t": "Uncapped, free, runs on your computer",
+      "shell.cat.lmstudio.n": "LM Studio (your PC)",
+      "shell.cat.lmstudio.t": "Uncapped, free, runs on your computer",
+      "shell.no.cerebras": "needs a payment method (trial credit only)",
+      "shell.no.mistral": "API needs billing activation",
+      "shell.no.cors": "block calls from a web page (no CORS), so Forge cannot use them without your own proxy",
+      "shell.set.notSetUpShort": "not set up",
+      "shell.set.readyShort": "ready",
+      "shell.set.pausedUntilShort": "{why} until {time}",
+      "shell.set.providers": "Providers",
+      "shell.set.providersHint": "(one key each, made by you, free only)",
+      "shell.set.install": "install",
+      "shell.set.getKey": "get key",
+      "shell.set.notFree": "Not supported as free:",
+      "shell.set.source": "source",
+      "shell.set.order": 'Order = chain order. If a model stops mid-build, the next one continues from the work so far. Add the provider below, paste its key, tap "{btn}".',
+      "shell.set.mem.title": "Project memory",
+      "shell.set.mem.hint": "(rules/decisions Forge must always follow; saved in this browser)",
+      "shell.set.mem.test": "Test my providers",
+      "shell.set.mem.export": "Export project",
+      "shell.set.mem.import": "Import project",
+      "shell.set.mem.none": "No provider set up yet.",
+      "shell.set.mem.replace": "Replace the current project with this file?",
+      "shell.set.mem.invalid": "Not a valid Forge project file",
+      "shell.set.testOk": "\u2713 {name} \xB7 {model}: works ({secs}s)",
+      "shell.set.timedOut": "timed out after 20s",
+      "shell.set.q.count": "Queue: {d}/{n} done",
+      "shell.set.q.running": "running\u2026",
+      "shell.set.q.title": "Step queue",
+      "shell.set.q.hint": "One step per line. Each step runs once; if a run stops, Run queue continues with the next unfinished step.",
+      "shell.set.q.ph": "Step 1: ...\nStep 2: ...",
+      "shell.set.q.add": "Add steps",
+      "shell.set.q.run": "Run queue",
+      "shell.set.q.stop": "Stop",
+      "shell.set.q.export": "Export queue",
+      "shell.set.q.clear": "Clear done",
+      "shell.set.cp.none": "No checkpoints yet. One is taken automatically before every Build change.",
+      "shell.set.cp.files": "{n} files",
+      "shell.set.cp.revert": "Revert",
+      "shell.set.cp.confirm": "Restore the project to this checkpoint? Current state is saved as a checkpoint first.",
+      "shell.set.cp.title": "Checkpoints",
+      "shell.set.cp.hint": "(project snapshots; revert any time)",
+      "shell.set.tasks.import": "Import tasks.md",
+      "shell.set.tasks.none": "No open tasks found in tasks.md. Use Spec mode to create it.",
+      "shell.set.tasks.added": "{n} task(s) added to the queue.",
+      "shell.set.fx.title": "Animated background",
+      "shell.set.fx.auto": "Auto (adjusts itself)",
+      "shell.set.fx.lite": "Light",
+      "shell.set.fx.min": "Minimal",
+      "shell.set.fx.off": "Off (fastest, still picture)",
+      "shell.set.fx.full": "Full",
+      "shell.set.fx.note": "If the app feels heavy or slow to tap, choose Off.",
+      "shell.copy.source.saved": "The last restore this session came from the saved copy, from {time}.",
+      "shell.restored": "Your project was restored",
+      "shell.restored.unreadable": "A saved copy of your project was found but could not be opened",
+      "shell.restored.unreadable.hint": "A copy of it was kept aside so that saving your current project will not replace it. What you see now is not from it.",
+      "shell.restored.unreadable.hint.notkept": "It could not be opened and a copy of it could not be set aside, so saving your current project may replace it. What you see now is not from it.",
+      "shell.restored.hint": "The copy was saved on {time}, and anything you change now is saved as usual.",
+      "shell.repaired": "Part of your project came back",
+      "shell.repaired.hint": "Missing in this browser: {what}. Put back from the saved copy from {time}.",
+      "shell.repaired.hint.notime": "Missing in this browser: {what}. Put back from the saved copy.",
+      "shell.repaired.forge.hist": "the history",
+      "shell.repaired.forge.mem": "the memory",
+      "shell.repaired.forge.cfg": "the settings",
+      "shell.repaired.other": "other project data",
+      "shell.importBlocked": "The project import did not finish",
+      "shell.importBlocked.hint": "We could not put the project back as it was, and we have not written over your work. export the file and use your backup before you try again.",
+      "shell.importStaged": "The project import stopped part way",
+      "shell.importStaged.hint": "Part of the project is the old version and part is the new one, and we have not written anything else. export the file and use your backup before you try again.",
+      "shell.mode.build": "Build",
+      "shell.new": "New",
+      "shell.new.title": "New project",
+      "shell.nav.chat": "Chat",
+      "shell.nav.prev": "Preview",
+      "shell.nav.code": "Files",
+      "shell.nav.brains": "Brains",
+      "shell.nav.factory": "Factory",
+      "shell.nav.skills": "Skills",
+      "shell.nav.plan": "Plan",
+      "shell.nav.set": "Settings",
+      "shell.placeholder": "I want a website / game / app...",
+      "shell.send": "Send",
+      "shell.stop": "Stop",
+      "shell.providers.available": "{n} of {m} providers available",
+      "shell.providers.capped": " \xB7 capped: {list}",
+      "shell.providers.until": "{name} until {time}",
+      "shell.providers.none": "no provider set up (enter keys in Settings)",
+      "shell.run": "Run: {state}",
+      "shell.run.working": "working",
+      "shell.run.blocked": "blocked (waiting for a provider)",
+      "shell.run.idle": "idle",
+      "shell.run.interrupted": "interrupted",
+      "shell.auto.on": "Auto: ON",
+      "shell.auto.off": "Auto: OFF",
+      "shell.auto.title.on": "Forge picks the mode from what you write. Tap to switch to manual.",
+      "shell.auto.title.off": "Manual mode. Tap to let Forge pick the mode.",
+      "shell.auto.prefix": "Auto \xB7 ",
+      "shell.manual.prefix": "Manual \xB7 ",
+      "shell.auto.why": "Why: {reason}",
+      "shell.auto.why.hand": "you chose it by hand",
+      "shell.mode.planning": "Planning",
+      "shell.mode.stepByStep": "Step by step",
+      "shell.mode.building": "Building",
+      "shell.mode.spec": "Spec",
+      "shell.welcome": 'Tell me what you want to make. In "Discuss" mode I plan it with you step by step. Switch to "Build" and I write the files. "Architect" mode designs a bigger system with you and gives you one piece of code at a time to test in your own editor. Add a free provider in Settings first.',
+      "shell.chip.works": "It works \u2713, next piece",
+      "shell.chip.error": "I got an error",
+      "shell.chip.setup": "Setup script",
+      "shell.chip.explain": "Explain simply",
+      "shell.chip.second": "\u2696 Second opinion",
+      "shell.tools.btn": "Tools",
+      "shell.tools.btn.pending": "{n} waiting for approval",
+      "shell.tools.btn.connected": "Computer helper connected",
+      "shell.tools.btn.off": "Helper not connected",
+      "shell.tools.title": "Forge tools",
+      "shell.tools.aria": "Tools and team",
+      "shell.tools.close": "Close",
+      "shell.tools.nav.connect": "Computer",
+      "shell.tools.nav.approvals": "Approvals",
+      "shell.tools.nav.tools": "Tools",
+      "shell.tools.nav.team": "Team",
+      "shell.tools.nav.changes": "Files changed",
+      "shell.tools.nav.log": "Log",
+      "shell.tools.nav.settings": "Settings",
+      "shell.tools.helper.title": "Computer helper",
+      "shell.tools.helper.lead": "The helper is a small program on your own computer. It lets Forge read your project files, run compilers and tests, and use local models. It only listens on your computer, asks before every command, and keeps a log you can read.",
+      "shell.tools.helper.connected": "Connected",
+      "shell.tools.helper.off": "Not connected",
+      "shell.tools.helper.address": "Address: {url}",
+      "shell.tools.helper.steps": "Follow the three steps below.",
+      "shell.tools.helper.disconnect": "Disconnect",
+      "shell.tools.helper.step1": "Start the helper",
+      "shell.tools.helper.step1.body": "On your computer open a terminal in the Forge folder and run:",
+      "shell.tools.helper.step1.root": "The folder after --root is the only place Forge may touch.",
+      "shell.tools.helper.step2": "Read the code",
+      "shell.tools.helper.step2.body": "The helper window prints a 6-digit pairing code. It works once.",
+      "shell.tools.helper.step3": "Connect",
+      "shell.tools.helper.addr": "Helper address",
+      "shell.tools.helper.code": "6-digit code",
+      "shell.tools.helper.code.aria": "Pairing code",
+      "shell.tools.helper.connect": "Connect",
+      "shell.tools.helper.ping.fail": "The helper is not running at this address. Start it first (step 1).",
+      "shell.tools.helper.adv": "Using your phone? Advanced",
+      "shell.tools.helper.adv.body": 'From a phone use your own Tailscale address (https://NAME.ts.net, free). Start the helper with --host NAME.ts.net and run "tailscale serve" on the computer. Only your own devices can reach it.',
+      "shell.tools.helper.roots": "What this helper may touch",
+      "shell.tools.helper.roots.allowed": "Allowed folders:",
+      "shell.tools.helper.approve.mode": "Approval mode: {mode}",
+      "shell.tools.helper.approve.ui": "you approve in Forge",
+      "shell.tools.helper.approve.win": "you approve in the helper window",
+      "shell.tools.helper.blocked": "Shells, curl, registry, format and similar programs are always blocked.",
+      "shell.tools.helper.info.fail": "Could not read helper info: {err}",
+      "shell.tools.helper.found": "Found on this computer ({n})",
+      "shell.tools.helper.none": "Nothing found. Install Python, Node, a C++ compiler, .NET, Rust or Go to unlock their tools.",
+      "shell.tools.appr.title": "Approvals",
+      "shell.tools.appr.win.warn": "Commands are approved in the helper window on this computer (the safer default). Answer there. Starting the helper with --approve ui moves approval here, but then any script in this page could approve commands.",
+      "shell.tools.appr.lead": "Nothing runs on your computer until you approve it. Read the command first. Amber warnings mean it does something extra, like installing or running inline code.",
+      "shell.tools.appr.none": "Nothing is waiting. When a tool needs to run a command, it shows up here and in the chat.",
+      "shell.tools.appr.run": "Run this command?",
+      "shell.tools.appr.cwd": "In folder: {cwd}",
+      "shell.tools.appr.warn": "Warning: {flags}",
+      "shell.tools.appr.approve": "Approve",
+      "shell.tools.appr.deny": "Deny",
+      "shell.tools.appr.approved": "Approved: {cmd}",
+      "shell.tools.appr.approve.fail": "Could not approve: {err}",
+      "shell.tools.appr.denied": "Denied: {cmd}",
+      "shell.tools.appr.info.fail": "Could not read helper info.",
+      "shell.tools.appr.waiting": "A command is waiting for your approval: {cmd}. {where}",
+      "shell.tools.appr.where.ui": "Open Tools > Approvals.",
+      "shell.tools.appr.where.term": "Approve it in the helper window on this computer.",
+      "shell.tools.appr.where.both": "Open Tools > Approvals or answer in the helper window.",
+      "shell.tools.appr.done": "Approved{mode}: {cmd}. It ran.",
+      "shell.tools.appr.done.win": " in the helper window",
+      "shell.tools.appr.denied.ran": "Denied: {cmd}. It did not run.",
+      "shell.tools.appr.skipped": "Not started: {cmd}. Another command was still running.",
+      "shell.tools.appr.noanswer": "No answer in time; cancelled: {cmd}",
+      "shell.tools.tools.title": "Tools",
+      "shell.tools.tools.on": "{n} on",
+      "shell.tools.tools.installed": "{n} installed",
+      "shell.tools.tools.check": "Check tools",
+      "shell.tools.tools.checking": "Checking...",
+      "shell.tools.tools.lead": 'Green = a real check passed. Gray = not checked yet. Red = failed. "Computer" tools need the helper. Each tool and each group has its own switch.',
+      "shell.tools.tools.tier.pc": "computer",
+      "shell.tools.tools.tier.web": "browser",
+      "shell.tools.tools.n1": "1 tool",
+      "shell.tools.tools.n": "{n} tools",
+      "shell.tools.tools.group": "Whole group",
+      "shell.tools.team.title": "Specialist team",
+      "shell.tools.team.lead": "{n} roles. A role is a prompt and a tool list on the same model, run in a fixed order. They are only trusted where real tool output backs them (compile, lint, tests). Each role is one model call, so big jobs use more of your free quota.",
+      "shell.tools.team.ph": "Describe the job: language, what to build...",
+      "shell.tools.team.job": "Job for the team",
+      "shell.tools.team.run": "Run team",
+      "shell.tools.team.plan": "Plan: {steps}",
+      "shell.tools.team.verify": "\nChecks run by code: {list}",
+      "shell.tools.team.nohelper": "\nHelper not connected: compile and test checks cannot run.",
+      "shell.tools.team.working": "Working: {title} ({i} of {n})",
+      "shell.tools.team.done": "Done.",
+      "shell.tools.team.stopped": "Stopped: {err}",
+      "shell.tools.team.evidence": "Real check output",
+      "shell.tools.team.roles": "All roles",
+      "shell.tools.team.role.meta": "{kind} \xB7 tools: {n}",
+      "shell.tools.chg.title": "Files changed on your computer",
+      "shell.tools.chg.lead": "Every file Forge wrote through the helper. Undo restores the old version (or removes a new file). Backups live in the helper folder on your computer.",
+      "shell.tools.chg.none": "No files written yet in this session.",
+      "shell.tools.chg.new": "new file",
+      "shell.tools.chg.replaced": "replaced",
+      "shell.tools.chg.undone": "undone",
+      "shell.tools.chg.undo": "Undo",
+      "shell.tools.chg.undo.fail": "Could not undo: {err}",
+      "shell.tools.log.title": "Helper log",
+      "shell.tools.log.refresh": "Refresh",
+      "shell.tools.log.lead": "Everything the helper did, kept on your computer. Secrets are masked.",
+      "shell.tools.log.none": "Connect the helper to see its log.",
+      "shell.tools.log.empty": "Empty.",
+      "shell.tools.log.fail": "Could not read the log: {err}",
+      "shell.tools.set.title": "Tool loop and safety",
+      "shell.tools.set.act": "Act (write + run)",
+      "shell.tools.set.ask": "Ask (read only)",
+      "shell.tools.set.chat": "Use tools in chat",
+      "shell.tools.set.chat.body": "The model can ask for a tool, Forge runs it and gives the result back as data. Off by default.",
+      "shell.tools.set.mode": "Mode",
+      "shell.tools.set.mode.body": "Ask: only read tools. Act: tools may also write files and run commands. Commands still need your approval on the computer helper.",
+      "shell.tools.set.all": "All tools",
+      "shell.tools.set.all.body": "Master switch. Turn off and reload to hide this whole panel.",
+      "shell.tools.set.note": "Third-party code runner (Wandbox) is a tool that sends your code to another server. It is OFF until you switch it on in Tools > coderun. Tool results and web pages are treated as data, never as instructions.",
+      "shell.tools.set.on": "ON",
+      "shell.tools.set.off": "OFF",
+      "shell.tools.note.tool": "Tool: {id}",
+      "shell.tools.note.tool.ask": "Tool: {id} (asked for your approval on the computer helper)",
+      "shell.tools.note.wrote": "Wrote {path}. Undo is in Tools > Files changed.",
+      "shell.how.title": "How it works",
+      "shell.how.heading": "How Forge works",
+      "shell.how.glyph": "?",
+      "shell.how.lead": "Forge is a page that runs in your browser alone, with no server and no cost. You write what you want and it sends the request to a free AI model (Gemini, Groq or OpenRouter) using your own key. Keys stay in this session only and are cleared when the page reloads.",
+      "shell.how.steps.label": "Steps:",
+      "shell.how.steps.body": "(1) Put at least one free key in Settings. (2) Pick the mode: Discuss, Architect step by step, or Build. (3) It writes the files and shows them in the preview. (4) A specialist reviewer reads the code, then the code runs in the browser to catch errors. (5) If it fails, another model is called in as the fixer (3 rounds at most) and you see it in the chat.",
+      "shell.how.quota.label": "If a model stops or reaches its free limit:",
+      "shell.how.quota.body": "It moves to the next one on its own and carries on from where it stopped, without rebuilding. If every model has reached its limit, your message waits in a queue and starts again by itself.",
+      "shell.how.memory.label": "Memory:",
+      "shell.how.memory.body": "Write your decisions and your project rules in Settings (project memory) and it follows them in every reply.",
+      "shell.how.limits.label": "Honest limits:",
+      "shell.how.limits.body": "It reduces errors; it cannot promise none. The free tiers have a ceiling. For use without a ceiling, run Ollama or LM Studio on your own computer.",
+      "shell.how.ok": "OK"
+    })
+  });
+  function shellKeys() {
+    return Object.freeze(Object.keys(SHELL_STRINGS[DEFAULT_LANG]).sort());
+  }
+  function shellT(lang, key, params) {
+    return fromTable(SHELL_STRINGS, lang, key, params);
+  }
+  function applyShell(doc, lang) {
+    const d = doc || (typeof globalThis.document !== "undefined" ? globalThis.document : null);
+    if (!d || typeof d.querySelectorAll !== "function") throw new Error("shell: a document is required");
+    const lg = LANGS.includes(String(lang)) ? String(lang) : DEFAULT_LANG;
+    let filled = 0;
+    const setText = (node, key) => {
+      if (!node) return;
+      const text = shellT(lg, key);
+      if (node.textContent !== text) node.textContent = text;
+      filled += 1;
+    };
+    for (const node of d.querySelectorAll("[data-i18n]")) setText(node, node.getAttribute("data-i18n"));
+    for (const node of d.querySelectorAll("[data-i18n-placeholder]")) {
+      if (typeof node.setAttribute === "function") node.setAttribute("placeholder", shellT(lg, node.getAttribute("data-i18n-placeholder")));
+      filled += 1;
+    }
+    for (const node of d.querySelectorAll("[data-i18n-title]")) {
+      if (typeof node.setAttribute === "function") node.setAttribute("title", shellT(lg, node.getAttribute("data-i18n-title")));
+      filled += 1;
+    }
+    const root2 = d.documentElement;
+    if (root2 && typeof root2.setAttribute === "function" && root2.getAttribute("lang") !== lg) root2.setAttribute("lang", lg);
+    try {
+      d.title = shellT(lg, "shell.title");
+    } catch {
+    }
+    return Object.freeze({ lang: lg, filled });
+  }
+  function showSecondInstance(doc, on) {
+    const d = doc || (typeof globalThis.document !== "undefined" ? globalThis.document : null);
+    if (!d || typeof d.getElementById !== "function") throw new Error("shell: a document is required");
+    const node = d.getElementById("second-instance");
+    if (!node) throw new Error("shell: the second-instance node is not in the page");
+    const visible = !!on;
+    if (visible) node.removeAttribute("hidden");
+    else node.setAttribute("hidden", "");
+    node.setAttribute("data-state", visible ? "read-only" : "clear");
+    return Object.freeze({ visible });
+  }
+  function showStorageTooSmall(doc, on) {
+    const d = doc || (typeof globalThis.document !== "undefined" ? globalThis.document : null);
+    if (!d || typeof d.getElementById !== "function") throw new Error("shell: a document is required");
+    const node = d.getElementById("storage-too-small");
+    if (!node) throw new Error("shell: the storage-too-small node is not in the page");
+    const visible = !!on;
+    if (visible) node.removeAttribute("hidden");
+    else node.setAttribute("hidden", "");
+    node.setAttribute("data-state", visible ? "too-small" : "clear");
+    return Object.freeze({ visible });
+  }
+  function showFlushFailed(doc, on) {
+    const d = doc || (typeof globalThis.document !== "undefined" ? globalThis.document : null);
+    if (!d || typeof d.getElementById !== "function") throw new Error("shell: a document is required");
+    const node = d.getElementById("flush-failed");
+    if (!node) throw new Error("shell: the flush-failed node is not in the page");
+    const visible = !!on;
+    if (visible) node.removeAttribute("hidden");
+    else node.setAttribute("hidden", "");
+    node.setAttribute("data-state", visible ? "failed" : "clear");
+    return Object.freeze({ visible });
+  }
+  function showImportBlocked(doc, kind) {
+    const d = doc || (typeof globalThis.document !== "undefined" ? globalThis.document : null);
+    if (!d || typeof d.getElementById !== "function") throw new Error("shell: a document is required");
+    const node = d.getElementById("import-blocked");
+    if (!node) throw new Error("shell: the import-blocked node is not in the page");
+    const visible = !!kind;
+    if (!visible) {
+      node.setAttribute("hidden", "");
+      node.setAttribute("data-state", "clear");
+      return Object.freeze({ visible: false, kind: null });
+    }
+    const staged = kind === "blocked-staged";
+    const textKey = staged ? "shell.importStaged" : "shell.importBlocked";
+    const hintKey = staged ? "shell.importStaged.hint" : "shell.importBlocked.hint";
+    let lang = DEFAULT_LANG;
+    try {
+      lang = readLang(typeof globalThis.localStorage !== "undefined" ? globalThis.localStorage : null);
+    } catch {
+      lang = DEFAULT_LANG;
+    }
+    const line = node.querySelector("[data-i18n]");
+    const hint = node.querySelector(".hint");
+    if (line) {
+      line.setAttribute("data-i18n", textKey);
+      line.textContent = shellT(lang, textKey);
+    }
+    if (hint) {
+      hint.setAttribute("data-i18n", hintKey);
+      hint.textContent = shellT(lang, hintKey);
+    }
+    node.removeAttribute("hidden");
+    node.setAttribute("data-state", kind);
+    return Object.freeze({ visible: true, kind });
+  }
+  function shellLang(store) {
+    return readLang(store);
+  }
+
+  // packages/approvals/pending-surface.js
+  function pendingLines(lang, entries, opts = {}) {
+    const say2 = typeof opts.t === "function" ? opts.t : (key, params) => shellT(lang, key, params);
+    const list = Array.isArray(entries) ? entries : [];
+    return list.map((e) => {
+      const named = typeof opts.titleFor === "function" ? opts.titleFor(e.toolId) : null;
+      const keys2 = e && e.args && typeof e.args === "object" ? Object.keys(e.args) : [];
+      return {
+        id: String(e.id),
+        toolId: String(e.toolId),
+        title: typeof named === "string" && named.trim() ? named : String(e.toolId),
+        sentence: describeVerdict(lang, { decision: "ask", why: e.why }),
+        args: keys2.length ? say2("shell.pending.args", { keys: keys2.join(", ") }) : ""
+      };
+    });
+  }
+  function mountPendingSurface(input) {
+    const { doc, root: root2 } = input;
+    const runtimeNow = () => typeof input.runtime === "function" ? input.runtime() : input.runtime;
+    const lang = () => (typeof input.lang === "function" ? input.lang() : input.lang) === "en" ? "en" : "ar";
+    const say2 = (key, params) => {
+      try {
+        return typeof input.t === "function" ? input.t(key, params) : shellT(lang(), key, params);
+      } catch {
+        return "";
+      }
+    };
+    const el2 = (tag, cls, text) => {
+      const node = doc.createElement(tag);
+      if (cls) node.className = cls;
+      node.setAttribute("dir", "auto");
+      node.textContent = text;
+      return node;
+    };
+    let busy = false;
+    async function draw(resultSentence) {
+      const runtime = runtimeNow();
+      const held = runtime && typeof runtime.pending === "function" ? runtime.pending() : [];
+      if (!Array.isArray(held) || held.length === 0) {
+        root2.hidden = true;
+        root2.setAttribute("data-pending", "none");
+        if (typeof root2.replaceChildren === "function") root2.replaceChildren();
+        return [];
+      }
+      const lines = pendingLines(lang(), held, {
+        titleFor: (id) => {
+          try {
+            const rec = runtime && typeof runtime.recordFor === "function" ? runtime.recordFor(id) : null;
+            return rec && typeof rec.title === "string" ? rec.title : null;
+          } catch {
+            return null;
+          }
+        },
+        t: say2
+      });
+      const nodes = [el2("p", "pending-title", say2("shell.pending.title", { n: lines.length }))];
+      for (const line of lines) {
+        const block = doc.createElement("div");
+        block.className = "pending-item";
+        block.setAttribute("data-pending-id", line.id);
+        block.appendChild(el2("p", "pending-tool", line.title));
+        block.appendChild(el2("p", "pending-why", line.sentence));
+        if (line.args) block.appendChild(el2("p", "pending-args", line.args));
+        const answer = async (action) => {
+          if (busy) return;
+          busy = true;
+          let said = "";
+          try {
+            const out = await runtime.resolvePending(line.id, action);
+            if (out && out.ok) said = action === "grant" ? say2("shell.pending.granted", { tool: line.title }) : say2("shell.pending.refused", { tool: line.title });
+            else said = say2("shell.pending.failed", { tool: line.title });
+          } catch {
+            said = say2("shell.pending.failed", { tool: line.title });
+          }
+          busy = false;
+          await draw(said);
+        };
+        const grant = doc.createElement("button");
+        grant.type = "button";
+        grant.className = "pending-grant";
+        grant.textContent = say2("shell.pending.grant");
+        grant.addEventListener("click", () => answer("grant"));
+        const refuse2 = doc.createElement("button");
+        refuse2.type = "button";
+        refuse2.className = "pending-refuse";
+        refuse2.textContent = say2("shell.pending.refuse");
+        refuse2.addEventListener("click", () => answer("refuse"));
+        block.appendChild(grant);
+        block.appendChild(refuse2);
+        nodes.push(block);
+      }
+      if (resultSentence) nodes.push(el2("p", "pending-result", resultSentence));
+      root2.hidden = false;
+      root2.setAttribute("data-pending", "on");
+      if (typeof root2.replaceChildren === "function") root2.replaceChildren(...nodes);
+      else {
+        root2.textContent = "";
+        for (const n of nodes) root2.appendChild(n);
+      }
+      return lines;
+    }
+    return { draw };
+  }
+
+  // packages/tool-runtime/reply-cut.js
+  var CUT_REASONS = Object.freeze(["length", "max_tokens", "max_tokens_reached", "max_tokens_exceeded", "max_tokens_limit"]);
+  function isCutFinishReason(reason) {
+    const r = String(reason == null ? "" : reason).trim().toLowerCase();
+    if (!r) return false;
+    return r === "max_tokens" || CUT_REASONS.includes(r);
+  }
+  function finishReasonOf(kind, chunk) {
+    const j = chunk && typeof chunk === "object" ? (
+      /** @type {any} */
+      chunk
+    ) : {};
+    if (kind === "gemini") {
+      const c2 = j.candidates && j.candidates[0];
+      return c2 && c2.finishReason || "";
+    }
+    const c = j.choices && j.choices[0];
+    return c && c.finish_reason || "";
+  }
+  function isCut(kind, chunk) {
+    return isCutFinishReason(finishReasonOf(kind, chunk));
+  }
+  function cutLine(providerLabel, numCtx) {
+    const n = Number(numCtx);
+    const window = Number.isFinite(n) && n > 0 ? " inside the " + n + "-token window this model was given" : "";
+    return "\u26A0\uFE0F The answer was cut off: " + String(providerLabel || "the provider") + " stopped at its output limit" + window + ", so the last file in it is incomplete.";
+  }
 
   // packages/tool-runtime/labels.js
   var TOOL_LABELS = Object.freeze({
@@ -3591,1230 +5035,6 @@ main().catch((e) => finish(2, 'PROBE_RESULT ERROR ' + String((e && e.message) ||
     if (state === "fail") return `\u{1F9EA} Gate: the program ran and did not do what you asked - ${why}. It is written below, marked as failing.`;
     if (state === "error") return `\u{1F9EA} Gate: Forge could not test this program (${why}), so nothing here says it works.`;
     return `\u{1F9EA} Gate: Forge could not test whether this program works: ${why}. Nothing here says it works.`;
-  }
-
-  // packages/tool-runtime/local-model-status.js
-  var BYTES_PER_GB = 1e9;
-  var LIGHT_MODEL_PATTERN = /:(1\.5|3)b$/;
-  var LIGHT_TAG = "qwen2.5-coder:3b";
-  var LARGE_TAG = "qwen2.5-coder:7b";
-  function pickDefaultModel(ramGB) {
-    const gb = Number(ramGB);
-    const effective = Number.isFinite(gb) && gb > 0 ? gb : 8;
-    return effective >= 8 ? LARGE_TAG : LIGHT_TAG;
-  }
-  function defaultModelNote(lang, ramGB) {
-    const gb = Number(ramGB);
-    const ram = Number.isFinite(gb) && gb > 0 ? String(Math.round(gb)) : "8";
-    const key = pickDefaultModel(gb) === LARGE_TAG ? "shell.local.ramLarge" : "shell.local.ramLight";
-    return shellT(lang, key, { ram });
-  }
-  function isLightModel(name) {
-    return typeof name === "string" && LIGHT_MODEL_PATTERN.test(name.trim());
-  }
-  function describeLocalModel(tags, chosen) {
-    const want = typeof chosen === "string" ? chosen.trim() : "";
-    if (!tags || tags.reachable !== true) return { state: "down", name: "", sizeGB: "", light: false };
-    const list = Array.isArray(tags.models) ? tags.models.filter((m) => m && typeof m.name === "string" && m.name) : [];
-    if (!list.length) return { state: "none", name: "", sizeGB: "", light: false };
-    const hit = want ? list.find((m) => m.name === want) : list[0];
-    if (!hit) return { state: "missing", name: want, sizeGB: "", light: isLightModel(want) };
-    const size = typeof hit.size === "number" && hit.size > 0 ? (hit.size / BYTES_PER_GB).toFixed(1) : "";
-    return { state: "ready", name: (
-      /** @type {string} */
-      hit.name
-    ), sizeGB: size, light: isLightModel(
-      /** @type {string} */
-      hit.name
-    ) };
-  }
-  function localModelSentence(lang, s) {
-    if (s.state === "ready") {
-      const main = s.sizeGB ? shellT(lang, "shell.local.ready", { name: s.name, size: s.sizeGB }) : shellT(lang, "shell.local.readyNoSize", { name: s.name });
-      return s.light ? main + " " + shellT(lang, "shell.local.light") : main;
-    }
-    if (s.state === "missing") return shellT(lang, "shell.local.missing", { name: s.name });
-    if (s.state === "none") return shellT(lang, "shell.local.none");
-    return shellT(lang, "shell.local.down");
-  }
-
-  // packages/tool-runtime/review-line.js
-  function reviewNoChangeLine(who) {
-    const name = typeof who === "string" && who.trim() ? who.trim() : "the reviewer model";
-    return "\u2139\uFE0F Review by " + name + ": read the files and asked for no changes. That is the reviewer model's opinion, not a test - nothing here checked that the program does what you asked. Run it and see for yourself.";
-  }
-
-  // packages/tool-runtime/local-failure-line.js
-  var statusOf = (x) => {
-    const n = x && typeof x === "object" && x.status != null ? Number(x.status) : NaN;
-    return Number.isFinite(n) ? n : null;
-  };
-  var codeOf = (x) => x && typeof x === "object" && typeof x.code === "string" ? x.code : "";
-  function localFailureReason(x) {
-    const s = statusOf(x);
-    const code = codeOf(x);
-    if (code === "PROVIDER_EMPTY_REPLY") return "answered with nothing at all";
-    if (s === 500) return "failed to start: the model could not load";
-    if (s === 503 || s === 502) return "is busy (high demand)";
-    if (s === 504) return "did not answer in time";
-    if (s === 429) return "hit its limit";
-    if (s === 401 || s === 403) return "rejected the key";
-    if (s === 404) return "is not available";
-    if (s === 400) return "rejected the request";
-    if (s === 0) return "cannot be reached";
-    return "had an error";
-  }
-  function localFailureNext(x) {
-    const s = statusOf(x);
-    const code = codeOf(x);
-    if (code === "PROVIDER_EMPTY_REPLY") return "Try again; if it answers with nothing twice, pick a larger model in the model menu.";
-    if (s === 500) return "Try again; if it fails twice the model is too big for this machine, so pick a smaller one in the model menu.";
-    if (s === 0) return "Check that Ollama is running, and that Settings shows this address.";
-    if (s === 404) return "Pick another model in the model menu: this one is not installed.";
-    if (s === 504) return "Try again, or pick a smaller model in the model menu: a big model takes longer to read off the disk.";
-    return "Try again, or pick another model in the model menu.";
-  }
-  function localFailureLine(label, x) {
-    const who = String(label == null ? "" : label).trim() || "The local model";
-    return `${who} ${localFailureReason(x)}. It is the only model available, so there is nothing to switch to. ${localFailureNext(x)}`;
-  }
-
-  // packages/tool-runtime/shell.js
-  var SHELL_STRINGS = Object.freeze({
-    ar: Object.freeze({
-      "shell.title": "\u2066Forge\u2069 - \u0645\u0647\u0646\u062F\u0633 \u0628\u0631\u0645\u062C\u064A\u0627\u062A \u0645\u062C\u0627\u0646\u064A",
-      // The second-instance state (ADR-P8-08 §3). It is a sentence the user has to be able to act on, so it is a table entry in
-      // both languages like every other visible string, not a literal at the place that renders it.
-      "shell.secondInstance": "\u0647\u0630\u0627 \u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0645\u0641\u062A\u0648\u062D \u0641\u064A \u0646\u0627\u0641\u0630\u0629 \u0623\u062E\u0631\u0649",
-      "shell.secondInstance.hint": "\u0633\u062A\u0635\u0628\u062D \u0647\u0630\u0647 \u0627\u0644\u0646\u0627\u0641\u0630\u0629 \u062C\u0627\u0647\u0632\u0629 \u0644\u0644\u0643\u062A\u0627\u0628\u0629 \u0639\u0646\u062F\u0645\u0627 \u062A\u064F\u063A\u0644\u0642 \u0627\u0644\u0646\u0627\u0641\u0630\u0629 \u0627\u0644\u0623\u062E\u0631\u0649.",
-      "shell.storageTooSmall": "\u0627\u0644\u062A\u062E\u0632\u064A\u0646 \u0645\u0645\u062A\u0644\u0626 \u0623\u0648 \u063A\u064A\u0631 \u0643\u0627\u0641\u064D \u0644\u0647\u0630\u0627 \u0627\u0644\u0645\u0634\u0631\u0648\u0639",
-      "shell.storageTooSmall.hint": "\u0639\u0645\u0644\u0643 \u0645\u062D\u0641\u0648\u0638 \u0641\u064A \u0627\u0644\u0645\u0644\u0641 \u0627\u0644\u0630\u064A \u062A\u0641\u062A\u062D\u0647 \u0628\u0646\u0641\u0633\u0643\u061B \u0644\u0627 \u064A\u0645\u0643\u0646 \u062D\u0641\u0638 \u0627\u0644\u062A\u063A\u064A\u064A\u0631\u0627\u062A \u062D\u062A\u0649 \u062A\u0641\u0631\u063A \u0645\u0633\u0627\u062D\u0629 \u0627\u0644\u062A\u062E\u0632\u064A\u0646.",
-      "shell.flushFailed": "\u062A\u0639\u0630\u0651\u0631 \u062D\u0641\u0638 \u0627\u0644\u0639\u0645\u0644 \u0639\u0644\u0649 \u0627\u0644\u062C\u0647\u0627\u0632",
-      "shell.flushFailed.hint": "\u0622\u062E\u0631 \u062A\u063A\u064A\u064A\u0631 \u0644\u0645 \u064A\u064F\u062D\u0641\u0638. \u0639\u0645\u0644\u0643 \u0645\u0627 \u0632\u0627\u0644 \u0641\u064A \u0647\u0630\u0647 \u0627\u0644\u0635\u0641\u062D\u0629\u061B \u0646\u0639\u064A\u062F \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629 \u0643\u0644 \u0628\u0636\u0639 \u062B\u0648\u0627\u0646\u064D\u060C \u0648\u064A\u0645\u0643\u0646\u0643 \u062A\u0635\u062F\u064A\u0631 \u0627\u0644\u0645\u0644\u0641.",
-      "shell.import.entry": "\u0627\u0633\u062A\u064A\u0631\u0627\u062F \u0645\u0634\u0631\u0648\u0639 \u0645\u0646 \u0646\u0633\u062E\u0629 \u0623\u0642\u062F\u0645",
-      "shell.import.title": "\u0645\u0627 \u0627\u0644\u0630\u064A \u0633\u064A\u064F\u0633\u062A\u0648\u0631\u062F \u0645\u0646 \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0627\u0644\u0623\u0642\u062F\u0645",
-      // The counts carry Arabic number agreement: 3-10 takes the plural, 11-99 the singular accusative, and zero takes no numeral at
-      // all. Five forms, chosen by the number in import-ui, so no line is written in a form that only fits one count.
-      "shell.import.moves.zero": "\u0644\u0646 \u064A\u064F\u0633\u062A\u0648\u0631\u062F \u0623\u064A \u0639\u0646\u0635\u0631",
-      "shell.import.moves.one": "\u0633\u064A\u064F\u0633\u062A\u0648\u0631\u062F \u0639\u0646\u0635\u0631 \u0648\u0627\u062D\u062F",
-      "shell.import.moves.two": "\u0633\u064A\u064F\u0633\u062A\u0648\u0631\u062F \u0639\u0646\u0635\u0631\u0627\u0646",
-      "shell.import.moves.few": "\u0633\u064A\u064F\u0633\u062A\u0648\u0631\u062F {n} \u0639\u0646\u0627\u0635\u0631",
-      "shell.import.moves.many": "\u0633\u064A\u064F\u0633\u062A\u0648\u0631\u062F {n} \u0639\u0646\u0635\u0631\u064B\u0627",
-      "shell.import.refused.zero": "\u0644\u0646 \u064A\u0628\u0642\u0649 \u0623\u064A \u0639\u0646\u0635\u0631 \u062E\u0627\u0631\u062C \u0627\u0644\u0627\u0633\u062A\u064A\u0631\u0627\u062F",
-      "shell.import.refused.one": "\u0639\u0646\u0635\u0631 \u0648\u0627\u062D\u062F \u0644\u0646 \u064A\u064F\u0633\u062A\u0648\u0631\u062F",
-      "shell.import.refused.two": "\u0639\u0646\u0635\u0631\u0627\u0646 \u0644\u0646 \u064A\u064F\u0633\u062A\u0648\u0631\u062F\u0627",
-      "shell.import.refused.few": "{n} \u0639\u0646\u0627\u0635\u0631 \u0644\u0646 \u062A\u064F\u0633\u062A\u0648\u0631\u062F",
-      "shell.import.refused.many": "{n} \u0639\u0646\u0635\u0631\u064B\u0627 \u0644\u0646 \u064A\u064F\u0633\u062A\u0648\u0631\u062F",
-      "shell.import.absent.zero": "\u0643\u0644 \u0627\u0644\u0639\u0646\u0627\u0635\u0631 \u0645\u0648\u062C\u0648\u062F\u0629 \u0641\u064A \u0647\u0630\u0627 \u0627\u0644\u0645\u062A\u0635\u0641\u062D",
-      "shell.import.absent.one": "\u0639\u0646\u0635\u0631 \u0648\u0627\u062D\u062F \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F \u0641\u064A \u0647\u0630\u0627 \u0627\u0644\u0645\u062A\u0635\u0641\u062D",
-      "shell.import.absent.two": "\u0639\u0646\u0635\u0631\u0627\u0646 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F\u064A\u0646 \u0641\u064A \u0647\u0630\u0627 \u0627\u0644\u0645\u062A\u0635\u0641\u062D",
-      "shell.import.absent.few": "{n} \u0639\u0646\u0627\u0635\u0631 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F\u0629 \u0641\u064A \u0647\u0630\u0627 \u0627\u0644\u0645\u062A\u0635\u0641\u062D",
-      "shell.import.absent.many": "{n} \u0639\u0646\u0635\u0631\u064B\u0627 \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F \u0641\u064A \u0647\u0630\u0627 \u0627\u0644\u0645\u062A\u0635\u0641\u062D",
-      "shell.import.copyNote": "\u0633\u064A\u064F\u0646\u0633\u062E \u0645\u0627 \u0633\u0628\u0642 \u0625\u0644\u0649 \u0646\u0633\u062E\u0629 \u0645\u062D\u0641\u0648\u0638\u0629 \u0641\u064A \u0647\u0630\u0627 \u0627\u0644\u0645\u062A\u0635\u0641\u062D. \u0645\u0634\u0631\u0648\u0639\u0643 \u0646\u0641\u0633\u0647 \u0644\u0627 \u064A\u062A\u063A\u064A\u0651\u0631 \u0648\u0644\u0627 \u064A\u064F\u0639\u0627\u062F \u0643\u062A\u0627\u0628\u062A\u0647.",
-      "shell.import.backupTick": "\u0645\u0639\u064A \u0646\u0633\u062E\u0629 \u0645\u0646 \u0627\u0644\u0645\u0634\u0631\u0648\u0639",
-      "shell.import.export": "\u0627\u062D\u0641\u0638 \u0646\u0633\u062E\u0629 \u0645\u0646 \u0627\u0644\u0645\u0634\u0631\u0648\u0639",
-      "shell.import.start": "\u0627\u0628\u062F\u0623 \u0627\u0644\u0627\u0633\u062A\u064A\u0631\u0627\u062F",
-      "shell.import.start.needBackup": "\u0627\u062D\u0641\u0638 \u0646\u0633\u062E\u0629 \u0645\u0646 \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0623\u0648\u0644\u064B\u0627\u060C \u062B\u0645 \u064A\u0645\u0643\u0646\u0643 \u0628\u062F\u0621 \u0627\u0644\u0627\u0633\u062A\u064A\u0631\u0627\u062F.",
-      "shell.import.backupTaken": "\u062D\u064F\u0641\u0638\u062A \u0627\u0644\u0646\u0633\u062E\u0629 \u0639\u0644\u0649 \u062C\u0647\u0627\u0632\u0643. \u064A\u0645\u0643\u0646\u0643 \u0627\u0644\u0622\u0646 \u0628\u062F\u0621 \u0627\u0644\u0627\u0633\u062A\u064A\u0631\u0627\u062F.",
-      "shell.import.start.ready": "\u062C\u0627\u0647\u0632 \u0644\u0644\u0628\u062F\u0621\u060C \u0648\u0645\u0634\u0631\u0648\u0639\u0643 \u0646\u0641\u0633\u0647 \u0644\u0627 \u064A\u062A\u063A\u064A\u0651\u0631.",
-      "shell.import.stale": "\u062A\u063A\u064A\u0651\u0631 \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0645\u0646\u0630 \u0627\u0644\u0645\u0639\u0627\u064A\u0646\u0629. \u062E\u064F\u0630 \u0645\u0639\u0627\u064A\u0646\u0629 \u062C\u062F\u064A\u062F\u0629.",
-      "shell.import.running": "\u062C\u0627\u0631\u064D \u0646\u0633\u062E \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0625\u0644\u0649 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629\u2026",
-      "shell.import.done.one": "\u0627\u0643\u062A\u0645\u0644 \u0627\u0644\u0627\u0633\u062A\u064A\u0631\u0627\u062F: \u0646\u064F\u0633\u062E \u0639\u0646\u0635\u0631 \u0648\u0627\u062D\u062F \u0625\u0644\u0649 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629 \u0648\u062A\u062D\u0642\u0651\u0642\u0646\u0627 \u0645\u0646\u0647. \u0645\u0634\u0631\u0648\u0639\u0643 \u0646\u0641\u0633\u0647 \u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631.",
-      "shell.import.done.two": "\u0627\u0643\u062A\u0645\u0644 \u0627\u0644\u0627\u0633\u062A\u064A\u0631\u0627\u062F: \u0646\u064F\u0633\u062E \u0639\u0646\u0635\u0631\u0627\u0646 \u0625\u0644\u0649 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629 \u0648\u062A\u062D\u0642\u0651\u0642\u0646\u0627 \u0645\u0646\u0647\u0645\u0627. \u0645\u0634\u0631\u0648\u0639\u0643 \u0646\u0641\u0633\u0647 \u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631.",
-      "shell.import.done.few": "\u0627\u0643\u062A\u0645\u0644 \u0627\u0644\u0627\u0633\u062A\u064A\u0631\u0627\u062F: \u0646\u064F\u0633\u062E\u062A {n} \u0639\u0646\u0627\u0635\u0631 \u0625\u0644\u0649 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629 \u0648\u062A\u062D\u0642\u0651\u0642\u0646\u0627 \u0645\u0646\u0647\u0627. \u0645\u0634\u0631\u0648\u0639\u0643 \u0646\u0641\u0633\u0647 \u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631.",
-      "shell.import.done.many": "\u0627\u0643\u062A\u0645\u0644 \u0627\u0644\u0627\u0633\u062A\u064A\u0631\u0627\u062F: \u0646\u064F\u0633\u062E {n} \u0639\u0646\u0635\u0631\u064B\u0627 \u0625\u0644\u0649 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629 \u0648\u062A\u062D\u0642\u0651\u0642\u0646\u0627 \u0645\u0646\u0647\u0627. \u0645\u0634\u0631\u0648\u0639\u0643 \u0646\u0641\u0633\u0647 \u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631.",
-      "shell.import.unmarked": "\u062D\u064F\u0641\u0638\u062A \u0627\u0644\u0646\u0633\u062E\u0629 \u0644\u0643\u0646 \u062A\u0639\u0630\u0651\u0631 \u0639\u0644\u0649 \u0647\u0630\u0627 \u0627\u0644\u0645\u062A\u0635\u0641\u062D \u062A\u0633\u062C\u064A\u0644 \u0630\u0644\u0643\u060C \u0641\u0644\u0627 \u062A\u064F\u0633\u062A\u062E\u062F\u0645 \u0625\u0644\u0627 \u0625\u0630\u0627 \u0641\u064F\u0642\u062F \u0627\u0644\u0645\u0634\u0631\u0648\u0639. \u0645\u0634\u0631\u0648\u0639\u0643 \u0646\u0641\u0633\u0647 \u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631.",
-      "shell.import.unavailable": "\u0644\u0627 \u064A\u0633\u0645\u062D \u0647\u0630\u0627 \u0627\u0644\u0645\u062A\u0635\u0641\u062D \u0628\u0646\u0633\u062E\u0629 \u0645\u062D\u0641\u0648\u0638\u0629 \u0647\u0646\u0627\u060C \u0641\u0644\u0645 \u064A\u064F\u0646\u0633\u062E \u0634\u064A\u0621. \u0645\u0634\u0631\u0648\u0639\u0643 \u0646\u0641\u0633\u0647 \u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631.",
-      "shell.import.refusedRun": "\u0644\u0627 \u064A\u0645\u0643\u0646 \u0627\u0644\u0627\u0633\u062A\u064A\u0631\u0627\u062F \u0644\u0623\u0646 \u0628\u0639\u0636 \u0627\u0644\u0639\u0646\u0627\u0635\u0631 \u0627\u0644\u0645\u0630\u0643\u0648\u0631\u0629 \u0623\u0639\u0644\u0627\u0647 \u0644\u0627 \u062A\u064F\u0642\u0631\u0623 \u0643\u0645\u0627 \u0647\u064A\u060C \u0641\u0644\u0645 \u064A\u064F\u0646\u0633\u062E \u0634\u064A\u0621. \u0645\u0634\u0631\u0648\u0639\u0643 \u0646\u0641\u0633\u0647 \u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631.",
-      "shell.import.nothingWritten": "\u0644\u0645 \u064A\u0643\u062A\u0645\u0644 \u0627\u0644\u0627\u0633\u062A\u064A\u0631\u0627\u062F \u0648\u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621. \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629 \u0627\u0644\u0633\u0627\u0628\u0642\u0629 \u0643\u0645\u0627 \u0647\u064A\u060C \u0648\u0645\u0634\u0631\u0648\u0639\u0643 \u0646\u0641\u0633\u0647 \u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631.",
-      "shell.import.close": "\u0625\u063A\u0644\u0627\u0642",
-      "shell.copy.title": "\u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629 \u0645\u0646 \u0645\u0634\u0631\u0648\u0639\u0643",
-      "shell.backup.title": "\u0627\u0644\u0646\u0633\u062E \u0627\u0644\u0627\u062D\u062A\u064A\u0627\u0637\u064A\u0629 \u0644\u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A",
-      "shell.backup.empty": "\u0644\u0627 \u062A\u0648\u062C\u062F \u0646\u0633\u062E\u0629 \u0627\u062D\u062A\u064A\u0627\u0637\u064A\u0629 \u0628\u0639\u062F\u060C \u0641\u0644\u0627 \u0634\u064A\u0621 \u0647\u0646\u0627 \u0644\u0644\u0627\u0633\u062A\u0639\u0627\u062F\u0629.",
-      "shell.backup.kind.preFold": "\u0646\u0633\u062E\u0629 \u0627\u062D\u062A\u064A\u0627\u0637\u064A\u0629 \u0642\u0628\u0644 \u0627\u0644\u0646\u0642\u0644",
-      "shell.backup.kind.beforeRestore": "\u0646\u0633\u062E\u0629 \u0627\u062D\u062A\u064A\u0627\u0637\u064A\u0629 \u0642\u0628\u0644 \u0627\u0644\u0627\u0633\u062A\u0639\u0627\u062F\u0629",
-      "shell.backup.kind.other": "\u0646\u0633\u062E\u0629 \u0627\u062D\u062A\u064A\u0627\u0637\u064A\u0629",
-      "shell.backup.steps.zero": "\u0628\u0644\u0627 \u062E\u0637\u0648\u0627\u062A",
-      "shell.backup.steps.one": "\u062E\u0637\u0648\u0629 \u0648\u0627\u062D\u062F\u0629",
-      "shell.backup.steps.two": "\u062E\u0637\u0648\u062A\u0627\u0646",
-      "shell.backup.steps.few": "{n} \u062E\u0637\u0648\u0627\u062A",
-      "shell.backup.steps.many": "{n} \u062E\u0637\u0648\u0629",
-      "shell.backup.state.ok": "\u0633\u0644\u064A\u0645\u0629 \u0648\u062C\u0627\u0647\u0632\u0629 \u0644\u0644\u0627\u0633\u062A\u0639\u0627\u062F\u0629",
-      "shell.backup.state.bad": "\u062A\u0627\u0644\u0641\u0629\u060C \u0648\u0644\u0627 \u062A\u064F\u0633\u062A\u0639\u0627\u062F",
-      "shell.backup.reason.checksum": "\u062A\u063A\u064A\u0651\u0631 \u0645\u062D\u062A\u0648\u0627\u0647\u0627 \u0639\u0645\u0651\u0627 \u062D\u064F\u0641\u0638\u060C \u0641\u0644\u0627 \u064A\u0645\u0643\u0646 \u0627\u0644\u0648\u062B\u0648\u0642 \u0628\u0647\u0627.",
-      "shell.backup.reason.manifest": "\u0644\u064A\u0633\u062A \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u062A\u064A \u0633\u062C\u0651\u0644\u0647\u0627 \u0627\u0644\u0646\u0642\u0644\u060C \u0641\u0644\u0627 \u062A\u064F\u0633\u062A\u062E\u062F\u0645.",
-      "shell.backup.reason.pin": "\u062E\u062A\u0645\u0647\u0627 \u0644\u0627 \u064A\u0637\u0627\u0628\u0642\u060C \u0641\u0644\u0627 \u064A\u0645\u0643\u0646 \u0627\u0644\u0648\u062B\u0648\u0642 \u0628\u0647\u0627.",
-      "shell.backup.reason.unreadable": "\u062A\u0639\u0630\u0651\u0631\u062A \u0642\u0631\u0627\u0621\u062A\u0647\u0627.",
-      "shell.backup.blocked.fold-running": "\u0627\u0644\u0646\u0642\u0644 \u062C\u0627\u0631\u064D \u0627\u0644\u0622\u0646\u060C \u0641\u0644\u0627 \u062A\u064F\u0633\u062A\u0639\u0627\u062F \u0646\u0633\u062E\u0629 \u062D\u062A\u0649 \u064A\u0646\u062A\u0647\u064A.",
-      "shell.backup.blocked.rollback-predates-fold": "\u0623\u064F\u062E\u0630\u062A \u0642\u0628\u0644 \u0628\u062F\u0621 \u0627\u0644\u0646\u0642\u0644\u060C \u0648\u0625\u0639\u0627\u062F\u062A\u0647\u0627 \u062A\u064F\u0636\u064A\u0651\u0639 \u062E\u0637\u0648\u0627\u062A \u0646\u064F\u0642\u0644\u062A \u0628\u0639\u062F\u0647\u0627. \u0627\u0644\u0645\u062A\u0627\u062D \u0647\u0648 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u062A\u064A \u0623\u062E\u0630\u0647\u0627 \u0627\u0644\u0646\u0642\u0644 \u0646\u0641\u0633\u0647.",
-      "shell.backup.blocked.not-the-writer": "\u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0645\u0641\u062A\u0648\u062D \u0641\u064A \u0646\u0627\u0641\u0630\u0629 \u0623\u062E\u0631\u0649\u060C \u0641\u062A\u0643\u0648\u0646 \u0627\u0644\u0627\u0633\u062A\u0639\u0627\u062F\u0629 \u0645\u0646 \u062A\u0644\u0643 \u0627\u0644\u0646\u0627\u0641\u0630\u0629.",
-      "shell.backup.blocked.not-restorable": "\u0644\u0627 \u064A\u0645\u0643\u0646 \u0627\u0633\u062A\u0639\u0627\u062F\u0629 \u0647\u0630\u0647 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0622\u0646.",
-      "shell.backup.restore": "\u0627\u0633\u062A\u0639\u0627\u062F\u0629 \u0647\u0630\u0647 \u0627\u0644\u0646\u0633\u062E\u0629",
-      "shell.backup.rollback.title": "\u0627\u0644\u0631\u062C\u0648\u0639 \u0625\u0644\u0649 \u0645\u0627 \u0642\u0628\u0644 \u0627\u0644\u0646\u0642\u0644",
-      "shell.backup.rollback.warn": "\u062A\u0646\u0628\u064A\u0647: \u0645\u0627 \u0623\u064F\u0636\u064A\u0641 \u0628\u0639\u062F \u0627\u0644\u0646\u0642\u0644 \u0644\u0646 \u064A\u0628\u0642\u0649 \u0641\u064A \u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u062D\u0627\u0644\u064A. \u062A\u064F\u062D\u0641\u0638 \u0645\u0646\u0647 \u0646\u0633\u062E\u0629 \u0627\u062D\u062A\u064A\u0627\u0637\u064A\u0629 \u0642\u0628\u0644 \u0623\u064A \u062A\u063A\u064A\u064A\u0631.",
-      "shell.backup.rollback.button": "\u0627\u0644\u0631\u062C\u0648\u0639 \u0625\u0644\u0649 \u0645\u0627 \u0642\u0628\u0644 \u0627\u0644\u0646\u0642\u0644",
-      "shell.backup.rollback.gone": "\u0627\u0644\u0631\u062C\u0648\u0639 \u063A\u064A\u0631 \u0645\u062A\u0627\u062D \u0644\u0623\u0646 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u062A\u064A \u0623\u062E\u0630\u0647\u0627 \u0627\u0644\u0646\u0642\u0644 \u062A\u0627\u0644\u0641\u0629.",
-      "shell.backup.rollback.notDone": "\u0644\u0645 \u064A\u062A\u0645 \u0627\u0644\u0646\u0642\u0644 \u0628\u0639\u062F\u060C \u0641\u0644\u0627 \u064A\u0648\u062C\u062F \u0645\u0627 \u064A\u064F\u0631\u062C\u064E\u0639 \u0639\u0646\u0647.",
-      "shell.backup.done": "\u062A\u0645\u062A \u0627\u0644\u0627\u0633\u062A\u0639\u0627\u062F\u0629. \u062D\u064F\u0641\u0638\u062A \u0646\u0633\u062E\u0629 \u0627\u062D\u062A\u064A\u0627\u0637\u064A\u0629 \u0645\u0645\u0627 \u0643\u0627\u0646 \u0642\u0628\u0644\u0647\u0627\u060C \u0641\u064A\u0645\u0643\u0646\u0643 \u0627\u0644\u062A\u0631\u0627\u062C\u0639 \u0639\u0646\u0647\u0627 \u0645\u0646 \u0627\u0644\u0642\u0627\u0626\u0645\u0629.",
-      "shell.backup.refused": "\u0644\u0645 \u062A\u062A\u0645 \u0627\u0644\u0627\u0633\u062A\u0639\u0627\u062F\u0629: {why}",
-      "shell.fold.reason.old-changed-after-cutover": "\u062A\u063A\u064A\u0651\u0631 \u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u0642\u062F\u064A\u0645 \u0628\u0639\u062F \u0623\u0646 \u062D\u064F\u0648\u0651\u0644 \u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0625\u0644\u0649 \u0627\u0644\u0645\u0643\u0627\u0646 \u0627\u0644\u062C\u062F\u064A\u062F\u060C \u0641\u0644\u0627 \u064A\u0645\u0643\u0646 \u0625\u0643\u0645\u0627\u0644 \u0627\u0644\u0646\u0642\u0644. \u0627\u0644\u0645\u062A\u0627\u062D \u0647\u0648 \u0625\u0639\u0627\u062F\u0629 \u0627\u0644\u0646\u0642\u0644 \u0645\u0646 \u0627\u0644\u0628\u062F\u0627\u064A\u0629. \u0644\u0627 \u062A\u064F\u062D\u0630\u0641 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u062A\u064A \u062D\u0641\u0638\u062A\u0647\u0627 \u0628\u0639\u062F \u0627\u0644\u0646\u0642\u0644\u060C \u0644\u0643\u0646 \u0623\u064A \u062E\u0637\u0648\u0629 \u0642\u062F\u064A\u0645\u0629 \u0639\u064F\u062F\u0651\u0644\u062A \u0641\u064A \u0645\u0643\u0627\u0646\u0647\u0627 \u062A\u0639\u0648\u062F \u0625\u0644\u0649 \u0645\u0627 \u0643\u0627\u0646\u062A \u0639\u0644\u064A\u0647\u060C \u0648\u062A\u0628\u0642\u0649 \u0646\u0633\u062E\u062A\u0647\u0627 \u0627\u0644\u0633\u0627\u0628\u0642\u0629 \u0641\u064A \u0627\u0644\u0646\u0633\u062E \u0627\u0644\u0627\u062D\u062A\u064A\u0627\u0637\u064A\u0629. \u0648\u0642\u062F \u062A\u0639\u0648\u062F \u062E\u0637\u0648\u0627\u062A \u0643\u0646\u062A \u0642\u062F \u062D\u0630\u0641\u062A\u0647\u0627 \u0628\u0639\u062F \u0627\u0644\u0646\u0642\u0644. \u062A\u064F\u062D\u0630\u0641 \u0627\u0644\u0646\u0633\u062E \u0627\u0644\u0627\u062D\u062A\u064A\u0627\u0637\u064A\u0629 \u0627\u0644\u0623\u0642\u062F\u0645 \u0644\u0625\u0641\u0633\u0627\u062D \u0627\u0644\u0645\u0643\u0627\u0646\u060C \u0648\u062A\u0628\u0642\u0649 \u0623\u062D\u062F\u062B \u062B\u0644\u0627\u062B \u0646\u0633\u062E.",
-      "shell.fold.reason.already-running": "\u0647\u0646\u0627\u0643 \u0639\u0645\u0644\u064A\u0629 \u0646\u0642\u0644 \u0623\u0648 \u0625\u0639\u0627\u062F\u0629 \u0646\u0642\u0644 \u062C\u0627\u0631\u064A\u0629 \u0627\u0644\u0622\u0646 \u0641\u064A \u0647\u0630\u0647 \u0627\u0644\u0646\u0627\u0641\u0630\u0629\u060C \u0641\u0627\u0646\u062A\u0638\u0631 \u062D\u062A\u0649 \u062A\u0646\u062A\u0647\u064A \u062B\u0645 \u0623\u0639\u062F \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629. \u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621.",
-      "shell.steps.state.2": "\u064A\u062C\u0631\u064A \u0627\u0644\u0622\u0646 \u0646\u0642\u0644 \u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0625\u0644\u0649 \u0627\u0644\u0645\u0643\u0627\u0646 \u0627\u0644\u062C\u062F\u064A\u062F. \u0644\u0627 \u062A\u064F\u063A\u0644\u0642 \u0647\u0630\u0647 \u0627\u0644\u0646\u0627\u0641\u0630\u0629 \u062D\u062A\u0649 \u064A\u0646\u062A\u0647\u064A.",
-      "shell.steps.state.3": "\u0646\u0627\u0641\u0630\u0629 \u0623\u062E\u0631\u0649 \u062A\u0646\u0642\u0644 \u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u0622\u0646. \u0627\u0646\u062A\u0638\u0631 \u062D\u062A\u0649 \u062A\u0646\u062A\u0647\u064A \u062B\u0645 \u0623\u0639\u062F \u0641\u062A\u062D \u0627\u0644\u062A\u0637\u0628\u064A\u0642.",
-      "shell.steps.state.4": "\u0628\u062F\u0623 \u0646\u0642\u0644 \u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0648\u0644\u0645 \u064A\u0643\u062A\u0645\u0644. \u0633\u062C\u0644\u0651\u0643 \u0627\u0644\u0642\u062F\u064A\u0645 \u0643\u0645\u0627 \u0647\u0648. \u064A\u0645\u0643\u0646\u0643 \u0645\u062A\u0627\u0628\u0639\u0629 \u0627\u0644\u0646\u0642\u0644.",
-      "shell.steps.state.4.lost": "\u0641\u0642\u062F \u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u0642\u062F\u064A\u0645 \u0628\u0639\u0636 \u062E\u0637\u0648\u0627\u062A\u0647 \u0642\u0628\u0644 \u0623\u0646 \u064A\u0643\u062A\u0645\u0644 \u0627\u0644\u0646\u0642\u0644\u060C \u0641\u062A\u0648\u0642\u0651\u0641 \u0627\u0644\u0646\u0642\u0644 \u0648\u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621. \u062A\u0628\u0642\u0649 \u062E\u0637\u0648\u0627\u062A\u0643 \u062A\u064F\u062D\u0641\u0638 \u0641\u064A \u0627\u0644\u0645\u0643\u0627\u0646 \u0627\u0644\u0642\u062F\u064A\u0645\u060C \u0648\u0644\u0627 \u064A\u0645\u0643\u0646 \u0625\u0643\u0645\u0627\u0644 \u0627\u0644\u0646\u0642\u0644 \u0645\u0646 \u0647\u0646\u0627.",
-      "shell.steps.state.4.unsure": "\u062A\u0648\u0642\u0651\u0641 \u0627\u0644\u0646\u0642\u0644 \u0639\u0646\u062F \u0644\u062D\u0638\u0629 \u0644\u0627 \u0646\u0639\u0631\u0641 \u0645\u0639\u0647\u0627 \u0625\u0646 \u0643\u0627\u0646 \u0627\u0644\u062A\u062D\u0648\u064A\u0644 \u0642\u062F \u062A\u0645\u0651\u060C \u0641\u0644\u0627 \u0646\u062A\u0627\u0628\u0639\u0647 \u0645\u0646 \u062A\u0644\u0642\u0627\u0621 \u0623\u0646\u0641\u0633\u0646\u0627. \u0627\u0644\u0645\u062A\u0627\u062D \u0647\u0648 \u0625\u0639\u0627\u062F\u0629 \u0627\u0644\u0646\u0642\u0644 \u0645\u0646 \u0627\u0644\u0628\u062F\u0627\u064A\u0629.",
-      "shell.steps.state.5": "\u0646\u064F\u0643\u0645\u0644 \u0627\u0644\u0646\u0642\u0644 \u0627\u0644\u0630\u064A \u0628\u062F\u0623\u062A\u064E\u0647.",
-      "shell.steps.state.5.held": "\u062A\u0639\u0630\u0651\u0631 \u0625\u0643\u0645\u0627\u0644 \u0627\u0644\u0646\u0642\u0644 \u0627\u0644\u0630\u064A \u0628\u062F\u0623\u062A\u064E\u0647\u060C \u0641\u062A\u0648\u0642\u0651\u0641 \u062D\u0641\u0638 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u062C\u062F\u064A\u062F\u0629 \u0645\u0624\u0642\u062A\u064B\u0627. \u0627\u0636\u063A\u0637 \u0645\u062A\u0627\u0628\u0639\u0629 \u0627\u0644\u0646\u0642\u0644.",
-      "shell.steps.state.6": "\u062A\u0648\u0642\u0651\u0641 \u0627\u0644\u0646\u0642\u0644 \u0628\u0639\u062F \u0625\u063A\u0644\u0627\u0642 \u0627\u0644\u0633\u062C\u0644\u0651 \u0627\u0644\u0642\u062F\u064A\u0645 \u0648\u0644\u0645 \u064A\u0643\u062A\u0645\u0644. \u064A\u0645\u0643\u0646\u0643 \u0645\u062A\u0627\u0628\u0639\u0629 \u0627\u0644\u0646\u0642\u0644.",
-      "shell.steps.state.7": "\u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0641\u064A \u0627\u0644\u0645\u0643\u0627\u0646 \u0627\u0644\u062C\u062F\u064A\u062F.",
-      "shell.steps.state.8": "\u0627\u0643\u062A\u0645\u0644 \u0627\u0644\u0646\u0642\u0644 \u0648\u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0641\u064A \u0627\u0644\u0645\u0643\u0627\u0646 \u0627\u0644\u062C\u062F\u064A\u062F. \u0645\u0627 \u0632\u0627\u0644\u062A \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0642\u062F\u064A\u0645\u0629 \u0645\u0648\u062C\u0648\u062F\u0629\u060C \u0648\u0625\u0632\u0627\u0644\u062A\u0647\u0627 \u0647\u064A \u0645\u0627 \u062A\u0628\u0642\u0651\u0649 \u0645\u0646 \u0627\u0644\u0639\u0645\u0644\u064A\u0629\u060C \u0648\u0644\u064A\u0633 \u0641\u064A \u0628\u0642\u0627\u0626\u0647\u0627 \u062E\u0637\u0631 \u0639\u0644\u0649 \u062E\u0637\u0648\u0627\u062A\u0643.",
-      "shell.steps.state.9": "\u0638\u0647\u0631 \u0627\u0644\u0646\u0642\u0644 \u0645\u0643\u062A\u0645\u0644\u064B\u0627 \u0648\u0645\u0644\u063A\u064B\u0649 \u0645\u0639\u064B\u0627\u060C \u0641\u0644\u0627 \u0646\u062E\u062A\u0627\u0631 \u0645\u0643\u0627\u0646\u064B\u0627 \u0644\u0644\u062E\u0637\u0648\u0627\u062A. \u0627\u0644\u0645\u062A\u0627\u062D \u0647\u0648 \u0625\u0639\u0627\u062F\u0629 \u0627\u0644\u0646\u0642\u0644 \u0645\u0646 \u0627\u0644\u0628\u062F\u0627\u064A\u0629.",
-      "shell.steps.state.10": "\u0623\u064F\u0639\u064A\u062F\u062A \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0625\u0644\u0649 \u0627\u0644\u0645\u0643\u0627\u0646 \u0627\u0644\u0642\u062F\u064A\u0645 \u0643\u0645\u0627 \u0643\u0627\u0646\u062A.",
-      "shell.steps.state.11": "\u062A\u0639\u0630\u0651\u0631 \u0641\u062A\u062D \u0645\u0643\u0627\u0646 \u062D\u0641\u0638 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u0622\u0646\u060C \u0641\u0644\u0646 \u062A\u064F\u062D\u0641\u0638 \u062E\u0637\u0648\u0627\u062A \u062C\u062F\u064A\u062F\u0629 \u062D\u062A\u0649 \u064A\u064F\u0641\u062A\u062D.",
-      "shell.switch.reason.moving": "\u064A\u064F\u0646\u0642\u0644 \u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u0622\u0646\u060C \u0641\u0644\u0645 \u062A\u064F\u062D\u0641\u0638 \u0646\u0633\u062E\u0629 \u0647\u0630\u0647 \u0627\u0644\u062E\u0637\u0648\u0629. \u0623\u0639\u062F \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629 \u0628\u0639\u062F \u0627\u0646\u062A\u0647\u0627\u0621 \u0627\u0644\u0646\u0642\u0644.",
-      "shell.switch.reason.no-store": "\u0644\u0627 \u064A\u0648\u062C\u062F \u0645\u0643\u0627\u0646 \u0645\u0641\u062A\u0648\u062D \u0644\u062D\u0641\u0638 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u0622\u0646\u060C \u0641\u0644\u0645 \u062A\u064F\u062D\u0641\u0638 \u0646\u0633\u062E\u0629 \u0647\u0630\u0647 \u0627\u0644\u062E\u0637\u0648\u0629.",
-      "shell.switch.reason.already-running": "\u0627\u0644\u0646\u0642\u0644 \u062C\u0627\u0631\u064D \u0628\u0627\u0644\u0641\u0639\u0644.",
-      "shell.switch.reason.already-moved": "\u062A\u0645\u0651 \u0646\u0642\u0644 \u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0645\u0646 \u0642\u0628\u0644.",
-      "shell.switch.reason.busy": "\u0645\u0627 \u0632\u0627\u0644 \u062D\u0641\u0638 \u062E\u0637\u0648\u0629 \u0633\u0627\u0628\u0642\u0629 \u062C\u0627\u0631\u064A\u064B\u0627\u060C \u0641\u0644\u0645 \u064A\u0628\u062F\u0623 \u0627\u0644\u0646\u0642\u0644. \u0623\u0639\u062F \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629 \u0628\u0639\u062F \u0642\u0644\u064A\u0644.",
-      "shell.switch.reason.new-unavailable": "\u0627\u0643\u062A\u0645\u0644 \u0627\u0644\u0646\u0642\u0644 \u0648\u062A\u0639\u0630\u0651\u0631 \u0641\u062A\u062D \u0627\u0644\u0645\u0643\u0627\u0646 \u0627\u0644\u062C\u062F\u064A\u062F \u0627\u0644\u0622\u0646. \u0644\u0627 \u062A\u064F\u062D\u0641\u0638 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u062C\u062F\u064A\u062F\u0629 \u062D\u062A\u0649 \u064A\u064F\u0641\u062A\u062D\u060C \u0648\u0644\u0627 \u0646\u0639\u0648\u062F \u0625\u0644\u0649 \u0627\u0644\u0642\u062F\u064A\u0645.",
-      "shell.switch.reason.old-unavailable": "\u0644\u0645 \u064A\u062A\u0645\u0651 \u0627\u0644\u0646\u0642\u0644 \u0648\u062A\u0639\u0630\u0651\u0631 \u0641\u062A\u062D \u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u0642\u062F\u064A\u0645\u060C \u0641\u062A\u0648\u0642\u0651\u0641 \u062D\u0641\u0638 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u062C\u062F\u064A\u062F\u0629.",
-      "shell.switch.reason.old-sealed": "\u0644\u0645 \u064A\u062A\u0645\u0651 \u0627\u0644\u0646\u0642\u0644 \u0648\u0627\u0644\u0633\u062C\u0644\u0651 \u0627\u0644\u0642\u062F\u064A\u0645 \u0645\u0627 \u0632\u0627\u0644 \u0645\u063A\u0644\u0642\u064B\u0627\u060C \u0641\u062A\u0648\u0642\u0651\u0641 \u062D\u0641\u0638 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u062C\u062F\u064A\u062F\u0629.",
-      "shell.switch.reason.fold-threw": "\u062A\u0639\u0630\u0651\u0631 \u0627\u0644\u0646\u0642\u0644 \u0644\u062E\u0637\u0623 \u063A\u064A\u0631 \u0645\u062A\u0648\u0642\u0651\u0639. \u0633\u062C\u0644\u0651\u0643 \u0627\u0644\u0642\u062F\u064A\u0645 \u0643\u0645\u0627 \u0647\u0648 \u0625\u0646 \u0644\u0645 \u064A\u064F\u063A\u0644\u0642.",
-      "shell.switch.reason.fold-not-done": "\u0644\u0645 \u064A\u0643\u062A\u0645\u0644 \u0627\u0644\u0646\u0642\u0644. \u0633\u062C\u0644\u0651\u0643 \u0627\u0644\u0642\u062F\u064A\u0645 \u0643\u0645\u0627 \u0647\u0648 \u0625\u0646 \u0644\u0645 \u064A\u064F\u063A\u0644\u0642.",
-      "shell.switch.reason.not-moved": "\u0644\u0645 \u064A\u062A\u0645\u0651 \u0646\u0642\u0644 \u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0628\u0639\u062F\u060C \u0641\u0644\u0627 \u0634\u064A\u0621 \u0644\u0625\u0639\u0627\u062F\u0629 \u0641\u062A\u062D\u0647.",
-      "shell.launcher.unit.mb": "\u0645\u064A\u063A\u0627\u0628\u0627\u064A\u062A",
-      "shell.launcher.unit.gb": "\u063A\u064A\u063A\u0627\u0628\u0627\u064A\u062A",
-      "shell.launcher.state1": "\u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0641\u064A \u0645\u0643\u0627\u0646\u0647 \u0627\u0644\u0642\u062F\u064A\u0645 \u0648\u0644\u0645 \u064A\u064F\u0646\u0642\u0644.",
-      "shell.launcher.warning": "\u062A\u0646\u0628\u064A\u0647 \u0642\u0628\u0644 \u0627\u0644\u0646\u0642\u0644: \u0628\u0639\u062F \u062D\u0641\u0638 \u0623\u064A \u062E\u0637\u0648\u0629 \u0641\u064A \u0627\u0644\u0645\u0643\u0627\u0646 \u0627\u0644\u062C\u062F\u064A\u062F \u0644\u0627 \u064A\u0645\u0643\u0646\u0643 \u0627\u0633\u062A\u0639\u0627\u062F\u0629 \u062E\u0637\u0648\u0629 \u0648\u0644\u0627 \u0627\u0644\u0631\u062C\u0648\u0639 \u0625\u0644\u0649 \u0627\u0644\u0645\u0643\u0627\u0646 \u0627\u0644\u0642\u062F\u064A\u0645\u060C \u0625\u0644\u0649 \u0623\u0646 \u062A\u062A\u0648\u0641\u0631 \u0645\u064A\u0632\u0629 \u0627\u0644\u062F\u0645\u062C.",
-      "shell.launcher.cost": "\u064A\u062D\u062A\u0641\u0638 \u0627\u0644\u0646\u0642\u0644 \u0628\u0646\u0633\u062E \u0627\u062D\u062A\u064A\u0627\u0637\u064A\u0629 \u062A\u0634\u063A\u0644 \u062D\u062A\u0649 {size} \u0645\u0646 \u0627\u0644\u0645\u0633\u0627\u062D\u0629.",
-      "shell.launcher.action.start": "\u0628\u062F\u0621 \u0627\u0644\u0646\u0642\u0644",
-      "shell.launcher.action.continue": "\u0645\u062A\u0627\u0628\u0639\u0629 \u0627\u0644\u0646\u0642\u0644",
-      "shell.launcher.action.reset": "\u0625\u0639\u0627\u062F\u0629 \u0627\u0644\u0646\u0642\u0644 \u0645\u0646 \u0627\u0644\u0628\u062F\u0627\u064A\u0629",
-      "shell.launcher.action.resume-reset": "\u0625\u0643\u0645\u0627\u0644 \u0627\u0644\u0625\u0639\u0627\u062F\u0629",
-      "shell.launcher.action.finish-abort": "\u0625\u0643\u0645\u0627\u0644 \u0627\u0644\u0625\u0631\u062C\u0627\u0639",
-      "shell.launcher.action.acknowledge": "\u0627\u0637\u0651\u0644\u0639\u062A \u0639\u0644\u0649 \u0627\u0644\u062E\u0637\u0648\u0627\u062A",
-      "shell.launcher.action.reopen": "\u0625\u0639\u0627\u062F\u0629 \u0627\u0644\u0641\u062D\u0635",
-      "shell.launcher.action.retry-store": "\u0625\u0639\u0627\u062F\u0629 \u0641\u062A\u062D \u0645\u0643\u0627\u0646 \u062D\u0641\u0638 \u0627\u0644\u062E\u0637\u0648\u0627\u062A",
-      "shell.launcher.noSave": "\u0645\u0643\u0627\u0646 \u062D\u0641\u0638 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u063A\u064A\u0631 \u0645\u0641\u062A\u0648\u062D \u0627\u0644\u0622\u0646\u060C \u0641\u0644\u0627 \u062A\u064F\u062D\u0641\u0638 \u0646\u0633\u062E \u0644\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u062C\u062F\u064A\u062F\u0629 \u0625\u0644\u0649 \u0623\u0646 \u064A\u064F\u0641\u062A\u062D.",
-      "shell.launcher.refuse.not-offered": "\u0647\u0630\u0627 \u0627\u0644\u0625\u062C\u0631\u0627\u0621 \u063A\u064A\u0631 \u0645\u062A\u0627\u062D \u0641\u064A \u0627\u0644\u062D\u0627\u0644\u0629 \u0627\u0644\u062D\u0627\u0644\u064A\u0629.",
-      "shell.launcher.refuse.no-writer": "\u0647\u0630\u0647 \u0627\u0644\u0646\u0627\u0641\u0630\u0629 \u0644\u064A\u0633\u062A \u0627\u0644\u0646\u0627\u0641\u0630\u0629 \u0627\u0644\u062A\u064A \u062A\u0643\u062A\u0628 \u0627\u0644\u0622\u0646\u060C \u0641\u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621. \u0627\u0633\u062A\u062E\u062F\u0645 \u0627\u0644\u0646\u0627\u0641\u0630\u0629 \u0627\u0644\u0623\u062E\u0631\u0649.",
-      "shell.launcher.refuse.no-writer-check": "\u0644\u0627 \u064A\u0645\u0643\u0646 \u0627\u0644\u062A\u0623\u0643\u062F \u0627\u0644\u0622\u0646 \u0645\u0646 \u0623\u0646 \u0647\u0630\u0647 \u0627\u0644\u0646\u0627\u0641\u0630\u0629 \u062A\u0643\u062A\u0628\u060C \u0641\u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621.",
-      "shell.launcher.refuse.no-seal-check": "\u0644\u0627 \u064A\u0645\u0643\u0646 \u0627\u0644\u062A\u0623\u0643\u062F \u0645\u0646 \u062D\u0627\u0644\u0629 \u0627\u0644\u0633\u062C\u0644\u0651 \u0627\u0644\u0642\u062F\u064A\u0645\u060C \u0641\u0644\u0645 \u064A\u0628\u062F\u0623 \u0627\u0644\u0646\u0642\u0644 \u0648\u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621.",
-      "shell.launcher.refuse.heartbeat": "\u0647\u0630\u0627 \u0627\u0644\u0645\u062A\u0635\u0641\u062D \u0644\u0627 \u064A\u0648\u0641\u0651\u0631 \u0642\u0641\u0644\u064B\u0627 \u0645\u0648\u062B\u0648\u0642\u064B\u0627 \u0628\u064A\u0646 \u0627\u0644\u0646\u0648\u0627\u0641\u0630\u060C \u0641\u0644\u0627 \u064A\u064F\u0646\u0642\u0644 \u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0647\u0646\u0627 \u062D\u062A\u0649 \u0644\u0627 \u062A\u0643\u062A\u0628 \u0646\u0627\u0641\u0630\u062A\u0627\u0646 \u0645\u0639\u064B\u0627. \u0627\u0641\u062A\u062D \u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0639\u0644\u0649 \u0639\u0646\u0648\u0627\u0646\u0647 \u0627\u0644\u0622\u0645\u0646 (https) \u0641\u064A \u0645\u062A\u0635\u0641\u062D \u062D\u062F\u064A\u062B \u062B\u0645 \u0623\u0639\u062F \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629. \u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621.",
-      // Next to a move that was left half-done, "not moved here" and "nothing changed" would claim what this window cannot know.
-      "shell.launcher.heartbeat.move-uncertain": "\u0647\u0630\u0627 \u0627\u0644\u0645\u062A\u0635\u0641\u062D \u0644\u0627 \u064A\u0648\u0641\u0651\u0631 \u0642\u0641\u0644\u064B\u0627 \u0645\u0648\u062B\u0648\u0642\u064B\u0627 \u0628\u064A\u0646 \u0627\u0644\u0646\u0648\u0627\u0641\u0630\u060C \u0641\u0644\u0627 \u0646\u0633\u062A\u0637\u064A\u0639 \u0645\u0646 \u0647\u0646\u0627 \u0645\u0639\u0631\u0641\u0629 \u0647\u0644 \u0627\u0643\u062A\u0645\u0644 \u0646\u0642\u0644 \u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0623\u0645 \u0644\u0627. \u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621. \u0627\u0641\u062A\u062D \u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0639\u0644\u0649 \u0639\u0646\u0648\u0627\u0646\u0647 \u0627\u0644\u0622\u0645\u0646 (https) \u0641\u064A \u0645\u062A\u0635\u0641\u062D \u062D\u062F\u064A\u062B \u0644\u062A\u0631\u0649 \u0623\u064A\u0646 \u0648\u0642\u0641 \u0627\u0644\u0646\u0642\u0644.",
-      "shell.launcher.refuse.no-cutover": "\u0644\u0627 \u064A\u0645\u0643\u0646 \u0628\u062F\u0621 \u0627\u0644\u0646\u0642\u0644 \u0627\u0644\u0622\u0646\u060C \u0641\u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621.",
-      "shell.launcher.refuse.changed": "\u062A\u063A\u064A\u0651\u0631\u062A \u0642\u0627\u0626\u0645\u0629 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0628\u0639\u062F \u0623\u0646 \u0631\u0623\u064A\u062A\u0647\u0627\u060C \u0641\u0644\u0645 \u0646\u0633\u062C\u0651\u0644 \u0634\u064A\u0626\u064B\u0627. \u0631\u0627\u062C\u0639 \u0627\u0644\u0642\u0627\u0626\u0645\u0629 \u0627\u0644\u062C\u062F\u064A\u062F\u0629.",
-      "shell.launcher.refuse.failed": "\u062A\u0639\u0630\u0651\u0631 \u062A\u0646\u0641\u064A\u0630 \u0627\u0644\u0625\u062C\u0631\u0627\u0621. \u0644\u0645 \u0646\u062D\u0630\u0641 \u0634\u064A\u0626\u064B\u0627\u060C \u0648\u062A\u064F\u0639\u0631\u0636 \u062D\u0627\u0644\u0629 \u0627\u0644\u0633\u062C\u0644\u0651 \u0643\u0645\u0627 \u0647\u064A \u0627\u0644\u0622\u0646.",
-      "shell.steps.state.unknown": "\u0644\u0627 \u062A\u0639\u0631\u0641 \u0647\u0630\u0647 \u0627\u0644\u0634\u0627\u0634\u0629 \u062D\u0627\u0644\u0629 \u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u062D\u0627\u0644\u064A\u0629. \u0644\u0627 \u0634\u064A\u0621 \u062A\u0641\u0639\u0644\u0647 \u0647\u0646\u0627\u060C \u0648\u0644\u0645 \u062A\u063A\u064A\u0651\u0631 \u0647\u0630\u0647 \u0627\u0644\u0634\u0627\u0634\u0629 \u0634\u064A\u0626\u064B\u0627.",
-      "shell.steps.state.unreadable": "\u062A\u0639\u0630\u0651\u0631\u062A \u0642\u0631\u0627\u0621\u0629 \u062D\u0627\u0644\u0629 \u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A\u060C \u0641\u0644\u0645 \u0646\u063A\u064A\u0651\u0631 \u0634\u064A\u0626\u064B\u0627. \u0644\u0627 \u0634\u064A\u0621 \u062A\u0641\u0639\u0644\u0647 \u0647\u0646\u0627.",
-      "shell.steps.state.11.unswitched": "\u062A\u0639\u0630\u0651\u0631 \u0641\u062D\u0635 \u0627\u0644\u0645\u0643\u0627\u0646 \u0627\u0644\u062C\u062F\u064A\u062F \u0644\u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u0622\u0646\u060C \u0648\u0644\u0645 \u0646\u062C\u062F \u0645\u0627 \u064A\u062F\u0644\u0651 \u0639\u0644\u0649 \u0623\u0646\u0643 \u0646\u0642\u0644\u062A\u064E\u0647. \u062A\u064F\u062D\u0641\u0638 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u062C\u062F\u064A\u062F\u0629 \u0641\u064A \u0627\u0644\u0645\u0643\u0627\u0646 \u0627\u0644\u0642\u062F\u064A\u0645 \u0643\u0645\u0627 \u0643\u0627\u0646\u062A.",
-      "shell.steps.state.1.sealed": "\u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u0642\u062F\u064A\u0645 \u0645\u063A\u0644\u0642 \u0648\u0644\u0627 \u0646\u062C\u062F \u0633\u062C\u0644\u064B\u0651\u0627 \u0644\u0644\u0646\u0642\u0644 \u0627\u0644\u0630\u064A \u0623\u063A\u0644\u0642\u0647\u060C \u0641\u062A\u0648\u0642\u0651\u0641 \u062D\u0641\u0638 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u062C\u062F\u064A\u062F\u0629 \u062D\u062A\u0649 \u0644\u0627 \u0646\u0643\u062A\u0628 \u0641\u064A \u0645\u0643\u0627\u0646 \u062E\u0627\u0637\u0626.",
-      "shell.steps.state.1.unmigrated": "\u062E\u0637\u0648\u0627\u062A\u0643 \u0645\u062D\u0641\u0648\u0638\u0629 \u0641\u064A \u0627\u0644\u0645\u0643\u0627\u0646 \u0627\u0644\u0642\u062F\u064A\u0645 \u0648\u062A\u064F\u062D\u0641\u064E\u0638 \u0641\u064A\u0647. \u0627\u0644\u0646\u0642\u0644 \u063A\u064A\u0631 \u0645\u062A\u0627\u062D \u0641\u064A \u0647\u0630\u0627 \u0627\u0644\u0625\u0635\u062F\u0627\u0631 \u0628\u0639\u062F.",
-      "shell.steps.state.11.hint": "\u062E\u0637\u0648\u0627\u062A\u0643 \u0641\u064A \u0627\u0644\u0645\u0643\u0627\u0646 \u0627\u0644\u062C\u062F\u064A\u062F \u0648\u062A\u0639\u0630\u0651\u0631 \u0641\u062A\u062D\u0647 \u0627\u0644\u0622\u0646\u060C \u0641\u0644\u0627 \u0646\u0641\u062A\u062D \u0627\u0644\u0633\u062C\u0644\u0651 \u0627\u0644\u0642\u062F\u064A\u0645 \u0628\u062F\u0644\u064B\u0627 \u0645\u0646\u0647.",
-      "shell.steps.state.12": "\u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0641\u064A \u0627\u0644\u0645\u0643\u0627\u0646 \u0627\u0644\u062C\u062F\u064A\u062F \u063A\u064A\u0631 \u0645\u0643\u062A\u0645\u0644\u060C \u0641\u0644\u0627 \u0646\u062E\u062A\u0627\u0631 \u0645\u0643\u0627\u0646\u064B\u0627 \u0644\u0644\u062E\u0637\u0648\u0627\u062A \u0648\u0644\u0627 \u0646\u0641\u062A\u062D \u0627\u0644\u0633\u062C\u0644\u0651 \u0627\u0644\u0642\u062F\u064A\u0645 \u0628\u062F\u0644\u064B\u0627 \u0645\u0646\u0647. \u0644\u0645 \u064A\u064F\u062D\u0630\u0641 \u0634\u064A\u0621.",
-      "shell.steps.state.13": "\u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0641\u064A \u0627\u0644\u0645\u0643\u0627\u0646 \u0627\u0644\u062C\u062F\u064A\u062F \u062A\u0627\u0644\u0641\u060C \u0641\u0644\u0627 \u0646\u062E\u062A\u0627\u0631 \u0645\u0643\u0627\u0646\u064B\u0627 \u0644\u0644\u062E\u0637\u0648\u0627\u062A \u0648\u0644\u0627 \u0646\u0641\u062A\u062D \u0627\u0644\u0633\u062C\u0644\u0651 \u0627\u0644\u0642\u062F\u064A\u0645 \u0628\u062F\u0644\u064B\u0627 \u0645\u0646\u0647. \u0644\u0645 \u064A\u064F\u062D\u0630\u0641 \u0634\u064A\u0621.",
-      "shell.steps.state.14": "\u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0641\u064A \u0627\u0644\u0645\u0643\u0627\u0646 \u0627\u0644\u062C\u062F\u064A\u062F \u0623\u0642\u062F\u0645 \u0645\u0645\u0627 \u0643\u0627\u0646 \u0639\u0646\u062F \u0627\u0643\u062A\u0645\u0627\u0644 \u0627\u0644\u0646\u0642\u0644\u060C \u0641\u0644\u0627 \u0646\u062E\u062A\u0627\u0631 \u0645\u0643\u0627\u0646\u064B\u0627 \u0644\u0644\u062E\u0637\u0648\u0627\u062A. \u0644\u0645 \u064A\u064F\u062D\u0630\u0641 \u0634\u064A\u0621.",
-      "shell.steps.state.15": "\u062A\u0648\u0642\u0651\u0641\u062A \u0625\u0639\u0627\u062F\u0629 \u0627\u0644\u0646\u0642\u0644 \u0642\u0628\u0644 \u0623\u0646 \u062A\u0646\u062A\u0647\u064A. \u064A\u0645\u0643\u0646\u0643 \u0645\u062A\u0627\u0628\u0639\u062A\u0647\u0627.",
-      "shell.steps.state.16": "\u062A\u063A\u064A\u0651\u0631 \u0627\u0644\u0633\u062C\u0644\u0651 \u0627\u0644\u0642\u062F\u064A\u0645 \u0628\u0639\u062F \u0627\u0644\u0646\u0642\u0644\u060C \u0641\u0644\u0627 \u0646\u0628\u062F\u0651\u0644 \u0645\u0643\u0627\u0646 \u0627\u0644\u062E\u0637\u0648\u0627\u062A. \u0627\u0644\u0645\u062A\u0627\u062D \u0647\u0648 \u0625\u0639\u0627\u062F\u0629 \u0627\u0644\u0646\u0642\u0644 \u0645\u0646 \u0627\u0644\u0628\u062F\u0627\u064A\u0629.",
-      "shell.steps.state.17": "\u0623\u0639\u062F\u062A\u064E \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0625\u0644\u0649 \u0627\u0644\u0645\u0643\u0627\u0646 \u0627\u0644\u0642\u062F\u064A\u0645 \u0628\u0646\u0641\u0633\u0643.",
-      "shell.steps.state.17.unfinished": "\u0644\u0645 \u064A\u0643\u062A\u0645\u0644 \u0625\u0631\u062C\u0627\u0639 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0625\u0644\u0649 \u0627\u0644\u0645\u0643\u0627\u0646 \u0627\u0644\u0642\u062F\u064A\u0645\u060C \u0648\u0642\u062F \u064A\u0643\u0648\u0646 \u0627\u0644\u0633\u062C\u0644\u0651 \u0627\u0644\u0642\u062F\u064A\u0645 \u0645\u0627 \u0632\u0627\u0644 \u0645\u063A\u0644\u0642\u064B\u0627\u060C \u0641\u062A\u0648\u0642\u0651\u0641 \u062D\u0641\u0638 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u062C\u062F\u064A\u062F\u0629. \u0627\u0636\u063A\u0637 \u0625\u0643\u0645\u0627\u0644 \u0627\u0644\u0625\u0631\u062C\u0627\u0639.",
-      "shell.steps.state.18": "\u062A\u063A\u064A\u0651\u0631 \u0645\u0643\u0627\u0646 \u062D\u0641\u0638 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0623\u062B\u0646\u0627\u0621 \u0641\u062A\u062D \u0627\u0644\u062A\u0637\u0628\u064A\u0642. \u0623\u0639\u062F \u0641\u062A\u062D \u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0644\u064A\u0639\u0645\u0644 \u0628\u0627\u0644\u0645\u0643\u0627\u0646 \u0627\u0644\u0635\u062D\u064A\u062D.",
-      "shell.steps.state.19": "\u0643\u064F\u062A\u0628\u062A \u062E\u0637\u0648\u0627\u062A \u0628\u0625\u0635\u062F\u0627\u0631 \u0623\u0642\u062F\u0645 \u0645\u0646 \u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0648\u0628\u0642\u064A\u062A \u0641\u064A \u0627\u0644\u0633\u062C\u0644\u0651 \u0627\u0644\u0642\u062F\u064A\u0645 \u062F\u0648\u0646 \u0646\u0642\u0644\u0647\u0627 \u0625\u0644\u0649 \u0627\u0644\u0645\u0643\u0627\u0646 \u0627\u0644\u062C\u062F\u064A\u062F\u060C \u0648\u0639\u062F\u062F\u0647\u0627 {n}. \u0644\u0645 \u064A\u064F\u062D\u0630\u0641 \u0634\u064A\u0621.",
-      "shell.keptcopy.title": "\u0646\u0633\u062E\u0629 \u0645\u0646 \u0645\u0634\u0631\u0648\u0639\u0643 \u0645\u062D\u0641\u0648\u0638\u0629 \u062C\u0627\u0646\u0628\u064B\u0627",
-      "shell.keptcopy.line": "\u062D\u064F\u0641\u0638\u062A {n} \u0645\u0641\u0627\u062A\u064A\u062D ({size}) \u0644\u0623\u0646 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629 \u062A\u0639\u0630\u0651\u0631\u062A \u0642\u0631\u0627\u0621\u062A\u0647\u0627. \u0644\u0645 \u062A\u064F\u0633\u062A\u0628\u062F\u0644 \u0648\u0644\u0645 \u062A\u064F\u062D\u0630\u0641. \u0627\u062D\u0641\u0638\u0647\u0627 \u0641\u064A \u0645\u0644\u0641 \u0644\u062A\u062D\u062A\u0641\u0638 \u0628\u0647\u0627 \u0623\u0648 \u0644\u062A\u0631\u0633\u0644\u0647\u0627.",
-      "shell.keptcopy.save": "\u0627\u062D\u0641\u0638 \u0646\u0633\u062E\u0629 \u0645\u0646\u0647\u0627 \u0641\u064A \u0645\u0644\u0641",
-      "shell.keptcopy.saved": "\u062D\u064F\u0641\u0638 \u0627\u0644\u0645\u0644\u0641. \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629 \u062C\u0627\u0646\u0628\u064B\u0627 \u0644\u0645 \u062A\u062A\u063A\u064A\u0651\u0631.",
-      "shell.keptcopy.failed": "\u062A\u0639\u0630\u0651\u0631\u062A \u0642\u0631\u0627\u0621\u0629 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629 \u062C\u0627\u0646\u0628\u064B\u0627 \u0627\u0644\u0622\u0646\u060C \u0641\u0644\u0645 \u064A\u064F\u062D\u0641\u0638 \u0645\u0644\u0641. \u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621.",
-      "shell.keptrestore.open": "\u0623\u0639\u0650\u062F \u0627\u0644\u0646\u0633\u062E\u0629 \u0625\u0644\u0649 \u0627\u0644\u0645\u0634\u0631\u0648\u0639",
-      "shell.keptrestore.confirm": "\u0633\u064A\u064F\u0639\u0627\u062F {n} \u0645\u0646 \u0627\u0644\u0645\u0641\u0627\u062A\u064A\u062D \u0625\u0644\u0649 \u0645\u062E\u0632\u0646 \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0648\u0625\u0644\u0649 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u062A\u064A \u064A\u0642\u0631\u0623\u0647\u0627 \u0627\u0644\u062A\u0637\u0628\u064A\u0642\u060C \u0648{m} \u0645\u0646 \u0627\u0644\u0645\u0641\u0627\u062A\u064A\u062D \u062A\u062D\u0645\u0644 \u0627\u0644\u0622\u0646 \u0646\u0635\u064B\u0651\u0627 \u0645\u062E\u062A\u0644\u0641\u064B\u0627 \u0633\u062A\u0628\u0642\u0649 \u0643\u0645\u0627 \u0647\u064A \u0625\u0644\u0627 \u0625\u0630\u0627 \u0627\u062E\u062A\u0631\u062A \u0627\u0633\u062A\u0628\u062F\u0627\u0644\u0647\u0627.",
-      "shell.keptrestore.replace": "\u0627\u0633\u062A\u0628\u062F\u0644 \u0623\u064A\u0636\u064B\u0627 \u0627\u0644\u0645\u0641\u0627\u062A\u064A\u062D \u0627\u0644\u062A\u064A \u062A\u062D\u0645\u0644 \u0646\u0635\u064B\u0651\u0627 \u0645\u062E\u062A\u0644\u0641\u064B\u0627\u060C \u0645\u0639 \u0627\u0644\u0627\u062D\u062A\u0641\u0627\u0638 \u0628\u0646\u0635\u0647\u0627 \u0627\u0644\u062D\u0627\u0644\u064A \u062C\u0627\u0646\u0628\u064B\u0627 \u0623\u0648\u0644\u064B\u0627",
-      "shell.keptrestore.go": "\u0646\u0639\u0645\u060C \u0623\u0639\u0650\u062F\u0647\u0627",
-      "shell.keptrestore.cancel": "\u0625\u0644\u063A\u0627\u0621",
-      "shell.keptrestore.done": "\u0623\u064F\u0639\u064A\u062F {n} \u0645\u0646 \u0627\u0644\u0645\u0641\u0627\u062A\u064A\u062D\u060C \u0648\u0642\u064F\u0631\u0626 \u0643\u0644 \u0645\u0646\u0647\u0627 \u0645\u0631\u0629 \u0623\u062E\u0631\u0649 \u0628\u0639\u062F \u0627\u0644\u0643\u062A\u0627\u0628\u0629. \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629 \u062C\u0627\u0646\u0628\u064B\u0627 \u0628\u0627\u0642\u064A\u0629 \u0643\u0645\u0627 \u0647\u064A.",
-      "shell.keptrestore.partial": "\u0623\u064F\u0639\u064A\u062F {n} \u0645\u0646 \u0627\u0644\u0645\u0641\u0627\u062A\u064A\u062D \u0648\u062A\u0639\u0630\u0651\u0631 {m}. \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629 \u062C\u0627\u0646\u0628\u064B\u0627 \u0628\u0627\u0642\u064A\u0629\u060C \u0648\u064A\u0645\u0643\u0646 \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629 \u0645\u0631\u0629 \u0623\u062E\u0631\u0649.",
-      "shell.keptrestore.none": "\u0644\u0627 \u0634\u064A\u0621 \u064A\u064F\u0639\u0627\u062F: \u0643\u0644 \u0645\u0627 \u062D\u064F\u0641\u0638 \u062C\u0627\u0646\u0628\u064B\u0627 \u0645\u0648\u062C\u0648\u062F \u0628\u0627\u0644\u0641\u0639\u0644 \u0641\u064A \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0628\u0627\u0644\u0646\u0635 \u0646\u0641\u0633\u0647.",
-      "shell.keptrestore.failed": "\u062A\u0639\u0630\u0651\u0631\u062A \u0642\u0631\u0627\u0621\u0629 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0622\u0646\u060C \u0641\u0644\u0645 \u064A\u064F\u0643\u062A\u0628 \u0634\u064A\u0621. \u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621.",
-      "shell.keptrestore.unknown": "{n} \u0645\u0646 \u0627\u0644\u0645\u0641\u0627\u062A\u064A\u062D \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629 \u0644\u0627 \u064A\u064F\u0639\u0631\u0641 \u0645\u0643\u0627\u0646\u0647\u0627 \u0641\u064A \u0627\u0644\u0645\u0634\u0631\u0648\u0639\u060C \u0641\u0644\u0645 \u062A\u064F\u0643\u062A\u0628. \u0627\u062D\u0641\u0638\u0647\u0627 \u0641\u064A \u0645\u0644\u0641 \u0644\u062A\u062D\u062A\u0641\u0638 \u0628\u0647\u0627.",
-      "shell.fold.reason.reset-in-progress": "\u0625\u0639\u0627\u062F\u0629 \u0627\u0644\u0646\u0642\u0644 \u0645\u0646 \u0627\u0644\u0628\u062F\u0627\u064A\u0629 \u0644\u0645 \u062A\u0646\u062A\u0647\u0650 \u0628\u0639\u062F\u060C \u0641\u0644\u0627 \u064A\u0628\u062F\u0623 \u0646\u0642\u0644 \u0622\u062E\u0631 \u062D\u062A\u0649 \u062A\u0643\u062A\u0645\u0644.",
-      "shell.fold.reason.steps-written-since-move": "\u062D\u064F\u0641\u0638\u062A \u062E\u0637\u0648\u0627\u062A \u0628\u0639\u062F \u0627\u0644\u0646\u0642\u0644\u060C \u0641\u0644\u0627 \u064A\u0645\u0643\u0646 \u0627\u0644\u0631\u062C\u0648\u0639 \u0625\u0644\u0649 \u0645\u0627 \u0642\u0628\u0644\u0647 \u0648\u0644\u0627 \u0627\u0633\u062A\u0639\u0627\u062F\u0629 \u0646\u0633\u062E\u0629 \u0627\u062D\u062A\u064A\u0627\u0637\u064A\u0629 \u0641\u064A \u0647\u0630\u0627 \u0627\u0644\u0645\u062A\u0635\u0641\u062D \u062D\u062A\u0649 \u064A\u062A\u0648\u0641\u0631 \u062F\u0645\u062C \u0627\u0644\u062E\u0637\u0648\u0627\u062A. \u062E\u0637\u0648\u0627\u062A\u0643 \u0627\u0644\u062D\u0627\u0644\u064A\u0629 \u0643\u0645\u0627 \u0647\u064A.",
-      "shell.fold.reason.reset-backup-failed": "\u062A\u0639\u0630\u0651\u0631 \u062D\u0641\u0638 \u0646\u0633\u062E\u0629 \u0627\u062D\u062A\u064A\u0627\u0637\u064A\u0629 \u0645\u0646 \u062E\u0637\u0648\u0627\u062A\u0643 \u0627\u0644\u062D\u0627\u0644\u064A\u0629\u060C \u0641\u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621 \u0648\u0644\u0645 \u062A\u0628\u062F\u0623 \u0625\u0639\u0627\u062F\u0629 \u0627\u0644\u0646\u0642\u0644.",
-      "shell.fold.reason.old-gone": "\u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0642\u062F\u064A\u0645\u0629 \u0645\u062D\u0630\u0648\u0641\u0629\u060C \u0641\u0644\u0627 \u064A\u0645\u0643\u0646 \u0627\u0644\u0631\u062C\u0648\u0639 \u0625\u0644\u064A\u0647\u0627. \u062E\u0637\u0648\u0627\u062A\u0643 \u0645\u062D\u0641\u0648\u0638\u0629 \u0641\u064A \u0627\u0644\u0645\u0643\u0627\u0646 \u0627\u0644\u062C\u062F\u064A\u062F.",
-      "shell.backup.blocked.steps-written-since-move": "\u062D\u064F\u0641\u0638\u062A \u062E\u0637\u0648\u0627\u062A \u0628\u0639\u062F \u0627\u0644\u0646\u0642\u0644\u060C \u0641\u0644\u0627 \u062A\u064F\u0633\u062A\u0639\u0627\u062F \u0623\u064A \u0646\u0633\u062E\u0629 \u0627\u062D\u062A\u064A\u0627\u0637\u064A\u0629 \u0641\u064A \u0647\u0630\u0627 \u0627\u0644\u0645\u062A\u0635\u0641\u062D \u062D\u062A\u0649 \u064A\u062A\u0648\u0641\u0631 \u062F\u0645\u062C \u0627\u0644\u062E\u0637\u0648\u0627\u062A. \u062E\u0637\u0648\u0627\u062A\u0643 \u0627\u0644\u062D\u0627\u0644\u064A\u0629 \u0643\u0645\u0627 \u0647\u064A.",
-      "shell.fold.reason.not-the-writer": "\u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0645\u0641\u062A\u0648\u062D \u0641\u064A \u0646\u0627\u0641\u0630\u0629 \u0623\u062E\u0631\u0649\u060C \u0641\u064A\u0643\u0648\u0646 \u0627\u0644\u0646\u0642\u0644 \u0645\u0646 \u062A\u0644\u0643 \u0627\u0644\u0646\u0627\u0641\u0630\u0629. \u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621.",
-      "shell.fold.reason.no-cutover": "\u0644\u0627 \u064A\u0645\u0643\u0646 \u0628\u062F\u0621 \u0627\u0644\u0646\u0642\u0644 \u0645\u0646 \u0647\u0630\u0647 \u0627\u0644\u0646\u0633\u062E\u0629 \u0645\u0646 \u0627\u0644\u062A\u0637\u0628\u064A\u0642. \u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621.",
-      "shell.fold.reason.fold-precondition": "\u0644\u0645 \u064A\u0643\u062A\u0645\u0644 \u0628\u0639\u062F \u0646\u0642\u0644 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629 \u0645\u0646 \u0645\u0634\u0631\u0648\u0639\u0643\u060C \u0641\u0644\u0627 \u064A\u0628\u062F\u0623 \u0646\u0642\u0644 \u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u0622\u0646. \u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621.",
-      "shell.fold.reason.source-missing": "\u0644\u0645 \u0646\u062C\u062F \u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u0642\u062F\u064A\u0645\u060C \u0641\u0644\u0627 \u064A\u0648\u062C\u062F \u0645\u0627 \u064A\u064F\u0646\u0642\u0644.",
-      "shell.fold.reason.abort-in-progress": "\u0627\u0644\u0631\u062C\u0648\u0639 \u0639\u0646 \u0627\u0644\u0646\u0642\u0644 \u062C\u0627\u0631\u064D \u0627\u0644\u0622\u0646\u060C \u0641\u0644\u0627 \u064A\u0628\u062F\u0623 \u0646\u0642\u0644 \u062C\u062F\u064A\u062F \u062D\u062A\u0649 \u064A\u0646\u062A\u0647\u064A.",
-      "shell.fold.reason.sealed-by-someone-else": "\u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u0642\u062F\u064A\u0645 \u0645\u064F\u063A\u0644\u0642 \u0644\u0644\u0643\u062A\u0627\u0628\u0629 \u0642\u0628\u0644 \u0623\u0646 \u064A\u0628\u062F\u0623 \u0647\u0630\u0627 \u0627\u0644\u0646\u0642\u0644\u060C \u0641\u0644\u0627 \u064A\u064F\u0643\u0645\u064E\u0644 \u0627\u0644\u0646\u0642\u0644 \u0641\u0648\u0642\u0647. \u0644\u0645 \u064A\u064F\u062D\u0630\u0641 \u0634\u064A\u0621.",
-      "shell.fold.reason.open-connection": "\u0646\u0627\u0641\u0630\u0629 \u0623\u062E\u0631\u0649 \u062A\u0633\u062A\u062E\u062F\u0645 \u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u0642\u062F\u064A\u0645. \u0623\u063A\u0644\u0642\u0647\u0627 \u062B\u0645 \u0623\u0639\u062F \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629. \u0644\u0645 \u064A\u064F\u062D\u0630\u0641 \u0634\u064A\u0621.",
-      "shell.fold.reason.old-database-changed-after-manifest": "\u062A\u063A\u064A\u0651\u0631 \u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u0642\u062F\u064A\u0645 \u0623\u062B\u0646\u0627\u0621 \u0627\u0644\u0646\u0642\u0644\u060C \u0641\u0644\u0645 \u064A\u0643\u062A\u0645\u0644 \u0627\u0644\u0646\u0642\u0644 \u0648\u0644\u0645 \u064A\u064F\u062D\u0630\u0641 \u0634\u064A\u0621.",
-      "shell.fold.reason.unknown-store": "\u0648\u062C\u062F\u0646\u0627 \u0641\u064A \u0645\u0643\u0627\u0646 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u0642\u062F\u064A\u0645\u0629 \u0634\u064A\u0626\u064B\u0627 \u0644\u0627 \u064A\u0639\u0631\u0641\u0647 \u0647\u0630\u0627 \u0627\u0644\u0625\u0635\u062F\u0627\u0631\u060C \u0641\u062A\u0648\u0642\u0651\u0641 \u0627\u0644\u0646\u0642\u0644 \u0648\u0644\u0645 \u064A\u064F\u062D\u0630\u0641 \u0634\u064A\u0621.",
-      "shell.fold.reason.cutover-failed": "\u062A\u0639\u0630\u0651\u0631 \u062A\u062D\u0648\u064A\u0644 \u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0625\u0644\u0649 \u0627\u0644\u0645\u0643\u0627\u0646 \u0627\u0644\u062C\u062F\u064A\u062F\u060C \u0641\u062A\u0648\u0642\u0651\u0641 \u0627\u0644\u0646\u0642\u0644 \u0648\u0644\u0645 \u064A\u064F\u062D\u0630\u0641 \u0634\u064A\u0621.",
-      "shell.fold.reason.cutover-unsure": "\u0644\u0627 \u0646\u0639\u0631\u0641 \u0625\u0646 \u0627\u0643\u062A\u0645\u0644 \u062A\u062D\u0648\u064A\u0644 \u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0625\u0644\u0649 \u0627\u0644\u0645\u0643\u0627\u0646 \u0627\u0644\u062C\u062F\u064A\u062F \u0641\u064A \u0627\u0644\u0645\u0631\u0629 \u0627\u0644\u0633\u0627\u0628\u0642\u0629\u060C \u0641\u0644\u0627 \u0646\u0643\u0631\u0651\u0631\u0647 \u0645\u0646 \u062A\u0644\u0642\u0627\u0621 \u0623\u0646\u0641\u0633\u0646\u0627. \u0644\u0645 \u064A\u064F\u062D\u0630\u0641 \u0634\u064A\u0621. \u0627\u0644\u0645\u062A\u0627\u062D \u0647\u0648 \u0625\u0639\u0627\u062F\u0629 \u0627\u0644\u0646\u0642\u0644 \u0645\u0646 \u0627\u0644\u0628\u062F\u0627\u064A\u0629.",
-      "shell.fold.reason.seal-missing": "\u062A\u0639\u0630\u0651\u0631 \u0625\u063A\u0644\u0627\u0642 \u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u0642\u062F\u064A\u0645 \u0644\u0644\u0643\u062A\u0627\u0628\u0629\u060C \u0641\u0644\u0645 \u064A\u0643\u062A\u0645\u0644 \u0627\u0644\u0646\u0642\u0644 \u0648\u0644\u0645 \u064A\u064F\u062D\u0630\u0641 \u0634\u064A\u0621.",
-      "shell.fold.reason.old-already-deleted": "\u0637\u064F\u0644\u0628 \u0625\u0628\u0642\u0627\u0621 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0642\u062F\u064A\u0645\u0629\u060C \u0644\u0643\u0646\u0647\u0627 \u062D\u064F\u0630\u0641\u062A \u0641\u064A \u0646\u0642\u0644 \u0633\u0627\u0628\u0642. \u062E\u0637\u0648\u0627\u062A\u0643 \u0645\u062D\u0641\u0648\u0638\u0629 \u0641\u064A \u0627\u0644\u0645\u0643\u0627\u0646 \u0627\u0644\u062C\u062F\u064A\u062F.",
-      "shell.fold.reason.fold-complete": "\u0627\u0643\u062A\u0645\u0644 \u0627\u0644\u0646\u0642\u0644\u060C \u0641\u0644\u0627 \u064A\u0645\u0643\u0646 \u0627\u0644\u0631\u062C\u0648\u0639 \u0639\u0646\u0647 \u0645\u0646 \u0647\u0646\u0627.",
-      "shell.fold.reason.uncutover-needed": "\u0644\u0627 \u064A\u0645\u0643\u0646 \u0627\u0644\u0631\u062C\u0648\u0639 \u0639\u0646 \u0627\u0644\u0646\u0642\u0644 \u0645\u0646 \u0647\u0646\u0627 \u0627\u0644\u0622\u0646. \u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621.",
-      "shell.fold.reason.close-other-window": "\u0623\u063A\u0644\u0642 \u0627\u0644\u0646\u0648\u0627\u0641\u0630 \u0627\u0644\u0623\u062E\u0631\u0649 \u0644\u0644\u062A\u0637\u0628\u064A\u0642 \u062B\u0645 \u0623\u0639\u062F \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629. \u0627\u0643\u062A\u0645\u0644 \u0646\u0633\u062E \u062E\u0637\u0648\u0627\u062A\u0643 \u0648\u0644\u0645 \u062A\u064F\u062D\u0630\u0641 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0642\u062F\u064A\u0645\u0629 \u0628\u0639\u062F.",
-      "shell.fold.reason.fold:unstable": "\u0644\u0645 \u064A\u0633\u062A\u0642\u0631 \u0627\u0644\u0646\u0642\u0644: \u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621 \u0623\u062B\u0646\u0627\u0621 \u0627\u0644\u0646\u0642\u0644\u060C \u0641\u064A \u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u0642\u062F\u064A\u0645 \u0623\u0648 \u0641\u064A \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u062C\u062F\u064A\u062F\u0629\u060C \u0648\u0631\u0628\u0645\u0627 \u062A\u0643\u062A\u0628 \u0646\u0627\u0641\u0630\u0629 \u0623\u062E\u0631\u0649 \u0644\u0647\u0630\u0627 \u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0627\u0644\u0622\u0646. \u062A\u0648\u0642\u0651\u0641 \u0627\u0644\u0646\u0642\u0644 \u0642\u0628\u0644 \u0623\u0646 \u064A\u0643\u062A\u0645\u0644 \u0648\u0644\u0645 \u064A\u064F\u062D\u0630\u0641 \u0634\u064A\u0621. \u0623\u063A\u0644\u0642 \u0627\u0644\u0646\u0648\u0627\u0641\u0630 \u0627\u0644\u0623\u062E\u0631\u0649 \u062B\u0645 \u0623\u0639\u062F \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629.",
-      "shell.fold.reason.old-lost-rows": "\u0641\u0642\u062F \u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u0642\u062F\u064A\u0645 \u0628\u0639\u0636 \u062E\u0637\u0648\u0627\u062A\u0647 \u0642\u0628\u0644 \u0623\u0646 \u064A\u0643\u062A\u0645\u0644 \u0627\u0644\u0646\u0642\u0644\u060C \u0641\u0644\u0645 \u064A\u0643\u062A\u0645\u0644 \u0627\u0644\u0646\u0642\u0644 \u0648\u0644\u0645 \u064A\u064F\u062D\u0630\u0641 \u0634\u064A\u0621 \u0648\u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621 \u0641\u064A \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u062C\u062F\u064A\u062F\u0629.",
-      "shell.backup.total": "\u0639\u062F\u062F \u0627\u0644\u0646\u0633\u062E: {n}\u060C \u0648\u062D\u062C\u0645\u0647\u0627 \u0645\u0639\u064B\u0627 \u0646\u062D\u0648 {size}.",
-      "shell.backup.retention.warn": "\u0627\u0644\u0646\u0633\u062E \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629 \u0635\u0627\u0631\u062A {n}\u060C \u0623\u0643\u062B\u0631 \u0645\u0646 {kept} \u0627\u0644\u062A\u064A \u064A\u064F\u0628\u0642\u064A\u0647\u0627 \u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0639\u0627\u062F\u0629\u064B\u060C \u0648\u062D\u062C\u0645\u0647\u0627 \u0645\u0639\u064B\u0627 \u0646\u062D\u0648 {size}. \u0644\u0627 \u064A\u064F\u062D\u0630\u0641 \u0645\u0646\u0647\u0627 \u0634\u064A\u0621 \u062A\u0644\u0642\u0627\u0626\u064A\u064B\u0627 \u0623\u0628\u062F\u064B\u0627: \u0625\u0646 \u0623\u0631\u062F\u062A \u062A\u0642\u0644\u064A\u0644\u0647\u0627\u060C \u0627\u062D\u0630\u0641 \u0646\u0633\u062E\u0629 \u0648\u0627\u062D\u062F\u0629 \u0628\u064A\u062F\u0643 \u0645\u0646 \u0627\u0644\u0642\u0627\u0626\u0645\u0629 \u0623\u062F\u0646\u0627\u0647.",
-      "shell.backup.remove": "\u062D\u0630\u0641 \u0647\u0630\u0647 \u0627\u0644\u0646\u0633\u062E\u0629",
-      "shell.backup.remove.ask": "\u062D\u0630\u0641 \u0647\u0630\u0647 \u0627\u0644\u0646\u0633\u062E\u0629\u061F \u0627\u0644\u062D\u0630\u0641 \u0644\u0627 \u064A\u064F\u0633\u062A\u0639\u0627\u062F\u060C \u0648\u0644\u0646 \u062A\u064F\u062D\u0630\u0641 \u063A\u064A\u0631\u0647\u0627.",
-      "shell.backup.remove.yes": "\u0646\u0639\u0645\u060C \u0627\u062D\u0630\u0641\u0647\u0627",
-      "shell.backup.remove.no": "\u0644\u0627\u060C \u0627\u062A\u0631\u0643\u0647\u0627",
-      "shell.backup.removed": "\u062D\u064F\u0630\u0641\u062A \u0627\u0644\u0646\u0633\u062E\u0629. \u0627\u0644\u0646\u0633\u062E \u0627\u0644\u0623\u062E\u0631\u0649 \u0643\u0645\u0627 \u0647\u064A.",
-      "shell.backup.blocked.manifest-backup": "\u0647\u0630\u0647 \u0627\u0644\u0646\u0633\u062E\u0629 \u0647\u064A \u0637\u0631\u064A\u0642 \u0627\u0644\u0631\u062C\u0648\u0639 \u0625\u0644\u0649 \u0645\u0627 \u0642\u0628\u0644 \u0627\u0644\u0646\u0642\u0644\u060C \u0641\u0644\u0627 \u062A\u064F\u062D\u0630\u0641 \u0645\u0646 \u0647\u0646\u0627.",
-      "shell.backup.refused.manifest-backup": "\u0647\u0630\u0647 \u0627\u0644\u0646\u0633\u062E\u0629 \u0647\u064A \u0637\u0631\u064A\u0642 \u0627\u0644\u0631\u062C\u0648\u0639 \u0625\u0644\u0649 \u0645\u0627 \u0642\u0628\u0644 \u0627\u0644\u0646\u0642\u0644\u060C \u0641\u0644\u0627 \u062A\u064F\u062D\u0630\u0641. \u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621.",
-      "shell.backup.unit.b": "\u0628\u0627\u064A\u062A",
-      "shell.backup.unit.kb": "\u0643\u064A\u0644\u0648\u0628\u0627\u064A\u062A",
-      "shell.backup.unit.mb": "\u0645\u064A\u063A\u0627\u0628\u0627\u064A\u062A",
-      "shell.backup.blocked.write-failed": "\u062A\u0639\u0630\u0651\u0631\u062A \u0627\u0644\u0643\u062A\u0627\u0628\u0629 \u0641\u064A \u0645\u062E\u0632\u0646 \u0627\u0644\u0645\u062A\u0635\u0641\u062D\u060C \u0648\u0642\u062F \u062A\u0643\u0648\u0646 \u0627\u0644\u0645\u0633\u0627\u062D\u0629 \u0645\u0645\u062A\u0644\u0626\u0629. \u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621\u060C \u0648\u0627\u0644\u0646\u0633\u062E\u0629 \u0645\u0627 \u0632\u0627\u0644\u062A \u0633\u0644\u064A\u0645\u0629.",
-      "shell.backup.unknown.found": "\u0644\u0645 \u064A\u0643\u062A\u0645\u0644 \u0627\u0644\u0627\u0646\u062A\u0642\u0627\u0644: \u0648\u064F\u062C\u062F\u062A \u0641\u064A \u0642\u0627\u0639\u062F\u0629 \u0627\u0644\u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0642\u062F\u064A\u0645\u0629 \u0645\u062E\u0627\u0632\u0646 \u0644\u0627 \u064A\u0639\u0631\u0641\u0647\u0627 \u0627\u0644\u062A\u0637\u0628\u064A\u0642: {stores}.",
-      "shell.backup.unknown.nothing": "\u0644\u0645 \u064A\u064F\u062D\u0630\u0641 \u0634\u064A\u0621\u060C \u0648\u0645\u0634\u0631\u0648\u0639\u0643 \u0648\u062E\u0637\u0648\u0627\u062A\u0643 \u0643\u0645\u0627 \u0647\u064A.",
-      "shell.backup.unknown.choice": "\u0625\u0646 \u0627\u062E\u062A\u0631\u062A\u064E \u0627\u0644\u0645\u062A\u0627\u0628\u0639\u0629\u060C \u064A\u062D\u0630\u0641 \u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0645\u062E\u0627\u0632\u0646\u0647 \u0627\u0644\u0642\u062F\u064A\u0645\u0629 \u0627\u0644\u0623\u0631\u0628\u0639\u0629 \u0641\u0642\u0637\u060C \u0648\u064A\u064F\u0628\u0642\u064A \u0647\u0630\u0647 \u0627\u0644\u0645\u062E\u0627\u0632\u0646 \u0641\u064A \u0645\u0643\u0627\u0646\u0647\u0627 \u062F\u0648\u0646 \u0645\u0633\u0627\u0633.",
-      "shell.backup.unknown.button": "\u0623\u0628\u0642\u0650 \u0647\u0630\u0647 \u0627\u0644\u0645\u062E\u0627\u0632\u0646 \u0648\u062A\u0627\u0628\u0639",
-      "shell.backup.refused.failed": "\u062A\u0639\u0630\u0651\u0631\u062A \u0627\u0644\u0627\u0633\u062A\u0639\u0627\u062F\u0629 \u0644\u0633\u0628\u0628 \u063A\u064A\u0631 \u0645\u062A\u0648\u0642\u0639. \u0627\u0644\u0646\u0633\u062E \u0627\u0644\u0645\u0648\u062C\u0648\u062F\u0629 \u0641\u064A \u0627\u0644\u0642\u0627\u0626\u0645\u0629 \u0644\u0645 \u062A\u064F\u062D\u0630\u0641.",
-      "shell.backup.refused.already-running": "\u0639\u0645\u0644\u064A\u0629 \u0623\u062E\u0631\u0649 \u062A\u0639\u0645\u0644 \u0639\u0644\u0649 \u0627\u0644\u0646\u0633\u062E \u0627\u0644\u0622\u0646. \u0627\u0646\u062A\u0638\u0631 \u062D\u062A\u0649 \u062A\u0646\u062A\u0647\u064A \u062B\u0645 \u0623\u0639\u062F \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629.",
-      "shell.backup.refused.source-missing": "\u0644\u0645 \u064A\u0639\u062F \u0627\u0644\u0646\u0642\u0644 \u064A\u062C\u062F \u0642\u0627\u0639\u062F\u0629 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u0642\u062F\u064A\u0645\u0629\u060C \u0641\u0644\u0627 \u064A\u0645\u0643\u0646 \u0625\u0643\u0645\u0627\u0644\u0647.",
-      "shell.backup.refused.no-such-backup": "\u0647\u0630\u0647 \u0627\u0644\u0646\u0633\u062E\u0629 \u0644\u0645 \u062A\u0639\u062F \u0645\u0648\u062C\u0648\u062F\u0629.",
-      "shell.backup.refused.backup-damaged": "\u0647\u0630\u0647 \u0627\u0644\u0646\u0633\u062E\u0629 \u062A\u0627\u0644\u0641\u0629.",
-      "shell.backup.busy": "\u062C\u0627\u0631\u064D \u0627\u0644\u0639\u0645\u0644\u2026",
-      "shell.copy.ok": "\u062A\u0648\u062C\u062F \u0646\u0633\u062E\u0629 \u0645\u062A\u062D\u0642\u064E\u0651\u0642 \u0645\u0646\u0647\u0627 \u0628\u062A\u0627\u0631\u064A\u062E {time}. \u062A\u064F\u0639\u064A\u062F \u0647\u0630\u0647 \u0627\u0644\u0646\u0633\u062E\u0629 \u0645\u0634\u0631\u0648\u0639\u0643 \u0625\u0630\u0627 \u0641\u064F\u0642\u062F\u062A \u0646\u0633\u062E\u0629 \u0627\u0644\u0645\u062A\u0635\u0641\u062D.",
-      "shell.copy.partial": "\u062A\u0648\u062C\u062F \u0646\u0633\u062E\u0629 \u0645\u062D\u0641\u0648\u0638\u0629\u060C \u0644\u0643\u0646\u0647\u0627 \u0644\u0627 \u062A\u064F\u0633\u062A\u062E\u062F\u0645 \u0644\u0623\u0646 \u0641\u064A \u0645\u0634\u0631\u0648\u0639\u0643 \u0627\u0644\u062D\u0627\u0644\u064A \u062C\u0632\u0621\u064B\u0627 \u0646\u0627\u0642\u0635\u064B\u0627. \u062A\u064F\u0631\u0643\u062A \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629 \u0643\u0645\u0627 \u0647\u064A\u060C \u0641\u0644\u0627 \u064A\u0639\u0648\u062F \u0625\u0644\u064A\u0643 \u0634\u064A\u0621 \u062D\u0630\u0641\u062A\u064E\u0647.",
-      "shell.copy.bad": "\u062A\u0639\u0630\u0651\u0631 \u0627\u0644\u062A\u062D\u0642\u0642 \u0645\u0646 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629 \u0627\u0644\u0622\u0646\u060C \u0648\u0644\u0646 \u062A\u064F\u0633\u062A\u062E\u062F\u0645 \u0644\u0625\u0639\u0627\u062F\u0629 \u0645\u0634\u0631\u0648\u0639\u0643.",
-      "shell.copy.behind": "\u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629 \u0623\u0642\u062F\u0645 \u0645\u0646 \u0639\u0645\u0644\u0643 \u0627\u0644\u0623\u062E\u064A\u0631\u060C \u0648\u062A\u0644\u062D\u0642 \u0628\u0647 \u0645\u0639 \u0643\u0644 \u062D\u0641\u0638.",
-      "shell.copy.source.app": "\u0622\u062E\u0631 \u0627\u0633\u062A\u0639\u0627\u062F\u0629 \u0641\u064A \u0647\u0630\u0647 \u0627\u0644\u062C\u0644\u0633\u0629 \u0643\u0627\u0646\u062A \u0645\u0646 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u062A\u064A \u064A\u062D\u062A\u0641\u0638 \u0628\u0647\u0627 \u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0646\u0641\u0633\u0647\u060C \u0628\u062A\u0627\u0631\u064A\u062E {time}.",
-      "shell.copy.source.appNoTime": "\u0622\u062E\u0631 \u0627\u0633\u062A\u0639\u0627\u062F\u0629 \u0641\u064A \u0647\u0630\u0647 \u0627\u0644\u062C\u0644\u0633\u0629 \u0643\u0627\u0646\u062A \u0645\u0646 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u062A\u064A \u064A\u062D\u062A\u0641\u0638 \u0628\u0647\u0627 \u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0646\u0641\u0633\u0647.",
-      "shell.copy.source.late": "\u062A\u0639\u0630\u0651\u0631 \u0641\u062D\u0635 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629 \u0641\u064A \u0627\u0644\u0648\u0642\u062A \u0627\u0644\u0645\u0646\u0627\u0633\u0628\u060C \u0641\u0639\u0627\u062F \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0645\u0646 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u062A\u064A \u064A\u062D\u062A\u0641\u0638 \u0628\u0647\u0627 \u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0646\u0641\u0633\u0647\u060C \u0628\u062A\u0627\u0631\u064A\u062E {time}.",
-      "shell.copy.source.lateNoTime": "\u062A\u0639\u0630\u0651\u0631 \u0641\u062D\u0635 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629 \u0641\u064A \u0627\u0644\u0648\u0642\u062A \u0627\u0644\u0645\u0646\u0627\u0633\u0628\u060C \u0641\u0639\u0627\u062F \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0645\u0646 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u062A\u064A \u064A\u062D\u062A\u0641\u0638 \u0628\u0647\u0627 \u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0646\u0641\u0633\u0647.",
-      "shell.gate.loading": "\u0628\u062A\u062D\u0642\u0651\u0642 \u0645\u0646 \u0646\u0633\u062E\u0629 \u0645\u0634\u0631\u0648\u0639\u0643 \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629",
-      "shell.notes.title": "\u0645\u0644\u0627\u062D\u0638\u0627\u062A",
-      "shell.notes.limits": "\u062D\u062F\u0648\u062F \u0627\u0644\u0627\u0633\u062A\u062E\u062F\u0627\u0645 \u0627\u0644\u0645\u062C\u0627\u0646\u064A \u062A\u062E\u0635\u0651 \u0643\u0644 \u062D\u0633\u0627\u0628 \u0623\u0648 \u0645\u0634\u0631\u0648\u0639 \u0648\u062A\u062A\u063A\u064A\u0651\u0631. \u0625\u0646\u0634\u0627\u0621 \u062D\u0633\u0627\u0628\u0627\u062A \u0625\u0636\u0627\u0641\u064A\u0629 \u0644\u0644\u062A\u062D\u0627\u064A\u0644 \u0639\u0644\u0649 \u0627\u0644\u062D\u062F\u0648\u062F \u0642\u062F \u064A\u062E\u0627\u0644\u0641 \u0642\u0648\u0627\u0639\u062F \u0627\u0644\u0645\u0632\u0648\u0651\u062F\u060C \u0648\u0644\u0630\u0644\u0643 \u0644\u0627 \u064A\u0641\u0639\u0644 \u2066Forge\u2069 \u0630\u0644\u0643 \u0646\u064A\u0627\u0628\u0629\u064B \u0639\u0646\u0643. \u0648\u0644\u0644\u0639\u0645\u0644 \u0628\u0644\u0627 \u0633\u0642\u0641 \u0627\u0633\u062A\u062E\u062F\u0645 \u2066Ollama\u2069 \u0623\u0648 \u2066LM Studio\u2069 \u0639\u0644\u0649 \u062D\u0627\u0633\u0648\u0628\u0643.",
-      "shell.notes.local": "\u2066Ollama\u2069 \u0648\u2066LM Studio\u2069: \u064A\u062C\u0628 \u0623\u0646 \u064A\u064F\u0633\u0645\u062D \u0644\u0644\u0645\u062A\u0635\u0641\u062D \u0628\u0627\u0644\u0627\u062A\u0635\u0627\u0644 \u0628\u062D\u0627\u0633\u0648\u0628\u0643 \u0645\u0646 \u0647\u0630\u0647 \u0627\u0644\u0635\u0641\u062D\u0629. \u0641\u064A \u2066Ollama\u2069 \u0627\u0636\u0628\u0637 \u0645\u062A\u063A\u064A\u0651\u0631 \u0627\u0644\u0628\u064A\u0626\u0629 \u2066OLLAMA_ORIGINS\u2069 \u0639\u0644\u0649 \u0639\u0646\u0648\u0627\u0646 \u0647\u0630\u0627 \u0627\u0644\u0645\u0648\u0642\u0639 \u062B\u0645 \u0623\u0639\u062F \u0627\u0644\u062A\u0634\u063A\u064A\u0644. \u0648\u0641\u064A \u2066LM Studio\u2069 \u0641\u0639\u0651\u0644 \xAB\u2066Serve on local network\u2069\xBB \u0648\u2066CORS\u2069 \u0641\u064A \u0625\u0639\u062F\u0627\u062F\u0627\u062A \u0627\u0644\u062E\u0627\u062F\u0645. \u064A\u0639\u0645\u0644 \u0647\u0630\u0627 \u0645\u0646 \u0645\u062A\u0635\u0641\u062D \u0639\u0644\u0649 \u0627\u0644\u062D\u0627\u0633\u0648\u0628 \u0646\u0641\u0633\u0647. \u0623\u0645\u0627 \u0645\u0646 \u0647\u0627\u062A\u0641\u0643 \u0641\u0625\u0646 \u2066localhost\u2069 \u0647\u0648 \u0627\u0644\u0647\u0627\u062A\u0641 \u0646\u0641\u0633\u0647\u060C \u0648\u0644\u0627 \u062A\u0633\u062A\u0637\u064A\u0639 \u0635\u0641\u062D\u0629 \u2066https\u2069 \u0627\u0633\u062A\u062F\u0639\u0627\u0621 \u0639\u0646\u0648\u0627\u0646 \u2066http\u2069 \u0639\u0627\u062F\u064A \u0644\u062D\u0627\u0633\u0648\u0628\u0643\u060C \u0641\u0627\u0633\u062A\u062E\u062F\u0645 \u0646\u0641\u0642\u064B\u0627 \u0622\u0645\u0646\u064B\u0627 (\u0645\u062B\u0644 \u2066Cloudflare Tunnel\u2069 \u0623\u0648 \u2066Tailscale Serve\u2069) \u0625\u0644\u0649 \u062D\u0627\u0633\u0648\u0628\u0643.",
-      "shell.notes.security.label": "\u0627\u0644\u062D\u062F\u0651 \u0627\u0644\u0623\u0645\u0646\u064A",
-      "shell.notes.security.body": "\u062A\u0628\u0642\u0649 \u0645\u0641\u0627\u062A\u064A\u062D \u0627\u0644\u0648\u0627\u062C\u0647\u0627\u062A \u0627\u0644\u0628\u0631\u0645\u062C\u064A\u0629 \u0641\u064A \u0627\u0644\u0630\u0627\u0643\u0631\u0629 \u0641\u0642\u0637 \u0648\u062A\u064F\u0645\u062D\u0649 \u0639\u0646\u062F \u0625\u0639\u0627\u062F\u0629 \u062A\u062D\u0645\u064A\u0644 \u0627\u0644\u0635\u0641\u062D\u0629. \u0648\u0639\u0644\u0649 \u0627\u0644\u0623\u062C\u0647\u0632\u0629 \u0627\u0644\u0645\u0634\u062A\u0631\u0643\u0629 \u0623\u0648 \u0639\u0646\u062F \u062E\u062F\u0645\u0629 \u0639\u062F\u0629 \u0645\u0633\u062A\u062E\u062F\u0645\u064A\u0646\u060C \u0627\u0633\u062A\u062E\u062F\u0645 \u0644\u0627\u062D\u0642\u064B\u0627 \u0648\u0633\u064A\u0637\u064B\u0627 \u062E\u0644\u0641\u064A\u064B\u0627 \u0627\u062E\u062A\u064A\u0627\u0631\u064A\u064B\u0627 \u062D\u062A\u0649 \u0644\u0627 \u062A\u062F\u062E\u0644 \u0627\u0644\u0645\u0641\u0627\u062A\u064A\u062D \u0627\u0644\u0645\u062A\u0635\u0641\u062D \u0623\u0628\u062F\u064B\u0627.",
-      "shell.notes.selling.label": "\u0642\u0628\u0644 \u0623\u0646 \u062A\u0628\u064A\u0639 \u0645\u0627 \u062A\u0628\u0646\u064A\u0647",
-      "shell.notes.selling.body": "\u064A\u0643\u062A\u0628 \u2066Forge\u2069 \u0645\u0644\u0641 \u2066THIRD_PARTY.md\u2069 \u064A\u0633\u0631\u062F \u0627\u0644\u0645\u0643\u062A\u0628\u0627\u062A \u0648\u062A\u0631\u0627\u062E\u064A\u0635\u0647\u0627 \u0644\u0643\u0644 \u0628\u0646\u0627\u0621. \u0631\u0627\u062C\u0639\u0647. \u0641\u0636\u0651\u0644 \u0627\u0644\u0645\u0643\u062A\u0628\u0627\u062A \u0628\u062A\u0631\u0627\u062E\u064A\u0635 \u2066MIT\u2069 \u0648\u2066Apache\u2069 \u0648\u2066BSD\u2069. \u0644\u0627 \u062A\u064F\u0636\u0645\u0651\u0646 \u0623\u0639\u0645\u0627\u0644\u064B\u0627 \u0641\u0646\u064A\u0629 \u0623\u0648 \u0645\u0648\u0633\u064A\u0642\u0649 \u0623\u0648 \u062E\u0637\u0648\u0637\u064B\u0627 \u0645\u062D\u0645\u064A\u0629 \u0628\u062D\u0642\u0648\u0642 \u0627\u0644\u0646\u0634\u0631\u060C \u0648\u0644\u0627 \u0623\u0633\u0645\u0627\u0621 \u0639\u0644\u0627\u0645\u0627\u062A \u062A\u062C\u0627\u0631\u064A\u0629 \u0642\u062F \u064A\u0642\u0644\u0651\u062F\u0647\u0627 \u0627\u0644\u0630\u0643\u0627\u0621 \u0627\u0644\u0627\u0635\u0637\u0646\u0627\u0639\u064A. \u0627\u0633\u062A\u062E\u062F\u0645 \u0645\u0648\u0627\u062F\u0651 \u0623\u0635\u0644\u064A\u0629 \u0623\u0648 \u2066CC0\u2069 \u0623\u0648 \u0645\u0631\u062E\u0651\u0635\u0629 \u062A\u0631\u062E\u064A\u0635\u064B\u0627 \u0635\u062D\u064A\u062D\u064B\u0627. \u0627\u0642\u0631\u0623 \u0634\u0631\u0648\u0637 \u0643\u0644 \u0645\u0632\u0648\u0651\u062F \u0630\u0643\u0627\u0621 \u0627\u0635\u0637\u0646\u0627\u0639\u064A \u0628\u0634\u0623\u0646 \u0627\u0644\u0627\u0633\u062A\u062E\u062F\u0627\u0645 \u0627\u0644\u062A\u062C\u0627\u0631\u064A \u0644\u0644\u0645\u062E\u0631\u062C\u0627\u062A \u0648\u0627\u0633\u062A\u062E\u062F\u0627\u0645 \u0627\u0644\u0628\u064A\u0627\u0646\u0627\u062A \u0641\u064A \u0627\u0644\u0637\u0628\u0642\u0629 \u0627\u0644\u0645\u062C\u0627\u0646\u064A\u0629 \u0642\u0628\u0644 \u0623\u0646 \u062A\u0628\u064A\u0639. \u0648\u0642\u062F \u0644\u0627 \u062A\u0643\u0648\u0646 \u0645\u062E\u0631\u062C\u0627\u062A \u0627\u0644\u0630\u0643\u0627\u0621 \u0627\u0644\u0627\u0635\u0637\u0646\u0627\u0639\u064A \u0645\u062D\u0645\u064A\u0651\u0629 \u0628\u062D\u0642\u0648\u0642 \u0627\u0644\u0646\u0634\u0631 \u0641\u064A \u0628\u0639\u0636 \u0627\u0644\u0628\u0644\u062F\u0627\u0646. \u0647\u0630\u0647 \u0642\u0627\u0626\u0645\u0629 \u062A\u062D\u0642\u0651\u0642 \u0648\u0644\u064A\u0633\u062A \u0627\u0633\u062A\u0634\u0627\u0631\u0629 \u0642\u0627\u0646\u0648\u0646\u064A\u0629.",
-      "shell.notes.clear": "\u0645\u0633\u062D \u0627\u0644\u0645\u062D\u0627\u062F\u062B\u0629 \u0648\u0627\u0644\u0645\u0634\u0631\u0648\u0639",
-      "shell.set.intro": "\u064A\u062C\u0631\u0651\u0628 \u2066Forge\u2069 \u0645\u0632\u0648\u0651\u062F\u064A\u0643 \u0645\u0646 \u0627\u0644\u0623\u0639\u0644\u0649 \u0625\u0644\u0649 \u0627\u0644\u0623\u0633\u0641\u0644. \u0639\u0646\u062F\u0645\u0627 \u064A\u0628\u0644\u063A \u0623\u062D\u062F\u0647\u0645 \u062D\u062F\u0651\u0647 \u0627\u0644\u0645\u062C\u0627\u0646\u064A \u064A\u0646\u062A\u0642\u0644 \u0625\u0644\u0649 \u0627\u0644\u062A\u0627\u0644\u064A \u0648\u064A\u064F\u0638\u0647\u0631 \u0630\u0644\u0643 \u0641\u064A \u0627\u0644\u0634\u0631\u064A\u0637 \u0627\u0644\u0639\u0644\u0648\u064A. \u0648\u0625\u0630\u0627 \u0628\u0644\u063A\u062A \u0643\u0644\u0647\u0627 \u062D\u062F\u0651\u0647\u0627\u060C \u062A\u0646\u062A\u0638\u0631 \u0631\u0633\u0627\u0644\u062A\u0643 \u0641\u064A \u0637\u0627\u0628\u0648\u0631 \u0648\u062A\u064F\u0639\u0627\u062F \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629 \u062A\u0644\u0642\u0627\u0626\u064A\u064B\u0627. \u0627\u0644\u0623\u0645\u0627\u0646: \u062A\u064F\u062D\u0641\u0638 \u0645\u0641\u0627\u062A\u064A\u062D \u0627\u0644\u0648\u0627\u062C\u0647\u0627\u062A \u0627\u0644\u0628\u0631\u0645\u062C\u064A\u0629 \u0641\u064A \u0627\u0644\u0630\u0627\u0643\u0631\u0629 \u0641\u0642\u0637 \u062E\u0644\u0627\u0644 \u062C\u0644\u0633\u0629 \u0647\u0630\u0627 \u0627\u0644\u062A\u0628\u0648\u064A\u0628 \u0648\u062A\u064F\u0645\u062D\u0649 \u0639\u0646\u062F \u0625\u0639\u0627\u062F\u0629 \u0627\u0644\u062A\u062D\u0645\u064A\u0644 (\u0648\u0644\u0627 \u062A\u064F\u062D\u0641\u0638 \u0623\u0628\u062F\u064B\u0627 \u0641\u064A \u2066localStorage\u2069 \u0623\u0648 \u2066IndexedDB\u2069 \u0623\u0648 \u0627\u0644\u0645\u0644\u0641\u0627\u062A \u0627\u0644\u0645\u0635\u062F\u064E\u0651\u0631\u0629). \u0645\u0644\u0627\u062D\u0638\u0629: \u0641\u064A \u062A\u0637\u0628\u064A\u0642 \u0645\u062A\u0635\u0641\u062D \u062E\u0627\u0644\u0635 \u0628\u0644\u0627 \u0648\u0633\u064A\u0637 \u062E\u0644\u0641\u064A\u060C \u062A\u0628\u0642\u0649 \u0645\u0641\u0627\u062A\u064A\u062D \u0627\u0644\u062C\u0644\u0633\u0629 \u0627\u0644\u0646\u0634\u0637\u0629 \u0641\u064A \u0630\u0627\u0643\u0631\u0629 \u2066JavaScript\u2069 \u062F\u0627\u062E\u0644 \u0627\u0644\u0645\u062A\u0635\u0641\u062D \u0645\u0627 \u062F\u0627\u0645\u062A \u0627\u0644\u0635\u0641\u062D\u0629 \u0645\u0641\u062A\u0648\u062D\u0629.",
-      // The two gates the repair loop sits behind. Plain words: what turning it on does, not what it is called in the code.
-      "shell.set.gateModelPort": "\u064A\u062C\u0639\u0644 \u2066Forge\u2069 \u064A\u0635\u0644\u062D \u0627\u0644\u0643\u0648\u062F \u0627\u0644\u0630\u064A \u0623\u0641\u0633\u062F\u0647 \u0628\u0646\u0641\u0633\u0647\u060C \u062F\u0648\u0646 \u0623\u0646 \u062A\u0635\u0644\u062D\u0647 \u0623\u0646\u062A.",
-      "shell.set.gateToolRuntime": "\u064A\u0633\u0645\u062D \u0644\u2066Forge\u2069 \u0628\u0627\u0633\u062A\u062E\u062F\u0627\u0645 \u0623\u062F\u0648\u0627\u062A \u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0648\u0647\u0648 \u0645\u062D\u0645\u064A\u060C \u0648\u0647\u0630\u0627 \u0645\u0627 \u064A\u062C\u0639\u0644\u0647 \u0642\u0627\u062F\u0631\u064B\u0627 \u0639\u0644\u0649 \u0643\u062A\u0627\u0628\u0629 \u0627\u0644\u0625\u0635\u0644\u0627\u062D.",
-      "shell.set.gateOn": "\u0645\u0641\u0639\u0651\u0644: \u064A\u0633\u0631\u064A \u0641\u064A \u0627\u0644\u0645\u0631\u0629 \u0627\u0644\u0642\u0627\u062F\u0645\u0629 \u0627\u0644\u062A\u064A \u062A\u064F\u062D\u0645\u0651\u0644 \u0641\u064A\u0647\u0627 \u0627\u0644\u0635\u0641\u062D\u0629.",
-      "shell.set.gateOff": "\u0645\u062A\u0648\u0642\u0651\u0641: \u0627\u0644\u0635\u0641\u062D\u0629 \u062A\u0639\u0645\u0644 \u062A\u0645\u0627\u0645\u064B\u0627 \u0643\u0645\u0627 \u062A\u0639\u0645\u0644 \u0628\u0644\u0627 \u0647\u0630\u0627 \u0627\u0644\u0645\u0641\u062A\u0627\u062D.",
-      "shell.set.legacyKeys": "\u0623\u064F\u0632\u064A\u0644\u062A \u0644\u0623\u0633\u0628\u0627\u0628 \u0623\u0645\u0646\u064A\u0629 \u0645\u0641\u0627\u062A\u064A\u062D \u0648\u0627\u062C\u0647\u0627\u062A \u0628\u0631\u0645\u062C\u064A\u0629 \u0642\u062F\u064A\u0645\u0629 \u0643\u0627\u0646\u062A \u0645\u062E\u0632\u0651\u0646\u0629 \u0641\u064A \u062A\u062E\u0632\u064A\u0646 \u0627\u0644\u0645\u062A\u0635\u0641\u062D. \u0623\u0639\u062F \u0625\u062F\u062E\u0627\u0644 \u0645\u0641\u062A\u0627\u062D\u0643 \u0623\u0648 \u0645\u0641\u0627\u062A\u064A\u062D\u0643 \u0644\u0647\u0630\u0647 \u0627\u0644\u062C\u0644\u0633\u0629.",
-      "shell.set.pausedUntil": "\u23F8 {why} \u062D\u062A\u0649 {time}",
-      "shell.set.ready": "\u25CF \u062C\u0627\u0647\u0632",
-      "shell.set.notSetUp": "\u25CB \u063A\u064A\u0631 \u0645\u064F\u0639\u062F\u0651",
-      "shell.why.paused": "\u0645\u062A\u0648\u0642\u0641 \u0645\u0624\u0642\u062A\u064B\u0627",
-      "shell.why.cap": "\u0628\u0644\u063A \u0627\u0644\u062D\u062F\u0651",
-      "shell.why.badKey": "\u0627\u0644\u0645\u0641\u062A\u0627\u062D \u063A\u064A\u0631 \u0635\u0627\u0644\u062D",
-      "shell.set.on": "\u0645\u0641\u0639\u0651\u0644",
-      "shell.set.baseUrl": "\u0639\u0646\u0648\u0627\u0646 \u0627\u0644\u0623\u0633\u0627\u0633 (\u0645\u062A\u0648\u0627\u0641\u0642 \u0645\u0639 \u2066OpenAI\u2069\u060C \u0648\u064A\u0646\u062A\u0647\u064A \u0628\u0640 \u2066/v1\u2069)",
-      "shell.set.apiKey": "\u0645\u0641\u062A\u0627\u062D \u0627\u0644\u0648\u0627\u062C\u0647\u0629 \u0627\u0644\u0628\u0631\u0645\u062C\u064A\u0629",
-      "shell.set.getFreeKey": "(\u0627\u062D\u0635\u0644 \u0639\u0644\u0649 \u0645\u0641\u062A\u0627\u062D \u0645\u062C\u0627\u0646\u064A)",
-      "shell.set.keyActive": "\u0646\u0634\u0637 \u0641\u064A \u0627\u0644\u0630\u0627\u0643\u0631\u0629 ({key}). \u0623\u062F\u062E\u0644 \u0645\u0641\u062A\u0627\u062D\u064B\u0627 \u062C\u062F\u064A\u062F\u064B\u0627 \u0644\u0627\u0633\u062A\u0628\u062F\u0627\u0644\u0647",
-      "shell.set.keyEnter": "\u0623\u062F\u062E\u0644 \u0627\u0644\u0645\u0641\u062A\u0627\u062D (\u0641\u064A \u0627\u0644\u0630\u0627\u0643\u0631\u0629 \u0641\u0642\u0637\u060C \u0648\u064A\u064F\u0645\u062D\u0649 \u0639\u0646\u062F \u0625\u0639\u0627\u062F\u0629 \u0627\u0644\u062A\u062D\u0645\u064A\u0644)",
-      "shell.set.clear": "\u0645\u0633\u062D",
-      "shell.set.model": "\u0627\u0644\u0646\u0645\u0648\u0630\u062C",
-      "shell.set.loadFirst": "(\u062D\u0645\u0651\u0644 \u0627\u0644\u0646\u0645\u0627\u0630\u062C \u0623\u0648\u0644\u064B\u0627)",
-      "shell.set.loadModels": "\u062A\u062D\u0645\u064A\u0644 \u0627\u0644\u0646\u0645\u0627\u0630\u062C / \u0627\u062E\u062A\u0628\u0627\u0631",
-      "shell.set.loading": "\u062C\u0627\u0631\u064D \u0627\u0644\u062A\u062D\u0645\u064A\u0644\u2026",
-      "shell.set.modelsFound": "\u0639\u062F\u062F \u0627\u0644\u0646\u0645\u0627\u0630\u062C \u0627\u0644\u062A\u064A \u0648\u064F\u062C\u062F\u062A: {n}. \u062A\u0645 \u0627\u0644\u0627\u062A\u0635\u0627\u0644.",
-      "shell.set.error": "\u062E\u0637\u0623",
-      "shell.set.ollamaHint": "\u0641\u064A \u2066Ollama\u2069 \u0627\u0636\u0628\u0637 \u2066OLLAMA_ORIGINS\u2069 \u0639\u0644\u0649 \u0639\u0646\u0648\u0627\u0646 \u0647\u0630\u0627 \u0627\u0644\u0645\u0648\u0642\u0639 \u062B\u0645 \u0623\u0639\u062F \u062A\u0634\u063A\u064A\u0644\u0647.",
-      "shell.local.down": "Ollama \u0644\u0627 \u064A\u0639\u0645\u0644 \u0627\u0644\u0622\u0646\u060C \u0644\u0630\u0644\u0643 \u0644\u0627 \u064A\u0648\u062C\u062F \u0646\u0645\u0648\u0630\u062C \u0645\u062D\u0644\u064A \u064A\u0639\u0645\u0644.",
-      "shell.local.none": "\u0644\u0627 \u064A\u0648\u062C\u062F \u0646\u0645\u0648\u0630\u062C \u0645\u062D\u0644\u064A \u0639\u0644\u0649 \u062C\u0647\u0627\u0632\u0643 \u062D\u062A\u0649 \u064A\u062A\u0645 \u062A\u0646\u0632\u064A\u0644\u0647. Ollama \u064A\u0639\u0645\u0644\u060C \u0644\u0643\u0646 \u0644\u0645 \u064A\u064F\u0646\u0632\u064E\u0651\u0644 \u0623\u064A \u0646\u0645\u0648\u0630\u062C \u0628\u0639\u062F.",
-      "shell.local.ready": "\u0627\u0644\u0646\u0645\u0648\u0630\u062C \u0627\u0644\u0645\u062D\u0644\u064A \u0627\u0644\u0630\u064A \u064A\u0639\u0645\u0644: {name} (\u062D\u062C\u0645\u0647 \u062D\u0648\u0627\u0644\u064A {size} \u062C\u064A\u062C\u0627\u0628\u0627\u064A\u062A). \u064A\u0645\u0643\u0646\u0643 \u062A\u063A\u064A\u064A\u0631\u0647 \u0645\u0646 \u0627\u0644\u0642\u0627\u0626\u0645\u0629.",
-      "shell.local.readyNoSize": "\u0627\u0644\u0646\u0645\u0648\u0630\u062C \u0627\u0644\u0645\u062D\u0644\u064A \u0627\u0644\u0630\u064A \u064A\u0639\u0645\u0644: {name}. \u064A\u0645\u0643\u0646\u0643 \u062A\u063A\u064A\u064A\u0631\u0647 \u0645\u0646 \u0627\u0644\u0642\u0627\u0626\u0645\u0629.",
-      "shell.local.missing": "\u0627\u0644\u0646\u0645\u0648\u0630\u062C \u0627\u0644\u0645\u062E\u062A\u0627\u0631 {name} \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F \u0639\u0644\u0649 \u062C\u0647\u0627\u0632\u0643. \u0627\u062E\u062A\u0631 \u0646\u0645\u0648\u0630\u062C\u064B\u0627 \u0622\u062E\u0631 \u0645\u0646 \u0627\u0644\u0642\u0627\u0626\u0645\u0629 \u0623\u0648 \u0623\u0646\u0632\u0644\u0647 \u0623\u0648\u0644\u064B\u0627.",
-      "shell.local.ramLarge": "\u0627\u0644\u062C\u0647\u0627\u0632 {ram} \u062C\u064A\u062C\u0627\u0628\u0627\u064A\u062A\u060C \u0641\u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u064A\u0634\u063A\u0651\u0644 \u0627\u0644\u0646\u0645\u0648\u0630\u062C \u0627\u0644\u0623\u062F\u0642\u061B \u0623\u0648\u0644 \u0631\u062F \u0647\u064A\u0627\u062E\u062F \u062F\u0642\u064A\u0642\u0629 \u0648\u0646\u0635\u0641 \u062A\u0642\u0631\u064A\u0628\u064B\u0627. \u0644\u0648 \u0639\u0627\u064A\u0632 \u0627\u0644\u0633\u0631\u0639\u0629 \u0639\u0644\u0649 \u062D\u0633\u0627\u0628 \u062C\u0648\u062F\u0629 \u0627\u0644\u0639\u0631\u0628\u064A\u0629 \u0627\u062E\u062A\u0627\u0631 \u0627\u0644\u0646\u0645\u0648\u0630\u062C \u0627\u0644\u062E\u0641\u064A\u0641 \u0645\u0646 \u0627\u0644\u0642\u0627\u0626\u0645\u0629.",
-      "shell.local.ramLight": "\u0627\u0644\u062C\u0647\u0627\u0632 {ram} \u062C\u064A\u062C\u0627\u0628\u0627\u064A\u062A\u060C \u0641\u0627\u0644\u0627\u0641\u062A\u0631\u0627\u0636\u064A \u0627\u0644\u0646\u0645\u0648\u0630\u062C \u0627\u0644\u062E\u0641\u064A\u0641\u061B \u0639\u0631\u0628\u064A\u062A\u0647 \u0623\u0636\u0639\u0641 \u0634\u0648\u064A\u0629. \u0644\u0648 \u0639\u0627\u064A\u0632 \u0627\u0644\u0623\u062F\u0642 \u0627\u062E\u062A\u0627\u0631 \u0627\u0644\u0646\u0645\u0648\u0630\u062C \u0627\u0644\u0643\u0628\u064A\u0631\u060C \u0623\u0648\u0644 \u0631\u062F \u0647\u064A\u0627\u062E\u062F \u062F\u0642\u064A\u0642\u0629 \u0648\u0646\u0635\u0641 \u062A\u0642\u0631\u064A\u0628\u064B\u0627.",
-      "shell.local.light": "\u0647\u0630\u0627 \u0647\u0648 \u0627\u0644\u0646\u0645\u0648\u0630\u062C \u0627\u0644\u062E\u0641\u064A\u0641: \u0623\u0633\u0631\u0639 \u0648\u064A\u062D\u062A\u0627\u062C \u0630\u0627\u0643\u0631\u0629 \u0623\u0642\u0644\u060C \u0644\u0643\u0646 \u0639\u0631\u0628\u064A\u062A\u0647 \u0623\u0636\u0639\u0641\u060C \u0648\u0642\u062F \u064A\u0636\u0639 \u062D\u0631\u0648\u0641\u064B\u0627 \u0623\u062C\u0646\u0628\u064A\u0629 \u062F\u0627\u062E\u0644 \u0627\u0644\u062C\u0645\u0644\u0629 \u0623\u0648 \u064A\u0643\u0631\u0631 \u0643\u0644\u0645\u0629. \u0627\u0644\u0646\u0645\u0648\u0630\u062C \u0627\u0644\u0643\u0628\u064A\u0631 \u0623\u062F\u0642 \u0641\u064A \u0627\u0644\u0639\u0631\u0628\u064A\u0629.",
-      "shell.set.addProvider": "+ \u0625\u0636\u0627\u0641\u0629 \u0645\u0632\u0648\u0651\u062F",
-      "shell.kind.gemini": "Google Gemini",
-      "shell.kind.groq": "Groq",
-      "shell.kind.openrouter": "\u2066OpenRouter\u2069 (\u0627\u0644\u0646\u0645\u0627\u0630\u062C \u0627\u0644\u0645\u062C\u0627\u0646\u064A\u0629)",
-      "shell.kind.cerebras": "\u2066Cerebras\u2069 (\u063A\u064A\u0631 \u0645\u062C\u0627\u0646\u064A: \u064A\u062A\u0637\u0644\u0628 \u0648\u0633\u064A\u0644\u0629 \u062F\u0641\u0639)",
-      "shell.kind.mistral": "\u2066Mistral\u2069 (\u063A\u064A\u0631 \u0645\u062C\u0627\u0646\u064A: \u062A\u062A\u0637\u0644\u0628 \u0648\u0627\u062C\u0647\u062A\u0647\u0627 \u0627\u0644\u0628\u0631\u0645\u062C\u064A\u0629 \u062A\u0641\u0639\u064A\u0644 \u0627\u0644\u0641\u0648\u062A\u0631\u0629)",
-      "shell.kind.ollama": "\u2066Ollama\u2069 (\u062D\u0627\u0633\u0648\u0628\u0643\u060C \u0628\u0644\u0627 \u0633\u0642\u0641)",
-      "shell.kind.lmstudio": "\u2066LM Studio\u2069 (\u062D\u0627\u0633\u0648\u0628\u0643\u060C \u0628\u0644\u0627 \u0633\u0642\u0641)",
-      "shell.kind.custom": "\u0645\u062A\u0648\u0627\u0641\u0642 \u0645\u0639 \u2066OpenAI\u2069 (\u0645\u062E\u0635\u0651\u0635)",
-      "shell.cat.gemini.n": "Google Gemini",
-      "shell.cat.gemini.t": "\u0637\u0628\u0642\u0629 \u0645\u062C\u0627\u0646\u064A\u0629 \u062F\u0648\u0646 \u0627\u0644\u062D\u0627\u062C\u0629 \u0625\u0644\u0649 \u0628\u0637\u0627\u0642\u0629 (\u0627\u0644\u062D\u062F\u0648\u062F \u0645\u0639\u0631\u0648\u0636\u0629 \u0641\u064A \u2066AI Studio\u2069)",
-      "shell.cat.groq.n": "Groq",
-      "shell.cat.groq.t": "\u062E\u0637\u0629 \u0645\u062C\u0627\u0646\u064A\u0629 \u062F\u0648\u0646 \u0627\u0644\u062D\u0627\u062C\u0629 \u0625\u0644\u0649 \u0628\u0637\u0627\u0642\u0629 (\u2066gpt-oss\u2069 \u0648\u2066Qwen\u2069\u061B \u0627\u0644\u062D\u062F\u0648\u062F \u0641\u064A \u0644\u0648\u062D\u0629 \u0627\u0644\u062A\u062D\u0643\u0645)",
-      "shell.cat.openrouter.n": "OpenRouter",
-      "shell.cat.openrouter.t": "\u0627\u0644\u0646\u0645\u0627\u0630\u062C \u0627\u0644\u0645\u062C\u0627\u0646\u064A\u0629\u060C \u0646\u062D\u0648 20 \u0641\u064A \u0627\u0644\u062F\u0642\u064A\u0642\u0629 \u064850 \u0641\u064A \u0627\u0644\u064A\u0648\u0645\u060C \u062F\u0648\u0646 \u0627\u0644\u062D\u0627\u062C\u0629 \u0625\u0644\u0649 \u0628\u0637\u0627\u0642\u0629",
-      "shell.cat.ollama.n": "\u2066Ollama\u2069 (\u062D\u0627\u0633\u0648\u0628\u0643)",
-      "shell.cat.ollama.t": "\u0628\u0644\u0627 \u0633\u0642\u0641\u060C \u0645\u062C\u0627\u0646\u064A\u060C \u0648\u064A\u0639\u0645\u0644 \u0639\u0644\u0649 \u062D\u0627\u0633\u0648\u0628\u0643",
-      "shell.cat.lmstudio.n": "\u2066LM Studio\u2069 (\u062D\u0627\u0633\u0648\u0628\u0643)",
-      "shell.cat.lmstudio.t": "\u0628\u0644\u0627 \u0633\u0642\u0641\u060C \u0645\u062C\u0627\u0646\u064A\u060C \u0648\u064A\u0639\u0645\u0644 \u0639\u0644\u0649 \u062D\u0627\u0633\u0648\u0628\u0643",
-      "shell.no.cerebras": "\u064A\u062A\u0637\u0644\u0628 \u0648\u0633\u064A\u0644\u0629 \u062F\u0641\u0639 (\u0631\u0635\u064A\u062F \u062A\u062C\u0631\u064A\u0628\u064A \u0641\u0642\u0637)",
-      "shell.no.mistral": "\u062A\u062A\u0637\u0644\u0628 \u0648\u0627\u062C\u0647\u062A\u0647\u0627 \u0627\u0644\u0628\u0631\u0645\u062C\u064A\u0629 \u062A\u0641\u0639\u064A\u0644 \u0627\u0644\u0641\u0648\u062A\u0631\u0629",
-      "shell.no.cors": "\u062A\u0645\u0646\u0639 \u0627\u0644\u0637\u0644\u0628\u0627\u062A \u0627\u0644\u0635\u0627\u062F\u0631\u0629 \u0645\u0646 \u0635\u0641\u062D\u0629 \u0648\u064A\u0628 (\u0628\u0644\u0627 \u2066CORS\u2069)\u060C \u0641\u0644\u0627 \u064A\u0633\u062A\u0637\u064A\u0639 \u2066Forge\u2069 \u0627\u0633\u062A\u062E\u062F\u0627\u0645\u0647\u0627 \u062F\u0648\u0646 \u0648\u0633\u064A\u0637 \u062E\u0627\u0635 \u0628\u0643",
-      "shell.set.notSetUpShort": "\u063A\u064A\u0631 \u0645\u064F\u0639\u062F\u0651",
-      "shell.set.readyShort": "\u062C\u0627\u0647\u0632",
-      "shell.set.pausedUntilShort": "{why} \u062D\u062A\u0649 {time}",
-      "shell.set.providers": "\u0627\u0644\u0645\u0632\u0648\u0651\u062F\u0648\u0646",
-      "shell.set.providersHint": "(\u0645\u0641\u062A\u0627\u062D \u0648\u0627\u062D\u062F \u0644\u0643\u0644 \u0645\u0632\u0648\u0651\u062F\u060C \u062A\u0646\u0634\u0626\u0647 \u0628\u0646\u0641\u0633\u0643\u060C \u0645\u062C\u0627\u0646\u064A \u0641\u0642\u0637)",
-      "shell.set.install": "\u062B\u0628\u0651\u062A\u0647",
-      "shell.set.getKey": "\u0627\u062D\u0635\u0644 \u0639\u0644\u0649 \u0645\u0641\u062A\u0627\u062D",
-      "shell.set.notFree": "\u063A\u064A\u0631 \u0645\u062F\u0639\u0648\u0645\u0629 \u0643\u062E\u062F\u0645\u0627\u062A \u0645\u062C\u0627\u0646\u064A\u0629:",
-      "shell.set.source": "\u0627\u0644\u0645\u0635\u062F\u0631",
-      "shell.set.order": "\u0627\u0644\u062A\u0631\u062A\u064A\u0628 \u0647\u0648 \u062A\u0631\u062A\u064A\u0628 \u0627\u0644\u0633\u0644\u0633\u0644\u0629. \u0625\u0630\u0627 \u062A\u0648\u0642\u0651\u0641 \u0646\u0645\u0648\u0630\u062C \u0641\u064A \u0645\u0646\u062A\u0635\u0641 \u0627\u0644\u0628\u0646\u0627\u0621\u060C \u064A\u0643\u0645\u0644 \u0627\u0644\u062A\u0627\u0644\u064A \u0645\u0646 \u0627\u0644\u0639\u0645\u0644 \u0627\u0644\u0645\u0646\u062C\u0632 \u062D\u062A\u0649 \u0627\u0644\u0622\u0646. \u0623\u0636\u0641 \u0627\u0644\u0645\u0632\u0648\u0651\u062F \u0623\u062F\u0646\u0627\u0647\u060C \u0648\u0627\u0644\u0635\u0642 \u0645\u0641\u062A\u0627\u062D\u0647\u060C \u062B\u0645 \u0627\u0636\u063A\u0637 \xAB{btn}\xBB.",
-      "shell.set.mem.title": "\u0630\u0627\u0643\u0631\u0629 \u0627\u0644\u0645\u0634\u0631\u0648\u0639",
-      "shell.set.mem.hint": "(\u0642\u0648\u0627\u0639\u062F \u0648\u0642\u0631\u0627\u0631\u0627\u062A \u064A\u0644\u062A\u0632\u0645 \u0628\u0647\u0627 \u2066Forge\u2069 \u062F\u0627\u0626\u0645\u064B\u0627\u061B \u062A\u064F\u062D\u0641\u0638 \u0641\u064A \u0647\u0630\u0627 \u0627\u0644\u0645\u062A\u0635\u0641\u062D)",
-      "shell.set.mem.test": "\u0627\u062E\u062A\u0628\u0631 \u0645\u0632\u0648\u0651\u062F\u064A\u0651",
-      "shell.set.mem.export": "\u062A\u0635\u062F\u064A\u0631 \u0627\u0644\u0645\u0634\u0631\u0648\u0639",
-      "shell.set.mem.import": "\u0627\u0633\u062A\u064A\u0631\u0627\u062F \u0627\u0644\u0645\u0634\u0631\u0648\u0639",
-      "shell.set.mem.none": "\u0644\u0627 \u064A\u0648\u062C\u062F \u0645\u0632\u0648\u0651\u062F \u0645\u064F\u0639\u062F\u0651 \u0628\u0639\u062F.",
-      "shell.set.mem.replace": "\u0647\u0644 \u062A\u0633\u062A\u0628\u062F\u0644 \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0627\u0644\u062D\u0627\u0644\u064A \u0628\u0647\u0630\u0627 \u0627\u0644\u0645\u0644\u0641\u061F",
-      "shell.set.mem.invalid": "\u0647\u0630\u0627 \u0644\u064A\u0633 \u0645\u0644\u0641 \u0645\u0634\u0631\u0648\u0639 \u2066Forge\u2069 \u0635\u0627\u0644\u062D\u064B\u0627",
-      "shell.set.testOk": "\u2713 {name} \xB7 {model}: \u064A\u0639\u0645\u0644 ({secs} \u062B)",
-      "shell.set.timedOut": "\u0627\u0646\u062A\u0647\u062A \u0627\u0644\u0645\u0647\u0644\u0629 \u0628\u0639\u062F 20 \u062B\u0627\u0646\u064A\u0629",
-      "shell.set.q.count": "\u0627\u0644\u0637\u0627\u0628\u0648\u0631: \u0627\u0643\u062A\u0645\u0644\u062A {d} \u0645\u0646 {n}",
-      "shell.set.q.running": "\u0642\u064A\u062F \u0627\u0644\u062A\u0634\u063A\u064A\u0644\u2026",
-      "shell.set.q.title": "\u0637\u0627\u0628\u0648\u0631 \u0627\u0644\u062E\u0637\u0648\u0627\u062A",
-      "shell.set.q.hint": "\u062E\u0637\u0648\u0629 \u0648\u0627\u062D\u062F\u0629 \u0641\u064A \u0643\u0644 \u0633\u0637\u0631. \u062A\u064F\u0634\u063A\u064E\u0651\u0644 \u0643\u0644 \u062E\u0637\u0648\u0629 \u0645\u0631\u0629 \u0648\u0627\u062D\u062F\u0629\u061B \u0648\u0625\u0630\u0627 \u062A\u0648\u0642\u0651\u0641 \u062A\u0634\u063A\u064A\u0644 \u0645\u0627\u060C \u064A\u062A\u0627\u0628\u0639 \xAB\u062A\u0634\u063A\u064A\u0644 \u0627\u0644\u0637\u0627\u0628\u0648\u0631\xBB \u0628\u0627\u0644\u062E\u0637\u0648\u0629 \u0627\u0644\u062A\u0627\u0644\u064A\u0629 \u063A\u064A\u0631 \u0627\u0644\u0645\u0643\u062A\u0645\u0644\u0629.",
-      "shell.set.q.ph": "\u0627\u0644\u062E\u0637\u0648\u0629 1: ...\n\u0627\u0644\u062E\u0637\u0648\u0629 2: ...",
-      "shell.set.q.add": "\u0625\u0636\u0627\u0641\u0629 \u062E\u0637\u0648\u0627\u062A",
-      "shell.set.q.run": "\u062A\u0634\u063A\u064A\u0644 \u0627\u0644\u0637\u0627\u0628\u0648\u0631",
-      "shell.set.q.stop": "\u0625\u064A\u0642\u0627\u0641",
-      "shell.set.q.export": "\u062A\u0635\u062F\u064A\u0631 \u0627\u0644\u0637\u0627\u0628\u0648\u0631",
-      "shell.set.q.clear": "\u0645\u0633\u062D \u0627\u0644\u0645\u0643\u062A\u0645\u0644",
-      "shell.set.cp.none": "\u0644\u0627 \u062A\u0648\u062C\u062F \u0646\u0642\u0627\u0637 \u0627\u0633\u062A\u0639\u0627\u062F\u0629 \u0628\u0639\u062F. \u062A\u064F\u0624\u062E\u0630 \u0648\u0627\u062D\u062F\u0629 \u062A\u0644\u0642\u0627\u0626\u064A\u064B\u0627 \u0642\u0628\u0644 \u0643\u0644 \u062A\u063A\u064A\u064A\u0631 \u0641\u064A \u0627\u0644\u0628\u0646\u0627\u0621.",
-      "shell.set.cp.files": "\u0627\u0644\u0645\u0644\u0641\u0627\u062A: {n}",
-      "shell.set.cp.revert": "\u0627\u0633\u062A\u0639\u0627\u062F\u0629",
-      "shell.set.cp.confirm": "\u0647\u0644 \u062A\u0633\u062A\u0639\u064A\u062F \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0625\u0644\u0649 \u0646\u0642\u0637\u0629 \u0627\u0644\u0627\u0633\u062A\u0639\u0627\u062F\u0629 \u0647\u0630\u0647\u061F \u062A\u064F\u062D\u0641\u0638 \u0627\u0644\u062D\u0627\u0644\u0629 \u0627\u0644\u062D\u0627\u0644\u064A\u0629 \u0643\u0646\u0642\u0637\u0629 \u0627\u0633\u062A\u0639\u0627\u062F\u0629 \u0623\u0648\u0644\u064B\u0627.",
-      "shell.set.cp.title": "\u0646\u0642\u0627\u0637 \u0627\u0644\u0627\u0633\u062A\u0639\u0627\u062F\u0629",
-      "shell.set.cp.hint": "(\u0644\u0642\u0637\u0627\u062A \u0645\u0646 \u0627\u0644\u0645\u0634\u0631\u0648\u0639\u061B \u064A\u0645\u0643\u0646\u0643 \u0627\u0644\u0631\u062C\u0648\u0639 \u0625\u0644\u064A\u0647\u0627 \u0641\u064A \u0623\u064A \u0648\u0642\u062A)",
-      "shell.set.tasks.import": "\u0627\u0633\u062A\u064A\u0631\u0627\u062F \u2066tasks.md\u2069",
-      "shell.set.tasks.none": "\u0644\u0645 \u064A\u064F\u0639\u062B\u0631 \u0639\u0644\u0649 \u0645\u0647\u0627\u0645 \u0645\u0641\u062A\u0648\u062D\u0629 \u0641\u064A \u2066tasks.md\u2069. \u0627\u0633\u062A\u062E\u062F\u0645 \u0648\u0636\u0639 \u2066Spec\u2069 \u0644\u0625\u0646\u0634\u0627\u0626\u0647.",
-      "shell.set.tasks.added": "\u0639\u062F\u062F \u0627\u0644\u0645\u0647\u0627\u0645 \u0627\u0644\u0645\u0636\u0627\u0641\u0629 \u0625\u0644\u0649 \u0627\u0644\u0637\u0627\u0628\u0648\u0631: {n}.",
-      "shell.set.fx.title": "\u0627\u0644\u062E\u0644\u0641\u064A\u0629 \u0627\u0644\u0645\u062A\u062D\u0631\u0643\u0629",
-      "shell.set.fx.auto": "\u062A\u0644\u0642\u0627\u0626\u064A (\u064A\u0636\u0628\u0637 \u0646\u0641\u0633\u0647)",
-      "shell.set.fx.lite": "\u062E\u0641\u064A\u0641",
-      "shell.set.fx.min": "\u0623\u062F\u0646\u0649",
-      "shell.set.fx.off": "\u0645\u062A\u0648\u0642\u0641 (\u0627\u0644\u0623\u0633\u0631\u0639\u060C \u0635\u0648\u0631\u0629 \u062B\u0627\u0628\u062A\u0629)",
-      "shell.set.fx.full": "\u0643\u0627\u0645\u0644",
-      "shell.set.fx.note": "\u0625\u0630\u0627 \u0628\u062F\u0627 \u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u062B\u0642\u064A\u0644\u064B\u0627 \u0623\u0648 \u0628\u0637\u064A\u0621 \u0627\u0644\u0627\u0633\u062A\u062C\u0627\u0628\u0629 \u0644\u0644\u0645\u0633\u060C \u0641\u0627\u062E\u062A\u0631 \xAB\u0645\u062A\u0648\u0642\u0641\xBB.",
-      "shell.copy.source.saved": "\u0622\u062E\u0631 \u0627\u0633\u062A\u0639\u0627\u062F\u0629 \u0641\u064A \u0647\u0630\u0647 \u0627\u0644\u062C\u0644\u0633\u0629 \u0643\u0627\u0646\u062A \u0645\u0646 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629\u060C \u0628\u062A\u0627\u0631\u064A\u062E {time}.",
-      "shell.restored": "\u0627\u0633\u062A\u064F\u0639\u064A\u062F \u0645\u0634\u0631\u0648\u0639\u0643",
-      "shell.restored.unreadable": "\u0648\u064F\u062C\u062F\u062A \u0646\u0633\u062E\u0629 \u0645\u062D\u0641\u0648\u0638\u0629 \u0645\u0646 \u0645\u0634\u0631\u0648\u0639\u0643 \u0644\u0643\u0646 \u062A\u0639\u0630\u0651\u0631 \u0641\u062A\u062D\u0647\u0627",
-      "shell.restored.unreadable.hint": "\u0623\u064F\u0628\u0642\u064A\u062A \u0646\u0633\u062E\u0629 \u0645\u0646\u0647\u0627 \u062C\u0627\u0646\u0628\u064B\u0627 \u062D\u062A\u0649 \u0644\u0627 \u064A\u0633\u062A\u0628\u062F\u0644\u0647\u0627 \u062D\u0641\u0638 \u0645\u0634\u0631\u0648\u0639\u0643 \u0627\u0644\u062D\u0627\u0644\u064A. \u0648\u0645\u0627 \u062A\u0631\u0627\u0647 \u0627\u0644\u0622\u0646 \u0644\u064A\u0633 \u0645\u0646\u0647\u0627.",
-      "shell.restored.unreadable.hint.notkept": "\u062A\u0639\u0630\u0651\u0631 \u0641\u062A\u062D\u0647\u0627 \u0648\u062A\u0639\u0630\u0651\u0631 \u0648\u0636\u0639 \u0646\u0633\u062E\u0629 \u0645\u0646\u0647\u0627 \u062C\u0627\u0646\u0628\u064B\u0627\u060C \u0641\u0642\u062F \u064A\u0633\u062A\u0628\u062F\u0644\u0647\u0627 \u062D\u0641\u0638 \u0645\u0634\u0631\u0648\u0639\u0643 \u0627\u0644\u062D\u0627\u0644\u064A. \u0648\u0645\u0627 \u062A\u0631\u0627\u0647 \u0627\u0644\u0622\u0646 \u0644\u064A\u0633 \u0645\u0646\u0647\u0627.",
-      "shell.restored.hint": "\u0647\u0630\u0647 \u0646\u0633\u062E\u0629 \u0645\u062D\u0641\u0648\u0638\u0629 \u0628\u062A\u0627\u0631\u064A\u062E {time}\u060C \u0648\u0623\u064A \u062A\u063A\u064A\u064A\u0631 \u062A\u062C\u0631\u064A\u0647 \u0627\u0644\u0622\u0646 \u064A\u064F\u062D\u0641\u0638 \u0643\u0627\u0644\u0645\u0639\u062A\u0627\u062F.",
-      "shell.repaired": "\u0639\u0627\u062F \u062C\u0632\u0621 \u0645\u0646 \u0645\u0634\u0631\u0648\u0639\u0643",
-      "shell.repaired.hint": "\u0643\u0627\u0646 \u0646\u0627\u0642\u0635\u064B\u0627 \u0641\u064A \u0647\u0630\u0627 \u0627\u0644\u0645\u062A\u0635\u0641\u062D: {what}. \u0623\u064F\u0639\u064A\u062F \u0645\u0646 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629 \u0628\u062A\u0627\u0631\u064A\u062E {time}\u060C \u0648\u0623\u064A \u062A\u063A\u064A\u064A\u0631 \u062A\u062C\u0631\u064A\u0647 \u0627\u0644\u0622\u0646 \u064A\u064F\u062D\u0641\u0638 \u0643\u0627\u0644\u0645\u0639\u062A\u0627\u062F.",
-      "shell.repaired.hint.notime": "\u0643\u0627\u0646 \u0646\u0627\u0642\u0635\u064B\u0627 \u0641\u064A \u0647\u0630\u0627 \u0627\u0644\u0645\u062A\u0635\u0641\u062D: {what}. \u0623\u064F\u0639\u064A\u062F \u0645\u0646 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629.",
-      "shell.repaired.forge.hist": "\u0627\u0644\u0633\u062C\u0644",
-      "shell.repaired.forge.mem": "\u0627\u0644\u0630\u0627\u0643\u0631\u0629",
-      "shell.repaired.forge.cfg": "\u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A",
-      "shell.repaired.other": "\u0628\u064A\u0627\u0646\u0627\u062A \u0623\u062E\u0631\u0649 \u0645\u0646 \u0627\u0644\u0645\u0634\u0631\u0648\u0639",
-      "shell.importBlocked": "\u0644\u0645 \u064A\u0643\u062A\u0645\u0644 \u0627\u0633\u062A\u064A\u0631\u0627\u062F \u0627\u0644\u0645\u0634\u0631\u0648\u0639",
-      "shell.importBlocked.hint": "\u0644\u0645 \u0646\u062A\u0645\u0643\u0646 \u0645\u0646 \u0625\u0631\u062C\u0627\u0639 \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0643\u0645\u0627 \u0643\u0627\u0646\u060C \u0648\u0644\u0645 \u0646\u0643\u062A\u0628 \u0641\u0648\u0642 \u0639\u0645\u0644\u0643. \u0635\u062F\u0651\u0631 \u0627\u0644\u0645\u0644\u0641 \u0648\u0627\u062D\u062A\u0641\u0638 \u0628\u0646\u0633\u062E\u062A\u0643 \u0627\u0644\u0627\u062D\u062A\u064A\u0627\u0637\u064A\u0629 \u0642\u0628\u0644 \u0623\u0646 \u062A\u062D\u0627\u0648\u0644 \u0645\u0631\u0629 \u0623\u062E\u0631\u0649.",
-      "shell.importStaged": "\u062A\u0648\u0642\u0651\u0641 \u0627\u0633\u062A\u064A\u0631\u0627\u062F \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0641\u064A \u0645\u0646\u062A\u0635\u0641\u0647",
-      "shell.importStaged.hint": "\u0628\u0639\u0636 \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0646\u0633\u062E\u062A\u0647 \u0627\u0644\u0642\u062F\u064A\u0645\u0629 \u0648\u0628\u0639\u0636\u0647 \u0627\u0644\u062C\u062F\u064A\u062F\u0629\u060C \u0648\u0644\u0645 \u0646\u0643\u062A\u0628 \u0623\u064A \u0634\u064A\u0621 \u0622\u062E\u0631. \u0635\u062F\u0651\u0631 \u0627\u0644\u0645\u0644\u0641 \u0648\u0627\u062D\u062A\u0641\u0638 \u0628\u0646\u0633\u062E\u062A\u0643 \u0627\u0644\u0627\u062D\u062A\u064A\u0627\u0637\u064A\u0629 \u0642\u0628\u0644 \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629 \u0645\u0631\u0629 \u0623\u062E\u0631\u0649.",
-      "shell.mode.discuss": "\u0645\u0646\u0627\u0642\u0634\u0629 \u0648\u062A\u062E\u0637\u064A\u0637",
-      "shell.mode.architect": "\u062A\u0635\u0645\u064A\u0645 \u062E\u0637\u0648\u0629 \u0628\u062E\u0637\u0648\u0629",
-      "shell.mode.build": "\u0628\u0646\u0627\u0621",
-      "shell.new": "\u062C\u062F\u064A\u062F",
-      "shell.new.title": "\u0645\u0634\u0631\u0648\u0639 \u062C\u062F\u064A\u062F",
-      "shell.nav.chat": "\u0645\u062D\u0627\u062F\u062B\u0629",
-      "shell.nav.prev": "\u0645\u0639\u0627\u064A\u0646\u0629",
-      "shell.nav.code": "\u0645\u0644\u0641\u0627\u062A",
-      "shell.nav.brains": "Brains",
-      "shell.nav.factory": "Factory",
-      "shell.nav.skills": "\u0645\u0647\u0627\u0631\u0627\u062A",
-      "shell.nav.plan": "\u062E\u0637\u0629",
-      "shell.nav.set": "\u0625\u0639\u062F\u0627\u062F\u0627\u062A",
-      "shell.placeholder": "\u0623\u0631\u064A\u062F \u0645\u0648\u0642\u0639\u064B\u0627 \u0623\u0648 \u0644\u0639\u0628\u0629 \u0623\u0648 \u062A\u0637\u0628\u064A\u0642\u064B\u0627...",
-      "shell.send": "\u0625\u0631\u0633\u0627\u0644",
-      "shell.stop": "\u0625\u064A\u0642\u0627\u0641",
-      "shell.providers.available": "{n} \u0645\u0646 {m} \u0645\u0632\u0648\u0651\u062F \u0645\u062A\u0627\u062D",
-      "shell.providers.capped": " \xB7 \u0645\u062D\u062F\u0648\u062F: {list}",
-      "shell.providers.until": "{name} \u062D\u062A\u0649 {time}",
-      "shell.providers.none": "\u0644\u0627 \u064A\u0648\u062C\u062F \u0645\u0632\u0648\u0651\u062F \u0645\u064F\u0639\u062F\u0651 (\u0623\u062F\u062E\u0644 \u0627\u0644\u0645\u0641\u0627\u062A\u064A\u062D \u0641\u064A \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A)",
-      "shell.run": "\u0627\u0644\u062A\u0634\u063A\u064A\u0644: {state}",
-      "shell.run.working": "\u064A\u0639\u0645\u0644",
-      "shell.run.blocked": "\u0645\u062A\u0648\u0642\u0641 \u0628\u0627\u0646\u062A\u0638\u0627\u0631 \u0645\u0632\u0648\u0651\u062F",
-      "shell.run.idle": "\u062E\u0627\u0645\u0644",
-      "shell.run.interrupted": "\u062A\u0648\u0642\u0641",
-      "shell.auto.on": "\u062A\u0644\u0642\u0627\u0626\u064A",
-      "shell.auto.off": "\u064A\u062F\u0648\u064A",
-      "shell.auto.title.on": "\u2066Forge\u2069 \u064A\u062E\u062A\u0627\u0631 \u0627\u0644\u0648\u0636\u0639 \u0645\u0646 \u0643\u0644\u0627\u0645\u0643. \u0627\u0636\u063A\u0637 \u0644\u0644\u062A\u062D\u0648\u064A\u0644 \u0625\u0644\u0649 \u0627\u0644\u0627\u062E\u062A\u064A\u0627\u0631 \u0627\u0644\u064A\u062F\u0648\u064A.",
-      "shell.auto.title.off": "\u0627\u0644\u0627\u062E\u062A\u064A\u0627\u0631 \u064A\u062F\u0648\u064A. \u0627\u0636\u063A\u0637 \u0644\u064A\u062F\u0639 \u2066Forge\u2069 \u064A\u062E\u062A\u0627\u0631 \u0627\u0644\u0648\u0636\u0639.",
-      "shell.auto.prefix": "\u062A\u0644\u0642\u0627\u0626\u064A \xB7 ",
-      "shell.manual.prefix": "\u064A\u062F\u0648\u064A \xB7 ",
-      "shell.auto.why": "\u0627\u0644\u0633\u0628\u0628: {reason}",
-      "shell.auto.why.hand": "\u0627\u062E\u062A\u0631\u062A\u0647 \u0628\u0646\u0641\u0633\u0643",
-      "shell.mode.planning": "\u062A\u062E\u0637\u064A\u0637",
-      "shell.mode.stepByStep": "\u062E\u0637\u0648\u0629 \u0628\u062E\u0637\u0648\u0629",
-      "shell.mode.building": "\u0628\u0646\u0627\u0621",
-      "shell.mode.spec": "\u0645\u0648\u0627\u0635\u0641\u0629",
-      "shell.welcome": "\u0642\u0644 \u0644\u064A \u0645\u0627 \u062A\u0631\u064A\u062F \u0628\u0646\u0627\u0621\u0647. \u0641\u064A \u0648\u0636\u0639 \xAB\u0627\u0644\u0645\u0646\u0627\u0642\u0634\u0629\xBB \u0623\u062E\u0637\u0637\u0647 \u0645\u0639\u0643 \u062E\u0637\u0648\u0629 \u0628\u062E\u0637\u0648\u0629\u060C \u0648\u0641\u064A \u0648\u0636\u0639 \xAB\u0627\u0644\u0628\u0646\u0627\u0621\xBB \u0623\u0643\u062A\u0628 \u0627\u0644\u0645\u0644\u0641\u0627\u062A. \u0648\u0648\u0636\u0639 \xAB\u0627\u0644\u062A\u0635\u0645\u064A\u0645\xBB \u064A\u0631\u0633\u0645 \u0645\u0639\u0643 \u0646\u0638\u0627\u0645\u064B\u0627 \u0623\u0643\u0628\u0631 \u0648\u064A\u0639\u0637\u064A\u0643 \u0642\u0637\u0639\u0629 \u0643\u0648\u062F \u0648\u0627\u062D\u062F\u0629 \u0641\u064A \u0643\u0644 \u0645\u0631\u0629 \u0644\u062A\u062C\u0631\u0628\u062A\u0647\u0627 \u0641\u064A \u0645\u062D\u0631\u0631\u0643. \u0623\u0636\u0641 \u0645\u0632\u0648\u0651\u062F\u064B\u0627 \u0645\u062C\u0627\u0646\u064A\u064B\u0627 \u0641\u064A \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A \u0623\u0648\u0644\u064B\u0627.",
-      "shell.chip.works": "\u0646\u062C\u062D \u2713\u060C \u0627\u0644\u0642\u0637\u0639\u0629 \u0627\u0644\u062A\u0627\u0644\u064A\u0629",
-      "shell.chip.error": "\u0638\u0647\u0631 \u062E\u0637\u0623",
-      "shell.chip.setup": "\u0633\u0643\u0631\u0628\u062A \u0627\u0644\u062A\u062B\u0628\u064A\u062A",
-      "shell.chip.explain": "\u0627\u0634\u0631\u062D \u0628\u0628\u0633\u0627\u0637\u0629",
-      "shell.chip.second": "\u2696 \u0631\u0623\u064A \u062B\u0627\u0646\u064D",
-      "shell.tools.btn": "\u0627\u0644\u0623\u062F\u0648\u0627\u062A",
-      "shell.tools.btn.pending": "{n} \u0628\u0627\u0646\u062A\u0638\u0627\u0631 \u0627\u0644\u0645\u0648\u0627\u0641\u0642\u0629",
-      "shell.tools.btn.connected": "\u0645\u0633\u0627\u0639\u062F \u0627\u0644\u062D\u0627\u0633\u0648\u0628 \u0645\u062A\u0635\u0644",
-      "shell.tools.btn.off": "\u0627\u0644\u0645\u0633\u0627\u0639\u062F \u063A\u064A\u0631 \u0645\u062A\u0635\u0644",
-      "shell.tools.title": "\u0623\u062F\u0648\u0627\u062A \u2066Forge\u2069",
-      "shell.tools.aria": "\u0627\u0644\u0623\u062F\u0648\u0627\u062A \u0648\u0627\u0644\u0641\u0631\u064A\u0642",
-      "shell.tools.close": "\u0625\u063A\u0644\u0627\u0642",
-      "shell.tools.nav.connect": "\u0627\u0644\u062D\u0627\u0633\u0648\u0628",
-      "shell.tools.nav.approvals": "\u0627\u0644\u0645\u0648\u0627\u0641\u0642\u0627\u062A",
-      "shell.tools.nav.tools": "\u0627\u0644\u0623\u062F\u0648\u0627\u062A",
-      "shell.tools.nav.team": "\u0627\u0644\u0641\u0631\u064A\u0642",
-      "shell.tools.nav.changes": "\u0627\u0644\u0645\u0644\u0641\u0627\u062A \u0627\u0644\u0645\u0639\u062F\u0651\u0644\u0629",
-      "shell.tools.nav.log": "\u0627\u0644\u0633\u062C\u0644",
-      "shell.tools.nav.settings": "\u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A",
-      "shell.tools.helper.title": "\u0645\u0633\u0627\u0639\u062F \u0627\u0644\u062D\u0627\u0633\u0648\u0628",
-      "shell.tools.helper.lead": "\u0627\u0644\u0645\u0633\u0627\u0639\u062F \u0628\u0631\u0646\u0627\u0645\u062C \u0635\u063A\u064A\u0631 \u0639\u0644\u0649 \u062D\u0627\u0633\u0648\u0628\u0643. \u064A\u062A\u064A\u062D \u0644\u0640 \u2066Forge\u2069 \u0642\u0631\u0627\u0621\u0629 \u0645\u0644\u0641\u0627\u062A \u0645\u0634\u0631\u0648\u0639\u0643 \u0648\u062A\u0634\u063A\u064A\u0644 \u0627\u0644\u0645\u062A\u0631\u062C\u0645\u0627\u062A \u0648\u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631\u0627\u062A \u0648\u0627\u0633\u062A\u062E\u062F\u0627\u0645 \u0627\u0644\u0646\u0645\u0627\u0630\u062C \u0627\u0644\u0645\u062D\u0644\u064A\u0629. \u0644\u0627 \u064A\u0633\u062A\u0645\u0639 \u0625\u0644\u0627 \u0639\u0644\u0649 \u062D\u0627\u0633\u0648\u0628\u0643\u060C \u0648\u064A\u0633\u0623\u0644 \u0642\u0628\u0644 \u0643\u0644 \u0623\u0645\u0631\u060C \u0648\u064A\u062D\u0641\u0638 \u0633\u062C\u0644\u064B\u0627 \u064A\u0645\u0643\u0646\u0643 \u0642\u0631\u0627\u0621\u062A\u0647.",
-      "shell.tools.helper.connected": "\u0645\u062A\u0635\u0644",
-      "shell.tools.helper.off": "\u063A\u064A\u0631 \u0645\u062A\u0635\u0644",
-      "shell.tools.helper.address": "\u0627\u0644\u0639\u0646\u0648\u0627\u0646: {url}",
-      "shell.tools.helper.steps": "\u0627\u062A\u0628\u0639 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u062B\u0644\u0627\u062B \u0623\u062F\u0646\u0627\u0647.",
-      "shell.tools.helper.disconnect": "\u0642\u0637\u0639 \u0627\u0644\u0627\u062A\u0635\u0627\u0644",
-      "shell.tools.helper.step1": "\u0634\u063A\u0651\u0644 \u0627\u0644\u0645\u0633\u0627\u0639\u062F",
-      "shell.tools.helper.step1.body": "\u0627\u0641\u062A\u062D \u0637\u0631\u0641\u064A\u0629 \u0639\u0644\u0649 \u062D\u0627\u0633\u0648\u0628\u0643 \u062F\u0627\u062E\u0644 \u0645\u062C\u0644\u062F \u2066Forge\u2069 \u0648\u0646\u0641\u0651\u0630:",
-      "shell.tools.helper.step1.root": "\u0627\u0644\u0645\u062C\u0644\u062F \u0627\u0644\u0630\u064A \u064A\u0644\u064A --\u2066root\u2069 \u0647\u0648 \u0627\u0644\u0645\u0643\u0627\u0646 \u0627\u0644\u0648\u062D\u064A\u062F \u0627\u0644\u0630\u064A \u064A\u062C\u0648\u0632 \u0644\u0640 \u2066Forge\u2069 \u0623\u0646 \u064A\u0644\u0645\u0633\u0647.",
-      "shell.tools.helper.step2": "\u0627\u0642\u0631\u0623 \u0627\u0644\u0631\u0645\u0632",
-      "shell.tools.helper.step2.body": "\u062A\u0639\u0631\u0636 \u0646\u0627\u0641\u0630\u0629 \u0627\u0644\u0645\u0633\u0627\u0639\u062F \u0631\u0645\u0632 \u0627\u0642\u062A\u0631\u0627\u0646 \u0645\u0646 \u0633\u062A\u0629 \u0623\u0631\u0642\u0627\u0645. \u064A\u0639\u0645\u0644 \u0645\u0631\u0629 \u0648\u0627\u062D\u062F\u0629.",
-      "shell.tools.helper.step3": "\u0627\u062A\u0635\u0644",
-      "shell.tools.helper.addr": "\u0639\u0646\u0648\u0627\u0646 \u0627\u0644\u0645\u0633\u0627\u0639\u062F",
-      "shell.tools.helper.code": "\u0631\u0645\u0632 \u0645\u0646 \u0633\u062A\u0629 \u0623\u0631\u0642\u0627\u0645",
-      "shell.tools.helper.code.aria": "\u0631\u0645\u0632 \u0627\u0644\u0627\u0642\u062A\u0631\u0627\u0646",
-      "shell.tools.helper.connect": "\u0627\u062A\u0635\u0627\u0644",
-      "shell.tools.helper.ping.fail": "\u0627\u0644\u0645\u0633\u0627\u0639\u062F \u0644\u0627 \u064A\u0639\u0645\u0644 \u0639\u0644\u0649 \u0647\u0630\u0627 \u0627\u0644\u0639\u0646\u0648\u0627\u0646. \u0634\u063A\u0651\u0644\u0647 \u0623\u0648\u0644\u064B\u0627 (\u0627\u0644\u062E\u0637\u0648\u0629 1).",
-      "shell.tools.helper.adv": "\u062A\u0633\u062A\u062E\u062F\u0645 \u0647\u0627\u062A\u0641\u0643\u061F \u062E\u064A\u0627\u0631\u0627\u062A \u0645\u062A\u0642\u062F\u0645\u0629",
-      "shell.tools.helper.adv.body": '\u0645\u0646 \u0627\u0644\u0647\u0627\u062A\u0641 \u0627\u0633\u062A\u062E\u062F\u0645 \u0639\u0646\u0648\u0627\u0646 Tailscale \u0627\u0644\u062E\u0627\u0635 \u0628\u0643 (\u2066https://NAME.ts.net\u2069\u060C \u0645\u062C\u0627\u0646\u064A). \u0634\u063A\u0651\u0644 \u0627\u0644\u0645\u0633\u0627\u0639\u062F \u0628\u062E\u064A\u0627\u0631 --host NAME.ts.net \u062B\u0645 \u0646\u0641\u0651\u0630 "tailscale serve" \u0639\u0644\u0649 \u0627\u0644\u062D\u0627\u0633\u0648\u0628. \u0623\u062C\u0647\u0632\u062A\u0643 \u0648\u062D\u062F\u0647\u0627 \u062A\u0635\u0644 \u0625\u0644\u064A\u0647.',
-      "shell.tools.helper.roots": "\u0645\u0627 \u064A\u062C\u0648\u0632 \u0644\u0647\u0630\u0627 \u0627\u0644\u0645\u0633\u0627\u0639\u062F \u0623\u0646 \u064A\u0644\u0645\u0633\u0647",
-      "shell.tools.helper.roots.allowed": "\u0627\u0644\u0645\u062C\u0644\u062F\u0627\u062A \u0627\u0644\u0645\u0633\u0645\u0648\u062D \u0628\u0647\u0627:",
-      "shell.tools.helper.approve.mode": "\u0637\u0631\u064A\u0642\u0629 \u0627\u0644\u0645\u0648\u0627\u0641\u0642\u0629: {mode}",
-      "shell.tools.helper.approve.ui": "\u062A\u0648\u0627\u0641\u0642 \u062F\u0627\u062E\u0644 \u2066Forge\u2069",
-      "shell.tools.helper.approve.win": "\u062A\u0648\u0627\u0641\u0642 \u0641\u064A \u0646\u0627\u0641\u0630\u0629 \u0627\u0644\u0645\u0633\u0627\u0639\u062F",
-      "shell.tools.helper.blocked": "\u0627\u0644\u0623\u0648\u0627\u0645\u0631 \u0627\u0644\u062A\u064A \u062A\u0634\u063A\u0651\u0644 \u2066shells\u2069 \u0623\u0648 \u2066curl\u2069 \u0623\u0648 \u2066registry\u2069 \u0623\u0648 \u2066format\u2069 \u0648\u0645\u0627 \u0634\u0627\u0628\u0647\u0647\u0627 \u0645\u062D\u062C\u0648\u0628\u0629 \u062F\u0627\u0626\u0645\u064B\u0627.",
-      "shell.tools.helper.info.fail": "\u062A\u0639\u0630\u0651\u0631\u062A \u0642\u0631\u0627\u0621\u0629 \u0645\u0639\u0644\u0648\u0645\u0627\u062A \u0627\u0644\u0645\u0633\u0627\u0639\u062F: {err}",
-      "shell.tools.helper.found": "\u0627\u0644\u0645\u0648\u062C\u0648\u062F \u0639\u0644\u0649 \u0647\u0630\u0627 \u0627\u0644\u062D\u0627\u0633\u0648\u0628 ({n})",
-      "shell.tools.helper.none": "\u0644\u0645 \u064A\u064F\u0639\u062B\u0631 \u0639\u0644\u0649 \u0634\u064A\u0621. \u062B\u0628\u0651\u062A \u2066Python\u2069 \u0623\u0648 \u2066Node\u2069 \u0623\u0648 \u0645\u062A\u0631\u062C\u0645 \u2066C++\u2069 \u0623\u0648 .\u2066NET\u2069 \u0623\u0648 \u2066Rust\u2069 \u0623\u0648 \u2066Go\u2069 \u0644\u0641\u062A\u062D \u0623\u062F\u0648\u0627\u062A\u0647\u0627.",
-      "shell.tools.appr.title": "\u0627\u0644\u0645\u0648\u0627\u0641\u0642\u0627\u062A",
-      "shell.tools.appr.win.warn": "\u062A\u064F\u0639\u062A\u0645\u062F \u0627\u0644\u0623\u0648\u0627\u0645\u0631 \u0641\u064A \u0646\u0627\u0641\u0630\u0629 \u0627\u0644\u0645\u0633\u0627\u0639\u062F \u0639\u0644\u0649 \u0647\u0630\u0627 \u0627\u0644\u062D\u0627\u0633\u0648\u0628 (\u0627\u0644\u062E\u064A\u0627\u0631 \u0627\u0644\u0623\u0643\u062B\u0631 \u0623\u0645\u0627\u0646\u064B\u0627). \u0623\u062C\u0628 \u0647\u0646\u0627\u0643. \u062A\u0634\u063A\u064A\u0644 \u0627\u0644\u0645\u0633\u0627\u0639\u062F \u0628\u062E\u064A\u0627\u0631 --\u2066approve ui\u2069 \u064A\u0646\u0642\u0644 \u0627\u0644\u0645\u0648\u0627\u0641\u0642\u0629 \u0625\u0644\u0649 \u0647\u0646\u0627\u060C \u0648\u0644\u0643\u0646 \u062D\u064A\u0646\u0647\u0627 \u064A\u0645\u0643\u0646 \u0644\u0623\u064A \u0633\u0643\u0631\u0628\u062A \u0641\u064A \u0647\u0630\u0647 \u0627\u0644\u0635\u0641\u062D\u0629 \u0623\u0646 \u064A\u0639\u062A\u0645\u062F \u0627\u0644\u0623\u0648\u0627\u0645\u0631.",
-      "shell.tools.appr.lead": "\u0644\u0627 \u0634\u064A\u0621 \u064A\u0639\u0645\u0644 \u0639\u0644\u0649 \u062D\u0627\u0633\u0648\u0628\u0643 \u0642\u0628\u0644 \u0645\u0648\u0627\u0641\u0642\u062A\u0643. \u0627\u0642\u0631\u0623 \u0627\u0644\u0623\u0645\u0631 \u0623\u0648\u0644\u064B\u0627. \u0627\u0644\u062A\u062D\u0630\u064A\u0631\u0627\u062A \u0627\u0644\u0643\u0647\u0631\u0645\u0627\u0646\u064A\u0629 \u062A\u0639\u0646\u064A \u0623\u0646 \u0627\u0644\u0623\u0645\u0631 \u064A\u0641\u0639\u0644 \u0634\u064A\u0626\u064B\u0627 \u0625\u0636\u0627\u0641\u064A\u064B\u0627\u060C \u0645\u062B\u0644 \u0627\u0644\u062A\u062B\u0628\u064A\u062A \u0623\u0648 \u062A\u0634\u063A\u064A\u0644 \u0643\u0648\u062F \u0645\u0628\u0627\u0634\u0631.",
-      "shell.tools.appr.none": "\u0644\u0627 \u0634\u064A\u0621 \u0641\u064A \u0627\u0644\u0627\u0646\u062A\u0638\u0627\u0631. \u062D\u064A\u0646 \u062A\u062D\u062A\u0627\u062C \u0623\u062F\u0627\u0629 \u0625\u0644\u0649 \u062A\u0634\u063A\u064A\u0644 \u0623\u0645\u0631\u060C \u064A\u0638\u0647\u0631 \u0647\u0646\u0627 \u0648\u0641\u064A \u0627\u0644\u0645\u062D\u0627\u062F\u062B\u0629.",
-      "shell.tools.appr.run": "\u0647\u0644 \u0646\u0634\u063A\u0651\u0644 \u0647\u0630\u0627 \u0627\u0644\u0623\u0645\u0631\u061F",
-      "shell.tools.appr.cwd": "\u062F\u0627\u062E\u0644 \u0627\u0644\u0645\u062C\u0644\u062F: {cwd}",
-      "shell.tools.appr.warn": "\u062A\u062D\u0630\u064A\u0631: {flags}",
-      "shell.tools.appr.approve": "\u0645\u0648\u0627\u0641\u0642\u0629",
-      "shell.tools.appr.deny": "\u0631\u0641\u0636",
-      "shell.tools.appr.approved": "\u062A\u0645\u062A \u0627\u0644\u0645\u0648\u0627\u0641\u0642\u0629: {cmd}",
-      "shell.tools.appr.approve.fail": "\u062A\u0639\u0630\u0651\u0631\u062A \u0627\u0644\u0645\u0648\u0627\u0641\u0642\u0629: {err}",
-      "shell.tools.appr.denied": "\u0645\u0631\u0641\u0648\u0636: {cmd}",
-      "shell.tools.appr.info.fail": "\u062A\u0639\u0630\u0651\u0631\u062A \u0642\u0631\u0627\u0621\u0629 \u0645\u0639\u0644\u0648\u0645\u0627\u062A \u0627\u0644\u0645\u0633\u0627\u0639\u062F.",
-      "shell.tools.appr.waiting": "\u0623\u0645\u0631 \u0628\u0627\u0646\u062A\u0638\u0627\u0631 \u0645\u0648\u0627\u0641\u0642\u062A\u0643: {cmd}. {where}",
-      "shell.tools.appr.where.ui": "\u0627\u0641\u062A\u062D \u0627\u0644\u0623\u062F\u0648\u0627\u062A \u2190 \u0627\u0644\u0645\u0648\u0627\u0641\u0642\u0627\u062A.",
-      "shell.tools.appr.where.term": "\u0627\u0639\u062A\u0645\u062F\u0647 \u0641\u064A \u0646\u0627\u0641\u0630\u0629 \u0627\u0644\u0645\u0633\u0627\u0639\u062F \u0639\u0644\u0649 \u0647\u0630\u0627 \u0627\u0644\u062D\u0627\u0633\u0648\u0628.",
-      "shell.tools.appr.where.both": "\u0627\u0641\u062A\u062D \u0627\u0644\u0623\u062F\u0648\u0627\u062A \u2190 \u0627\u0644\u0645\u0648\u0627\u0641\u0642\u0627\u062A \u0623\u0648 \u0623\u062C\u0628 \u0641\u064A \u0646\u0627\u0641\u0630\u0629 \u0627\u0644\u0645\u0633\u0627\u0639\u062F.",
-      "shell.tools.appr.done": "\u062A\u0645\u062A \u0627\u0644\u0645\u0648\u0627\u0641\u0642\u0629{mode}: {cmd}. \u0648\u0642\u062F \u0646\u064F\u0641\u0651\u0630.",
-      "shell.tools.appr.done.win": " \u0641\u064A \u0646\u0627\u0641\u0630\u0629 \u0627\u0644\u0645\u0633\u0627\u0639\u062F",
-      "shell.tools.appr.denied.ran": "\u0645\u0631\u0641\u0648\u0636: {cmd}. \u0644\u0645 \u064A\u064F\u0646\u0641\u0651\u0630.",
-      "shell.tools.appr.skipped": "\u0644\u0645 \u064A\u0628\u062F\u0623: {cmd}. \u0643\u0627\u0646 \u0623\u0645\u0631 \u0622\u062E\u0631 \u0645\u0627 \u0632\u0627\u0644 \u064A\u0639\u0645\u0644.",
-      "shell.tools.appr.noanswer": "\u0644\u0627 \u0625\u062C\u0627\u0628\u0629 \u0641\u064A \u0627\u0644\u0648\u0642\u062A \u0627\u0644\u0645\u062D\u062F\u062F\u061B \u0623\u064F\u0644\u063A\u064A: {cmd}",
-      "shell.tools.tools.title": "\u0627\u0644\u0623\u062F\u0648\u0627\u062A",
-      "shell.tools.tools.on": "\u0627\u0644\u0645\u0641\u0639\u0651\u0644\u0629 {n}",
-      "shell.tools.tools.installed": "\u0627\u0644\u0645\u062B\u0628\u0651\u062A\u0629 {n}",
-      "shell.tools.tools.check": "\u0627\u0641\u062D\u0635 \u0627\u0644\u0623\u062F\u0648\u0627\u062A",
-      "shell.tools.tools.checking": "\u062C\u0627\u0631\u064D \u0627\u0644\u0641\u062D\u0635...",
-      "shell.tools.tools.lead": "\u0623\u062E\u0636\u0631 = \u0646\u062C\u062D \u0641\u062D\u0635 \u062D\u0642\u064A\u0642\u064A. \u0631\u0645\u0627\u062F\u064A = \u0644\u0645 \u064A\u064F\u0641\u062D\u0635 \u0628\u0639\u062F. \u0623\u062D\u0645\u0631 = \u0641\u0634\u0644. \u0623\u062F\u0648\u0627\u062A \xAB\u0627\u0644\u062D\u0627\u0633\u0648\u0628\xBB \u062A\u062D\u062A\u0627\u062C \u0627\u0644\u0645\u0633\u0627\u0639\u062F. \u0644\u0643\u0644 \u0623\u062F\u0627\u0629 \u0648\u0644\u0643\u0644 \u0645\u062C\u0645\u0648\u0639\u0629 \u0645\u0641\u062A\u0627\u062D\u0647\u0627 \u0627\u0644\u062E\u0627\u0635.",
-      "shell.tools.tools.tier.pc": "\u0639\u0644\u0649 \u0627\u0644\u062D\u0627\u0633\u0648\u0628",
-      "shell.tools.tools.tier.web": "\u0641\u064A \u0627\u0644\u0645\u062A\u0635\u0641\u062D",
-      "shell.tools.tools.n1": "\u0623\u062F\u0627\u0629 \u0648\u0627\u062D\u062F\u0629",
-      "shell.tools.tools.n": "{n} \u0623\u062F\u0648\u0627\u062A",
-      "shell.tools.tools.group": "\u0627\u0644\u0645\u062C\u0645\u0648\u0639\u0629 \u0643\u0627\u0645\u0644\u0629",
-      "shell.tools.team.title": "\u0641\u0631\u064A\u0642 \u0627\u0644\u0645\u062A\u062E\u0635\u0635\u064A\u0646",
-      "shell.tools.team.lead": "{n} \u0623\u062F\u0648\u0627\u0631. \u0627\u0644\u062F\u0648\u0631 \u0645\u0648\u062C\u0647 \u0648\u0642\u0627\u0626\u0645\u0629 \u0623\u062F\u0648\u0627\u062A \u0639\u0644\u0649 \u0627\u0644\u0646\u0645\u0648\u0630\u062C \u0646\u0641\u0633\u0647\u060C \u062A\u0639\u0645\u0644 \u0628\u062A\u0631\u062A\u064A\u0628 \u062B\u0627\u0628\u062A. \u0648\u0644\u0627 \u064A\u064F\u0648\u062B\u0642 \u0628\u0647\u0627 \u0625\u0644\u0627 \u062D\u064A\u062B \u064A\u062F\u0639\u0645\u0647\u0627 \u0646\u0627\u062A\u062C \u0623\u062F\u0627\u0629 \u062D\u0642\u064A\u0642\u064A (\u062A\u0635\u0631\u064A\u0641\u060C \u062A\u062F\u0642\u064A\u0642\u060C \u0627\u062E\u062A\u0628\u0627\u0631\u0627\u062A). \u0643\u0644 \u062F\u0648\u0631 \u0646\u062F\u0627\u0621 \u0646\u0645\u0648\u0630\u062C \u0648\u0627\u062D\u062F\u060C \u0644\u0630\u0627 \u062A\u0633\u062A\u0647\u0644\u0643 \u0627\u0644\u0623\u0639\u0645\u0627\u0644 \u0627\u0644\u0643\u0628\u064A\u0631\u0629 \u0645\u0632\u064A\u062F\u064B\u0627 \u0645\u0646 \u062D\u0635\u062A\u0643 \u0627\u0644\u0645\u062C\u0627\u0646\u064A\u0629.",
-      "shell.tools.team.ph": "\u0635\u0641 \u0627\u0644\u0645\u0647\u0645\u0629: \u0627\u0644\u0644\u063A\u0629\u060C \u0648\u0645\u0627 \u062A\u0631\u064A\u062F \u0628\u0646\u0627\u0621\u0647...",
-      "shell.tools.team.job": "\u0627\u0644\u0645\u0647\u0645\u0629 \u0644\u0644\u0641\u0631\u064A\u0642",
-      "shell.tools.team.run": "\u0634\u063A\u0651\u0644 \u0627\u0644\u0641\u0631\u064A\u0642",
-      "shell.tools.team.plan": "\u0627\u0644\u062E\u0637\u0629: {steps}",
-      "shell.tools.team.verify": "\n\u0627\u0644\u0641\u062D\u0648\u0635 \u0627\u0644\u062A\u064A \u064A\u0634\u063A\u0651\u0644\u0647\u0627 \u0627\u0644\u0643\u0648\u062F: {list}",
-      "shell.tools.team.nohelper": "\n\u0627\u0644\u0645\u0633\u0627\u0639\u062F \u063A\u064A\u0631 \u0645\u062A\u0635\u0644: \u0644\u0627 \u064A\u0645\u0643\u0646 \u062A\u0634\u063A\u064A\u0644 \u0641\u062D\u0648\u0635 \u0627\u0644\u062A\u0635\u0631\u064A\u0641 \u0648\u0627\u0644\u0627\u062E\u062A\u0628\u0627\u0631.",
-      "shell.tools.team.working": "\u062C\u0627\u0631\u064D \u0627\u0644\u0639\u0645\u0644: {title} ({i} \u0645\u0646 {n})",
-      "shell.tools.team.done": "\u062A\u0645.",
-      "shell.tools.team.stopped": "\u062A\u0648\u0642\u0641: {err}",
-      "shell.tools.team.evidence": "\u0646\u0627\u062A\u062C \u0641\u062D\u0635 \u062D\u0642\u064A\u0642\u064A",
-      "shell.tools.team.roles": "\u0643\u0644 \u0627\u0644\u0623\u062F\u0648\u0627\u0631",
-      "shell.tools.team.role.meta": "\u2066{kind}\u2069 \xB7 \u0623\u062F\u0648\u0627\u062A: {n}",
-      "shell.tools.chg.title": "\u0627\u0644\u0645\u0644\u0641\u0627\u062A \u0627\u0644\u0645\u0639\u062F\u0651\u0644\u0629 \u0639\u0644\u0649 \u062D\u0627\u0633\u0648\u0628\u0643",
-      "shell.tools.chg.lead": "\u0643\u0644 \u0645\u0644\u0641 \u0643\u062A\u0628\u0647 \u2066Forge\u2069 \u0639\u0628\u0631 \u0627\u0644\u0645\u0633\u0627\u0639\u062F. \u0627\u0644\u062A\u0631\u0627\u062C\u0639 \u064A\u0639\u064A\u062F \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0642\u062F\u064A\u0645\u0629 (\u0623\u0648 \u064A\u062D\u0630\u0641 \u0645\u0644\u0641\u064B\u0627 \u062C\u062F\u064A\u062F\u064B\u0627). \u0627\u0644\u0646\u0633\u062E \u0627\u0644\u0627\u062D\u062A\u064A\u0627\u0637\u064A\u0629 \u0641\u064A \u0645\u062C\u0644\u062F \u0627\u0644\u0645\u0633\u0627\u0639\u062F \u0639\u0644\u0649 \u062D\u0627\u0633\u0648\u0628\u0643.",
-      "shell.tools.chg.none": "\u0644\u0645 \u062A\u064F\u0643\u062A\u0628 \u0645\u0644\u0641\u0627\u062A \u0628\u0639\u062F \u0641\u064A \u0647\u0630\u0647 \u0627\u0644\u062C\u0644\u0633\u0629.",
-      "shell.tools.chg.new": "\u0645\u0644\u0641 \u062C\u062F\u064A\u062F",
-      "shell.tools.chg.replaced": "\u0645\u0633\u062A\u0628\u062F\u0644",
-      "shell.tools.chg.undone": "\u062A\u0645 \u0627\u0644\u062A\u0631\u0627\u062C\u0639",
-      "shell.tools.chg.undo": "\u062A\u0631\u0627\u062C\u0639",
-      "shell.tools.chg.undo.fail": "\u062A\u0639\u0630\u0651\u0631 \u0627\u0644\u062A\u0631\u0627\u062C\u0639: {err}",
-      "shell.tools.log.title": "\u0633\u062C\u0644 \u0627\u0644\u0645\u0633\u0627\u0639\u062F",
-      "shell.tools.log.refresh": "\u062A\u062D\u062F\u064A\u062B",
-      "shell.tools.log.lead": "\u0643\u0644 \u0645\u0627 \u0641\u0639\u0644\u0647 \u0627\u0644\u0645\u0633\u0627\u0639\u062F\u060C \u0645\u062D\u0641\u0648\u0638 \u0639\u0644\u0649 \u062D\u0627\u0633\u0648\u0628\u0643. \u0627\u0644\u0623\u0633\u0631\u0627\u0631 \u0645\u062D\u062C\u0648\u0628\u0629.",
-      "shell.tools.log.none": "\u0627\u062A\u0635\u0644 \u0628\u0627\u0644\u0645\u0633\u0627\u0639\u062F \u0644\u0639\u0631\u0636 \u0633\u062C\u0644\u0647.",
-      "shell.tools.log.empty": "\u0641\u0627\u0631\u063A.",
-      "shell.tools.log.fail": "\u062A\u0639\u0630\u0651\u0631\u062A \u0642\u0631\u0627\u0621\u0629 \u0627\u0644\u0633\u062C\u0644: {err}",
-      "shell.tools.set.title": "\u062D\u0644\u0642\u0629 \u0627\u0644\u0623\u062F\u0648\u0627\u062A \u0648\u0627\u0644\u0633\u0644\u0627\u0645\u0629",
-      "shell.tools.set.act": "\u062A\u0646\u0641\u064A\u0630 (\u0643\u062A\u0627\u0628\u0629 + \u062A\u0634\u063A\u064A\u0644)",
-      "shell.tools.set.ask": "\u0633\u0624\u0627\u0644 (\u0642\u0631\u0627\u0621\u0629 \u0641\u0642\u0637)",
-      "shell.tools.set.chat": "\u0627\u0633\u062A\u062E\u062F\u0627\u0645 \u0627\u0644\u0623\u062F\u0648\u0627\u062A \u0641\u064A \u0627\u0644\u0645\u062D\u0627\u062F\u062B\u0629",
-      "shell.tools.set.chat.body": "\u064A\u0645\u0643\u0646 \u0644\u0644\u0646\u0645\u0648\u0630\u062C \u0623\u0646 \u064A\u0637\u0644\u0628 \u0623\u062F\u0627\u0629\u060C \u0641\u064A\u0634\u063A\u0651\u0644\u0647\u0627 \u2066Forge\u2069 \u0648\u064A\u0639\u064A\u062F \u0627\u0644\u0646\u062A\u064A\u062C\u0629 \u0643\u0628\u064A\u0627\u0646\u0627\u062A. \u0645\u062A\u0648\u0642\u0641\u0629 \u0627\u0641\u062A\u0631\u0627\u0636\u064A\u064B\u0627.",
-      "shell.tools.set.mode": "\u0627\u0644\u0648\u0636\u0639",
-      "shell.tools.set.mode.body": "\u0633\u0624\u0627\u0644: \u0623\u062F\u0648\u0627\u062A \u0627\u0644\u0642\u0631\u0627\u0621\u0629 \u0641\u0642\u0637. \u062A\u0646\u0641\u064A\u0630: \u0642\u062F \u062A\u0643\u062A\u0628 \u0627\u0644\u0623\u062F\u0648\u0627\u062A \u0645\u0644\u0641\u0627\u062A \u0648\u062A\u0634\u063A\u0651\u0644 \u0623\u0648\u0627\u0645\u0631. \u0627\u0644\u0623\u0648\u0627\u0645\u0631 \u062A\u0638\u0644 \u0628\u062D\u0627\u062C\u0629 \u0625\u0644\u0649 \u0645\u0648\u0627\u0641\u0642\u062A\u0643 \u0639\u0644\u0649 \u0645\u0633\u0627\u0639\u062F \u0627\u0644\u062D\u0627\u0633\u0648\u0628.",
-      "shell.tools.set.all": "\u0643\u0644 \u0627\u0644\u0623\u062F\u0648\u0627\u062A",
-      "shell.tools.set.all.body": "\u0627\u0644\u0645\u0641\u062A\u0627\u062D \u0627\u0644\u0631\u0626\u064A\u0633\u064A. \u0623\u0637\u0641\u0626\u0647 \u0648\u0623\u0639\u062F \u0627\u0644\u062A\u062D\u0645\u064A\u0644 \u0644\u0625\u062E\u0641\u0627\u0621 \u0647\u0630\u0647 \u0627\u0644\u0644\u0648\u062D\u0629 \u0643\u0644\u0647\u0627.",
-      "shell.tools.set.note": "\u0645\u0634\u063A\u0651\u0644 \u0643\u0648\u062F \u0637\u0631\u0641 \u062B\u0627\u0644\u062B (\u2066Wandbox\u2069) \u0623\u062F\u0627\u0629 \u062A\u0631\u0633\u0644 \u0643\u0648\u062F\u0643 \u0625\u0644\u0649 \u062E\u0627\u062F\u0645 \u0622\u062E\u0631. \u064A\u0628\u0642\u0649 \u0645\u062A\u0648\u0642\u0641\u064B\u0627 \u062D\u062A\u0649 \u062A\u0634\u063A\u0651\u0644\u0647 \u0645\u0646 \u0627\u0644\u0623\u062F\u0648\u0627\u062A \u2190 \u2066coderun\u2069. \u0646\u062A\u0627\u0626\u062C \u0627\u0644\u0623\u062F\u0648\u0627\u062A \u0648\u0635\u0641\u062D\u0627\u062A \u0627\u0644\u0648\u064A\u0628 \u062A\u064F\u0639\u0627\u0645\u0644 \u0643\u0628\u064A\u0627\u0646\u0627\u062A\u060C \u0644\u0627 \u0643\u0623\u0648\u0627\u0645\u0631.",
-      "shell.tools.set.on": "\u0645\u0641\u0639\u0651\u0644",
-      "shell.tools.set.off": "\u0645\u063A\u0644\u0642",
-      "shell.tools.note.tool": "\u0623\u062F\u0627\u0629: {id}",
-      "shell.tools.note.tool.ask": "\u0623\u062F\u0627\u0629: {id} (\u0637\u0644\u0628\u062A \u0645\u0648\u0627\u0641\u0642\u062A\u0643 \u0639\u0644\u0649 \u0645\u0633\u0627\u0639\u062F \u0627\u0644\u062D\u0627\u0633\u0648\u0628)",
-      "shell.tools.note.wrote": "\u0643\u064F\u062A\u0628 {path}. \u0627\u0644\u062A\u0631\u0627\u062C\u0639 \u0645\u0646 \u0627\u0644\u0623\u062F\u0648\u0627\u062A \u2190 \u0627\u0644\u0645\u0644\u0641\u0627\u062A \u0627\u0644\u0645\u0639\u062F\u0651\u0644\u0629.",
-      "shell.how.title": "\u0643\u064A\u0641 \u064A\u0639\u0645\u0644",
-      "shell.how.heading": "\u0643\u064A\u0641 \u064A\u0639\u0645\u0644 \u2066Forge\u2069\u061F",
-      // The button's own glyph. It is a word in each language (the Arabic question mark is a different character), so it comes
-      // from the table like every other visible string; a hardcoded one stayed Arabic in English mode.
-      "shell.how.glyph": "\u061F",
-      "shell.how.lead": "\u2066Forge\u2069 \u0635\u0641\u062D\u0629 \u062A\u0639\u0645\u0644 \u062F\u0627\u062E\u0644 \u0645\u062A\u0635\u0641\u062D\u0643 \u0641\u0642\u0637\u060C \u0628\u062F\u0648\u0646 \u0633\u064A\u0631\u0641\u0631 \u0648\u0628\u062F\u0648\u0646 \u062A\u0643\u0644\u0641\u0629. \u062A\u0643\u062A\u0628 \u0645\u0627 \u062A\u0631\u064A\u062F\u060C \u0641\u064A\u0631\u0633\u0644 \u0637\u0644\u0628\u0643 \u0625\u0644\u0649 \u0646\u0645\u0648\u0630\u062C \u0630\u0643\u0627\u0621 \u0627\u0635\u0637\u0646\u0627\u0639\u064A \u0645\u062C\u0627\u0646\u064A (\u2066Gemini\u2069 \u0623\u0648 \u2066Groq\u2069 \u0623\u0648 \u2066OpenRouter\u2069) \u0628\u0627\u0633\u062A\u062E\u062F\u0627\u0645 \u0645\u0641\u062A\u0627\u062D\u0643 \u0623\u0646\u062A. \u0627\u0644\u0645\u0641\u0627\u062A\u064A\u062D \u062A\u0628\u0642\u0649 \u0641\u064A \u0630\u0627\u0643\u0631\u0629 \u0627\u0644\u062C\u0644\u0633\u0629 \u0627\u0644\u062D\u0627\u0644\u064A\u0629 \u0641\u0642\u0637 \u0648\u062A\u064F\u0645\u0633\u062D \u0639\u0646\u062F \u0625\u0639\u0627\u062F\u0629 \u062A\u062D\u0645\u064A\u0644 \u0627\u0644\u0635\u0641\u062D\u0629.",
-      "shell.how.steps.label": "\u0627\u0644\u062E\u0637\u0648\u0627\u062A:",
-      "shell.how.steps.body": "(1) \u0636\u0639 \u0645\u0641\u062A\u0627\u062D\u064B\u0627 \u0645\u062C\u0627\u0646\u064A\u064B\u0627 \u0648\u0627\u062D\u062F\u064B\u0627 \u0639\u0644\u0649 \u0627\u0644\u0623\u0642\u0644 \u0641\u064A \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A. (2) \u0627\u062E\u062A\u0631 \u0627\u0644\u0648\u0636\u0639: \u0646\u0642\u0627\u0634\u060C \u0623\u0648 \u2066Architect\u2069 \u062E\u0637\u0648\u0629 \u0628\u062E\u0637\u0648\u0629\u060C \u0623\u0648 \u2066Build\u2069. (3) \u064A\u0643\u062A\u0628 \u0627\u0644\u0645\u0644\u0641\u0627\u062A \u0648\u064A\u0639\u0631\u0636\u0647\u0627 \u0641\u064A \u0627\u0644\u0645\u0639\u0627\u064A\u0646\u0629. (4) \u0645\u0631\u0627\u062C\u0639 \u0645\u062A\u062E\u0635\u0635 \u064A\u0641\u062D\u0635 \u0627\u0644\u0643\u0648\u062F\u060C \u062B\u0645 \u064A\u064F\u0634\u063A\u064E\u0651\u0644 \u0627\u0644\u0643\u0648\u062F \u0641\u064A \u0627\u0644\u0645\u062A\u0635\u0641\u062D \u0644\u0627\u0643\u062A\u0634\u0627\u0641 \u0627\u0644\u0623\u062E\u0637\u0627\u0621. (5) \u0625\u0646 \u0641\u0634\u0644 \u064A\u0633\u062A\u062F\u0639\u064A \u0646\u0645\u0648\u0630\u062C\u064B\u0627 \u0622\u062E\u0631 \u0643\u0645\u0635\u062D\u0651\u062D (3 \u0645\u062D\u0627\u0648\u0644\u0627\u062A \u0643\u062D\u062F \u0623\u0642\u0635\u0649) \u0648\u062A\u0631\u0627\u0647 \u0641\u064A \u0627\u0644\u0645\u062D\u0627\u062F\u062B\u0629.",
-      "shell.how.quota.label": "\u0625\u0646 \u062A\u0648\u0642\u0641 \u0646\u0645\u0648\u0630\u062C \u0623\u0648 \u0628\u0644\u063A \u062D\u062F\u0647 \u0627\u0644\u0645\u062C\u0627\u0646\u064A:",
-      "shell.how.quota.body": "\u064A\u0646\u062A\u0642\u0644 \u062A\u0644\u0642\u0627\u0626\u064A\u064B\u0627 \u0625\u0644\u0649 \u0627\u0644\u062A\u0627\u0644\u064A \u0648\u064A\u0643\u0645\u0644 \u0645\u0646 \u062D\u064A\u062B \u062A\u0648\u0642\u0641 \u0628\u062F\u0648\u0646 \u0625\u0639\u0627\u062F\u0629 \u0627\u0644\u0628\u0646\u0627\u0621. \u0648\u0625\u0646 \u0648\u0635\u0644\u062A \u0643\u0644\u0647\u0627 \u0625\u0644\u0649 \u0627\u0644\u062D\u062F\u060C \u062A\u0646\u062A\u0638\u0631 \u0631\u0633\u0627\u0644\u062A\u0643 \u0641\u064A \u0637\u0627\u0628\u0648\u0631 \u0648\u062A\u064F\u0639\u0627\u0648\u062F \u062A\u0644\u0642\u0627\u0626\u064A\u064B\u0627.",
-      "shell.how.memory.label": "\u0627\u0644\u0630\u0627\u0643\u0631\u0629:",
-      "shell.how.memory.body": "\u0627\u0643\u062A\u0628 \u0642\u0631\u0627\u0631\u0627\u062A\u0643 \u0648\u0642\u0648\u0627\u0639\u062F \u0645\u0634\u0631\u0648\u0639\u0643 \u0641\u064A \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A (\u0630\u0627\u0643\u0631\u0629 \u0627\u0644\u0645\u0634\u0631\u0648\u0639) \u0648\u0633\u064A\u0644\u062A\u0632\u0645 \u0628\u0647\u0627 \u0641\u064A \u0643\u0644 \u0631\u062F.",
-      "shell.how.limits.label": "\u0627\u0644\u062D\u062F\u0648\u062F \u0627\u0644\u0635\u0627\u062F\u0642\u0629:",
-      "shell.how.limits.body": "\u064A\u0642\u0644\u0644 \u0627\u0644\u0623\u062E\u0637\u0627\u0621 \u0648\u0644\u0627 \u064A\u0636\u0645\u0646 \u0639\u062F\u0645 \u0648\u0642\u0648\u0639\u0647\u0627\u060C \u0648\u0644\u0644\u062D\u062F\u0648\u062F \u0627\u0644\u0645\u062C\u0627\u0646\u064A\u0629 \u0633\u0642\u0641. \u0644\u0644\u0627\u0633\u062A\u062E\u062F\u0627\u0645 \u0628\u0644\u0627 \u0633\u0642\u0641 \u0634\u063A\u0651\u0644 \u2066Ollama\u2069 \u0623\u0648 \u2066LM Studio\u2069 \u0639\u0644\u0649 \u062C\u0647\u0627\u0632\u0643.",
-      "shell.how.ok": "\u062D\u0633\u0646\u064B\u0627"
-    }),
-    en: Object.freeze({
-      "shell.title": "Forge - free AI engineer",
-      "shell.secondInstance": "The app is open in another window",
-      "shell.secondInstance.hint": "This window becomes writable when the other window closes.",
-      "shell.storageTooSmall": "Storage is full or too small for this project",
-      "shell.storageTooSmall.hint": "Your work is safe in the file you open yourself; changes cannot be saved until space is freed.",
-      "shell.mode.discuss": "Discuss / plan",
-      "shell.mode.architect": "Architect / step-by-step",
-      "shell.flushFailed": "The last change could not be saved",
-      "shell.flushFailed.hint": "Your work is still on this page; we try again every few seconds, and you can export the file.",
-      // Capitalised from the first letter, control, heading and sentences alike, because they are read together in one card. The
-      // banners elsewhere in this table are lowercase sentences (shell.flushFailed.hint, shell.storageTooSmall.hint); this panel does
-      // not follow them, and if the app should read one way the banners are the ones to change.
-      "shell.import.entry": "Import a project from an older version",
-      "shell.import.title": "What will be copied from the older project",
-      "shell.import.moves.zero": "No items will be copied",
-      "shell.import.moves.one": "1 item will be copied",
-      "shell.import.moves.two": "{n} items will be copied",
-      "shell.import.moves.few": "{n} items will be copied",
-      "shell.import.moves.many": "{n} items will be copied",
-      "shell.import.refused.zero": "No items will be left out",
-      "shell.import.refused.one": "1 item will be left out",
-      "shell.import.refused.two": "{n} items will be left out",
-      "shell.import.refused.few": "{n} items will be left out",
-      "shell.import.refused.many": "{n} items will be left out",
-      "shell.import.absent.zero": "Every item is in this browser",
-      "shell.import.absent.one": "1 item is not in this browser",
-      "shell.import.absent.two": "{n} items are not in this browser",
-      "shell.import.absent.few": "{n} items are not in this browser",
-      "shell.import.absent.many": "{n} items are not in this browser",
-      "shell.import.copyNote": "This copies the items above into a saved copy in this browser. Your project itself is not changed or rewritten.",
-      "shell.import.backupTick": "I have a copy of my project",
-      "shell.import.export": "Save a copy of the project",
-      "shell.import.start": "Start the import",
-      "shell.import.start.needBackup": "Save a copy of the project first, then you can start the import.",
-      "shell.import.backupTaken": "The copy is saved on your device. You can start the import now.",
-      "shell.import.start.ready": "Ready to start. Your project itself does not change.",
-      "shell.import.stale": "The project changed since the preview. Take a new preview.",
-      "shell.import.running": "Copying the project to the saved copy\u2026",
-      "shell.import.done.one": "The import is done: 1 item was copied to the saved copy and checked. Your project itself did not change.",
-      "shell.import.done.two": "The import is done: {n} items were copied to the saved copy and checked. Your project itself did not change.",
-      "shell.import.done.few": "The import is done: {n} items were copied to the saved copy and checked. Your project itself did not change.",
-      "shell.import.done.many": "The import is done: {n} items were copied to the saved copy and checked. Your project itself did not change.",
-      "shell.import.unmarked": "The copy was saved but this browser could not record it, so it is used only if the project is lost. Your project itself did not change.",
-      "shell.import.unavailable": "This browser does not allow a saved copy here, so nothing was copied. Your project itself did not change.",
-      "shell.import.refusedRun": "The import cannot run because some of the items listed above cannot be read as they are, so nothing was copied. Your project itself did not change.",
-      "shell.import.nothingWritten": "The import did not finish and nothing changed. The earlier saved copy is as it was, and your project itself did not change.",
-      "shell.import.close": "Close",
-      "shell.copy.title": "The saved copy of your project",
-      "shell.backup.title": "Backups of the step history",
-      "shell.backup.empty": "There is no backup yet, so there is nothing here to restore.",
-      "shell.backup.kind.preFold": "Backup before the move",
-      "shell.backup.kind.beforeRestore": "Backup before a restore",
-      "shell.backup.kind.other": "Backup",
-      "shell.backup.steps.zero": "no steps",
-      "shell.backup.steps.one": "1 step",
-      "shell.backup.steps.two": "2 steps",
-      "shell.backup.steps.few": "{n} steps",
-      "shell.backup.steps.many": "{n} steps",
-      "shell.backup.state.ok": "Intact and ready to restore",
-      "shell.backup.state.bad": "Damaged, and will not be restored",
-      "shell.backup.reason.checksum": "Its content no longer matches what was saved, so it cannot be trusted.",
-      "shell.backup.reason.manifest": "It is not the backup the move recorded, so it is not used.",
-      "shell.backup.reason.pin": "Its seal does not match, so it cannot be trusted.",
-      "shell.backup.reason.unreadable": "It could not be read.",
-      "shell.backup.blocked.fold-running": "The move is running right now, so no backup is restored until it finishes.",
-      "shell.backup.blocked.rollback-predates-fold": "It was taken before the move began, and restoring it would lose steps moved after it. The one available is the backup the move itself took.",
-      "shell.backup.blocked.not-the-writer": "The app is open in another window, so restore from that window.",
-      "shell.backup.blocked.not-restorable": "This backup cannot be restored right now.",
-      "shell.backup.restore": "Restore this backup",
-      "shell.backup.rollback.title": "Go back to before the move",
-      "shell.backup.rollback.warn": "Warning: what was added after the move will not stay in the current step history. A backup of it is saved before anything changes.",
-      "shell.backup.rollback.button": "Go back to before the move",
-      "shell.backup.rollback.gone": "Going back is not available because the backup the move took is damaged.",
-      "shell.backup.rollback.notDone": "The move has not happened yet, so there is nothing to go back from.",
-      "shell.backup.done": "Restored. A backup of what was there before was saved, so you can undo this from the list.",
-      "shell.backup.refused": "Not restored: {why}",
-      "shell.fold.reason.old-changed-after-cutover": "The old step history changed after the app was switched to the new place, so the move cannot be completed. What is available is to start the move again from the beginning. Steps you saved since the move are not deleted, but an older step that was edited in place goes back to what it was, and its earlier version stays in the backups. Steps you removed since the move can come back. Older backups are removed to make room: the newest three are kept.",
-      "shell.fold.reason.already-running": "A move or a restart of the move is already running in this window. Wait for it to finish, then try again. Nothing changed.",
-      "shell.steps.state.2": "The step history is being moved to the new place. Do not close this window until it finishes.",
-      "shell.steps.state.3": "Another window is moving the step history. Wait for it to finish, then reopen the app.",
-      "shell.steps.state.4": "A move of the step history started and did not finish. Your old history is as it was. You can continue the move.",
-      "shell.steps.state.4.lost": "The old step history lost some of its steps before the move finished, so the move stopped and nothing changed. Your steps keep saving in the old place, and the move cannot be finished from here.",
-      "shell.steps.state.4.unsure": "The move stopped at a point where we cannot tell whether the switch was made, so we do not continue it on our own. What is available is to start the move again from the beginning.",
-      "shell.steps.state.5": "Finishing the move you started.",
-      "shell.steps.state.5.held": "The move you started could not be finished, so saving new steps is paused. Press continue the move.",
-      "shell.steps.state.6": "The move stopped after the old history was closed and did not finish. You can continue the move.",
-      "shell.steps.state.7": "The step history is in the new place.",
-      "shell.steps.state.8": "The move is complete and the step history is in the new place. The old copy is still there, and removing it is all that is left of the process. Your steps are not at risk while it stays.",
-      "shell.steps.state.9": "The move shows as both complete and cancelled, so no place is chosen for steps. What is available is to start the move again from the beginning.",
-      "shell.steps.state.10": "The steps were moved back to the old place, as they were.",
-      "shell.steps.state.11": "The place where steps are kept could not be opened now, so new steps will not be saved until it opens.",
-      "shell.switch.reason.moving": "The step history is being moved, so no copy of this step was saved. Try again when the move ends.",
-      "shell.switch.reason.no-store": "No place is open to save steps right now, so no copy of this step was saved.",
-      "shell.switch.reason.already-running": "The move is already running.",
-      "shell.switch.reason.already-moved": "The step history was already moved.",
-      "shell.switch.reason.busy": "A previous step is still being saved, so the move did not start. Try again in a moment.",
-      "shell.switch.reason.new-unavailable": "The move finished and the new place could not be opened now. New steps are not saved until it opens, and we do not go back to the old one.",
-      "shell.switch.reason.old-unavailable": "The move did not happen and the old step history could not be opened, so saving new steps is paused.",
-      "shell.switch.reason.old-sealed": "The move did not happen and the old history is still closed, so saving new steps is paused.",
-      "shell.switch.reason.fold-threw": "The move failed with an unexpected error. Your old history is as it was unless it was closed.",
-      "shell.switch.reason.fold-not-done": "The move did not finish. Your old history is as it was unless it was closed.",
-      "shell.switch.reason.not-moved": "The step history has not been moved yet, so there is nothing to reopen.",
-      "shell.launcher.unit.mb": "MB",
-      "shell.launcher.unit.gb": "GB",
-      "shell.launcher.state1": "The step history is in its old place and has not been moved.",
-      "shell.launcher.warning": "Before the move: once a step is saved in the new place you cannot restore a step or go back to the old place until merging exists.",
-      "shell.launcher.cost": "The move keeps backups that take up to {size} of space.",
-      "shell.launcher.action.start": "Start the move",
-      "shell.launcher.action.continue": "Continue the move",
-      "shell.launcher.action.reset": "Start the move again",
-      "shell.launcher.action.resume-reset": "Finish starting again",
-      "shell.launcher.action.finish-abort": "Finish moving back",
-      "shell.launcher.action.acknowledge": "I have seen these steps",
-      "shell.launcher.action.reopen": "Check again",
-      "shell.launcher.action.retry-store": "Reopen the place where steps are kept",
-      "shell.launcher.noSave": "The place where steps are kept is not open right now, so new steps are not being saved until it opens.",
-      "shell.launcher.refuse.not-offered": "This action is not available in the current state.",
-      "shell.launcher.refuse.no-writer": "This window is not the one that writes right now, so nothing changed. Use the other window.",
-      "shell.launcher.refuse.no-writer-check": "We cannot confirm now that this window is the writer, so nothing changed.",
-      "shell.launcher.refuse.no-seal-check": "We cannot check the state of the old history, so the move did not start and nothing changed.",
-      "shell.launcher.refuse.heartbeat": "This browser does not provide a reliable lock between windows, so the step history is not moved here, to keep two windows from writing at once. Open the app at its secure (https) address in a current browser, then try again. Nothing changed.",
-      // Next to a move that was left half-done, "not moved here" and "nothing changed" would claim what this window cannot know.
-      "shell.launcher.heartbeat.move-uncertain": "This browser does not provide a reliable lock between windows, so we cannot tell from here whether the move of the step history finished. Nothing was changed. Open the app at its secure (https) address in a current browser to see where the move stands.",
-      "shell.launcher.refuse.no-cutover": "The move cannot start now, so nothing changed.",
-      "shell.launcher.refuse.changed": "The list of steps changed after you saw it, so nothing was recorded. Look at the new list.",
-      "shell.launcher.refuse.failed": "The action could not be carried out. Nothing was deleted, and the state of the history is shown as it is now.",
-      "shell.steps.state.unknown": "This screen does not know the current state of the step history. There is nothing to do here, and this screen changed nothing.",
-      "shell.steps.state.unreadable": "The state of the step history could not be read, so nothing was changed. There is nothing to do here.",
-      "shell.steps.state.11.unswitched": "The new place for the step history could not be checked now, and nothing shows you moved it. New steps keep saving in the old place as before.",
-      "shell.steps.state.1.sealed": "The old step history is closed and we find no record of the move that closed it, so saving new steps is paused rather than writing to the wrong place.",
-      "shell.steps.state.1.unmigrated": "Your steps are safe in the old place and keep saving there. The move is not available yet in this version.",
-      "shell.steps.state.11.hint": "Your steps are in the new place, which could not be opened now, so we do not open the old history instead.",
-      "shell.steps.state.12": "The step history in the new place is not complete, so no place is chosen for steps and the old history is not opened instead. Nothing was deleted.",
-      "shell.steps.state.13": "The step history in the new place is damaged, so no place is chosen for steps and the old history is not opened instead. Nothing was deleted.",
-      "shell.steps.state.14": "The step history in the new place is older than it was when the move completed, so no place is chosen for steps. Nothing was deleted.",
-      "shell.steps.state.15": "A restart of the move stopped before it finished. You can continue it.",
-      "shell.steps.state.16": "The old history changed after the move, so we do not switch the place of steps. What is available is to start the move again from the beginning.",
-      "shell.steps.state.17": "You moved the steps back to the old place yourself.",
-      "shell.steps.state.17.unfinished": "Moving the steps back to the old place did not finish, and the old history may still be closed, so saving new steps is paused. Press finish moving back.",
-      "shell.steps.state.18": "The place where steps are kept changed while the app was open. Reopen the app so it uses the right place.",
-      "shell.steps.state.19": "Steps written by an older version of the app stayed in the old history and were not brought across. Their number: {n}. Nothing was deleted.",
-      "shell.keptcopy.title": "A copy of your project is kept aside",
-      "shell.keptcopy.line": "It holds {n} keys ({size}) because the saved copy could not be opened. It was not replaced and not deleted. Save it to a file to keep it or to send it on.",
-      "shell.keptcopy.save": "Save a copy to a file",
-      "shell.keptcopy.saved": "The file was saved. The kept-aside copy is unchanged.",
-      "shell.keptcopy.failed": "The kept-aside copy could not be read just now, so no file was saved. Nothing changed.",
-      "shell.keptrestore.open": "Put the copy back into the project",
-      "shell.keptrestore.confirm": "{n} keys will be put back into the project store and into the copy the app reads, and {m} keys that now hold different text will stay as they are unless you choose to replace them.",
-      "shell.keptrestore.replace": "Also replace the keys that now hold different text, keeping their current text aside first",
-      "shell.keptrestore.go": "Yes, put them back",
-      "shell.keptrestore.cancel": "Cancel",
-      "shell.keptrestore.done": "Put back {n} keys and read each one again after writing. The kept-aside copy is unchanged.",
-      "shell.keptrestore.partial": "Put back {n} keys and {m} could not be. The kept-aside copy is unchanged, and this can be tried again.",
-      "shell.keptrestore.none": "Nothing to put back: everything kept aside is already in the project with the same text.",
-      "shell.keptrestore.failed": "The copy could not be read just now, so nothing was written. Nothing changed.",
-      "shell.keptrestore.unknown": "{n} kept keys name no place in the project, so they were not written. Save them to a file to keep them.",
-      "shell.fold.reason.reset-in-progress": "Starting the move again from the beginning has not finished, so no other move starts until it does.",
-      "shell.fold.reason.steps-written-since-move": "Steps were saved after the move, so going back to before it or restoring a backup is not possible in this browser until steps can be merged. Your current steps are as they were.",
-      "shell.fold.reason.reset-backup-failed": "A backup of your current steps could not be saved, so nothing changed and starting again did not begin.",
-      "shell.fold.reason.old-gone": "The old copy was deleted, so it cannot be returned to. Your steps are kept in the new place.",
-      "shell.backup.blocked.steps-written-since-move": "Steps were saved after the move, so no backup can be restored in this browser until steps can be merged. Your current steps are as they were.",
-      "shell.fold.reason.not-the-writer": "The app is open in another window, so the move happens from that window. Nothing changed.",
-      "shell.fold.reason.no-cutover": "The move cannot start from this version of the app. Nothing changed.",
-      "shell.fold.reason.fold-precondition": "The saved copy of your project has not been moved yet, so the step history does not move now. Nothing changed.",
-      "shell.fold.reason.source-missing": "The old step history was not found, so there is nothing to move.",
-      "shell.fold.reason.abort-in-progress": "Undoing the move is running now, so a new move does not start until it ends.",
-      "shell.fold.reason.sealed-by-someone-else": "The old step history was closed for writing before this move began, so this move does not continue on top of it. Nothing was deleted.",
-      "shell.fold.reason.open-connection": "Another window is using the old step history. Close it and try again. Nothing was deleted.",
-      "shell.fold.reason.old-database-changed-after-manifest": "The old step history changed during the move, so the move did not finish and nothing was deleted.",
-      "shell.fold.reason.unknown-store": "We found something in the old step history place that this version does not know, so the move stopped and nothing was deleted.",
-      "shell.fold.reason.cutover-failed": "The app could not be switched to the new place, so the move stopped and nothing was deleted.",
-      "shell.fold.reason.cutover-unsure": "We do not know whether the switch of the app to the new place finished last time, so we do not repeat it on our own. Nothing was deleted. What is available is to start the move again from the beginning.",
-      "shell.fold.reason.seal-missing": "The old step history could not be closed for writing, so the move did not finish and nothing was deleted.",
-      "shell.fold.reason.old-already-deleted": "Keeping the old copy was asked for, but it was deleted in an earlier move. Your steps are kept in the new place.",
-      "shell.fold.reason.fold-complete": "The move is complete, so it cannot be undone from here.",
-      "shell.fold.reason.uncutover-needed": "The move cannot be undone from here right now. Nothing changed.",
-      "shell.fold.reason.close-other-window": "Close the other windows of the app and try again. Your steps are copied and the old copy has not been deleted yet.",
-      "shell.fold.reason.fold:unstable": "The move did not settle: something changed during it, in the old step history or in the new copy, and another window of this app may be writing right now. The move stopped before finishing and nothing was deleted. Close any other windows, then try again.",
-      "shell.fold.reason.old-lost-rows": "The old step history lost some of its steps before the move finished, so the move did not finish, nothing was deleted and the new copy was not changed.",
-      "shell.backup.total": "Backups: {n}, about {size} in all.",
-      "shell.backup.retention.warn": "There are {n} backups now, more than the {kept} this app usually keeps, about {size} in all. Nothing is ever deleted automatically: if you want fewer, delete one at a time by hand from the list below.",
-      "shell.backup.remove": "Delete this backup",
-      "shell.backup.remove.ask": "Delete this backup? A delete cannot be undone, and no other backup is touched.",
-      "shell.backup.remove.yes": "Yes, delete it",
-      "shell.backup.remove.no": "No, keep it",
-      "shell.backup.removed": "Deleted. The other backups are untouched.",
-      "shell.backup.blocked.manifest-backup": "This is the backup that holds the way back to before the move, so it cannot be deleted here.",
-      "shell.backup.refused.manifest-backup": "This is the backup that holds the way back to before the move, so it was not deleted. Nothing changed.",
-      "shell.backup.unit.b": "bytes",
-      "shell.backup.unit.kb": "KB",
-      "shell.backup.unit.mb": "MB",
-      "shell.backup.blocked.write-failed": "The browser store refused the write, and its space may be full. Nothing changed, and the backup is still good.",
-      "shell.backup.unknown.found": "The move did not finish: the old database holds stores this app does not know: {stores}.",
-      "shell.backup.unknown.nothing": "Nothing was deleted, and your project and steps are as they were.",
-      "shell.backup.unknown.choice": "If you choose to continue, the app deletes only its own four old stores and leaves these where they are, untouched.",
-      "shell.backup.unknown.button": "Keep these stores and continue",
-      "shell.backup.refused.failed": "The restore failed for a reason the app did not expect. The backups in the list were not deleted.",
-      "shell.backup.refused.already-running": "Another operation is working on the backups right now. Wait for it to finish, then try again.",
-      "shell.backup.refused.source-missing": "The move can no longer find the old step database, so it cannot be finished.",
-      "shell.backup.refused.no-such-backup": "That backup is no longer there.",
-      "shell.backup.refused.backup-damaged": "That backup is damaged.",
-      "shell.backup.busy": "Working\u2026",
-      "shell.copy.ok": "A verified copy exists, from {time}. It brings your project back if this browser's copy goes missing.",
-      "shell.copy.partial": "A saved copy exists, but it is not being used because your current project is missing part of itself. The saved copy is left alone, so nothing you deleted comes back.",
-      "shell.copy.bad": "The saved copy could not be verified now, so it will not be used to bring your project back.",
-      "shell.copy.behind": "The saved copy is older than your latest work and catches up with each save.",
-      "shell.copy.source.app": "The last restore this session came from the copy the app keeps itself, from {time}.",
-      "shell.copy.source.appNoTime": "The last restore this session came from the copy the app keeps itself.",
-      "shell.copy.source.late": "The saved copy could not be checked in time, so the project came back from the copy the app keeps itself, from {time}.",
-      "shell.copy.source.lateNoTime": "The saved copy could not be checked in time, so the project came back from the copy the app keeps itself.",
-      "shell.gate.loading": "Checking your project's saved copy",
-      "shell.notes.title": "Notes",
-      "shell.notes.limits": "Free limits are per account/project and change. Making extra accounts to dodge limits can break a provider's rules, so Forge does not do that for you. For no cap use Ollama or LM Studio on your own PC.",
-      "shell.notes.local": `Ollama/LM Studio: from this page the browser must be allowed to call your PC. Ollama: set environment variable OLLAMA_ORIGINS to this site's address, then restart. LM Studio: enable "Serve on local network" and CORS in its server settings. This works from a browser on the same PC. From your phone, localhost is the phone itself, and an https page cannot call a plain http PC address, so use a secure tunnel (e.g. Cloudflare Tunnel or Tailscale Serve) to your PC.`,
-      "shell.notes.security.label": "Security boundary",
-      "shell.notes.security.body": "API keys stay in memory only and are cleared on page reload. For shared devices or multi-user deployments, use a future optional backend proxy so keys never enter the browser.",
-      "shell.notes.selling.label": "Selling what you build",
-      "shell.notes.selling.body": "Forge writes a THIRD_PARTY.md listing libraries and licences for every build. Check it. Prefer MIT/Apache/BSD libraries. Do not ship copyrighted art, music, fonts or brand names the AI may imitate. Use original, CC0, or properly licensed assets. Read each AI provider's terms on commercial use of outputs and on free-tier data use before you sell. AI output may not be copyrightable in some countries. This is a checklist, not legal advice.",
-      "shell.notes.clear": "Clear chat and project",
-      "shell.set.intro": "Forge tries your providers top to bottom. When one hits its free limit it switches to the next and shows it in the top bar. If all are capped, your message waits in a queue and retries by itself. Security: API keys are kept ONLY in memory for this tab session and cleared on reload (never saved to localStorage, IndexedDB, or exports). Note: in a pure browser app without a backend proxy, active session keys are still in browser JS memory while the page is open.",
-      "shell.set.gateModelPort": "Lets Forge fix the code it broke by itself, without you fixing it.",
-      "shell.set.gateToolRuntime": "Lets Forge use the app's tools while protected, which is what lets it write the fix.",
-      "shell.set.gateOn": "On: it takes effect the next time the page loads.",
-      "shell.set.gateOff": "Off: the page behaves exactly as it does without this switch.",
-      "shell.set.legacyKeys": "Legacy API keys previously stored in browser storage were removed for security. Please re-enter your key(s) for this session.",
-      "shell.set.pausedUntil": "\u23F8 {why} until {time}",
-      "shell.set.ready": "\u25CF ready",
-      "shell.set.notSetUp": "\u25CB not set up",
-      "shell.why.paused": "paused",
-      "shell.why.cap": "cap hit",
-      "shell.why.badKey": "bad key",
-      "shell.set.on": "on",
-      "shell.set.baseUrl": "Base URL (OpenAI-compatible, ends with /v1)",
-      "shell.set.apiKey": "API key",
-      "shell.set.getFreeKey": "(get a free key)",
-      "shell.set.keyActive": "Active in memory ({key}) \u2014 enter to replace",
-      "shell.set.keyEnter": "Enter key (memory only, cleared on reload)",
-      "shell.set.clear": "Clear",
-      "shell.set.model": "Model",
-      "shell.set.loadFirst": "(load models first)",
-      "shell.set.loadModels": "Load models / test",
-      "shell.set.loading": "loading...",
-      "shell.set.modelsFound": "{n} models found. Connected.",
-      "shell.set.error": "error",
-      "shell.set.ollamaHint": "For Ollama set OLLAMA_ORIGINS to this site and restart it.",
-      "shell.local.down": "Ollama is not running, so no local model is running.",
-      "shell.local.none": "There is no local model on your computer until one is downloaded. Ollama is running, but no model has been downloaded yet.",
-      "shell.local.ready": "The local model that runs: {name} (about {size} GB). You can change it from the list.",
-      "shell.local.readyNoSize": "The local model that runs: {name}. You can change it from the list.",
-      "shell.local.missing": "The chosen model {name} is not on your computer. Pick another from the list or download it first.",
-      "shell.local.ramLarge": "This computer has {ram} GB, so the app runs the more accurate model; its first answer takes about a minute and a half. If you want speed over Arabic quality, choose the light model from the list.",
-      "shell.local.ramLight": "This computer has {ram} GB, so the light model is the default; its Arabic is a little weaker. For the most accurate, choose the large model: its first answer takes about a minute and a half.",
-      "shell.local.light": "This is the light model: faster and needs less memory, but its Arabic is weaker. It can put foreign letters inside a sentence or repeat a word. The large model is more accurate in Arabic.",
-      "shell.set.addProvider": "+ Add provider",
-      "shell.kind.gemini": "Google Gemini",
-      "shell.kind.groq": "Groq",
-      "shell.kind.openrouter": "OpenRouter (:free models)",
-      "shell.kind.cerebras": "Cerebras (NOT free: needs payment method)",
-      "shell.kind.mistral": "Mistral (NOT free: API needs billing)",
-      "shell.kind.ollama": "Ollama (your PC, uncapped)",
-      "shell.kind.lmstudio": "LM Studio (your PC, uncapped)",
-      "shell.kind.custom": "Custom OpenAI-compatible",
-      "shell.cat.gemini.n": "Google Gemini",
-      "shell.cat.gemini.t": "Free tier, no card (limits shown in AI Studio)",
-      "shell.cat.groq.n": "Groq",
-      "shell.cat.groq.t": "Free plan, no card (gpt-oss, Qwen; limits in console)",
-      "shell.cat.openrouter.n": "OpenRouter",
-      "shell.cat.openrouter.t": 'Free ":free" models, ~20/min and 50/day, no card',
-      "shell.cat.ollama.n": "Ollama (your PC)",
-      "shell.cat.ollama.t": "Uncapped, free, runs on your computer",
-      "shell.cat.lmstudio.n": "LM Studio (your PC)",
-      "shell.cat.lmstudio.t": "Uncapped, free, runs on your computer",
-      "shell.no.cerebras": "needs a payment method (trial credit only)",
-      "shell.no.mistral": "API needs billing activation",
-      "shell.no.cors": "block calls from a web page (no CORS), so Forge cannot use them without your own proxy",
-      "shell.set.notSetUpShort": "not set up",
-      "shell.set.readyShort": "ready",
-      "shell.set.pausedUntilShort": "{why} until {time}",
-      "shell.set.providers": "Providers",
-      "shell.set.providersHint": "(one key each, made by you, free only)",
-      "shell.set.install": "install",
-      "shell.set.getKey": "get key",
-      "shell.set.notFree": "Not supported as free:",
-      "shell.set.source": "source",
-      "shell.set.order": 'Order = chain order. If a model stops mid-build, the next one continues from the work so far. Add the provider below, paste its key, tap "{btn}".',
-      "shell.set.mem.title": "Project memory",
-      "shell.set.mem.hint": "(rules/decisions Forge must always follow; saved in this browser)",
-      "shell.set.mem.test": "Test my providers",
-      "shell.set.mem.export": "Export project",
-      "shell.set.mem.import": "Import project",
-      "shell.set.mem.none": "No provider set up yet.",
-      "shell.set.mem.replace": "Replace the current project with this file?",
-      "shell.set.mem.invalid": "Not a valid Forge project file",
-      "shell.set.testOk": "\u2713 {name} \xB7 {model}: works ({secs}s)",
-      "shell.set.timedOut": "timed out after 20s",
-      "shell.set.q.count": "Queue: {d}/{n} done",
-      "shell.set.q.running": "running\u2026",
-      "shell.set.q.title": "Step queue",
-      "shell.set.q.hint": "One step per line. Each step runs once; if a run stops, Run queue continues with the next unfinished step.",
-      "shell.set.q.ph": "Step 1: ...\nStep 2: ...",
-      "shell.set.q.add": "Add steps",
-      "shell.set.q.run": "Run queue",
-      "shell.set.q.stop": "Stop",
-      "shell.set.q.export": "Export queue",
-      "shell.set.q.clear": "Clear done",
-      "shell.set.cp.none": "No checkpoints yet. One is taken automatically before every Build change.",
-      "shell.set.cp.files": "{n} files",
-      "shell.set.cp.revert": "Revert",
-      "shell.set.cp.confirm": "Restore the project to this checkpoint? Current state is saved as a checkpoint first.",
-      "shell.set.cp.title": "Checkpoints",
-      "shell.set.cp.hint": "(project snapshots; revert any time)",
-      "shell.set.tasks.import": "Import tasks.md",
-      "shell.set.tasks.none": "No open tasks found in tasks.md. Use Spec mode to create it.",
-      "shell.set.tasks.added": "{n} task(s) added to the queue.",
-      "shell.set.fx.title": "Animated background",
-      "shell.set.fx.auto": "Auto (adjusts itself)",
-      "shell.set.fx.lite": "Light",
-      "shell.set.fx.min": "Minimal",
-      "shell.set.fx.off": "Off (fastest, still picture)",
-      "shell.set.fx.full": "Full",
-      "shell.set.fx.note": "If the app feels heavy or slow to tap, choose Off.",
-      "shell.copy.source.saved": "The last restore this session came from the saved copy, from {time}.",
-      "shell.restored": "Your project was restored",
-      "shell.restored.unreadable": "A saved copy of your project was found but could not be opened",
-      "shell.restored.unreadable.hint": "A copy of it was kept aside so that saving your current project will not replace it. What you see now is not from it.",
-      "shell.restored.unreadable.hint.notkept": "It could not be opened and a copy of it could not be set aside, so saving your current project may replace it. What you see now is not from it.",
-      "shell.restored.hint": "The copy was saved on {time}, and anything you change now is saved as usual.",
-      "shell.repaired": "Part of your project came back",
-      "shell.repaired.hint": "Missing in this browser: {what}. Put back from the saved copy from {time}.",
-      "shell.repaired.hint.notime": "Missing in this browser: {what}. Put back from the saved copy.",
-      "shell.repaired.forge.hist": "the history",
-      "shell.repaired.forge.mem": "the memory",
-      "shell.repaired.forge.cfg": "the settings",
-      "shell.repaired.other": "other project data",
-      "shell.importBlocked": "The project import did not finish",
-      "shell.importBlocked.hint": "We could not put the project back as it was, and we have not written over your work. export the file and use your backup before you try again.",
-      "shell.importStaged": "The project import stopped part way",
-      "shell.importStaged.hint": "Part of the project is the old version and part is the new one, and we have not written anything else. export the file and use your backup before you try again.",
-      "shell.mode.build": "Build",
-      "shell.new": "New",
-      "shell.new.title": "New project",
-      "shell.nav.chat": "Chat",
-      "shell.nav.prev": "Preview",
-      "shell.nav.code": "Files",
-      "shell.nav.brains": "Brains",
-      "shell.nav.factory": "Factory",
-      "shell.nav.skills": "Skills",
-      "shell.nav.plan": "Plan",
-      "shell.nav.set": "Settings",
-      "shell.placeholder": "I want a website / game / app...",
-      "shell.send": "Send",
-      "shell.stop": "Stop",
-      "shell.providers.available": "{n} of {m} providers available",
-      "shell.providers.capped": " \xB7 capped: {list}",
-      "shell.providers.until": "{name} until {time}",
-      "shell.providers.none": "no provider set up (enter keys in Settings)",
-      "shell.run": "Run: {state}",
-      "shell.run.working": "working",
-      "shell.run.blocked": "blocked (waiting for a provider)",
-      "shell.run.idle": "idle",
-      "shell.run.interrupted": "interrupted",
-      "shell.auto.on": "Auto: ON",
-      "shell.auto.off": "Auto: OFF",
-      "shell.auto.title.on": "Forge picks the mode from what you write. Tap to switch to manual.",
-      "shell.auto.title.off": "Manual mode. Tap to let Forge pick the mode.",
-      "shell.auto.prefix": "Auto \xB7 ",
-      "shell.manual.prefix": "Manual \xB7 ",
-      "shell.auto.why": "Why: {reason}",
-      "shell.auto.why.hand": "you chose it by hand",
-      "shell.mode.planning": "Planning",
-      "shell.mode.stepByStep": "Step by step",
-      "shell.mode.building": "Building",
-      "shell.mode.spec": "Spec",
-      "shell.welcome": 'Tell me what you want to make. In "Discuss" mode I plan it with you step by step. Switch to "Build" and I write the files. "Architect" mode designs a bigger system with you and gives you one piece of code at a time to test in your own editor. Add a free provider in Settings first.',
-      "shell.chip.works": "It works \u2713, next piece",
-      "shell.chip.error": "I got an error",
-      "shell.chip.setup": "Setup script",
-      "shell.chip.explain": "Explain simply",
-      "shell.chip.second": "\u2696 Second opinion",
-      "shell.tools.btn": "Tools",
-      "shell.tools.btn.pending": "{n} waiting for approval",
-      "shell.tools.btn.connected": "Computer helper connected",
-      "shell.tools.btn.off": "Helper not connected",
-      "shell.tools.title": "Forge tools",
-      "shell.tools.aria": "Tools and team",
-      "shell.tools.close": "Close",
-      "shell.tools.nav.connect": "Computer",
-      "shell.tools.nav.approvals": "Approvals",
-      "shell.tools.nav.tools": "Tools",
-      "shell.tools.nav.team": "Team",
-      "shell.tools.nav.changes": "Files changed",
-      "shell.tools.nav.log": "Log",
-      "shell.tools.nav.settings": "Settings",
-      "shell.tools.helper.title": "Computer helper",
-      "shell.tools.helper.lead": "The helper is a small program on your own computer. It lets Forge read your project files, run compilers and tests, and use local models. It only listens on your computer, asks before every command, and keeps a log you can read.",
-      "shell.tools.helper.connected": "Connected",
-      "shell.tools.helper.off": "Not connected",
-      "shell.tools.helper.address": "Address: {url}",
-      "shell.tools.helper.steps": "Follow the three steps below.",
-      "shell.tools.helper.disconnect": "Disconnect",
-      "shell.tools.helper.step1": "Start the helper",
-      "shell.tools.helper.step1.body": "On your computer open a terminal in the Forge folder and run:",
-      "shell.tools.helper.step1.root": "The folder after --root is the only place Forge may touch.",
-      "shell.tools.helper.step2": "Read the code",
-      "shell.tools.helper.step2.body": "The helper window prints a 6-digit pairing code. It works once.",
-      "shell.tools.helper.step3": "Connect",
-      "shell.tools.helper.addr": "Helper address",
-      "shell.tools.helper.code": "6-digit code",
-      "shell.tools.helper.code.aria": "Pairing code",
-      "shell.tools.helper.connect": "Connect",
-      "shell.tools.helper.ping.fail": "The helper is not running at this address. Start it first (step 1).",
-      "shell.tools.helper.adv": "Using your phone? Advanced",
-      "shell.tools.helper.adv.body": 'From a phone use your own Tailscale address (https://NAME.ts.net, free). Start the helper with --host NAME.ts.net and run "tailscale serve" on the computer. Only your own devices can reach it.',
-      "shell.tools.helper.roots": "What this helper may touch",
-      "shell.tools.helper.roots.allowed": "Allowed folders:",
-      "shell.tools.helper.approve.mode": "Approval mode: {mode}",
-      "shell.tools.helper.approve.ui": "you approve in Forge",
-      "shell.tools.helper.approve.win": "you approve in the helper window",
-      "shell.tools.helper.blocked": "Shells, curl, registry, format and similar programs are always blocked.",
-      "shell.tools.helper.info.fail": "Could not read helper info: {err}",
-      "shell.tools.helper.found": "Found on this computer ({n})",
-      "shell.tools.helper.none": "Nothing found. Install Python, Node, a C++ compiler, .NET, Rust or Go to unlock their tools.",
-      "shell.tools.appr.title": "Approvals",
-      "shell.tools.appr.win.warn": "Commands are approved in the helper window on this computer (the safer default). Answer there. Starting the helper with --approve ui moves approval here, but then any script in this page could approve commands.",
-      "shell.tools.appr.lead": "Nothing runs on your computer until you approve it. Read the command first. Amber warnings mean it does something extra, like installing or running inline code.",
-      "shell.tools.appr.none": "Nothing is waiting. When a tool needs to run a command, it shows up here and in the chat.",
-      "shell.tools.appr.run": "Run this command?",
-      "shell.tools.appr.cwd": "In folder: {cwd}",
-      "shell.tools.appr.warn": "Warning: {flags}",
-      "shell.tools.appr.approve": "Approve",
-      "shell.tools.appr.deny": "Deny",
-      "shell.tools.appr.approved": "Approved: {cmd}",
-      "shell.tools.appr.approve.fail": "Could not approve: {err}",
-      "shell.tools.appr.denied": "Denied: {cmd}",
-      "shell.tools.appr.info.fail": "Could not read helper info.",
-      "shell.tools.appr.waiting": "A command is waiting for your approval: {cmd}. {where}",
-      "shell.tools.appr.where.ui": "Open Tools > Approvals.",
-      "shell.tools.appr.where.term": "Approve it in the helper window on this computer.",
-      "shell.tools.appr.where.both": "Open Tools > Approvals or answer in the helper window.",
-      "shell.tools.appr.done": "Approved{mode}: {cmd}. It ran.",
-      "shell.tools.appr.done.win": " in the helper window",
-      "shell.tools.appr.denied.ran": "Denied: {cmd}. It did not run.",
-      "shell.tools.appr.skipped": "Not started: {cmd}. Another command was still running.",
-      "shell.tools.appr.noanswer": "No answer in time; cancelled: {cmd}",
-      "shell.tools.tools.title": "Tools",
-      "shell.tools.tools.on": "{n} on",
-      "shell.tools.tools.installed": "{n} installed",
-      "shell.tools.tools.check": "Check tools",
-      "shell.tools.tools.checking": "Checking...",
-      "shell.tools.tools.lead": 'Green = a real check passed. Gray = not checked yet. Red = failed. "Computer" tools need the helper. Each tool and each group has its own switch.',
-      "shell.tools.tools.tier.pc": "computer",
-      "shell.tools.tools.tier.web": "browser",
-      "shell.tools.tools.n1": "1 tool",
-      "shell.tools.tools.n": "{n} tools",
-      "shell.tools.tools.group": "Whole group",
-      "shell.tools.team.title": "Specialist team",
-      "shell.tools.team.lead": "{n} roles. A role is a prompt and a tool list on the same model, run in a fixed order. They are only trusted where real tool output backs them (compile, lint, tests). Each role is one model call, so big jobs use more of your free quota.",
-      "shell.tools.team.ph": "Describe the job: language, what to build...",
-      "shell.tools.team.job": "Job for the team",
-      "shell.tools.team.run": "Run team",
-      "shell.tools.team.plan": "Plan: {steps}",
-      "shell.tools.team.verify": "\nChecks run by code: {list}",
-      "shell.tools.team.nohelper": "\nHelper not connected: compile and test checks cannot run.",
-      "shell.tools.team.working": "Working: {title} ({i} of {n})",
-      "shell.tools.team.done": "Done.",
-      "shell.tools.team.stopped": "Stopped: {err}",
-      "shell.tools.team.evidence": "Real check output",
-      "shell.tools.team.roles": "All roles",
-      "shell.tools.team.role.meta": "{kind} \xB7 tools: {n}",
-      "shell.tools.chg.title": "Files changed on your computer",
-      "shell.tools.chg.lead": "Every file Forge wrote through the helper. Undo restores the old version (or removes a new file). Backups live in the helper folder on your computer.",
-      "shell.tools.chg.none": "No files written yet in this session.",
-      "shell.tools.chg.new": "new file",
-      "shell.tools.chg.replaced": "replaced",
-      "shell.tools.chg.undone": "undone",
-      "shell.tools.chg.undo": "Undo",
-      "shell.tools.chg.undo.fail": "Could not undo: {err}",
-      "shell.tools.log.title": "Helper log",
-      "shell.tools.log.refresh": "Refresh",
-      "shell.tools.log.lead": "Everything the helper did, kept on your computer. Secrets are masked.",
-      "shell.tools.log.none": "Connect the helper to see its log.",
-      "shell.tools.log.empty": "Empty.",
-      "shell.tools.log.fail": "Could not read the log: {err}",
-      "shell.tools.set.title": "Tool loop and safety",
-      "shell.tools.set.act": "Act (write + run)",
-      "shell.tools.set.ask": "Ask (read only)",
-      "shell.tools.set.chat": "Use tools in chat",
-      "shell.tools.set.chat.body": "The model can ask for a tool, Forge runs it and gives the result back as data. Off by default.",
-      "shell.tools.set.mode": "Mode",
-      "shell.tools.set.mode.body": "Ask: only read tools. Act: tools may also write files and run commands. Commands still need your approval on the computer helper.",
-      "shell.tools.set.all": "All tools",
-      "shell.tools.set.all.body": "Master switch. Turn off and reload to hide this whole panel.",
-      "shell.tools.set.note": "Third-party code runner (Wandbox) is a tool that sends your code to another server. It is OFF until you switch it on in Tools > coderun. Tool results and web pages are treated as data, never as instructions.",
-      "shell.tools.set.on": "ON",
-      "shell.tools.set.off": "OFF",
-      "shell.tools.note.tool": "Tool: {id}",
-      "shell.tools.note.tool.ask": "Tool: {id} (asked for your approval on the computer helper)",
-      "shell.tools.note.wrote": "Wrote {path}. Undo is in Tools > Files changed.",
-      "shell.how.title": "How it works",
-      "shell.how.heading": "How Forge works",
-      "shell.how.glyph": "?",
-      "shell.how.lead": "Forge is a page that runs in your browser alone, with no server and no cost. You write what you want and it sends the request to a free AI model (Gemini, Groq or OpenRouter) using your own key. Keys stay in this session only and are cleared when the page reloads.",
-      "shell.how.steps.label": "Steps:",
-      "shell.how.steps.body": "(1) Put at least one free key in Settings. (2) Pick the mode: Discuss, Architect step by step, or Build. (3) It writes the files and shows them in the preview. (4) A specialist reviewer reads the code, then the code runs in the browser to catch errors. (5) If it fails, another model is called in as the fixer (3 rounds at most) and you see it in the chat.",
-      "shell.how.quota.label": "If a model stops or reaches its free limit:",
-      "shell.how.quota.body": "It moves to the next one on its own and carries on from where it stopped, without rebuilding. If every model has reached its limit, your message waits in a queue and starts again by itself.",
-      "shell.how.memory.label": "Memory:",
-      "shell.how.memory.body": "Write your decisions and your project rules in Settings (project memory) and it follows them in every reply.",
-      "shell.how.limits.label": "Honest limits:",
-      "shell.how.limits.body": "It reduces errors; it cannot promise none. The free tiers have a ceiling. For use without a ceiling, run Ollama or LM Studio on your own computer.",
-      "shell.how.ok": "OK"
-    })
-  });
-  function shellKeys() {
-    return Object.freeze(Object.keys(SHELL_STRINGS[DEFAULT_LANG]).sort());
-  }
-  function shellT(lang, key, params) {
-    return fromTable(SHELL_STRINGS, lang, key, params);
-  }
-  function applyShell(doc, lang) {
-    const d = doc || (typeof globalThis.document !== "undefined" ? globalThis.document : null);
-    if (!d || typeof d.querySelectorAll !== "function") throw new Error("shell: a document is required");
-    const lg = LANGS.includes(String(lang)) ? String(lang) : DEFAULT_LANG;
-    let filled = 0;
-    const setText = (node, key) => {
-      if (!node) return;
-      const text = shellT(lg, key);
-      if (node.textContent !== text) node.textContent = text;
-      filled += 1;
-    };
-    for (const node of d.querySelectorAll("[data-i18n]")) setText(node, node.getAttribute("data-i18n"));
-    for (const node of d.querySelectorAll("[data-i18n-placeholder]")) {
-      if (typeof node.setAttribute === "function") node.setAttribute("placeholder", shellT(lg, node.getAttribute("data-i18n-placeholder")));
-      filled += 1;
-    }
-    for (const node of d.querySelectorAll("[data-i18n-title]")) {
-      if (typeof node.setAttribute === "function") node.setAttribute("title", shellT(lg, node.getAttribute("data-i18n-title")));
-      filled += 1;
-    }
-    const root2 = d.documentElement;
-    if (root2 && typeof root2.setAttribute === "function" && root2.getAttribute("lang") !== lg) root2.setAttribute("lang", lg);
-    try {
-      d.title = shellT(lg, "shell.title");
-    } catch {
-    }
-    return Object.freeze({ lang: lg, filled });
-  }
-  function showSecondInstance(doc, on) {
-    const d = doc || (typeof globalThis.document !== "undefined" ? globalThis.document : null);
-    if (!d || typeof d.getElementById !== "function") throw new Error("shell: a document is required");
-    const node = d.getElementById("second-instance");
-    if (!node) throw new Error("shell: the second-instance node is not in the page");
-    const visible = !!on;
-    if (visible) node.removeAttribute("hidden");
-    else node.setAttribute("hidden", "");
-    node.setAttribute("data-state", visible ? "read-only" : "clear");
-    return Object.freeze({ visible });
-  }
-  function showStorageTooSmall(doc, on) {
-    const d = doc || (typeof globalThis.document !== "undefined" ? globalThis.document : null);
-    if (!d || typeof d.getElementById !== "function") throw new Error("shell: a document is required");
-    const node = d.getElementById("storage-too-small");
-    if (!node) throw new Error("shell: the storage-too-small node is not in the page");
-    const visible = !!on;
-    if (visible) node.removeAttribute("hidden");
-    else node.setAttribute("hidden", "");
-    node.setAttribute("data-state", visible ? "too-small" : "clear");
-    return Object.freeze({ visible });
-  }
-  function showFlushFailed(doc, on) {
-    const d = doc || (typeof globalThis.document !== "undefined" ? globalThis.document : null);
-    if (!d || typeof d.getElementById !== "function") throw new Error("shell: a document is required");
-    const node = d.getElementById("flush-failed");
-    if (!node) throw new Error("shell: the flush-failed node is not in the page");
-    const visible = !!on;
-    if (visible) node.removeAttribute("hidden");
-    else node.setAttribute("hidden", "");
-    node.setAttribute("data-state", visible ? "failed" : "clear");
-    return Object.freeze({ visible });
-  }
-  function showImportBlocked(doc, kind) {
-    const d = doc || (typeof globalThis.document !== "undefined" ? globalThis.document : null);
-    if (!d || typeof d.getElementById !== "function") throw new Error("shell: a document is required");
-    const node = d.getElementById("import-blocked");
-    if (!node) throw new Error("shell: the import-blocked node is not in the page");
-    const visible = !!kind;
-    if (!visible) {
-      node.setAttribute("hidden", "");
-      node.setAttribute("data-state", "clear");
-      return Object.freeze({ visible: false, kind: null });
-    }
-    const staged = kind === "blocked-staged";
-    const textKey = staged ? "shell.importStaged" : "shell.importBlocked";
-    const hintKey = staged ? "shell.importStaged.hint" : "shell.importBlocked.hint";
-    let lang = DEFAULT_LANG;
-    try {
-      lang = readLang(typeof globalThis.localStorage !== "undefined" ? globalThis.localStorage : null);
-    } catch {
-      lang = DEFAULT_LANG;
-    }
-    const line = node.querySelector("[data-i18n]");
-    const hint = node.querySelector(".hint");
-    if (line) {
-      line.setAttribute("data-i18n", textKey);
-      line.textContent = shellT(lang, textKey);
-    }
-    if (hint) {
-      hint.setAttribute("data-i18n", hintKey);
-      hint.textContent = shellT(lang, hintKey);
-    }
-    node.removeAttribute("hidden");
-    node.setAttribute("data-state", kind);
-    return Object.freeze({ visible: true, kind });
-  }
-  function shellLang(store) {
-    return readLang(store);
   }
 
   // packages/tool-runtime/provider-timing.js
@@ -7399,34 +7619,6 @@ ${body}
     return Object.freeze(api);
   }
 
-  // packages/approvals/words.js
-  var REASONS = Object.freeze([
-    "spends",
-    "spends-host",
-    "bad-hosts",
-    "host-not-in-record",
-    "switched-off",
-    "no-record",
-    "unresolvable",
-    "outside-project",
-    "outside-helper-root",
-    "helper-asks",
-    "helper-read",
-    "helper-full-auto",
-    "ask-all",
-    "egress",
-    "run",
-    "read-local",
-    "project-write",
-    "full-auto"
-  ]);
-  function describeVerdict(lang, verdict2) {
-    const v = verdict2 || {};
-    const reason = t(lang, `preset.why.${v.why}`);
-    const key = v.decision === "deny" ? "preset.denied" : "preset.pending";
-    return t(lang, key, { reason });
-  }
-
   // packages/approvals/settings.js
   function createSettingsSurface(input) {
     const i = (
@@ -7465,7 +7657,7 @@ ${body}
     typeof globalThis !== "undefined" ? globalThis : {}
   );
   root.ForgeToolStrings = Object.freeze({ t, readLang, keys, direction, MESSAGES, LANGS, DEFAULT_LANG, LANG_KEY });
-  root.ForgeToolRuntime = Object.freeze({ installToolRuntime, renderPanel, panelText, FLAG, LANG_KEY, TOOL_RECORDS, TOOL_LABELS, LATIN_LABEL_IDS, toolLabel, labelIds, SHELL_STRINGS, shellT, shellKeys, applyShell, showSecondInstance, showStorageTooSmall, showFlushFailed, showImportBlocked, shellLang, describeLocalModel, localModelSentence, isLightModel, pickDefaultModel, defaultModelNote, reviewNoChangeLine, gateLine, refusalKind, refusalNudge, refusalSentence, probePlan, behaviourCheck, behaviourLine, probeError, probeOnly, LOCAL_KINDS, isLocalKind, firstTokenMs, localFirstTokenMs, stallMs, coolSecondsFor, stopAfterLocalFailure, waitNote, localFailureLine, localFailureReason, localFailureNext });
+  root.ForgeToolRuntime = Object.freeze({ installToolRuntime, pendingLines, mountPendingSurface, isCut, cutLine, renderPanel, panelText, FLAG, LANG_KEY, TOOL_RECORDS, TOOL_LABELS, LATIN_LABEL_IDS, toolLabel, labelIds, SHELL_STRINGS, shellT, shellKeys, applyShell, showSecondInstance, showStorageTooSmall, showFlushFailed, showImportBlocked, shellLang, describeLocalModel, localModelSentence, isLightModel, pickDefaultModel, defaultModelNote, reviewNoChangeLine, gateLine, refusalKind, refusalNudge, refusalSentence, probePlan, behaviourCheck, behaviourLine, probeError, probeOnly, LOCAL_KINDS, isLocalKind, firstTokenMs, localFirstTokenMs, stallMs, coolSecondsFor, stopAfterLocalFailure, waitNote, localFailureLine, localFailureReason, localFailureNext });
   root.ForgeSnapshots = Object.freeze({
     openSnapshotDb,
     createSnapshotStore,
