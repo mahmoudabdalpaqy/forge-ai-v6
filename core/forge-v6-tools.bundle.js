@@ -847,6 +847,8 @@ var ForgeV6Tools = (() => {
       "preset.what.fullAuto": "\u064A\u0639\u0645\u0644 \u0648\u062D\u062F\u0647 \u0641\u064A \u0643\u0644 \u0645\u0627 \u062A\u0633\u0645\u062D \u0628\u0647 \u0627\u0644\u0623\u062F\u0627\u0629 \u0646\u0641\u0633\u0647\u0627\u060C \u0648\u0644\u0627 \u064A\u0639\u0645\u0644 \u0623\u064A \u0623\u0645\u0631 \u0639\u0644\u0649 \u062C\u0647\u0627\u0632\u0643 \u062F\u0648\u0646 \u0645\u0648\u0627\u0641\u0642\u0629.",
       "preset.moneyLine": "\u0645\u0627 \u064A\u0635\u0631\u0641 \u0645\u0627\u0644\u064B\u0627 \u0644\u0627 \u064A\u064F\u0646\u0641\u064E\u0651\u0630 \u0645\u0647\u0645\u0627 \u0643\u0627\u0646 \u0627\u0644\u0627\u062E\u062A\u064A\u0627\u0631.",
       "preset.pendingTitle": "\u0627\u0644\u0645\u0648\u0627\u0641\u0642\u0627\u062A",
+      "preset.dangerousLabel": "\u0627\u0644\u0633\u0645\u0627\u062D \u0628\u0623\u062F\u0648\u0627\u062A \u0627\u0644\u062C\u0647\u0627\u0632",
+      "preset.dangerousHint": "\u0639\u0646\u062F \u0627\u0644\u062A\u0634\u063A\u064A\u0644\u060C \u062A\u0633\u062A\u0637\u064A\u0639 \u0627\u0644\u0623\u062F\u0648\u0627\u062A \u0627\u0644\u062A\u064A \u062A\u0634\u063A\u0651\u0644 \u0628\u0631\u0627\u0645\u062C \u0623\u0648 \u062A\u063A\u064A\u0651\u0631 \u0645\u0644\u0641\u0627\u062A \u0639\u0644\u0649 \u062C\u0647\u0627\u0632\u0643 \u0623\u0646 \u062A\u0639\u0645\u0644. \u0627\u062A\u0631\u0643\u0647 \u0645\u063A\u0644\u0642\u064B\u0627 \u0625\u0644\u0627 \u0625\u0630\u0627 \u0643\u0646\u062A \u062A\u0639\u0631\u0641 \u0645\u0627 \u0633\u062A\u0634\u063A\u0651\u0644\u0647.",
       "preset.pendingNone": "\u0644\u0627 \u0634\u064A\u0621 \u0641\u064A \u0627\u0644\u0627\u0646\u062A\u0638\u0627\u0631",
       "preset.grant": "\u0648\u0627\u0641\u0642 \u0639\u0644\u0649 \u0647\u0630\u0647 \u0627\u0644\u0645\u0631\u0629",
       "preset.refuse": "\u0627\u0631\u0641\u0636",
@@ -982,6 +984,8 @@ var ForgeV6Tools = (() => {
       "preset.what.fullAuto": "Works on its own for everything the tool itself permits, and no command on your computer runs without an approval.",
       "preset.moneyLine": "Anything that spends money does not run, whatever is chosen.",
       "preset.pendingTitle": "Approvals",
+      "preset.dangerousLabel": "Allow tools on this computer",
+      "preset.dangerousHint": "When on, tools that run programs or change files on this computer can run. Leave it off unless you know what you are running.",
       "preset.pendingNone": "Nothing is waiting",
       "preset.grant": "Allow this once",
       "preset.refuse": "Refuse",
@@ -2742,6 +2746,24 @@ var ForgeV6Tools = (() => {
       box.appendChild(row);
       box.appendChild(el(doc, "p", t(lang, `preset.what.${keyOf(current).slice("preset.".length)}`)));
       box.appendChild(el(doc, "p", t(lang, "preset.moneyLine")));
+      if (presets.dangerous) {
+        const on = presets.dangerous.on === true;
+        const wrap = el(doc, "label");
+        wrap.className = "preset-dangerous";
+        wrap.setAttribute("data-forge-dangerous", on ? "on" : "off");
+        const box2 = doc.createElement("input");
+        box2.setAttribute("type", "checkbox");
+        if (on) box2.setAttribute("checked", "checked");
+        if (typeof presets.dangerous.onToggle === "function" && typeof box2.addEventListener === "function") {
+          box2.addEventListener("change", () => {
+            presets.dangerous.onToggle(!!box2.checked);
+          });
+        }
+        wrap.appendChild(box2);
+        wrap.appendChild(el(doc, "span", " " + t(lang, "preset.dangerousLabel")));
+        box.appendChild(wrap);
+        box.appendChild(el(doc, "p", t(lang, "preset.dangerousHint")));
+      }
       root2.appendChild(box);
     }
     const pending = i.pending || null;
@@ -7639,6 +7661,25 @@ ${body}
        * store that disagrees with the engine. A store that cannot be written is not fatal for this session (the engine already
        * moved) but the next load reads the old value, which is the fail-closed direction.
        */
+      /** Whether the dangerous tools are currently allowed. Read from the store every time, so a change shows up on the next paint. */
+      dangerous: () => readDangerousOptOut(store),
+      /**
+       * Turn the dangerous tools on or off. This is the only writer of that key, and turning it on stores the exact word the
+       * decision rule looks for; turning it off removes the key rather than storing "no", so a value nobody wrote on purpose can
+       * never read as permission.
+       */
+      setDangerous(on) {
+        const allow = on === true;
+        try {
+          if (!store || typeof store.setItem !== "function") return { ok: false, dangerous: readDangerousOptOut(store), why: "no store" };
+          if (allow) store.setItem(DANGER_KEY, DANGER_OPT_OUT);
+          else if (typeof store.removeItem === "function") store.removeItem(DANGER_KEY);
+          else store.setItem(DANGER_KEY, "");
+        } catch {
+          return { ok: false, dangerous: readDangerousOptOut(store), why: "the store refused the write" };
+        }
+        return { ok: true, dangerous: readDangerousOptOut(store) };
+      },
       set(next) {
         const result = engine.setPreset(next, authority);
         if (!result.ok) return result;
@@ -7670,6 +7711,14 @@ ${body}
       detail: { en: "tool calls run without asking", ar: "\u0627\u0644\u0623\u062F\u0648\u0627\u062A \u062A\u0639\u0645\u0644 \u062F\u0648\u0646 \u0633\u0624\u0627\u0644" }
     }
   };
+  var MARKS = Object.freeze({
+    on: { glyph: "\u25CF", tone: "ok" },
+    partial: { glyph: "\u25D0", tone: "warn" },
+    off: { glyph: "\u25CB", tone: "off" }
+  });
+  function protectionMark(level) {
+    return MARKS[level] || MARKS.partial;
+  }
   function protectionState(stored = {}) {
     const preset = PRESETS.includes(stored.preset) ? stored.preset : DEFAULT_PRESET;
     const dangerRefused = stored.dangerOptOut !== DANGER_OPT_OUT;
@@ -7685,7 +7734,8 @@ ${body}
     const words = TEXT[state.level];
     const label = words.label[l];
     const detail = words.detail[l];
-    return { ...state, label, detail, text: label + " - " + detail };
+    const mark = protectionMark(state.level);
+    return { ...state, label, detail, text: label + " - " + detail, mark };
   }
   function mountProtectionStatus(input) {
     const { root: root2 } = input;
@@ -7701,9 +7751,10 @@ ${body}
     function draw() {
       const line = protectionLine(lang(), read());
       root2.setAttribute("data-protection", line.level);
+      root2.setAttribute("data-tone", line.mark.tone);
       root2.setAttribute("dir", "auto");
-      root2.setAttribute("title", line.detail);
-      root2.textContent = line.label;
+      root2.setAttribute("title", line.text);
+      root2.textContent = line.mark.glyph + " " + line.label;
       return line;
     }
     return { draw };
