@@ -61,10 +61,9 @@ const TOOL_DOCS = {
 const RULES = [
   'Rules: you cannot write under scripts/, tests/ or .github/, and you cannot change the acceptance check. Nothing costs money.',
   'A program is only done when run_check says GAME_RESULT PASS. Read GAME_CAUSE and fix that, then run the check again.',
-  'If a tool you fetch already does the job, the tool file itself is the program: copy it to game/index.html with copy_file.',
-  'When a fetched asset loads, draws and runs and the only thing the check complains about is the task contract, wrap it and run the check again. Wrapping is expected work, not cheating, and it is usually a handful of lines: keep the fetched page and add a small script that publishes window.__game.state() from its own variables.',
-  'Do not write your own replacement until that wrapper has been tried and has failed. If the wrapper fails, write your own and say in your summary that you wrapped first and why the wrapper failed.',
-  'If nothing usable was fetched, write your own from the start.',
+  'If a tool you fetch already does the job, the tool file itself is the program: copy it to game/index.html with copy_file and run the check. Do not write over it.',
+  'A game you fetched from GitHub is judged as a third-party asset: it has to load, draw, start, run and answer the arrow keys. The window.__game state hook is required only for code you write yourself, so a fetched game does not need one.',
+  'If nothing usable was fetched, write your own from the start, and then the state hook is required.',
   'A page that draws nothing is a failure, not partial progress. Do not keep iterating on a stub that draws one colour: delete it and go back to the thing that already worked.',
   'When you finish, your summary may claim only what the check actually exercised. If nothing proved that a control works, do not tell the reader that it works.',
 ];
@@ -138,19 +137,44 @@ everyTool.github_fetch = { run: async (a) => {
   }
   return baseFetchRun(a);
 } };
+// Which judgement applies is decided here, from where the bytes on disk came from, and never by the model: a page that
+// keeps the vendored asset is judged as a third-party asset (loads, draws, starts, runs, answers the arrow keys); a page
+// the model wrote is judged with our state contract and fails without the hook. So the hook cannot be dodged by writing a
+// hookless page, and the asset is not asked for a contract that is not its own.
+function currentPage() {
+  try { return fs.readFileSync(path.join(out, 'game', 'index.html'), 'utf8'); } catch { return null; }
+}
+function checkMode() {
+  const upstream = vendoredText();
+  const page = currentPage();
+  if (!upstream || !page) return 'normal';
+  return keepsUpstream(page, upstream) ? 'asset' : 'normal';
+}
+const checkCauses = [];
 let contractOnlyFailure = false;
+let assetWorked = false;
 let abandoned = '';
 const baseCheckRun = everyTool.run_check.run;
 everyTool.run_check = { run: async (a) => {
+  const mode = checkMode();
+  check.args = mode === 'asset' ? [CHECK, out, '--asset'] : [CHECK, out];
   const r = await baseCheckRun(a);
-  if (/window\.__game\.state\(\) is missing/.test(String((r && r.output) || '')) && vendoredText()) contractOnlyFailure = true;
+  const text = String((r && r.output) || '');
+  const cause = text.split('\n').find((l) => l.startsWith('GAME_CAUSE'));
+  // Every failed check says why, in the log, not only the last one.
+  if (r && !r.ok && cause) {
+    checkCauses.push(mode + ': ' + cause.replace('GAME_CAUSE ', ''));
+    console.log('TOOLROW_CHECK_CAUSE ' + mode + ' :: ' + cause.replace('GAME_CAUSE ', ''));
+  }
+  if (/GAME_RESULT PASS/.test(text) && mode === 'asset') assetWorked = true;
+  if (/window\.__game\.state\(\) is missing/.test(text) && vendoredText()) contractOnlyFailure = true;
   return r;
 } };
 const baseWriteRun = everyTool.write_file.run;
 everyTool.write_file = { run: async (a) => {
   const content = String((a && a.content) || '');
   const upstream = vendoredText();
-  if (contractOnlyFailure && !abandoned && upstream && !keepsUpstream(content, upstream)) {
+  if ((contractOnlyFailure || assetWorked) && !abandoned && upstream && !keepsUpstream(content, upstream)) {
     abandoned = 'wrote game/index.html (' + content.length + ' chars) without the fetched game: the working asset was dropped instead of wrapped';
   }
   return baseWriteRun(a);
@@ -172,7 +196,8 @@ const report = await runAgent({
 
 // The acceptance check, run by this script and not by the agent, so the verdict is independent of the loop.
 const { spawnSync } = await import('node:child_process');
-const run = spawnSync(process.execPath, [CHECK, out], { cwd: REPO_ROOT, encoding: 'utf8', timeout: 240000 });
+const finalMode = checkMode();
+const run = spawnSync(process.execPath, finalMode === 'asset' ? [CHECK, out, '--asset'] : [CHECK, out], { cwd: REPO_ROOT, encoding: 'utf8', timeout: 240000 });
 const checkOut = String(run.stdout || '') + String(run.stderr || '');
 const verdict = checkOut.split('\n').find((l) => l.startsWith('GAME_RESULT')) || '(no GAME_RESULT line)';
 const cause = checkOut.split('\n').find((l) => l.startsWith('GAME_CAUSE')) || '';
@@ -198,7 +223,7 @@ const walk = (d) => {
 try { walk(path.join(out, 'game')); } catch { /* nothing written */ }
 const modelFiles = files.filter((f) => f.source === 'model');
 const rec = {
-  model, seed, passed, check_passed: checkPassed, abandoned, refused_fetches: refusedFetches, verdict, cause, files, stopped: report.stopped, detail: report.detail,
+  model, seed, passed, check_passed: checkPassed, check_mode: finalMode, check_causes: checkCauses, abandoned, refused_fetches: refusedFetches, verdict, cause, files, stopped: report.stopped, detail: report.detail,
   wall_ms: Date.now() - t0, agent_ms: report.wallMs, stuck_handled: report.stuckHandled, check_runs: report.checkRuns,
   tools_in_order: report.steps.map((s) => s.tool + (s.ok ? '' : '(failed)')),
   steps: report.steps, searched: report.searched,
@@ -212,6 +237,7 @@ console.log('TOOLROW_STUCK_HANDLED ' + report.stuckHandled + ' searches=' + repo
 for (const q of report.searched) console.log('TOOLROW_SEARCH ' + q.source + ' :: ' + q.query + ' -> ' + (q.results.join(' | ') || '(nothing)'));
 for (const s of report.steps) console.log('TOOLROW_STEP ' + s.n + ' ' + s.tool + (s.ok ? '' : '(failed)') + ' ' + s.ms + 'ms' + (s.stuckReason ? ' STUCK=' + s.stuckReason : '') + ' :: ' + String(s.observation || '').split('\n')[0].slice(0, 120));
 console.log('TOOLROW_CHECK_RUNS ' + report.checkRuns);
+console.log('TOOLROW_CHECK_MODE ' + finalMode);
 console.log('TOOLROW_CHECK_PASS ' + checkPassed);
 for (const r of refusedFetches) console.log('TOOLROW_FETCH_REFUSED ' + r);
 if (!checkPassed && report.stopped === 'done' && report.detail) {
