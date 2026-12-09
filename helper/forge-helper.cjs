@@ -5,7 +5,10 @@
 'use strict';
 const http = require('http'), fs = require('fs'), path = require('path'), os = require('os'), crypto = require('crypto'), cp = require('child_process');
 
-const DEFAULT_ORIGINS = ['https://mahmoudabdalpaqy.github.io'];
+// No default origin on purpose. A default here is a page the helper trusts without anyone choosing it: the previous one was
+// a github.io address, and every page on that account shares it, so a single compromised page there would have been an
+// allowed origin for this helper. The origin is now whatever the launcher passes with --origin, and there is no fallback.
+const DEFAULT_ORIGINS = [];
 const LIMITS = { maxRead: 1024 * 1024, maxWrite: 2 * 1024 * 1024, maxOut: 200 * 1024, maxBody: 4 * 1024 * 1024, defTimeout: 60, maxTimeout: 600, tokenHours: 12, maxFails: 5, maxList: 2000, maxSearch: 200 };
 // Programs that are generic shells or system-damage tools. Never run from the helper.
 const BLOCKED_PROGRAMS = new Set(['cmd', 'cmd.exe', 'powershell', 'powershell.exe', 'pwsh', 'pwsh.exe', 'bash', 'sh', 'zsh', 'fish', 'wsl', 'wsl.exe', 'format', 'format.com', 'diskpart', 'reg', 'reg.exe', 'regedit', 'shutdown', 'mkfs', 'dd', 'sudo', 'su', 'runas', 'bcdedit', 'cipher', 'takeown', 'icacls', 'net', 'netsh', 'sc', 'schtasks', 'curl', 'wget', 'certutil', 'bitsadmin', 'mshta', 'rundll32', 'wscript', 'cscript']);
@@ -44,7 +47,10 @@ function create(opts) {
   opts = opts || {};
   const roots = (opts.roots || []).map(r => fs.realpathSync(path.resolve(r)));
   if (!roots.length) throw new Error('at least one allowed folder is required');
-  const origins = new Set((opts.origins && opts.origins.length ? opts.origins : DEFAULT_ORIGINS).map(o => o.replace(/\/$/, '')));
+  const origins = new Set((opts.origins && opts.origins.length ? opts.origins : DEFAULT_ORIGINS).map(o => String(o).trim().replace(/\/$/, '')).filter(Boolean));
+  // Refuse to start with no origin rather than falling back to one: an empty list here would refuse every page at the first
+  // request with a 403 that looks like a bug, and a default would be the hole this change closes.
+  if (!origins.size) throw new Error('at least one --origin is required, for example --origin http://127.0.0.1:8787 (the launcher passes it; there is no built-in default)');
   const extraHosts = new Set((opts.hosts || []).map(h => h.toLowerCase()));
   const logFile = opts.logFile || path.join(os.homedir(), '.forge-helper', 'log.jsonl');
   const trashDir = opts.trashDir || path.join(os.homedir(), '.forge-helper', 'trash');
@@ -52,7 +58,12 @@ function create(opts) {
   // the page holds the same token that approves, so any script running in the page could approve its own command.
   const approveMode = opts.approveMode === 'ui' ? 'ui' : 'terminal';
   const allowShell = false; // fixed on purpose; no option exists
-  const preApproved = (opts.preApproved || []).map(String); // exact "program arg arg" strings
+  // Exact whole command lines, and only those. A bare program name is refused at construction: "python" or "node" as an allow
+  // entry reads like "this program is fine" and would become free execution the day someone makes the match a prefix, so it is
+  // rejected here instead of quietly doing nothing. Extra arguments are a different command line and never match.
+  const preApproved = (opts.preApproved || []).map(s => String(s).trim()).filter(Boolean);
+  const bareAllow = preApproved.filter(l => l.split(/\s+/).length < 2);
+  if (bareAllow.length) throw new Error('--allow needs the whole command line, not just a program name: ' + bareAllow.join(', ') + ' (for example --allow "npm run build")');
   const state = { port: 0, tokens: new Map(), fails: 0, locked: false, pairFails: 0, code: String(crypto.randomInt(100000, 1000000)), pairCodeUsed: false, approvals: new Map(), running: null, tools: null, trashSeq: 0, grants: new Map() };
   fs.mkdirSync(path.dirname(logFile), { recursive: true });
   fs.mkdirSync(trashDir, { recursive: true });
@@ -319,8 +330,18 @@ function create(opts) {
     if (['bat', 'cmd', 'ps1'].includes(path.extname(program).slice(1).toLowerCase())) throw httpErr(403, 'script launchers are blocked');
     // interpreters are allowed (python, node) but their inline-code flags are flagged for the user
     const flags = [];
-    if (['python', 'python3', 'py'].includes(base) && args.some(a => a === '-c')) flags.push('runs inline Python code');
-    if (base === 'node' && args.some(a => a === '-e' || a === '--eval' || a === '-p')) flags.push('runs inline JavaScript code');
+    // Code handed to an interpreter on its own command line: one approval here is one approval to run whatever the page wrote,
+    // so the prompt has to say so in words the person can weigh. -c on Python, -e/-p on Node, and the same idea everywhere else
+    // an interpreter is reachable by name.
+    const INLINE = {
+      python: ['-c'], python3: ['-c'], py: ['-c'],
+      node: ['-e', '--eval', '-p', '--print'],
+      deno: ['eval'], bun: ['-e', '--eval'],
+      perl: ['-e', '-E'], ruby: ['-e'], php: ['-r'],
+    };
+    const inline = INLINE[base] || [];
+    if (inline.length && args.some(a => inline.includes(a) || inline.some(f => a.startsWith(f + '=')))) flags.push('runs inline code given on the command line (' + base + ' ' + inline.join('/') + '): the text after it is the program');
+
     for (const a of args) {
       const cands = [a]; if (a.startsWith('-') && a.indexOf('=') > 0) cands.push(a.slice(a.indexOf('=') + 1));
       for (const c of cands) if (/^([a-zA-Z]:[\\/]|[\\/])/.test(c)) { try { resolveSafe(c, false); } catch (e) { throw httpErr(403, 'argument points outside the allowed folders or at a protected name: ' + mask(c).slice(0, 60)); } }
@@ -337,6 +358,26 @@ function create(opts) {
     if (['cargo', 'dotnet'].includes(base) && ['build', 'run', 'test', 'check'].includes(first)) flags.push('compiles project code and build scripts, which the AI may have edited');
     if (base === 'pytest' || (['python', 'python3', 'py'].includes(base) && args.includes('pytest'))) flags.push('runs test code and conftest.py from the project');
     return { base, flags };
+  }
+  // The body of the npm script this command would run. A warning that says "runs scripts in package.json" leaves the person
+  // guessing what those scripts are; the file is right there, so the prompt shows it. Read only, size-limited, masked, and it
+  // never throws: a missing or unreadable package.json means no body, not a failed command.
+  function scriptBody(base, args, cwd) {
+    if (!['npm', 'yarn', 'pnpm'].includes(base)) return '';
+    const first = args.find(a => !a.startsWith('-')) || '';
+    let name = '';
+    if (first === 'run' || first === 'run-script') name = args[args.indexOf(first) + 1] || '';
+    else if (['test', 't', 'start', 'build'].includes(first)) name = first === 't' ? 'test' : first;
+    if (!name || !/^[\w:.-]{1,60}$/.test(name)) return '';
+    try {
+      const p = path.join(cwd, 'package.json');
+      const st = fs.statSync(p);
+      if (!st.isFile() || st.size > LIMITS.maxRead) return '';
+      const pkg = JSON.parse(fs.readFileSync(p, 'utf8'));
+      const body = pkg && pkg.scripts && pkg.scripts[name];
+      if (typeof body !== 'string' || !body) return '';
+      return (name + ': ' + body).slice(0, 400);
+    } catch (e) { return ''; }
   }
   function runChild(rec) {
     const p = rec.params;
@@ -392,9 +433,14 @@ function create(opts) {
     if (b.fromContent) flags.push('requested because of text found in a page or file');
     const id = crypto.randomBytes(8).toString('hex');
     const timeout = Math.min(Math.max(parseInt(b.timeout, 10) || LIMITS.defTimeout, 1), LIMITS.maxTimeout);
-    const rec = { id, params: { program: b.program, args: b.args || [] }, cwd: cwd.abs, base, flags, timeout, status: 'pending', created: Date.now(), kill: null };
+    const rec = { id, params: { program: b.program, args: b.args || [] }, cwd: cwd.abs, base, flags, timeout, status: 'pending', created: Date.now(), kill: null, script: scriptBody(base, b.args || [], cwd.abs) };
     const line = [b.program].concat(b.args || []).join(' ');
-    const pre = preApproved.includes(line) && flags.length === 0;
+    // A stored allow entry is an exact command line and nothing else. It also cannot carry a warning past the person: if the line
+    // matches an entry but the command is one of the flagged kinds, it is still asked, and the prompt says why so the entry does
+    // not look broken.
+    const allowed = preApproved.includes(line);
+    const pre = allowed && flags.length === 0;
+    if (allowed && flags.length) flags.push('a stored allow entry matches this exact command line, but it is still asked because of the warning above');
     state.approvals.set(id, rec);
     if (state.approvals.size > 200) state.approvals.delete(state.approvals.keys().next().value);
     log('run-request', { id, program: b.program, args: b.args, cwd: cwd.abs, flags, pre });
@@ -405,7 +451,7 @@ function create(opts) {
     });
     return { id, status: rec.status, flags, command: line, cwd: cwd.abs, timeout, approveMode };
   };
-  routes['GET /approvals'] = async () => ({ pending: [...state.approvals.values()].filter(r => r.status === 'pending').map(r => ({ id: r.id, command: [r.params.program].concat(r.params.args).join(' '), cwd: r.cwd, flags: r.flags, timeout: r.timeout })) });
+  routes['GET /approvals'] = async () => ({ pending: [...state.approvals.values()].filter(r => r.status === 'pending').map(r => ({ id: r.id, command: [r.params.program].concat(r.params.args).join(' '), cwd: r.cwd, flags: r.flags, timeout: r.timeout, script: r.script || '' })) });
   routes['POST /approve'] = async (req, b) => {
     if (approveMode !== 'ui') throw httpErr(403, 'approval is done in the helper terminal in this mode');
     const rec = state.approvals.get(String(b.id)); if (!rec || rec.status !== 'pending') throw httpErr(404, 'no pending command');
@@ -462,7 +508,7 @@ function main(argv) {
   if (!a.roots.length) { console.error('Give at least one folder: --root C:\\forge-projects'); process.exit(1); }
   const h = create({ roots: a.roots, origins: a.origins, hosts: a.hosts, approveMode: a.approve, preApproved: a.pre, askTerminal: (rec, cb) => {
     const rl = require('readline').createInterface({ input: process.stdin, output: process.stdout });
-    rl.question('\nRun this command?\n  ' + [rec.params.program].concat(rec.params.args).join(' ') + '\n  in ' + rec.cwd + (rec.flags.length ? '\n  WARNING: ' + rec.flags.join('; ') : '') + '\n[y/N] ', ans => { rl.close(); cb(/^y/i.test(ans)); });
+    rl.question('\nRun this command?\n  ' + [rec.params.program].concat(rec.params.args).join(' ') + '\n  in ' + rec.cwd + (rec.script ? '\n  script -> ' + rec.script : '') + (rec.flags.length ? '\n  WARNING: ' + rec.flags.join('; ') : '') + '\n[y/N] ', ans => { rl.close(); cb(/^y/i.test(ans)); });
   } });
   h.listen(a.port).then(p => {
     console.log('Forge helper is running on 127.0.0.1:' + p + ' (this computer only).');
