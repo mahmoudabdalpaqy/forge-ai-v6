@@ -23,6 +23,26 @@
 - Exit Gate: PASSED WITH RECORDED EXCEPTION - all P0 line items done with evidence and independently reviewed; Windows run DEFERRED BY USER until final qualification (docs/DECISIONS/EXCEPTION-001-windows-validation-deferred.md, user message 2026-12-01 07:49:27). Windows is NOT tested and NOT passed
 
 
+## Corrected 2026-12-09 against the code: where the track truly stands
+
+This block governs wherever it disagrees with anything below it. It was written by reading the tree and running the suites, not
+by reading the older sections of this file.
+
+- P8 is BUILT and has been in the tree for some time, and this document carried no P8 record at all until this block. What is
+  there: `packages/persistence` (fold engine, key store, V5 import, step-store states, launcher, panels), `packages/snapshots`,
+  `core/forge-persistence-boot.js`, wired at boot. Measured, not claimed: `node --test tests/persistence/*.test.js` = 770 tests,
+  765 pass, 5 skipped, 0 fail at 895b1cc3; 790 tests, 785 pass, 5 skipped, 0 fail at 88e393bf (the kept-restore slice adds 20).
+  `node --test tests/snapshots/*.test.js` = 110 tests, all pass.
+- P8's remaining holes, named: (a) putting a kept-aside copy back into the work store: BUILT 2026-12-09 in
+  `packages/persistence/kept-restore.js`, 20 tests, 7 deliberate mutations all caught, offered in the kept-copy panel behind a
+  second press; (b) the backup-size warning (his decision: never delete automatically, warn instead): NOT BUILT; (c) reload
+  freshness against a real host: NOT MEASURED, so no sentence in the product may promise that a reload is enough.
+- P9 (Windows productization): NOT STARTED. P10 (qualification and stable release): NOT STARTED.
+- The P4 heading below that says "broker wiring NOT done" describes slice 4 only. Slices 5 and 6 built the broker wrapper and
+  closed the bypasses, and the P4 CLOSED record later in this document governs.
+- The live per-phase tracker is `docs/REMAINING_P_ITEMS.md`. Where this file and that one disagree, the code and that file win.
+
+
 ## Phase P1 - IN_PROGRESS (not accepted)
 - Done with evidence: P1-A packages/contracts; P1-B packages/core service registry/DI + typed state ownership; P1-C compatibility facade (installed on the real 48-script V5 runtime in tests/characterization/facade.test.js); P1-E architecture tests (contracts-boundaries, core-boundaries); docs/API_CONTRACTS.md with a doc-coverage test.
 - Gates: npm test 209/209; syntax 117 files (auto-discovered, packages/ included); lint tsc 93/93 baselined, eslint 6/6 baselined, 0 new; eslint lints packages/** as strict ES modules (probe-verified).
@@ -88,7 +108,7 @@ P1 is offered as, in the reviewed wording: contracts + DI + compatibility facade
 - UI slice (merged into master on top of ed27f78): a Plan-tab console over the P3 library - spec readiness and blockers, task drafts, plan, durable run timeline - in its own tab and bundle, with `window.FORGE_V6_DISABLE` as a kill switch and `Forge.v6PlanningError` for a fail-closed panel. Additive: no V5 file rewritten. 3 UI tests + a boundary test; screenshots reproduced from the real build by docs/TEST_EVIDENCE/P3/ui-shot.mjs (docs/TEST_EVIDENCE/P3/ui-slice.md).
 - NOT done: the full Projects/Specs/Plans/Tasks product surface of V6 P3 item 7 (one console tab exists, it executes nothing), project-file persistence (P8), a real-process crash test, cancel interrupting in-flight work. Windows: DEFERRED BY USER (EXCEPTION-001), not tested and not passed (user WhatsApp 2026-12-01 07:49:27).
 
-## Phase P4 - IN_PROGRESS (slices 1-4 landed: BrainPort, handoff envelope, delegation rules, registry adapter; broker wiring NOT done)
+## Phase P4 - CLOSED (slices 1-9; this heading used to say "broker wiring NOT done", which described slice 4 only - the P4 CLOSED record below governs)
 - docs/P4_DESIGN.md: scope from the V6 spec, what V5 already provides (contract, registry, permission guard, capability system, model gateway, manager, bounded workflow, reference brains, factory), what is genuinely missing (no content checksum for brains/skills, no single versioned handoff schema, no measured multi-role baseline, no enforced reviewer independence, no single Policy Broker point), the design, non-goals, test strategy and open questions.
 - ADR-P4-01..06 (docs/DECISIONS/, all DRAFT - proposed): brain adapters not rewrites; versioned handoff schema; delegation through the Policy Broker; review independence; brain and skill checksums; multi-role measurement.
 - Decisions recorded 2026-12-01. These are the builder's calls inside the main agent's instruction to keep working through the phases without asking again; they are NOT the user's own words, and nothing in this repo can establish a user instruction: stub harness now with every result labelled "harness only, quality NOT measured" and real local-model runs in the final qualification on his device; reviewer independence = different instance + fresh context with the limitation stated everywhere and no independent-endpoint claim; Arabic copy is not a P4 concern and P4 UI stays minimal.
