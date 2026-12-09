@@ -24,28 +24,32 @@ test('broker: with the flag on today, every V5 tool would be refused - measured,
   assert.deepEqual(byRisk, { read: 40, run: 33, write: 9 }, 'the risk split the migration has to grant');
 });
 
-test('tool runtime: the shipped preset decides 10 run, 73 ask and 0 deny of the 83 records', () => {
+test('tool runtime: the shipped preset decides 42 run, 0 ask and 41 deny of the 83 records', () => {
   const count = (preset) => {
     const c = { allow: 0, ask: 0, deny: 0 };
     for (const rec of TOOL_RECORDS) c[decide({ record: rec, call: { toolId: rec.id, args: {} }, preset }).decision] += 1;
     return c;
   };
   assert.equal(TOOL_RECORDS.length, 83, 'the records cover the toolbelt');
-  assert.equal(DEFAULT_PRESET, 'ask-all', 'a fresh profile asks; that is the choice this test exists to protect');
+  assert.equal(DEFAULT_PRESET, 'deny-dangerous', 'a fresh profile runs what V5 ran and refuses the tools that act on the machine');
+  // The shipped default: nothing is held (a hold with no surface to answer it is a stall), and the 41 helper run/write records are
+  // refused until the user writes the opt-out. The three older presets keep the counts they were measured with.
+  assert.deepEqual(count('deny-dangerous'), { allow: 42, ask: 0, deny: 41 });
   assert.deepEqual(count('ask-all'), { allow: 10, ask: 73, deny: 0 });
   assert.deepEqual(count('safe-auto'), { allow: 10, ask: 73, deny: 0 });
   assert.deepEqual(count('full-auto'), { allow: 83, ask: 0, deny: 0 });
-  assert.deepEqual([...PRESETS], ['ask-all', 'safe-auto', 'full-auto']);
+  assert.deepEqual([...PRESETS], ['deny-dangerous', 'ask-all', 'safe-auto', 'full-auto']);
 });
 
-test('tool runtime: with no stored choice the runtime installs nothing, so the shipped page is unchanged', () => {
-  const store = { getItem: () => null, setItem: () => {} };
+test('tool runtime: the runtime installs with no stored choice, and only an explicit off keeps it out', () => {
+  // The flag flipped with the preset: while the shipped default was ask-all, installing the runtime held 73 of the 83 records with
+  // nothing in the page to answer them, so off was the honest state. With deny-dangerous the install changes nothing for the 42
+  // records it allows and refuses the 41 that act on the machine, so the default is on and the off switch is still there.
   const tools = { run: async () => ({ ok: true }), configure: () => {} };
-  const out = installToolRuntime({ Forge: { tools }, tools, store, fetchImpl: () => {} });
-  assert.equal(out.installed, false);
-  assert.equal(out.reason, 'the flag is off');
+  const out = installToolRuntime({ Forge: { tools }, tools, store: { getItem: () => null, setItem: () => {} }, fetchImpl: () => {} });
+  assert.equal(out.installed, true, JSON.stringify(out));
   assert.equal(out.flag, FLAG);
-  // And with the flag on it installs, which is what makes the number above worth measuring.
-  const on = installToolRuntime({ Forge: { tools }, tools, store: { getItem: () => 'on' }, fetchImpl: () => {} });
-  assert.equal(on.installed, true, JSON.stringify(on));
+  const off = installToolRuntime({ Forge: { tools: { run: async () => ({ ok: true }), configure: () => {} } }, store: { getItem: (k) => (k === FLAG ? 'off' : null) }, fetchImpl: () => {} });
+  assert.equal(off.installed, false, 'a person who turned it off is obeyed');
+  assert.equal(off.reason, 'the flag is off');
 });
