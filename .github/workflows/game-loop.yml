@@ -59,6 +59,19 @@ jobs:
           if [ "$code" -eq 0 ]; then echo "GAME_SELFCHECK FAIL: the check passed a stub that does not play"; exit 1; fi
           echo "GAME_SELFCHECK PASS: the check rejects a stub that does not play"
 
+      # The asset judgement is the one a row uses for a game it fetched, so it has to reject a page that draws once and
+      # never runs, in this environment, before it is allowed to pass anything.
+      - name: The asset judgement rejects a page that only looks like a game
+        run: |
+          set -u
+          set +e
+          node tests/browser/game-check.playwright.mjs /tmp/selfcheck --asset 2>&1 | tee assetcheck.log
+          code=${PIPESTATUS[0]}
+          set -e
+          { echo '### the asset judgement on a stub that must fail it'; echo ''; echo '```'; cat assetcheck.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$code" -eq 0 ]; then echo "GAME_ASSET_SELFCHECK FAIL: the asset judgement passed a stub that does not play"; exit 1; fi
+          echo "GAME_ASSET_SELFCHECK PASS: the asset judgement rejects a stub that draws but never runs"
+
       # The ruler has to be able to pass a real game, or a row's FAIL says nothing about the bot. This fetches a known-good
       # open-source snake at a pinned commit, serves it exactly the way the build is served, and requires the check to pass
       # it. If this fails, the job fails here, before any model is asked to build anything.
@@ -68,12 +81,12 @@ jobs:
           mkdir -p /tmp/control/game
           curl -fsSL https://raw.githubusercontent.com/kianPk/neon-serpent/7f76f4042a/PLAY.html -o /tmp/control/game/index.html
           set +e
-          node tests/browser/game-check.playwright.mjs /tmp/control --no-hook 2>&1 | tee control.log
+          node tests/browser/game-check.playwright.mjs /tmp/control --asset 2>&1 | tee control.log
           code=${PIPESTATUS[0]}
           set -e
           { echo '### the check on a real game that must pass it'; echo ''; echo '```'; cat control.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          if [ "$code" -ne 0 ]; then echo "GAME_CONTROL FAIL: the check cannot pass a real game, so a row verdict would be meaningless"; exit 1; fi
-          echo "GAME_CONTROL PASS: the check passes a real game served the same way"
+          if [ "$code" -ne 0 ]; then echo "GAME_CONTROL FAIL: the asset judgement cannot pass a real game, so a row verdict would be meaningless"; exit 1; fi
+          echo "GAME_CONTROL PASS: the asset judgement passes a real game served the same way"
 
       - name: Install Ollama and pull the model
         run: |
