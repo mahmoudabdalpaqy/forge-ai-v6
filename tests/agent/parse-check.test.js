@@ -85,3 +85,39 @@ test('parse-check: swallowing an unterminated quote is refused even when every c
   assert.equal(r.status, 1);
   assert.match(line(r.stdout, 'CHECK_CAUSE'), /unterminated quote was accepted/);
 });
+
+test('parse-check: a correct parser written async passes, because the shape of the value is not the fault of the file', () => {
+  // The row that cost a night: the model wrote a correct parser as `export async function`, the check compared a promise to an
+  // array on case one and logged 0/15, and the loop then spent every attempt trying to fix a parse that was never wrong.
+  const async = CORRECT.replace('export function parseCsv', 'export async function parseCsv');
+  const r = run(project(async));
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.equal(line(r.stdout, 'CHECK_CASES'), '15/15');
+});
+
+test('parse-check: a near miss is logged as the cases it passed, not as a zero', () => {
+  // A parser that splits rows on newlines first: it clears fourteen cases and breaks on a newline inside quotes.
+  const NEAR = `export function parseCsv(text) {
+  const out = [];
+  for (const line of String(text == null ? '' : text).split(/\\r?\\n/)) {
+    if (line === '') continue;
+    const row = []; let f = '', q = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (q) { if (ch === '"') { if (line[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += ch; }
+      else if (ch === '"') q = true;
+      else if (ch === ',') { row.push(f); f = ''; }
+      else f += ch;
+    }
+    if (q) throw new Error('unterminated quoted field');
+    row.push(f); out.push(row);
+  }
+  return out;
+}
+`;
+  const r = run(project(NEAR));
+  assert.equal(r.status, 1);
+  assert.equal(line(r.stdout, 'CHECK_CASES'), '14/15', 'fourteen cases clear; the newline-inside-quotes case is the one that breaks');
+  assert.notEqual(line(r.stdout, 'CHECK_CASES'), '0/15', 'a near miss is not a zero');
+  assert.match(line(r.stdout, 'CHECK_CAUSE'), /newline inside quotes/);
+});
