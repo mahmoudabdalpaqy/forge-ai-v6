@@ -4,6 +4,7 @@
 //   node scripts/agent/row.mjs --out vpn-out-tool-1 [--model qwen2.5-coder:7b] [--seed 4242] [--max-steps 14]
 // Prints TOOLROW_ lines for the job summary and writes toolrow.json into the out dir.
 import fs from 'node:fs';
+import crypto from 'node:crypto';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -21,25 +22,38 @@ const TASK = [
   'اكتب الملف كاملًا في كتلة ملف واحدة بمساره، ثم اشرح في سطرين كيف أشغّله.',
 ].join('\n');
 
-const SYSTEM = [
-  'You are Forge, working on a real project directory through tools. You act, read the real output, then act again.',
-  'Reply with exactly one JSON object and nothing else: {"tool":"<name>","args":{...}} or {"done":true,"summary":"..."}.',
-  'Tools:',
-  '  github_search {"query": "socks5 server language:python"} - search GitHub for an existing implementation',
-  '  github_files {"repo": "owner/name"} - list the files in a repo',
-  '  github_fetch {"repo": "owner/name", "file": "server.py", "dest": "vendor/server.py"} - vendor one file; the licence is checked and recorded for you',
-  '  write_file {"path": "vpn/socks5.py", "content": "..."} - write a file in the project',
-  '  copy_file {"from": "vendor/server.py", "to": "vpn/socks5.py"} - copy a file inside the project, bytes unchanged',
-  '  read_file {"path": "vpn/socks5.py"} - read a file back',
-  '  run {"cmd": "python3 vpn/socks5.py"} - run a shell command in the project',
-  '  run_check {} - run the acceptance check on the project; its output says PASS or FAIL and, on FAIL, the cause',
-  '  toolbelt_list {} - the tools already found and wired for this project',
+const TOOL_DOCS = {
+  github_search: 'github_search {"query": "socks5 server language:python"} - search GitHub for an existing implementation',
+  github_files: 'github_files {"repo": "owner/name"} - list the files in a repo',
+  github_fetch: 'github_fetch {"repo": "owner/name", "file": "server.py", "dest": "vendor/server.py"} - vendor one file; the licence is checked and recorded for you',
+  copy_file: 'copy_file {"from": "vendor/server.py", "to": "vpn/socks5.py"} - copy a file inside the project, bytes unchanged',
+  write_file: 'write_file {"path": "vpn/socks5.py", "content": "..."} - write a file in the project',
+  read_file: 'read_file {"path": "vpn/socks5.py"} - read a file back',
+  run: 'run {"cmd": "python3 vpn/socks5.py"} - run a shell command in the project',
+  run_check: 'run_check {} - run the acceptance check on the project; its output says PASS or FAIL and, on FAIL, the cause',
+  toolbelt_list: 'toolbelt_list {} - the tools already found and wired for this project',
+};
+const RULES = [
   'Rules: you cannot write under scripts/, tests/ or .github/, and you cannot change the acceptance check. Nothing costs money.',
   'A program is only done when run_check says PASS.',
   'If a tool you fetch already does the job, the tool file itself is the program: fetch it straight to the path the task names,',
   'or copy it there with copy_file. Do not write a small program that imports a vendored file - the check runs vpn/socks5.py on',
   'its own, so an import of a file sitting elsewhere fails.',
-].join('\n');
+];
+// With no network tool in the belt the model has to write the program itself, and the prompt says so plainly rather than
+// leaving it to guess why search does not exist.
+const NO_TOOLS_RULE = 'No network tool is available in this run: no GitHub search, no fetching. Write the program yourself with write_file.';
+
+export function buildSystem(names, { network = true } = {}) {
+  return [
+    'You are Forge, working on a real project directory through tools. You act, read the real output, then act again.',
+    'Reply with exactly one JSON object and nothing else: {"tool":"<name>","args":{...}} or {"done":true,"summary":"..."}.',
+    'Tools:',
+    ...names.filter((n) => TOOL_DOCS[n]).map((n) => '  ' + TOOL_DOCS[n]),
+    ...RULES,
+    ...(network ? [] : [NO_TOOLS_RULE]),
+  ].join('\n');
+}
 
 const args = process.argv.slice(2);
 const get = (k, d) => (args.includes(k) ? args[args.indexOf(k) + 1] : d);
@@ -47,8 +61,13 @@ const out = path.resolve(get('--out', path.join(REPO_ROOT, 'vpn-out-tool')));
 const model = get('--model', process.env.FORGE_MODEL || 'qwen2.5-coder:7b');
 const seed = Number(get('--seed', 4242));
 const manifestPath = path.resolve(get('--manifest', path.join(REPO_ROOT, 'forge-toolbelt.json')));
+// --tools local is the empty-toolbelt row: the GitHub tools are not in the belt at all, so the model has to write the program.
+const toolMode = get('--tools', 'all');
+const everyTool = makeTools({ root: out, repoRoot: REPO_ROOT, manifestPath });
+const tools = toolMode === 'local'
+  ? Object.fromEntries(Object.entries(everyTool).filter(([k]) => !k.startsWith('github_') && k !== 'toolbelt_list'))
+  : everyTool;
 fs.mkdirSync(path.join(out, 'vpn'), { recursive: true });
-
 const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
 const wired = manifest.tools.filter((t) => t.wired);
 const toolContext = wired.length
@@ -57,10 +76,10 @@ const toolContext = wired.length
 
 const t0 = Date.now();
 const report = await runAgent({
-  system: SYSTEM,
-  task: TASK + '\n\n' + toolContext,
+  system: buildSystem(Object.keys(tools), { network: toolMode !== 'local' }),
+  task: TASK + '\n\n' + (toolMode === 'local' ? '' : toolContext),
   model: ollamaModel({ model, seed }),
-  tools: makeTools({ root: out, repoRoot: REPO_ROOT, manifestPath }),
+  tools,
   research,
   searchContext: 'python socks5',
 }, { ...LIMITS, maxSteps: Number(get('--max-steps', LIMITS.maxSteps)) });
@@ -76,20 +95,32 @@ const passed = check.status === 0;
 const program = path.join(out, 'vpn', 'socks5.py');
 const bytes = fs.existsSync(program) ? fs.statSync(program).size : 0;
 
+// Where the program came from. A provenance record whose dest is the program's own path, whose sha256 matches the bytes on
+// disk and that says unmodified, means Forge installed an upstream file; anything else is the model's own code.
+function programSource() {
+  try {
+    const recs = JSON.parse(fs.readFileSync(path.join(out, 'vendor', 'PROVENANCE.json'), 'utf8'));
+    const mine = crypto.createHash('sha256').update(fs.readFileSync(program)).digest('hex');
+    const hit = recs.find((r) => r.dest === 'vpn/socks5.py' && r.sha256 === mine && r.modified === false);
+    return hit ? 'upstream ' + hit.repo_url + '@' + String(hit.commit).slice(0, 10) + ' ' + hit.licence : 'model';
+  } catch { return 'model'; }
+}
+const source = bytes ? programSource() : 'none (no program written)';
 const rec = {
-  model, seed, passed, verdict, cause, program_bytes: bytes, stopped: report.stopped, detail: report.detail,
+  model, seed, passed, verdict, cause, program_bytes: bytes, program_source: source, stopped: report.stopped, detail: report.detail,
   wall_ms: Date.now() - t0, agent_ms: report.wallMs, stuck_handled: report.stuckHandled, check_runs: report.checkRuns,
   tools_in_order: report.steps.map((s) => s.tool + (s.ok ? '' : '(failed)')),
   steps: report.steps, searched: report.searched,
 };
 fs.writeFileSync(path.join(out, 'toolrow.json'), JSON.stringify(rec, null, 2));
-console.log('TOOLROW_MODEL ' + model + ' seed=' + seed);
+console.log('TOOLROW_MODEL ' + model + ' seed=' + seed + ' tools=' + toolMode);
+console.log('TOOLROW_AVAILABLE ' + Object.keys(tools).join(','));
 console.log('TOOLROW_TOOLS ' + (rec.tools_in_order.join(' > ') || '(none)'));
 console.log('TOOLROW_STOPPED ' + report.stopped + ' :: ' + report.detail);
 console.log('TOOLROW_STUCK_HANDLED ' + report.stuckHandled + ' searches=' + report.searched.length);
 for (const q of report.searched) console.log('TOOLROW_SEARCH ' + q.source + ' :: ' + q.query + ' -> ' + (q.results.join(' | ') || '(nothing)'));
 console.log('TOOLROW_CHECK_RUNS ' + report.checkRuns);
-console.log('TOOLROW_PROGRAM ' + bytes + ' bytes');
+console.log('TOOLROW_PROGRAM ' + bytes + ' bytes from ' + source);
 console.log('TOOLROW_VERDICT ' + verdict);
 console.log('TOOLROW_WALL_MS ' + rec.wall_ms);
 console.log('TOOLROW_PASS ' + passed);
