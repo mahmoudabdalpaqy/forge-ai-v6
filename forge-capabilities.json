@@ -1,0 +1,15 @@
+{
+  "capabilities": [
+    {
+      "id": "socks5-tunnel",
+      "need": "a SOCKS5 server in Python using only the standard library, listening on 127.0.0.1:1080 with no authentication",
+      "queries": ["socks5 server language:python", "socks5 proxy python standard library", "socks5 python single file", "socks proxy server threading python"],
+      "filePattern": "\\.py$",
+      "contentMustHave": ["socket"],
+      "contentAnyOf": ["socks", "SOCKS", "\\x05"],
+      "dest": "vpn/socks5.py",
+      "probe": "vpn-check",
+      "maxTrials": 10
+    }
+  ]
+}
