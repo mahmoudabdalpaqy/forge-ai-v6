@@ -9,7 +9,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { SHELL_STRINGS, shellT, shellKeys, applyShell } from '../../packages/tool-runtime/shell.js';
 import { COLLOQUIAL, hasWord } from '../helpers/colloquial.js';
 
-const FILES = ['index.html', 'app.js', 'app2.js', 'app3.js', 'app4.js', 'app5.js', 'app7.js', 'app9.js', 'app11.js', 'visuals.js', 'packages/tool-runtime/local-model-status.js', 'app14.js', 'app16.js', 'packages/persistence/import-ui.js', 'packages/persistence/backup-ui.js', 'packages/persistence/fold-launcher.js', 'packages/persistence/step-store-states.js', 'packages/snapshots/switch.js', 'packages/persistence/copy-status-ui.js', 'packages/persistence/kept-copy.js', 'core/forge-persistence-boot.js'];
+const FILES = ['index.html', 'app.js', 'app2.js', 'app3.js', 'app4.js', 'app5.js', 'app7.js', 'app9.js', 'app11.js', 'visuals.js', 'packages/tool-runtime/local-model-status.js', 'app14.js', 'app16.js', 'packages/persistence/import-ui.js', 'packages/persistence/backup-ui.js', 'packages/persistence/fold-launcher.js', 'packages/persistence/step-store-states.js', 'packages/snapshots/switch.js', 'packages/persistence/copy-status-ui.js', 'packages/persistence/kept-copy.js', 'packages/approvals/pending-surface.js', 'core/forge-persistence-boot.js'];
 
 /** Every `data-i18n*` key the page names, in the order it appears. */
 function keysInPage() {
