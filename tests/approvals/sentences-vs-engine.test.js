@@ -14,7 +14,7 @@ import { decide, PRESETS } from '../../packages/approvals/preset.js';
 import { t, LANGS, PRESET_SENTENCES } from '../../packages/tool-runtime/strings.js';
 
 /** The preset name as the string table spells it. */
-const KEY = { 'ask-all': 'askAll', 'safe-auto': 'safeAuto', 'full-auto': 'fullAuto' };
+const KEY = { 'deny-dangerous': 'denyDangerous', 'ask-all': 'askAll', 'safe-auto': 'safeAuto', 'full-auto': 'fullAuto' };
 /** What a clause's promise is called in the engine's vocabulary. */
 const WANT = { run: 'allow', ask: 'ask', refuse: 'deny' };
 const rec = (over = {}) => ({
@@ -89,7 +89,7 @@ test('sentences: each preset draws its own sentence and never another preset\'s'
         assert.equal(drawn[i].includes(drawn[j]), false, `${lang}: ${PRESETS[i]} does not carry ${PRESETS[j]}'s sentence`);
       }
     }
-    assert.equal(new Set(drawn).size, PRESETS.length, `${lang}: three presets, three sentences`);
+    assert.equal(new Set(drawn).size, PRESETS.length, `${lang}: every preset draws a sentence of its own`);
   }
 });
 
