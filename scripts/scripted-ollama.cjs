@@ -44,6 +44,45 @@ function createScripted(input) {
       if (url === '/v1/models') return json(200, { object: 'list', data: [{ id: model, object: 'model', owned_by: 'scripted' }, { id: model + '-alt', object: 'model', owned_by: 'scripted' }] });
       if (url === '/api/version') return json(200, { version: '0.0.0-scripted' });
       if (url === '/api/show') return json(200, { model_info: { 'general.context_length': 8192 }, details: { family: 'scripted' } });
+      // The app's health probe and its model port both speak the OpenAI shape (/v1/chat/completions), so the stand-in
+      // answers it as well as /api/chat. Without this the probe reports E_HEALTH_FAILED: something answered on the port
+      // but not as a healthy model daemon.
+      if (url === '/v1/chat/completions') {
+        let parsed = {};
+        try { parsed = JSON.parse(body || '{}'); } catch (e) { parsed = {}; }
+        seen.push(parsed);
+        const reply = replies.length ? replies[Math.min(served, replies.length - 1)] : '';
+        served += 1;
+        // The port compares the daemon's reported prompt tokens with its own estimate and calls a 96% shortfall a
+        // truncated prompt, which is right for a real daemon and wrong for a stand-in that reports a fixed 1. The counts
+        // here are the same chars/4 estimate the port uses, so the stand-in reports work it actually did.
+        // The counts are the app's own estimate, copied from its model profile (3 request tokens, 4 per message, and
+        // 3.6 latin / 2.2 other / 1.8 CJK characters per token), so the stand-in reports work it actually did instead of
+        // tripping the truncation check with a fixed number.
+        const estimate = (messages) => {
+          let total = 3;
+          for (const m of messages) {
+            const text = String((m && typeof m === 'object' ? m.content : '') || '');
+            let cjk = 0, other = 0, latin = 0;
+            for (const ch of text) {
+              const cp = ch.codePointAt(0);
+              if ((cp >= 11904 && cp <= 40959) || (cp >= 44032 && cp <= 55215) || (cp >= 63744 && cp <= 64255) || (cp >= 131072 && cp <= 196607)) cjk += 1;
+              else if (cp > 127) other += 1;
+              else latin += 1;
+            }
+            total += 4 + Math.ceil(cjk / 1.8) + Math.ceil(other / 2.2) + Math.ceil(latin / 3.6);
+          }
+          return total;
+        };
+        const promptTokens = Math.max(1, estimate(parsed.messages || []));
+        const completionTokens = Math.max(1, Math.round(reply.length / 4));
+        return json(200, {
+          id: 'chatcmpl-scripted', object: 'chat.completion', created: Math.floor(Date.now() / 1000),
+          model: parsed.model || model,
+          choices: [{ index: 0, message: { role: 'assistant', content: reply }, finish_reason: 'stop' }],
+          usage: { prompt_tokens: promptTokens, completion_tokens: completionTokens, total_tokens: promptTokens + completionTokens },
+        });
+      }
       if (url === '/api/chat') {
         let parsed = {};
         try { parsed = JSON.parse(body || '{}'); } catch (e) { parsed = {}; }
