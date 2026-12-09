@@ -427,6 +427,53 @@
     controls.append(pathInp, runBtn);
     card.append(controls);
 
+    // D2: the accept action. Producing an envelope and accepting it used to stop at the broker decision, so nothing ran; this
+    // button starts the accepted work (Forge.handoff.start) and says what came back in one sentence, including the model's own
+    // refusal when nothing is running to answer it. The sentence comes from core/forge-handoff.js so it is tested without a page.
+    if (Forge.handoff && typeof Forge.handoff.start === 'function' && typeof Forge.handoff.outcomeLine === 'function'
+      && Forge.brainsPorts && typeof Forge.brainsPorts.list === 'function' && selectedBrainId) {
+      const ports = Forge.brainsPorts.list() || [];
+      const targets = ports.filter(p => p.id !== selectedBrainId);
+      if (targets.length) {
+        const row = el('div', 'brain-actions');
+        const targetSel = el('select', 'brain-path-input');
+        for (const p of targets) {
+          const opt = el('option', '', p.id + (p.version ? '@' + p.version : ''));
+          opt.value = p.id;
+          targetSel.append(opt);
+        }
+        const startBtn = el('button', 'pri', 'Accept and run a handoff');
+        startBtn.type = 'button';
+        const out = el('div', 'small', '');
+        out.setAttribute('data-handoff-outcome', 'none');
+        startBtn.onclick = async () => {
+          startBtn.disabled = true;
+          out.setAttribute('data-handoff-outcome', 'starting');
+          out.textContent = 'Accepting and running...';
+          const made = Forge.handoff.produce({
+            from: { role: 'brain', brainId: selectedBrainId },
+            to: { role: 'brain', brainId: targetSel.value },
+            intent: 'review ' + pathInp.value,
+            refs: [pathInp.value],
+            scopes: [pathInp.value],
+            requestedAction: 'code.review',
+          });
+          if (!made.ok) {
+            out.setAttribute('data-handoff-outcome', 'stopped');
+            out.textContent = Forge.handoff.outcomeLine(made, 'en');
+            startBtn.disabled = false;
+            return;
+          }
+          const started = await Forge.handoff.start(made.envelope);
+          out.setAttribute('data-handoff-outcome', started.ok ? 'ran' : 'stopped');
+          out.textContent = Forge.handoff.outcomeLine(started, 'en');
+          startBtn.disabled = false;
+        };
+        row.append(targetSel, startBtn);
+        card.append(row, out);
+      }
+    }
+
     if (lastWorkflowProposal) {
       const p = lastWorkflowProposal;
       card.append(
