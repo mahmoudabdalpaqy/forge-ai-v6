@@ -114,7 +114,7 @@ if (LOOP) {
       // never relayed, and a loop handed that sentence cannot tell an improvement from a repetition: it stops after one patch
       // that moved the program from "refused the no-auth method: 05ff" to "closed during reply". The per-connection error and
       // the verdict line are the two lines that do change, and they are what the loop's digest is built from.
-      const mode = lines.filter((l) => /^VPN_CONNECT_\d+ error=/.test(l) || /^VPN_RESULT /.test(l));
+      const mode = lines.filter((l) => /^VPN_CONNECT_\d+ error=/.test(l) || /^VPN_CAUSE /.test(l) || /^VPN_RESULT /.test(l));
       const verdict = mode.length ? mode.join(' | ') : why;
       const pass = r.status === 0;
       checks.push({ n: checks.length + 1, pass, files: Object.keys(files).map((k) => k + '(' + String(files[k]).length + ')'), why: verdict });
@@ -656,4 +656,4 @@ function unifiedDiff(a, b, context = 3) {
     lastShown = k;
   });
   return out;
-}
+            }
