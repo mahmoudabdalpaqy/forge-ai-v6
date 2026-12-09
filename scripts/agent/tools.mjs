@@ -96,7 +96,19 @@ export function makeTools({ root, repoRoot, manifestPath, check }) {
       return { ok: true, output: 'copied ' + from + ' (' + fs.statSync(dst).size + ' bytes) to ' + to };
     } },
     write_file: { run: async ({ path: p, content }) => { const f = inProject(root, p); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, String(content)); return { ok: true, output: 'wrote ' + p + ' (' + String(content).length + ' chars)' }; } },
-    read_file: { run: async ({ path: p }) => ({ ok: true, output: fs.readFileSync(path.resolve(root, String(p)), 'utf8').slice(0, 6000) }) },
+    // A read that silently stops mid-file is worse than no read: the model then edits a file it cannot see the end of and
+    // anchors on text that is not there. A long file comes back in chunks and says which offset continues it.
+    read_file: { run: async ({ path: p, offset, limit }) => {
+      const text = fs.readFileSync(path.resolve(root, String(p)), 'utf8');
+      const from = Math.max(0, Math.min(text.length, Math.trunc(Number(offset ?? 0)) || 0));
+      const size = Math.max(1, Math.trunc(Number(limit ?? 6000)) || 6000);
+      const to = Math.min(text.length, from + size);
+      const chunk = text.slice(from, to);
+      if (from === 0 && to >= text.length) return { ok: true, output: chunk };
+      const head = from > 0 ? '[read_file ' + p + ': characters ' + from + ' to ' + to + ' of ' + text.length + ']\n' : '';
+      const tail = to < text.length ? '\n[read_file stopped at character ' + to + ' of ' + text.length + ': call read_file with {"path": "' + p + '", "offset": ' + to + '} to read on]' : '';
+      return { ok: true, output: head + chunk + tail };
+    } },
     // One targeted replacement, so a file that already works can be changed instead of rewritten. It refuses when the string
     // it was given is missing or is not unique, because a blind replace either does nothing or edits the wrong place.
     edit_file: { run: async ({ path: p, old_string, new_string }) => {
