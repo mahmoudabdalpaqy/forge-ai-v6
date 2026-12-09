@@ -15,7 +15,7 @@ fs.writeFileSync(path.join(root, 'a.txt'), 'hello world\nsecond line');
 fs.writeFileSync(path.join(root, '.env'), 'KEY=1');
 fs.mkdirSync(path.join(root, '.ssh')); fs.writeFileSync(path.join(root, '.ssh', 'id'), 'k');
 let linkOk = true; try { fs.symlinkSync(outside, path.join(root, 'link'), 'dir'); } catch (e) { linkOk = false; }
-const mk = (extra = {}) => create({ roots: [root], logFile: path.join(tmp, 'log' + Math.random() + '.jsonl'), trashDir: path.join(tmp, 'trash'), ...extra });
+const mk = (extra = {}) => create({ origins: [ORIGIN], roots: [root], logFile: path.join(tmp, 'log' + Math.random() + '.jsonl'), trashDir: path.join(tmp, 'trash'), ...extra });
 
 async function call(h, method, url, { body, token, origin = ORIGIN, host } = {}) {
   const headers = { 'content-type': 'application/json' };
