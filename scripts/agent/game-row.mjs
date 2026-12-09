@@ -149,12 +149,17 @@ function checkMode() {
   return keepsUpstream(page, upstream) ? 'asset' : 'normal';
 }
 const checkCauses = [];
+const writeRefusals = [];
 let contractOnlyFailure = false;
 let assetWorked = false;
+let vendorChecked = false;
 let abandoned = '';
 const baseCheckRun = everyTool.run_check.run;
 everyTool.run_check = { run: async (a) => {
   const mode = checkMode();
+  const upstream = vendoredText();
+  const page = currentPage();
+  const onAsset = !!(upstream && page && keepsUpstream(page, upstream));
   check.args = mode === 'asset' ? [CHECK, out, '--asset', '--restart'] : [CHECK, out, '--restart'];
   const r = await baseCheckRun(a);
   const text = String((r && r.output) || '');
@@ -164,16 +169,32 @@ everyTool.run_check = { run: async (a) => {
     checkCauses.push(mode + ': ' + cause.replace('GAME_CAUSE ', ''));
     console.log('TOOLROW_CHECK_CAUSE ' + mode + ' :: ' + cause.replace('GAME_CAUSE ', ''));
   }
+  // This check ran on the vendored file itself, so the file has now been judged and may be changed.
+  if (onAsset) {
+    vendorChecked = true;
+    console.log('TOOLROW_CHECK_ON_ASSET ' + mode + ' ' + (r && r.ok ? 'PASS' : 'FAIL'));
+  }
   if (/GAME_RESULT PASS/.test(text) && mode === 'asset') assetWorked = true;
-  if (/window\.__game\.state\(\) is missing/.test(text) && vendoredText()) contractOnlyFailure = true;
+  if (/window\.__game\.state\(\) is missing/.test(text) && upstream) contractOnlyFailure = true;
   return r;
 } };
 const baseWriteRun = everyTool.write_file.run;
 everyTool.write_file = { run: async (a) => {
   const content = String((a && a.content) || '');
+  const target = String((a && a.path) || '');
   const upstream = vendoredText();
-  if ((contractOnlyFailure || assetWorked) && !abandoned && upstream && !keepsUpstream(content, upstream)) {
-    abandoned = 'wrote game/index.html (' + content.length + ' chars) without the fetched game: the working asset was dropped instead of wrapped';
+  const page = currentPage();
+  const isGamePage = /(^|\/)game\/index\.html$/.test(target);
+  // A vendored file that has never been judged does not get written over. The gate is here, in the harness, so a row that
+  // ignores the instruction still cannot skip the one step that shows what it already has.
+  if (isGamePage && upstream && page && keepsUpstream(page, upstream) && !vendorChecked) {
+    writeRefusals.push('refused to write ' + target + ' before the check had run on the vendored file');
+    console.log('TOOLROW_WRITE_REFUSED the vendored file at ' + target + ' has not been checked yet; run run_check first');
+    return { ok: false, output: 'refused: the vendored game is in place at game/index.html and the check has not been run on it yet. Run run_check on it first, then change that file. Do not replace it.' };
+  }
+  // Any write that drops a vendored asset is abandonment, whatever the check says and whether or not one has run yet.
+  if (!abandoned && upstream && !keepsUpstream(content, upstream)) {
+    abandoned = 'wrote ' + (target || 'the page') + ' (' + content.length + ' chars) without the vendored game: the asset it was told to change was replaced instead';
   }
   return baseWriteRun(a);
 } };
@@ -226,7 +247,7 @@ const walk = (d) => {
 try { walk(path.join(out, 'game')); } catch { /* nothing written */ }
 const modelFiles = files.filter((f) => f.source === 'model');
 const rec = {
-  model, seed, passed, check_passed: checkPassed, check_mode: finalMode, retention, retention_ok: retentionOk, check_causes: checkCauses, abandoned, refused_fetches: refusedFetches, verdict, cause, files, stopped: report.stopped, detail: report.detail,
+  model, seed, passed, check_passed: checkPassed, check_mode: finalMode, retention, retention_ok: retentionOk, check_causes: checkCauses, write_refusals: writeRefusals, abandoned, refused_fetches: refusedFetches, verdict, cause, files, stopped: report.stopped, detail: report.detail,
   wall_ms: Date.now() - t0, agent_ms: report.wallMs, stuck_handled: report.stuckHandled, check_runs: report.checkRuns,
   tools_in_order: report.steps.map((s) => s.tool + (s.ok ? '' : '(failed)')),
   steps: report.steps, searched: report.searched,
@@ -248,6 +269,7 @@ if (!checkPassed && report.stopped === 'done' && report.detail) {
   console.log('TOOLROW_MODEL_CLAIM ' + String(report.detail).replace(/\s+/g, ' ').slice(0, 300));
   console.log('TOOLROW_CONFLICT the model ended on a done claim while the check failed; the check is the verdict');
 }
+for (const w of writeRefusals) console.log('TOOLROW_WRITE_REFUSAL_TOTAL ' + w);
 if (abandoned) console.log('TOOLROW_ABANDONED ' + abandoned);
 for (const f of files) console.log('TOOLROW_FILE ' + f.path + ' ' + f.bytes + ' bytes sha256:' + f.sha256 + ' from ' + f.source);
 console.log('TOOLROW_PROGRAM ' + (files.length ? modelFiles.length + ' of ' + files.length + ' files are the model\'s own code' : 'nothing written'));
