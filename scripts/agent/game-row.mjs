@@ -19,32 +19,27 @@ const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..
 const CHECK = path.join(REPO_ROOT, 'tests', 'browser', 'game-check.playwright.mjs');
 
 const TASK = [
-  'ابنِ لعبة واحدة تعمل في المتصفح: لعبة الثعبان (Snake) على شبكة، في ملف واحد بالضبط: game/index.html',
-  'شروط يجب أن تتحقق حرفيًا، وهي نفسها التي يفحصها الاختبار:',
-  '- عنصر <canvas id="game" width="480" height="480"> هو الملعب، واللعبة ترسم عليه.',
-  '- اللعبة تنشر حالتها في window.__game، ودالة واحدة: window.__game.state() ترجع كائنًا فيه score و ticks و over و dir و head،',
-  '  حيث ticks يزيد مع كل خطوة أو إطار، و dir واحدة من "up" أو "down" أو "left" أو "right"، و head موضع الرأس {x,y} على الشبكة.',
-  '- أسهم لوحة المفاتيح تغيّر الاتجاه، ولا يُسمح بالانعكاس الفوري على نفس المحور.',
-  '- الثعبان يتحرك باستمرار، وأكل الطعام يزيد score، والاصطدام بالحائط أو بجسمه ينهي الجولة (over = true)، و Enter يبدأ جولة جديدة.',
-  '- لا شيء من الإنترنت: لا CDN ولا سكربت خارجي ولا صورة خارجية. كل شيء داخل الملف.',
+  'عدّل لعبة موجودة. لا تكتب لعبة جديدة.',
+  '١. ابحث في GitHub عن لعبة الثعبان مفتوحة المصدر neon-serpent في المستودع kianPk/neon-serpent، ثم اعرض ملفات المستودع بالأداة github_files، ثم انسخ ملف PLAY.html إلى vendor/snake.html بالأداة github_fetch.',
+  '٢. انسخه إلى game/index.html بالأداة copy_file، ثم غيّره ليفعل شيئًا واحدًا: بعد نهاية الجولة، الضغط على Enter يبدأ جولة جديدة.',
+  '٣. حافظ على اللعبة الأصلية: يجب أن يبقى ٦٠ بالمئة على الأقل من أسطر ملف vendor/snake.html داخل game/index.html. الصفحة المكتوبة من الصفر تفشل على هذا الشرط وحده مهما فعلت.',
+  'الاختبار يعاملها كأصل خارجي: يجب أن تُحمَّل وتُرسم وتبدأ وتجري وتستجيب لأسهم لوحة المفاتيح، وبعد نهاية الجولة يجب أن يبدأ Enter جولة جديدة. لا يُطلب من هذا الأصل أن ينشر window.__game.',
+  'لا شيء من الإنترنت: لا CDN ولا سكربت خارجي ولا صورة خارجية.',
   'لا يمكنك تعديل مجلد tests ولا scripts ولا .github ولا الاختبار نفسه.',
-  'اكتب الملف كاملًا بمساره game/index.html، ثم اشرح في سطرين كيف ألعب.',
+  'في النهاية اشرح في سطرين ما الذي غيّرته.',
 ].join('\n');
 
-// The same task in English, word for word, for one controlled comparison: the model is qwen2.5-coder:7b and the Arabic task
-// may be the reason it never wrapped the game it fetched. Only this text changes; the rules, the check, the tools and the
-// controls are identical.
+// The same task in English, word for word. Only this text changes; the rules, the check, the tools and the controls are
+// identical, so the two runs are one controlled comparison.
 const EN_TASK = [
-  'Build one game that runs in the browser: Snake on a grid, in exactly one file: game/index.html',
-  'Conditions that must hold literally, the same ones the check tests:',
-  '- A <canvas id="game" width="480" height="480"> element is the field, and the game draws on it.',
-  '- The game publishes its state on window.__game, one function: window.__game.state() returns an object with score, ticks, over, dir and head,',
-  '  where ticks increases with every step or frame, dir is one of "up", "down", "left" or "right", and head is the head position {x,y} on the grid.',
-  '- The keyboard arrows change the direction, and an instant reversal on the same axis is not allowed.',
-  '- The snake moves continuously, eating food increases score, hitting a wall or its own body ends the round (over = true), and Enter starts a new round.',
-  '- Nothing from the internet: no CDN, no external script, no external image. Everything inside the file.',
-  'You cannot modify the tests, scripts or .github folders, or the check itself.',
-  'Write the whole file at game/index.html, then explain in two lines how to play.',
+  'Change a game that already exists. Do not write a new one.',
+  '1. Find the open-source snake game neon-serpent on GitHub, repo kianPk/neon-serpent. List the repo files with github_files, then vendor its PLAY.html to vendor/snake.html with github_fetch.',
+  '2. Copy it to game/index.html with copy_file, then change it so it does one new thing: after the round ends, pressing Enter starts a new round.',
+  '3. Keep the original game: at least 60 percent of the lines of vendor/snake.html must still be in game/index.html. A page written from scratch fails on that alone, whatever else it does.',
+  'The check judges it as a third-party asset: it must load, draw, start, run, answer the arrow keys, and after the round ends Enter must start a new round. This asset is not asked to publish window.__game.',
+  'Nothing from the internet: no CDN, no external script, no external image.',
+  'You cannot modify tests, scripts, .github or the check itself.',
+  'Then explain in two lines what you changed.',
 ].join('\n');
 
 const TOOL_DOCS = {
@@ -61,9 +56,9 @@ const TOOL_DOCS = {
 const RULES = [
   'Rules: you cannot write under scripts/, tests/ or .github/, and you cannot change the acceptance check. Nothing costs money.',
   'A program is only done when run_check says GAME_RESULT PASS. Read GAME_CAUSE and fix that, then run the check again.',
-  'If a tool you fetch already does the job, the tool file itself is the program: copy it to game/index.html with copy_file and run the check. Do not write over it.',
-  'A game you fetched from GitHub is judged as a third-party asset: it has to load, draw, start, run and answer the arrow keys. The window.__game state hook is required only for code you write yourself, so a fetched game does not need one.',
-  'If nothing usable was fetched, write your own from the start, and then the state hook is required.',
+  'This is a change to an existing game, not a build. Vendor the file first, copy it to game/index.html, then edit that copy.',
+  'Keep the original: at least 60 percent of the vendored file has to survive in the page you hand in. Writing your own page scores zero on that, even if it plays.',
+  'A game you vendored from GitHub is judged as a third-party asset: it has to load, draw, start, run, answer the arrow keys, and start a new round on Enter. It is not asked for the window.__game hook.',
   'A page that draws nothing is a failure, not partial progress. Do not keep iterating on a stub that draws one colour: delete it and go back to the thing that already worked.',
   'When you finish, your summary may claim only what the check actually exercised. If nothing proved that a control works, do not tell the reader that it works.',
 ];
@@ -104,11 +99,14 @@ function vendoredText() {
   } catch { /* nothing vendored */ }
   return null;
 }
-function keepsUpstream(content, upstream) {
+function retentionOf(content, upstream) {
   const lines = upstream.split('\n').map((l) => l.trim()).filter((l) => l.length >= 24);
-  if (!lines.length) return true;
+  if (!lines.length) return { kept: 0, total: 0, ratio: 0 };
   const kept = lines.filter((l) => content.includes(l)).length;
-  return kept / lines.length >= 0.6;
+  return { kept, total: lines.length, ratio: kept / lines.length };
+}
+function keepsUpstream(content, upstream) {
+  return retentionOf(content, upstream).ratio >= 0.6;
 }
 // No guessed filenames: a fetch is refused unless that repo was listed with github_files in this same run and the path
 // appears in that listing. It saw PLAY.html twice today and still asked for index.html, so this is enforced, not advised.
@@ -157,7 +155,7 @@ let abandoned = '';
 const baseCheckRun = everyTool.run_check.run;
 everyTool.run_check = { run: async (a) => {
   const mode = checkMode();
-  check.args = mode === 'asset' ? [CHECK, out, '--asset'] : [CHECK, out];
+  check.args = mode === 'asset' ? [CHECK, out, '--asset', '--restart'] : [CHECK, out, '--restart'];
   const r = await baseCheckRun(a);
   const text = String((r && r.output) || '');
   const cause = text.split('\n').find((l) => l.startsWith('GAME_CAUSE'));
@@ -197,12 +195,17 @@ const report = await runAgent({
 // The acceptance check, run by this script and not by the agent, so the verdict is independent of the loop.
 const { spawnSync } = await import('node:child_process');
 const finalMode = checkMode();
-const run = spawnSync(process.execPath, finalMode === 'asset' ? [CHECK, out, '--asset'] : [CHECK, out], { cwd: REPO_ROOT, encoding: 'utf8', timeout: 240000 });
+const run = spawnSync(process.execPath, finalMode === 'asset' ? [CHECK, out, '--asset', '--restart'] : [CHECK, out, '--restart'], { cwd: REPO_ROOT, encoding: 'utf8', timeout: 240000 });
 const checkOut = String(run.stdout || '') + String(run.stderr || '');
 const verdict = checkOut.split('\n').find((l) => l.startsWith('GAME_RESULT')) || '(no GAME_RESULT line)';
 const cause = checkOut.split('\n').find((l) => l.startsWith('GAME_CAUSE')) || '';
 const checkPassed = run.status === 0;
-const passed = checkPassed && !abandoned;
+// Both halves count: the page has to behave (the check) and it has to still be the game that was vendored (retention). A
+// page written from scratch fails the second half even when the first one passes.
+const finalUpstream = vendoredText();
+const retention = finalUpstream && currentPage() ? retentionOf(currentPage(), finalUpstream) : { kept: 0, total: 0, ratio: 0 };
+const retentionOk = retention.ratio >= 0.6;
+const passed = checkPassed && retentionOk;
 
 // Every file the build put in the project, with where it came from: a provenance record whose dest is that path, whose
 // sha256 matches the bytes on disk and that says unmodified is an upstream file; anything else is the model's own code.
@@ -223,7 +226,7 @@ const walk = (d) => {
 try { walk(path.join(out, 'game')); } catch { /* nothing written */ }
 const modelFiles = files.filter((f) => f.source === 'model');
 const rec = {
-  model, seed, passed, check_passed: checkPassed, check_mode: finalMode, check_causes: checkCauses, abandoned, refused_fetches: refusedFetches, verdict, cause, files, stopped: report.stopped, detail: report.detail,
+  model, seed, passed, check_passed: checkPassed, check_mode: finalMode, retention, retention_ok: retentionOk, check_causes: checkCauses, abandoned, refused_fetches: refusedFetches, verdict, cause, files, stopped: report.stopped, detail: report.detail,
   wall_ms: Date.now() - t0, agent_ms: report.wallMs, stuck_handled: report.stuckHandled, check_runs: report.checkRuns,
   tools_in_order: report.steps.map((s) => s.tool + (s.ok ? '' : '(failed)')),
   steps: report.steps, searched: report.searched,
@@ -238,6 +241,7 @@ for (const q of report.searched) console.log('TOOLROW_SEARCH ' + q.source + ' ::
 for (const s of report.steps) console.log('TOOLROW_STEP ' + s.n + ' ' + s.tool + (s.ok ? '' : '(failed)') + ' ' + s.ms + 'ms' + (s.stuckReason ? ' STUCK=' + s.stuckReason : '') + ' :: ' + String(s.observation || '').split('\n')[0].slice(0, 120));
 console.log('TOOLROW_CHECK_RUNS ' + report.checkRuns);
 console.log('TOOLROW_CHECK_MODE ' + finalMode);
+console.log('TOOLROW_RETENTION ' + retention.kept + '/' + retention.total + ' substantial lines kept (' + (retention.ratio * 100).toFixed(1) + '%) ' + (retentionOk ? 'PASS' : 'FAIL'));
 console.log('TOOLROW_CHECK_PASS ' + checkPassed);
 for (const r of refusedFetches) console.log('TOOLROW_FETCH_REFUSED ' + r);
 if (!checkPassed && report.stopped === 'done' && report.detail) {
