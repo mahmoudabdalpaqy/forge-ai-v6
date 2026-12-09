@@ -83,6 +83,16 @@ export function makeTools({ root, repoRoot, manifestPath }) {
       return { ok: true, output: (tree.tree || []).filter((t) => t.type === 'blob').slice(0, 60).map((t) => t.path + ' ' + t.size).join('\n') };
     } },
     github_fetch: { run: async ({ repo, file, dest }) => fetchVendored(root, { repo, file, dest: dest || 'vendor/' + path.basename(file) }) },
+    // Place a file that is already in the project somewhere else, unchanged: the way a vendored tool becomes the program the
+    // task names. It copies bytes, so nothing is retyped and no API has to be guessed.
+    copy_file: { run: async ({ from, to }) => {
+      const src = inProject(root, from);
+      const dst = inProject(root, to);
+      if (!fs.existsSync(src)) return { ok: false, toolError: true, output: 'no such file in the project: ' + from };
+      fs.mkdirSync(path.dirname(dst), { recursive: true });
+      fs.copyFileSync(src, dst);
+      return { ok: true, output: 'copied ' + from + ' (' + fs.statSync(dst).size + ' bytes) to ' + to };
+    } },
     write_file: { run: async ({ path: p, content }) => { const f = inProject(root, p); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, String(content)); return { ok: true, output: 'wrote ' + p + ' (' + String(content).length + ' chars)' }; } },
     read_file: { run: async ({ path: p }) => ({ ok: true, output: fs.readFileSync(path.resolve(root, String(p)), 'utf8').slice(0, 6000) }) },
     run: { run: async ({ cmd }) => run(cmd) },
