@@ -9,7 +9,7 @@ import { t } from '../tool-runtime/strings.js';
 export const REASONS = Object.freeze([
   'spends', 'spends-host', 'bad-hosts', 'host-not-in-record', 'switched-off', 'no-record', 'unresolvable',
   'outside-project', 'outside-helper-root', 'helper-asks', 'helper-read', 'helper-full-auto', 'ask-all', 'egress', 'run',
-  'read-local', 'project-write', 'full-auto',
+  'read-local', 'project-write', 'full-auto', 'not-dangerous', 'dangerous-tool',
 ]);
 
 /**
