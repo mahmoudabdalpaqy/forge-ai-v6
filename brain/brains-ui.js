@@ -446,6 +446,11 @@
         startBtn.type = 'button';
         const out = el('div', 'small', '');
         out.setAttribute('data-handoff-outcome', 'none');
+        // The one sentence a person must be able to read after pressing the button: the same weight and colour as the line
+        // above it, because a dim grey sentence on a dark card is the same as no sentence.
+        out.style.color = '#e6edf3';
+        out.style.fontWeight = '600';
+        out.style.marginTop = '6px';
         startBtn.onclick = async () => {
           startBtn.disabled = true;
           out.setAttribute('data-handoff-outcome', 'starting');
