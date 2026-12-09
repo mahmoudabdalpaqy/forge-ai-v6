@@ -29,7 +29,10 @@ const CASES = [
 
 const dir = path.resolve(process.argv[2] || '.');
 const file = path.join(dir, 'lib', 'parse-csv.mjs');
-const fail = (cause) => { console.log('CHECK_RESULT FAIL'); console.log('CHECK_CASES 0/' + CASES.length); console.log('CHECK_CAUSE ' + cause); process.exit(1); };
+// `passed` is counted as the run goes: a file that clears thirteen cases and breaks on the fourteenth is a near miss, and a
+// check that logs it as 0/15 tells the model (and the person reading the log) something untrue about its own result.
+let passed = 0;
+const fail = (cause) => { console.log('CHECK_RESULT FAIL'); console.log('CHECK_CASES ' + passed + '/' + CASES.length); console.log('CHECK_CAUSE ' + cause); process.exit(1); };
 
 if (!fs.existsSync(file)) fail('there is no lib/parse-csv.mjs in the project');
 const src = fs.readFileSync(file, 'utf8');
@@ -50,17 +53,23 @@ try {
 }
 if (typeof parse !== 'function') fail('lib/parse-csv.mjs does not export a function (expected export function parseCsv(text))');
 
-let passed = 0;
+// Every case runs before the verdict, so the count is the truth about the file rather than the number of cases it happened to
+// clear before the first one broke. The first failure is the cause, with how many others failed beside it.
+const failures = [];
 for (const c of CASES) {
   let got;
-  try { got = parse(c.input); } catch (e) { fail('"' + c.name + '" threw: ' + String((e && e.message) || e).slice(0, 120)); }
+  // Awaited: a model may write the function async, and a promise compared to an array would fail a correct parser on case one.
+  // That is what happened to the first row that scored zero here, so the check takes the value, whatever shape it arrives in.
+  try { got = await parse(c.input); } catch (e) { failures.push('"' + c.name + '" threw: ' + String((e && e.message) || e).slice(0, 120)); continue; }
   if (JSON.stringify(got) !== JSON.stringify(c.want)) {
-    fail('"' + c.name + '" parsed to ' + JSON.stringify(got) + ' instead of ' + JSON.stringify(c.want));
+    failures.push('"' + c.name + '" parsed to ' + JSON.stringify(got) + ' instead of ' + JSON.stringify(c.want));
+    continue;
   }
   passed++;
 }
+if (failures.length) fail(failures[0] + (failures.length > 1 ? ' (and ' + (failures.length - 1) + ' more cases failed)' : ''));
 // One behaviour a stub cannot fake: an unterminated quote is an error, not a guess.
-try { parse('a,"b'); fail('an unterminated quote was accepted instead of throwing'); } catch { /* expected */ }
+try { await parse('a,"b'); fail('an unterminated quote was accepted instead of throwing'); } catch { /* expected */ }
 
 console.log('CHECK_RESULT PASS');
 console.log('CHECK_CASES ' + passed + '/' + CASES.length);
