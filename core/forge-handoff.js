@@ -130,6 +130,12 @@
     if (!port) return { ok: false, code: 'E_HANDOFF_NO_PORT', reason: 'no port for ' + String(to.brainId) + ': the accepted work has nothing to run it', decision: accepted.decision };
     try {
       var result = await port.invoke(envelope);
+      // A model call that came back refused is not a run. The gateway answers with state 'refused' and a reason, and
+      // reporting that as started would be a green over work that never happened.
+      var ran = result && typeof result === 'object' && typeof result.state === 'string' ? result.state === 'served' : true;
+      if (!ran) {
+        return { ok: false, code: 'E_HANDOFF_INVOKE_FAILED', reason: String(result.reason || result.code || 'the model refused the call'), decision: accepted.decision, result: result };
+      }
       return { ok: true, decision: accepted.decision, started: true, result: result };
     } catch (e) {
       return { ok: false, code: 'E_HANDOFF_INVOKE_FAILED', reason: String((e && e.message) || e), decision: accepted.decision };
@@ -149,7 +155,13 @@
     var en = lang !== 'ar';
     if (r.ok === true) {
       var inner = r.result && typeof r.result === 'object' ? r.result : {};
-      var model = inner.model || inner.provider || inner.modelName || '';
+      // The gateway answers with the route it took: { state: 'served', via: { where, provider, model } }. The name is read
+      // from there as well as from the flat fields, so a served answer always says which model produced it.
+      var viaInfo = inner.via && typeof inner.via === 'object' ? inner.via : {};
+      // The gateway's served result names the model it actually used in servedModelId (and the one asked for in
+      // requestedModelId), so those are read too: a served answer must be able to say which model produced it.
+      var model = inner.model || inner.provider || inner.modelName || viaInfo.model || viaInfo.provider
+        || inner.servedModelId || inner.requestedModelId || '';
       if (model) return en ? 'The brain ran through ' + model + '.' : 'عمل العقل عبر ' + model + '.';
       return en
         ? 'The brain ran, but the answer names no model, so which model produced it is unknown.'
