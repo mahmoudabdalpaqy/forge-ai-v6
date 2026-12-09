@@ -2,7 +2,7 @@
 <img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
 </div>
 
-# Run and deploy your AI Studio app
+# Forge AI V6
 
 This contains everything you need to run your app locally.
 
@@ -36,3 +36,9 @@ To use the helper, the toolchains or a local model without changing Ollama's set
 ## Forge desktop development preview
 
 The additive desktop helper, Tools panel, specialist roles, game starter templates and Skills UI are documented in [DESKTOP-TOOLS.md](DESKTOP-TOOLS.md). These additions are a development preview, not a verified Windows release. The guide separates registered tools from paths tested with real programs, covers pairing and approvals, and explains the security limits.
+
+## Node version
+
+Everything here runs on Node 22: `package.json` declares `engines.node >= 22.13`, every workflow under `.github/workflows` uses `node-version: 22`, and the Windows launcher installs its own pinned Node. One version everywhere on purpose. The suite starts child processes and real HTTP servers, so a version difference between a laptop and CI turns into timing or availability failures that read like code bugs.
+
+The `>= 22.13` floor is the version this repo already declared, and it is the version npm enforces. Nothing here has been run on Node 20 or lower, so 22 is the supported version and anything below it is untested, not known to work.
