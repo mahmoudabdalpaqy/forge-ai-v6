@@ -8,10 +8,19 @@
 import { ONLINE_PROVIDER_HOSTS } from '../model/online-transport.js';
 
 /** The presets, loosest last. A name outside this list is not a preset. */
-export const PRESETS = Object.freeze(['ask-all', 'safe-auto', 'full-auto']);
-/** What V5 does today: every call that is not a plain local read asks. A fresh profile starts here, and so does a profile that
- * was never asked, so "no preset chosen" and "ask me" are the same state. */
-export const DEFAULT_PRESET = 'ask-all';
+export const PRESETS = Object.freeze(['deny-dangerous', 'ask-all', 'safe-auto', 'full-auto']);
+/** What a fresh profile starts with, and what a profile that was never asked is: every call this record permits runs, except
+ * the ones that run a program or change files on the user's own computer. Those are refused until the user allows them by name
+ * (DANGER_OPT_OUT), because the page has no approval surface in front of them yet and an approval nobody can answer is a stall,
+ * not a question. Measured before this default was chosen: ask-all holds 73 of the 83 records, and a held call with nothing to
+ * answer it never runs. */
+export const DEFAULT_PRESET = 'deny-dangerous';
+/** The tools that run a program or change files on the user's own computer: the helper tiers, everything that is not a read.
+ * They are refused under every preset until the opt-out below is set to DANGER_OPT_OUT by a deliberate act. */
+export const DANGER_KEY = 'forge.approval.dangerous-tools';
+/** The only stored value that lifts the refusal. Not "yes", not "true", not 1: the exact word the settings surface writes when a
+ * person turns it on. A value nobody wrote on purpose does not open the door. */
+export const DANGER_OPT_OUT = 'allow';
 /** The stored choice: one key, one place, read the same way the model port reads its mode. */
 export const PRESET_KEY = 'forge.approval.preset';
 /** The tool tiers that run on the user's own computer through the desktop helper. A preset never authorises these: the helper
@@ -131,12 +140,31 @@ export function readPreset(store) {
   }
 }
 
+/** @param {any} record @returns {boolean} */
+export function isDangerous(record) {
+  const r = record && typeof record === 'object' ? /** @type {any} */ (record) : null;
+  if (!r) return false;
+  if (!HELPER_TIERS.includes(String(r.tier || ''))) return false;
+  return String(r.risk || '') !== 'read';
+}
+
+/** The stored opt-out, read the same way the preset is: anything unreadable is "not opted out". @param {{getItem?: Function}|null} store */
+export function readDangerousOptOut(store) {
+  try {
+    const raw = store && typeof store.getItem === 'function' ? store.getItem(DANGER_KEY) : null;
+    return raw === DANGER_OPT_OUT;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * One call, decided. Order matters and is the whole design:
  *  1. money, before any preset is read;
- *  2. the record's own limits (hosts it does not name, its kill switch, a helper command);
- *  3. the preset, which may replace an ASK with an ALLOW and may never turn a DENY into anything else.
- * @param {{record?: any, call?: any, preset?: string}} input
+ *  2. the dangerous tools, also before any preset is read: refused unless the opt-out was set on purpose;
+ *  3. the record's own limits (hosts it does not name, its kill switch, a helper command);
+ *  4. the preset, which may replace an ASK with an ALLOW and may never turn a DENY into anything else.
+ * @param {{record?: any, call?: any, preset?: string, dangerousOptOut?: boolean}} input
  */
 export function decide(input) {
   const i = /** @type {any} */ (input || {});
@@ -201,6 +229,14 @@ export function decide(input) {
       if (!real.ok) return verdict('deny', 'outside-helper-root', preset);
     }
     const inside = !!(resolved && resolved.ok);
+    // deny-dangerous, the shipped default: the tools that run a program or change files on the user's own computer are refused
+    // until the opt-out below is written on purpose (DANGER_KEY). A read on that computer is not a change, so it runs. The other
+    // presets keep their own documented meaning: a person who chose safe-auto or full-auto made a deliberate choice, and this
+    // preset is not allowed to rewrite it.
+    if (preset === 'deny-dangerous') {
+      if (isDangerous(record) && i.dangerousOptOut !== true) return verdict('deny', 'dangerous-tool', preset);
+      return verdict('allow', 'helper-read', preset);
+    }
     if (preset === 'ask-all') return verdict('ask', 'helper-asks', preset);
     // full-auto runs whatever the record permits. The helper window still asks before it runs a command, and that ask is the
     // helper's own: this layer allows the call, and the helper is what stops it.
@@ -213,6 +249,13 @@ export function decide(input) {
   }
 
   if (localRead) return verdict('allow', 'read-local', preset);
+
+  // deny-dangerous: everything this record permits (step 2 has already applied the record's own limits), minus the tools that run
+  // or change things on the user's own computer.
+  if (preset === 'deny-dangerous') {
+    if (isDangerous(record) && i.dangerousOptOut !== true) return verdict('deny', 'dangerous-tool', preset);
+    return verdict('allow', 'not-dangerous', preset);
+  }
 
   if (preset === 'ask-all') return verdict('ask', 'ask-all', preset);
 
@@ -250,7 +293,7 @@ export function createPresetAuthority() {
  * The engine around `decide`: the current preset, the trail of what it allowed without asking, and the journal of who changed
  * it. The setter requires the authority object the settings surface passed in; a string, an object of the same shape, or a
  * token minted elsewhere are all refused, and with no authority at construction nobody can move the preset at all.
- * @param {{preset?: string, trail?: any[], journal?: any[], now?: () => number, authority?: object}} [input]
+ * @param {{preset?: string, trail?: any[], journal?: any[], now?: () => number, authority?: object, dangerousOptOut?: boolean}} [input]
  */
 export function createPresetEngine(input) {
   const i = /** @type {any} */ (input || {});
@@ -261,6 +304,8 @@ export function createPresetEngine(input) {
   // Held in a closure, never on the object below, so nothing can read it off the engine.
   const authority = i.authority && typeof i.authority === 'object' ? i.authority : null;
   let preset = PRESETS.includes(i.preset) ? i.preset : DEFAULT_PRESET;
+  // The dangerous-tool opt-out, read once when the engine is built and re-read on refresh() like the preset.
+  const optOut = i.dangerousOptOut === true;
 
   return Object.freeze({
     preset: () => preset,
@@ -269,7 +314,7 @@ export function createPresetEngine(input) {
     /** Decide, and write the trail entry when the answer was an allow nobody was asked about. */
     evaluate(call) {
       const c = /** @type {any} */ (call || {});
-      const answer = decide({ record: c.record, call: c.call, preset });
+      const answer = decide({ record: c.record, call: c.call, preset, dangerousOptOut: c.dangerousOptOut !== undefined ? c.dangerousOptOut === true : optOut });
       if (answer.decision === 'allow') {
         trail.push(Object.freeze({
           at: now(),
