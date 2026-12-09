@@ -36,12 +36,15 @@ safety net yet, it is an off switch.
 What it gates: `installToolRuntime` (`packages/tool-runtime/page-wiring.js`), which reroutes the page's own `Forge.tools.run`
 through the guarded path, installs the record-based egress limits and the approval engine.
 
-Measured over the 83 tool records, with the shipped default preset (`ask-all`) and the other two:
+Measured over the 83 tool records, for every preset. `deny-dangerous` is the shipped default since 2026-12-09: it runs what
+V5 ran and refuses the tools that run a program or change files on the user's own computer, which is the helper tier and every
+record whose risk is not a read.
 
 ```
-ask-all    allow  10 ask  73 deny 0
-safe-auto  allow  10 ask  73 deny 0
-full-auto  allow  83 ask 0 deny 0
+deny-dangerous  allow  42 ask  0 deny 41   <- shipped default
+ask-all         allow  10 ask 73 deny  0
+safe-auto       allow  10 ask 73 deny  0
+full-auto       allow  83 ask 0 deny  0
 ```
 
 An `ask` is not a run: the guard returns `E_TOOL_PENDING_APPROVAL` and the call does not happen (`packages/tool-runtime/guarded-run.js`).
@@ -50,8 +53,11 @@ has no approval surface for V5's own calls yet. With `full-auto` nothing stalls,
 money, a call to a paid host, an unrecorded tool, and a helper command (helper tiers ask by their own rule).
 
 - Owner: P7 slice 10 (tool runtime), with P6 for the approval surface.
-- Migration step, decided 2026-12-09: build the approval surface FIRST, then turn the flag on with `ask-all` in the same
-  change, so the moment the flag flips there is somewhere for the ask to land.
+- Migration step, decided 2026-12-09 and revised the same day: build the approval surface FIRST (it is in
+  `packages/approvals/pending-surface.js`), then flip the flag. The flip shipped as `deny-dangerous` rather than `ask-all`,
+  because the surface exists but no V5 call reaches it yet: `ask-all` would still hold 73 of 83 calls with nothing to answer them.
+  `deny-dangerous` holds none and refuses the 41 that act on the user's machine, and the opt-out is a stored word
+  (`forge.approval.dangerous-tools` = `allow`) a person has to write, not a default. The flag is on unless it is exactly `off`.
   Why the flip is gated on the surface, in the numbers above: with the flag on and no surface, 73 of 83 calls stop and wait for
   an approval nobody can see, which breaks a working project. The other shape considered and rejected was shipping
   `full-auto` as the default preset: it approves all 83, so the page would look enforced while nothing is ever asked, and the
