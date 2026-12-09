@@ -126,7 +126,7 @@ export const MESSAGES = Object.freeze({
     'preset.fullAuto': 'يعمل في كل شيء',
     'preset.denyDangerous': 'يرفض أدوات جهازك',
     'preset.what.denyDangerous': 'يعمل وحده في كل ما تسمح به الأداة نفسها، ويرفض الأدوات التي تشغّل برنامجًا أو تغيّر ملفات على جهازك حتى تسمح بها بنفسك.',
-    'preset.what.askAll': 'كل شيء يسأل قبل أن يعمل، ما عدا قراءة ملفات المشروع داخل التطبيق.',
+    'preset.what.askAll': 'كل شيء يسأل قبل أن يعمل، ما عدا قراءة ملفات المشروع داخل التطبيق. ويرفض الأدوات التي تشغّل برنامجًا أو تغيّر ملفات على جهازك حتى تسمح بها بنفسك.',
     'preset.what.safeAuto': 'يعمل وحده داخل المشروع في القراءة والكتابة، ويسأل قبل القراءة أو الكتابة خارجه، وقبل أوامر جهازك، وقبل أي اتصال بالشبكة.',
     'preset.what.fullAuto': 'يعمل وحده في كل ما تسمح به الأداة نفسها، ولا يعمل أي أمر على جهازك دون موافقة.',
     'preset.moneyLine': 'ما يصرف مالًا لا يُنفَّذ مهما كان الاختيار.',
@@ -264,7 +264,7 @@ export const MESSAGES = Object.freeze({
     'preset.fullAuto': 'Runs on everything',
     'preset.denyDangerous': 'Refuse the tools on my computer',
     'preset.what.denyDangerous': 'Works on its own for everything these tools permit, and refuses the tools that run a program or change files on your computer until you allow them yourself.',
-    'preset.what.askAll': 'Everything asks before it runs, except reading the project\'s files inside the app.',
+    'preset.what.askAll': 'Everything asks before it runs, except reading the project\'s files inside the app. It refuses the tools that run a program or change files on your computer until you allow them yourself.',
     'preset.what.safeAuto': 'Works on its own inside the project, reading and writing, and asks before reading or writing outside it, before commands on your computer, and before any network call.',
     'preset.what.fullAuto': 'Works on its own for everything the tool itself permits, and no command on your computer runs without an approval.',
     'preset.moneyLine': 'Anything that spends money does not run, whatever is chosen.',
@@ -406,8 +406,9 @@ export const PRESET_SENTENCES = Object.freeze({
       { behs: ['writeInsideHelper'], expect: 'refuse', text: 'ويرفض الأدوات التي تشغّل برنامجًا أو تغيّر ملفات على جهازك حتى تسمح بها بنفسك.' },
     ],
     'ask-all': [
-      { behs: ['readInside', 'writeInside', 'writeInsideHelper', 'writeOutside', 'readOutside', 'run', 'egress'], expect: 'ask', text: 'كل شيء يسأل قبل أن يعمل،' },
+      { behs: ['readInside', 'writeInside', 'writeOutside', 'readOutside', 'run', 'egress'], expect: 'ask', text: 'كل شيء يسأل قبل أن يعمل،' },
       { behs: ['readLocal'], expect: 'run', text: 'ما عدا قراءة ملفات المشروع داخل التطبيق.' },
+      { behs: ['writeInsideHelper'], expect: 'refuse', text: 'ويرفض الأدوات التي تشغّل برنامجًا أو تغيّر ملفات على جهازك حتى تسمح بها بنفسك.' },
     ],
     'safe-auto': [
       { behs: ['readLocal', 'readInside', 'writeInside', 'writeInsideHelper'], expect: 'run', text: 'يعمل وحده داخل المشروع في القراءة والكتابة،' },
@@ -426,8 +427,9 @@ export const PRESET_SENTENCES = Object.freeze({
       { behs: ['writeInsideHelper'], expect: 'refuse', text: 'and refuses the tools that run a program or change files on your computer until you allow them yourself.' },
     ],
     'ask-all': [
-      { behs: ['readInside', 'writeInside', 'writeInsideHelper', 'writeOutside', 'readOutside', 'run', 'egress'], expect: 'ask', text: 'Everything asks before it runs,' },
+      { behs: ['readInside', 'writeInside', 'writeOutside', 'readOutside', 'run', 'egress'], expect: 'ask', text: 'Everything asks before it runs,' },
       { behs: ['readLocal'], expect: 'run', text: "except reading the project's files inside the app." },
+      { behs: ['writeInsideHelper'], expect: 'refuse', text: 'It refuses the tools that run a program or change files on your computer until you allow them yourself.' },
     ],
     'safe-auto': [
       { behs: ['readLocal', 'readInside', 'writeInside', 'writeInsideHelper'], expect: 'run', text: 'Works on its own inside the project, reading and writing,' },
