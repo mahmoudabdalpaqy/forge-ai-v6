@@ -13,12 +13,16 @@ on:
         description: 'hand a stalled local run to the free cloud model: on (default) or off'
         required: false
         default: 'on'
+      model:
+        description: 'the local model this row runs on (pulled by the same name from Ollama)'
+        required: false
+        default: 'qwen2.5-coder:7b'
 permissions:
   contents: read
 jobs:
   file:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -49,19 +53,22 @@ jobs:
             sleep 2
           done
           curl -sf -m 10 http://127.0.0.1:11434/api/tags | head -c 300 || { echo "OLLAMA_TAGS unreachable"; tail -20 /tmp/ollama.log; exit 1; }
-          ollama pull qwen2.5-coder:7b
+          echo "MACHINE before the pull:"
+          free -g || true
+          echo "RUNNER_CPUS $(nproc)"
+          ollama pull ${{ inputs.model }}
           ollama list
 
       - name: The build, judged by the check
         env:
-          FORGE_MODEL: qwen2.5-coder:7b
+          FORGE_MODEL: ${{ inputs.model }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
           set -u
           set +e
           node scripts/agent/file-row.mjs --out file-out --max-steps ${{ inputs.max_steps }} --cloud ${{ inputs.cloud }} 2>&1 | tee filerow.log
           set -e
-          { echo '### new file · qwen2.5-coder:7b'; echo ''; echo '```'; grep -E '^(FILEROW|FILELOOP)' filerow.log | head -120; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          { echo '### new file · ${{ inputs.model }}'; echo ''; echo '```'; grep -E '^(FILEROW|FILELOOP)' filerow.log | head -120; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           if grep -q '^FILELOOP_PASS true' filerow.log; then exit 0; fi
           exit 1
 
