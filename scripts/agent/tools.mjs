@@ -97,6 +97,22 @@ export function makeTools({ root, repoRoot, manifestPath, check }) {
     } },
     write_file: { run: async ({ path: p, content }) => { const f = inProject(root, p); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, String(content)); return { ok: true, output: 'wrote ' + p + ' (' + String(content).length + ' chars)' }; } },
     read_file: { run: async ({ path: p }) => ({ ok: true, output: fs.readFileSync(path.resolve(root, String(p)), 'utf8').slice(0, 6000) }) },
+    // One targeted replacement, so a file that already works can be changed instead of rewritten. It refuses when the string
+    // it was given is missing or is not unique, because a blind replace either does nothing or edits the wrong place.
+    edit_file: { run: async ({ path: p, old_string, new_string }) => {
+      const f = inProject(root, p);
+      if (!fs.existsSync(f)) return { ok: false, output: 'refused: no file at ' + p };
+      const before = fs.readFileSync(f, 'utf8');
+      const find = String(old_string ?? '');
+      const repl = String(new_string ?? '');
+      if (!find) return { ok: false, output: 'refused: old_string is empty' };
+      const hits = before.split(find).length - 1;
+      if (hits === 0) return { ok: false, output: 'refused: old_string was not found in ' + p };
+      if (hits > 1) return { ok: false, output: 'refused: old_string appears ' + hits + ' times in ' + p + '; give a longer string that appears once' };
+      const after = before.replace(find, repl);
+      fs.writeFileSync(f, after);
+      return { ok: true, output: 'edited ' + p + ': one replacement, ' + before.length + ' -> ' + after.length + ' bytes' };
+    } },
     run: { run: async ({ cmd }) => run(cmd) },
     // The acceptance check for this row. It is injected, so the game row is judged by the game check and the VPN row by the
     // unchanged tunnel check: the loop never owns the verdict, and the agent cannot reach either one.
