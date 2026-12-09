@@ -141,7 +141,8 @@ test('the panel mounts into the app shell as its own tab, in Arabic by default',
   assert.equal(btn.textContent, MESSAGES.ar['panel.tab'], 'the button is named from the string table');
   assert.equal(panel.attrs.dir, 'rtl');
   assert.equal(panel.attrs.lang, 'ar');
-  assert.equal(panel.attrs['data-forge-tools-installed'], '0', 'the flag is off, so nothing was installed');
+  // The runtime installs by default now, so the panel reads its state from it rather than from a flag that never turned on.
+  assert.equal(panel.attrs['data-forge-tools-installed'], '1', 'the runtime installed with no stored choice');
   const drawn = [];
   const walk = (n) => { if (n.textContent) drawn.push(n.textContent); for (const c of n.children) walk(c); };
   walk(panel);
