@@ -13,7 +13,7 @@ export const PENDING_CAP = 50;
 
 /**
  * @param {{tools: {run: Function, configure: Function}, records?: any[], mode?: string, fetchImpl: Function,
- *   log?: any[], timeoutMs?: number, approval?: {evaluate: Function}, preset?: string, now?: () => number}} input
+ *   log?: any[], timeoutMs?: number, approval?: {evaluate: Function}, preset?: string, now?: () => number, dangerousOptOut?: boolean}} input
  */
 export function createGuardedTools(input) {
   const i = /** @type {any} */ (input || {});
@@ -31,7 +31,7 @@ export function createGuardedTools(input) {
   const timeoutMs = Number.isFinite(Number(i.timeoutMs)) && Number(i.timeoutMs) > 0 ? Number(i.timeoutMs) : DEFAULT_RUN_TIMEOUT_MS;
   // The approval decision. No engine handed in means ask-all, which is V5's behaviour and fails closed: a call nobody approved
   // never reaches the executor. The engine is the only thing consulted, so there is no path around it.
-  const approval = i.approval && typeof i.approval.evaluate === 'function' ? i.approval : createPresetEngine({ preset: i.preset });
+  const approval = i.approval && typeof i.approval.evaluate === 'function' ? i.approval : createPresetEngine({ preset: i.preset, dangerousOptOut: i.dangerousOptOut === true });
   const now = typeof i.now === 'function' ? i.now : () => Date.now();
   // Calls the preset asked about and nobody has answered. Each is one call, not a standing permission: slice 3 surfaces these.
   // Ids come from a counter, never from the list's length: an entry that is granted or refused leaves the list, and a reused id
@@ -218,4 +218,4 @@ export function createGuardedTools(input) {
       });
     },
   });
-}
+      }
