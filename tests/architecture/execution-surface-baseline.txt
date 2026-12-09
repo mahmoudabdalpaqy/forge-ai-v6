@@ -98,7 +98,7 @@ callsite tools/pc-tools.js helper-call 8
 callsite tools/pc-tools.js helper-run 2
 callsite vendor/sqlite/sql-wasm.js fetch 2
 resource app.js concurrency 1
-resource app.js max-output 4
+resource app.js max-output 5
 resource app.js timeout 1
 resource app10.js max-output 2
 resource app11.js concurrency 3
@@ -115,7 +115,7 @@ resource app7.js max-output 1
 resource app8.js max-output 2
 # The gate's behaviour wiring (this commit) truncates probe reasons before they reach the chat: three more slice(0, N)
 # output limits in app9.js, which is what this census counts.
-resource app9.js max-output 9
+resource app9.js max-output 10
 resource brain/brain-contract.js concurrency 1
 resource brain/brain-factory.js concurrency 1
 resource brain/brain-manager.js concurrency 50
@@ -124,7 +124,7 @@ resource brain/brain-workflow.js concurrency 1
 resource brain/brain-workflow.js max-output 1
 resource brain/brains-ui.js concurrency 2
 resource brain/model-gateway.js concurrency 37
-resource brain/model-gateway.js max-output 3
+resource brain/model-gateway.js max-output 5
 resource brain/model-gateway.js timeout 1
 resource brain/permission-guard.js max-output 2
 resource brain/reference-brains.js concurrency 5
