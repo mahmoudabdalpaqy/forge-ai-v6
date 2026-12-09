@@ -6,8 +6,8 @@
 Phase 1B establishes a clean layered architecture, explicit inter-module contracts, centralized error/state/storage infrastructure, and automated architectural verification—while maintaining 100% backward compatibility with the Phase 1A security baseline, DOM IDs, `localStorage` keys, and existing user workflows.
 
 Non-negotiable design boundaries preserved in Phase 1B:
-- Pure Vanilla JS loaded sequentially by `index.html` (`core/*.js`, then `app.js`–`app13.js`), with `vite.config.ts` copying assets cleanly into `dist/`.
-- Original unmodified baseline preserved in `/original/` and `/public/assets/aistudio/`.
+- Pure Vanilla JS loaded sequentially by `index.html` (`core/*.js`, then `app.js`–`app13.js`). `scripts/build-app.mjs` runs `vite build` and then copies the runtime assets into `dist/`; `vite.config.mjs` only sets `base: './'` so the built page also works from `file://`.
+- The V5 baseline is kept in place as the classic `app*.js` and `core/*` files rather than a frozen copy. The `/original/` and `/public/assets/aistudio/` folders named by earlier phase documents are not in this repository; the phase reports that mention them are historical records and were left as written.
 - API keys remain **strictly in memory** inside `Forge.security` (`_memKeys` `Map`) and are never serialized to `localStorage`, `IndexedDB`, exports, or error logs.
 
 ---
