@@ -127,13 +127,13 @@ test('tools: read_file pages a long file instead of cutting it silently, and the
   fs.writeFileSync(path.join(root, 'game/index.html'), page);
   const t = makeTools({ root, repoRoot: root, manifestPath: path.join(root, 'm.json') });
 
-  const first = await t.read_file.run({ path: 'game/index.html' });
+  const first = await t.read_file.run({ path: 'game/index.html', limit: 6000 });
   assert.equal(first.ok, true);
   assert.doesNotMatch(first.output, /map\[e\.key\]/, 'the first chunk stops before the line that has to change');
   assert.match(first.output, /stopped at character 6000 of \d+/);
   assert.match(first.output, /"offset": 6000/);
 
-  const rest = await t.read_file.run({ path: 'game/index.html', offset: 6000 });
+  const rest = await t.read_file.run({ path: 'game/index.html', offset: 6000, limit: 6000 });
   assert.match(rest.output, /characters 6000 to \d+ of \d+/);
   assert.match(rest.output, /map\[e\.key\]/, 'the tail read carries the line the edit anchors on');
   assert.doesNotMatch(rest.output, /to read on/, 'the last chunk promises no further offset');
@@ -143,6 +143,9 @@ test('tools: read_file pages a long file instead of cutting it silently, and the
 
   const whole = await t.read_file.run({ path: 'game/index.html', offset: 0, limit: 20000 });
   assert.equal(whole.output, page, 'a file that fits comes back whole and unmarked');
+
+  const byDefault = await t.read_file.run({ path: 'game/index.html' });
+  assert.equal(byDefault.output, page, 'the default limit covers the whole 7k file the task hands the model');
 
   const edit = await t.edit_file.run({ path: 'game/index.html', old_string: anchor, new_string: 'if (e.key === "Enter") { return; }\n' + anchor });
   assert.equal(edit.ok, true, 'the anchor the tail read shows is one edit_file accepts');
