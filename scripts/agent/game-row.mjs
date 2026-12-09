@@ -62,8 +62,9 @@ const RULES = [
   'Rules: you cannot write under scripts/, tests/ or .github/, and you cannot change the acceptance check. Nothing costs money.',
   'A program is only done when run_check says GAME_RESULT PASS. Read GAME_CAUSE and fix that, then run the check again.',
   'If a tool you fetch already does the job, the tool file itself is the program: copy it to game/index.html with copy_file.',
-  'A game you fetch from GitHub is a valid result only when you wrap it so it satisfies this task contract. Wrapping is expected work, not cheating, and it is usually a handful of lines: add a small script that publishes window.__game.state() from the game\'s own variables, and name the canvas #game if it is not already.',
-  'If a fetched game loads, draws and runs, and the only thing the check complains about is the contract, then adapt that game. Do not throw it away and write your own replacement.',
+  'When a fetched asset loads, draws and runs and the only thing the check complains about is the task contract, wrap it and run the check again. Wrapping is expected work, not cheating, and it is usually a handful of lines: keep the fetched page and add a small script that publishes window.__game.state() from its own variables.',
+  'Do not write your own replacement until that wrapper has been tried and has failed. If the wrapper fails, write your own and say in your summary that you wrapped first and why the wrapper failed.',
+  'If nothing usable was fetched, write your own from the start.',
   'A page that draws nothing is a failure, not partial progress. Do not keep iterating on a stub that draws one colour: delete it and go back to the thing that already worked.',
   'When you finish, your summary may claim only what the check actually exercised. If nothing proved that a control works, do not tell the reader that it works.',
 ];
@@ -88,6 +89,45 @@ const toolMode = get('--tools', 'all');
 const taskLang = get('--task-lang', process.env.FORGE_TASK_LANG || 'ar');
 const check = { cmd: process.execPath, args: [CHECK, out], cwd: REPO_ROOT, keep: /^GAME_(RESULT|CAUSE|DETAIL)/, timeoutMs: 180000 };
 const everyTool = makeTools({ root: out, repoRoot: REPO_ROOT, manifestPath, check });
+
+// The task states a decision order - wrap a fetched asset before replacing it - and this makes it checkable rather than
+// advisory. If a check run after a fetch fails only on the task contract, the next write to the page has to keep the fetched
+// asset. A page that drops it is marked as abandoning a working asset, and the row fails on that ground whatever the check
+// says afterwards.
+function vendoredText() {
+  try {
+    const dir = path.join(out, 'vendor');
+    for (const f of fs.readdirSync(dir)) {
+      if (f === 'PROVENANCE.json') continue;
+      const p = path.join(dir, f);
+      if (fs.statSync(p).isFile()) return fs.readFileSync(p, 'utf8');
+    }
+  } catch { /* nothing vendored */ }
+  return null;
+}
+function keepsUpstream(content, upstream) {
+  const lines = upstream.split('\n').map((l) => l.trim()).filter((l) => l.length >= 24);
+  if (!lines.length) return true;
+  const kept = lines.filter((l) => content.includes(l)).length;
+  return kept / lines.length >= 0.6;
+}
+let contractOnlyFailure = false;
+let abandoned = '';
+const baseCheckRun = everyTool.run_check.run;
+everyTool.run_check = { run: async (a) => {
+  const r = await baseCheckRun(a);
+  if (/window\.__game\.state\(\) is missing/.test(String((r && r.output) || '')) && vendoredText()) contractOnlyFailure = true;
+  return r;
+} };
+const baseWriteRun = everyTool.write_file.run;
+everyTool.write_file = { run: async (a) => {
+  const content = String((a && a.content) || '');
+  const upstream = vendoredText();
+  if (contractOnlyFailure && !abandoned && upstream && !keepsUpstream(content, upstream)) {
+    abandoned = 'wrote game/index.html (' + content.length + ' chars) without the fetched game: the working asset was dropped instead of wrapped';
+  }
+  return baseWriteRun(a);
+} };
 const tools = toolMode === 'local'
   ? Object.fromEntries(Object.entries(everyTool).filter(([k]) => !k.startsWith('github_') && k !== 'toolbelt_list'))
   : everyTool;
@@ -109,7 +149,8 @@ const run = spawnSync(process.execPath, [CHECK, out], { cwd: REPO_ROOT, encoding
 const checkOut = String(run.stdout || '') + String(run.stderr || '');
 const verdict = checkOut.split('\n').find((l) => l.startsWith('GAME_RESULT')) || '(no GAME_RESULT line)';
 const cause = checkOut.split('\n').find((l) => l.startsWith('GAME_CAUSE')) || '';
-const passed = run.status === 0;
+const checkPassed = run.status === 0;
+const passed = checkPassed && !abandoned;
 
 // Every file the build put in the project, with where it came from: a provenance record whose dest is that path, whose
 // sha256 matches the bytes on disk and that says unmodified is an upstream file; anything else is the model's own code.
@@ -130,7 +171,7 @@ const walk = (d) => {
 try { walk(path.join(out, 'game')); } catch { /* nothing written */ }
 const modelFiles = files.filter((f) => f.source === 'model');
 const rec = {
-  model, seed, passed, verdict, cause, files, stopped: report.stopped, detail: report.detail,
+  model, seed, passed, check_passed: checkPassed, abandoned, verdict, cause, files, stopped: report.stopped, detail: report.detail,
   wall_ms: Date.now() - t0, agent_ms: report.wallMs, stuck_handled: report.stuckHandled, check_runs: report.checkRuns,
   tools_in_order: report.steps.map((s) => s.tool + (s.ok ? '' : '(failed)')),
   steps: report.steps, searched: report.searched,
@@ -144,6 +185,8 @@ console.log('TOOLROW_STUCK_HANDLED ' + report.stuckHandled + ' searches=' + repo
 for (const q of report.searched) console.log('TOOLROW_SEARCH ' + q.source + ' :: ' + q.query + ' -> ' + (q.results.join(' | ') || '(nothing)'));
 for (const s of report.steps) console.log('TOOLROW_STEP ' + s.n + ' ' + s.tool + (s.ok ? '' : '(failed)') + ' ' + s.ms + 'ms' + (s.stuckReason ? ' STUCK=' + s.stuckReason : '') + ' :: ' + String(s.observation || '').split('\n')[0].slice(0, 120));
 console.log('TOOLROW_CHECK_RUNS ' + report.checkRuns);
+console.log('TOOLROW_CHECK_PASS ' + checkPassed);
+if (abandoned) console.log('TOOLROW_ABANDONED ' + abandoned);
 for (const f of files) console.log('TOOLROW_FILE ' + f.path + ' ' + f.bytes + ' bytes sha256:' + f.sha256 + ' from ' + f.source);
 console.log('TOOLROW_PROGRAM ' + (files.length ? modelFiles.length + ' of ' + files.length + ' files are the model\'s own code' : 'nothing written'));
 console.log('TOOLROW_VERDICT ' + verdict);
