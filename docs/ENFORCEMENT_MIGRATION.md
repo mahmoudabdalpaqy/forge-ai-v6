@@ -36,27 +36,30 @@ safety net yet, it is an off switch.
 What it gates: `installToolRuntime` (`packages/tool-runtime/page-wiring.js`), which reroutes the page's own `Forge.tools.run`
 through the guarded path, installs the record-based egress limits and the approval engine.
 
-Measured over the 83 tool records, for every preset. `deny-dangerous` is the shipped default since 2026-12-09: it runs what
-V5 ran and refuses the tools that run a program or change files on the user's own computer, which is the helper tier and every
-record whose risk is not a read.
+Measured over the 83 tool records, for every preset. `ask-all` is the shipped default since 2026-12-10, with one refusal kept
+inside it: the 10 plain reads run, the 32 ordinary run and write records ask and are held at the approval surface, and the tools
+that run a program or change files on the user's own computer are refused until the opt-out is written, which is the helper tier
+and every record whose risk is not a read.
 
 ```
-deny-dangerous  allow  42 ask  0 deny 41   <- shipped default
-ask-all         allow  10 ask 73 deny  0
-safe-auto       allow  10 ask 73 deny  0
-full-auto       allow  83 ask 0 deny  0
+ask-all          allow 10 ask 32 deny 41   <- shipped default
+ask-all + opt-out allow 10 ask 73 deny  0
+deny-dangerous   allow 42 ask  0 deny 41
+safe-auto        allow 10 ask 73 deny  0
+full-auto        allow 83 ask  0 deny  0
 ```
 
 An `ask` is not a run: the guard returns `E_TOOL_PENDING_APPROVAL` and the call does not happen (`packages/tool-runtime/guarded-run.js`).
-So turning the flag on with the shipped default stalls 73 of 83 tool calls until someone approves each one, and the shipped page
-has no approval surface for V5's own calls yet. With `full-auto` nothing stalls, and the floor still refuses a tool that spends
+A held call has a place to land now: `packages/approvals/pending-surface.js` draws it in the tools panel and a grant runs that one
+call once, which is what let the shipped default move from `deny-dangerous` to `ask-all`. With the opt-out written, the 41 refused
+records ask instead, one call at a time, so the release is never a standing permission. With `full-auto` nothing stalls, and the floor still refuses a tool that spends
 money, a call to a paid host, an unrecorded tool, and a helper command (helper tiers ask by their own rule).
 
 - Owner: P7 slice 10 (tool runtime), with P6 for the approval surface.
 - Migration step, decided 2026-12-09 and revised the same day: build the approval surface FIRST (it is in
-  `packages/approvals/pending-surface.js`), then flip the flag. The flip shipped as `deny-dangerous` rather than `ask-all`,
-  because the surface exists but no V5 call reaches it yet: `ask-all` would still hold 73 of 83 calls with nothing to answer them.
-  `deny-dangerous` holds none and refuses the 41 that act on the user's machine, and the opt-out is a stored word
+  `packages/approvals/pending-surface.js`), then flip the flag. The flip first shipped as `deny-dangerous`,
+  because the surface existed but no V5 call reached it yet. It now ships as `ask-all`, which asks about every ordinary call and
+  keeps the refusal of the 41 that act on the user's machine, and the opt-out is a stored word
   (`forge.approval.dangerous-tools` = `allow`) a person has to write, not a default. The flag is on unless it is exactly `off`.
   Why the flip is gated on the surface, in the numbers above: with the flag on and no surface, 73 of 83 calls stop and wait for
   an approval nobody can see, which breaks a working project. The other shape considered and rejected was shipping
