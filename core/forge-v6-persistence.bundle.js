@@ -38,8 +38,10 @@ var ForgeV6Persistence = (() => {
     RunRecordError: () => RunRecordError,
     SNAPSHOT_PREFIX: () => SNAPSHOT_PREFIX,
     STAGE_PREFIX: () => STAGE_PREFIX,
+    WORK_KEYS: () => WORK_KEYS,
     abortFold: () => abortFold,
     backupHash: () => sha256,
+    beforeRestoreName: () => beforeRestoreName,
     canonicalJson: () => canonicalJson,
     checkRollback: () => checkRollback,
     chunkKey: () => chunkKey,
@@ -64,6 +66,7 @@ var ForgeV6Persistence = (() => {
     openStoredJournal: () => openStoredJournal,
     parseMarker: () => parseMarker,
     planImport: () => planImport,
+    planRestore: () => planRestore,
     probeStorage: () => probeStorage,
     projectIsGone: () => projectIsGone,
     readImage: () => readImage,
@@ -75,6 +78,8 @@ var ForgeV6Persistence = (() => {
     renderBackupPanel: () => renderBackupPanel,
     renderCopyStatus: () => renderCopyStatus,
     restoreBackup: () => restoreBackup,
+    restoreKeptCopy: () => restoreKeptCopy,
+    restoreTarget: () => restoreTarget,
     retentionWarning: () => retentionWarning,
     runFold: () => runFold,
     runImport: () => runImport,
@@ -3935,6 +3940,16 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       "shell.keptcopy.save": "\u0627\u062D\u0641\u0638 \u0646\u0633\u062E\u0629 \u0645\u0646\u0647\u0627 \u0641\u064A \u0645\u0644\u0641",
       "shell.keptcopy.saved": "\u062D\u064F\u0641\u0638 \u0627\u0644\u0645\u0644\u0641. \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629 \u062C\u0627\u0646\u0628\u064B\u0627 \u0644\u0645 \u062A\u062A\u063A\u064A\u0651\u0631.",
       "shell.keptcopy.failed": "\u062A\u0639\u0630\u0651\u0631\u062A \u0642\u0631\u0627\u0621\u0629 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629 \u062C\u0627\u0646\u0628\u064B\u0627 \u0627\u0644\u0622\u0646\u060C \u0641\u0644\u0645 \u064A\u064F\u062D\u0641\u0638 \u0645\u0644\u0641. \u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621.",
+      "shell.keptrestore.open": "\u0623\u0639\u0650\u062F \u0627\u0644\u0646\u0633\u062E\u0629 \u0625\u0644\u0649 \u0627\u0644\u0645\u0634\u0631\u0648\u0639",
+      "shell.keptrestore.confirm": "\u0633\u064A\u064F\u0639\u0627\u062F {n} \u0645\u0646 \u0627\u0644\u0645\u0641\u0627\u062A\u064A\u062D \u0625\u0644\u0649 \u0645\u062E\u0632\u0646 \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0648\u0625\u0644\u0649 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u062A\u064A \u064A\u0642\u0631\u0623\u0647\u0627 \u0627\u0644\u062A\u0637\u0628\u064A\u0642\u060C \u0648{m} \u0645\u0646 \u0627\u0644\u0645\u0641\u0627\u062A\u064A\u062D \u062A\u062D\u0645\u0644 \u0627\u0644\u0622\u0646 \u0646\u0635\u064B\u0651\u0627 \u0645\u062E\u062A\u0644\u0641\u064B\u0627 \u0633\u062A\u0628\u0642\u0649 \u0643\u0645\u0627 \u0647\u064A \u0625\u0644\u0627 \u0625\u0630\u0627 \u0627\u062E\u062A\u0631\u062A \u0627\u0633\u062A\u0628\u062F\u0627\u0644\u0647\u0627.",
+      "shell.keptrestore.replace": "\u0627\u0633\u062A\u0628\u062F\u0644 \u0623\u064A\u0636\u064B\u0627 \u0627\u0644\u0645\u0641\u0627\u062A\u064A\u062D \u0627\u0644\u062A\u064A \u062A\u062D\u0645\u0644 \u0646\u0635\u064B\u0651\u0627 \u0645\u062E\u062A\u0644\u0641\u064B\u0627\u060C \u0645\u0639 \u0627\u0644\u0627\u062D\u062A\u0641\u0627\u0638 \u0628\u0646\u0635\u0647\u0627 \u0627\u0644\u062D\u0627\u0644\u064A \u062C\u0627\u0646\u0628\u064B\u0627 \u0623\u0648\u0644\u064B\u0627",
+      "shell.keptrestore.go": "\u0646\u0639\u0645\u060C \u0623\u0639\u0650\u062F\u0647\u0627",
+      "shell.keptrestore.cancel": "\u0625\u0644\u063A\u0627\u0621",
+      "shell.keptrestore.done": "\u0623\u064F\u0639\u064A\u062F {n} \u0645\u0646 \u0627\u0644\u0645\u0641\u0627\u062A\u064A\u062D\u060C \u0648\u0642\u064F\u0631\u0626 \u0643\u0644 \u0645\u0646\u0647\u0627 \u0645\u0631\u0629 \u0623\u062E\u0631\u0649 \u0628\u0639\u062F \u0627\u0644\u0643\u062A\u0627\u0628\u0629. \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629 \u062C\u0627\u0646\u0628\u064B\u0627 \u0628\u0627\u0642\u064A\u0629 \u0643\u0645\u0627 \u0647\u064A.",
+      "shell.keptrestore.partial": "\u0623\u064F\u0639\u064A\u062F {n} \u0645\u0646 \u0627\u0644\u0645\u0641\u0627\u062A\u064A\u062D \u0648\u062A\u0639\u0630\u0651\u0631 {m}. \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629 \u062C\u0627\u0646\u0628\u064B\u0627 \u0628\u0627\u0642\u064A\u0629\u060C \u0648\u064A\u0645\u0643\u0646 \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629 \u0645\u0631\u0629 \u0623\u062E\u0631\u0649.",
+      "shell.keptrestore.none": "\u0644\u0627 \u0634\u064A\u0621 \u064A\u064F\u0639\u0627\u062F: \u0643\u0644 \u0645\u0627 \u062D\u064F\u0641\u0638 \u062C\u0627\u0646\u0628\u064B\u0627 \u0645\u0648\u062C\u0648\u062F \u0628\u0627\u0644\u0641\u0639\u0644 \u0641\u064A \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0628\u0627\u0644\u0646\u0635 \u0646\u0641\u0633\u0647.",
+      "shell.keptrestore.failed": "\u062A\u0639\u0630\u0651\u0631\u062A \u0642\u0631\u0627\u0621\u0629 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0622\u0646\u060C \u0641\u0644\u0645 \u064A\u064F\u0643\u062A\u0628 \u0634\u064A\u0621. \u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621.",
+      "shell.keptrestore.unknown": "{n} \u0645\u0646 \u0627\u0644\u0645\u0641\u0627\u062A\u064A\u062D \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629 \u0644\u0627 \u064A\u064F\u0639\u0631\u0641 \u0645\u0643\u0627\u0646\u0647\u0627 \u0641\u064A \u0627\u0644\u0645\u0634\u0631\u0648\u0639\u060C \u0641\u0644\u0645 \u062A\u064F\u0643\u062A\u0628. \u0627\u062D\u0641\u0638\u0647\u0627 \u0641\u064A \u0645\u0644\u0641 \u0644\u062A\u062D\u062A\u0641\u0638 \u0628\u0647\u0627.",
       "shell.fold.reason.reset-in-progress": "\u0625\u0639\u0627\u062F\u0629 \u0627\u0644\u0646\u0642\u0644 \u0645\u0646 \u0627\u0644\u0628\u062F\u0627\u064A\u0629 \u0644\u0645 \u062A\u0646\u062A\u0647\u0650 \u0628\u0639\u062F\u060C \u0641\u0644\u0627 \u064A\u0628\u062F\u0623 \u0646\u0642\u0644 \u0622\u062E\u0631 \u062D\u062A\u0649 \u062A\u0643\u062A\u0645\u0644.",
       "shell.fold.reason.steps-written-since-move": "\u062D\u064F\u0641\u0638\u062A \u062E\u0637\u0648\u0627\u062A \u0628\u0639\u062F \u0627\u0644\u0646\u0642\u0644\u060C \u0641\u0644\u0627 \u064A\u0645\u0643\u0646 \u0627\u0644\u0631\u062C\u0648\u0639 \u0625\u0644\u0649 \u0645\u0627 \u0642\u0628\u0644\u0647 \u0648\u0644\u0627 \u0627\u0633\u062A\u0639\u0627\u062F\u0629 \u0646\u0633\u062E\u0629 \u0627\u062D\u062A\u064A\u0627\u0637\u064A\u0629 \u0641\u064A \u0647\u0630\u0627 \u0627\u0644\u0645\u062A\u0635\u0641\u062D \u062D\u062A\u0649 \u064A\u062A\u0648\u0641\u0631 \u062F\u0645\u062C \u0627\u0644\u062E\u0637\u0648\u0627\u062A. \u062E\u0637\u0648\u0627\u062A\u0643 \u0627\u0644\u062D\u0627\u0644\u064A\u0629 \u0643\u0645\u0627 \u0647\u064A.",
       "shell.fold.reason.reset-backup-failed": "\u062A\u0639\u0630\u0651\u0631 \u062D\u0641\u0638 \u0646\u0633\u062E\u0629 \u0627\u062D\u062A\u064A\u0627\u0637\u064A\u0629 \u0645\u0646 \u062E\u0637\u0648\u0627\u062A\u0643 \u0627\u0644\u062D\u0627\u0644\u064A\u0629\u060C \u0641\u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621 \u0648\u0644\u0645 \u062A\u0628\u062F\u0623 \u0625\u0639\u0627\u062F\u0629 \u0627\u0644\u0646\u0642\u0644.",
@@ -4443,6 +4458,16 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       "shell.keptcopy.save": "Save a copy to a file",
       "shell.keptcopy.saved": "The file was saved. The kept-aside copy is unchanged.",
       "shell.keptcopy.failed": "The kept-aside copy could not be read just now, so no file was saved. Nothing changed.",
+      "shell.keptrestore.open": "Put the copy back into the project",
+      "shell.keptrestore.confirm": "{n} keys will be put back into the project store and into the copy the app reads, and {m} keys that now hold different text will stay as they are unless you choose to replace them.",
+      "shell.keptrestore.replace": "Also replace the keys that now hold different text, keeping their current text aside first",
+      "shell.keptrestore.go": "Yes, put them back",
+      "shell.keptrestore.cancel": "Cancel",
+      "shell.keptrestore.done": "Put back {n} keys and read each one again after writing. The kept-aside copy is unchanged.",
+      "shell.keptrestore.partial": "Put back {n} keys and {m} could not be. The kept-aside copy is unchanged, and this can be tried again.",
+      "shell.keptrestore.none": "Nothing to put back: everything kept aside is already in the project with the same text.",
+      "shell.keptrestore.failed": "The copy could not be read just now, so nothing was written. Nothing changed.",
+      "shell.keptrestore.unknown": "{n} kept keys name no place in the project, so they were not written. Save them to a file to keep them.",
       "shell.fold.reason.reset-in-progress": "Starting the move again from the beginning has not finished, so no other move starts until it does.",
       "shell.fold.reason.steps-written-since-move": "Steps were saved after the move, so going back to before it or restoring a backup is not possible in this browser until steps can be merged. Your current steps are as they were.",
       "shell.fold.reason.reset-backup-failed": "A backup of your current steps could not be saved, so nothing changed and starting again did not begin.",
@@ -5351,6 +5376,235 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     return { draw };
   }
 
+  // packages/persistence/kept-restore.js
+  var WORK_KEYS = Object.freeze(["forge.files", "forge.hist", "forge.mem"]);
+  var STAMP = /\.(\d{10,})$/;
+  function restoreTarget(name) {
+    if (typeof name !== "string" || !name.startsWith(KEPT_PREFIX)) return null;
+    const rest = name.slice(KEPT_PREFIX.length);
+    if (!rest) return null;
+    const stamped = STAMP.exec(rest);
+    const base = stamped ? rest.slice(0, stamped.index) : rest;
+    return base.startsWith("forge.") && base.length > "forge.".length ? base : null;
+  }
+  function beforeRestoreName(key, at) {
+    return KEPT_PREFIX + "before-restore." + key + "." + String(at);
+  }
+  var same = (a, b) => a === b;
+  async function planRestore(input) {
+    const store = input && input.store;
+    const raw = input && input.raw;
+    const canRaw = !!(raw && typeof raw.setItem === "function" && typeof raw.getItem === "function");
+    const none = (why) => ({ available: false, why, entries: [], counts: { missing: 0, same: 0, differs: 0, unknown: 0, total: 0 } });
+    if (!store || store.available !== true || typeof store.keys !== "function" || typeof store.get !== "function") return none("no-store");
+    let names;
+    try {
+      names = await store.keys();
+    } catch {
+      return none("read-failed");
+    }
+    const mine = (Array.isArray(names) ? names : []).filter((k) => typeof k === "string" && k.startsWith(KEPT_PREFIX) && k.length > KEPT_PREFIX.length).sort();
+    const entries = [];
+    const counts = { missing: 0, same: 0, differs: 0, unknown: 0, total: 0 };
+    for (const name of mine) {
+      let text;
+      try {
+        text = await store.get(name);
+      } catch {
+        return none("read-failed");
+      }
+      if (typeof text !== "string") continue;
+      const target = restoreTarget(name);
+      let state = "unknown";
+      if (target) {
+        let live = null;
+        let liveRaw = null;
+        try {
+          live = await store.get(target);
+        } catch {
+          return none("read-failed");
+        }
+        try {
+          liveRaw = raw && typeof raw.getItem === "function" ? raw.getItem(target) : null;
+        } catch {
+          liveRaw = null;
+        }
+        const hasStore = typeof live === "string";
+        const hasRaw = typeof liveRaw === "string";
+        if (!hasStore && !hasRaw) state = "missing";
+        else if (hasStore && !same(live, text) || hasRaw && !same(liveRaw, text)) state = "differs";
+        else if (!hasStore || canRaw && !hasRaw) state = "missing";
+        else state = "same";
+      }
+      counts[
+        /** @type {'missing'|'same'|'differs'|'unknown'} */
+        state
+      ] += 1;
+      counts.total += 1;
+      entries.push({ name, target, state, bytes: text.length, text });
+    }
+    return { available: true, why: null, entries, counts };
+  }
+  async function restoreKeptCopy(input) {
+    const store = input && input.store;
+    const raw = input && input.raw;
+    const now = typeof input.now === "number" ? input.now : Date.now();
+    const out = {
+      available: false,
+      why: null,
+      refused: (
+        /** @type {string|null} */
+        null
+      ),
+      wrote: (
+        /** @type {string[]} */
+        []
+      ),
+      same: (
+        /** @type {string[]} */
+        []
+      ),
+      skipped: (
+        /** @type {string[]} */
+        []
+      ),
+      unknown: (
+        /** @type {string[]} */
+        []
+      ),
+      failed: (
+        /** @type {{key: string, side: string, why: string}[]} */
+        []
+      ),
+      keptAside: (
+        /** @type {string[]} */
+        []
+      ),
+      rawWritten: false,
+      complete: false
+    };
+    const plan = await planRestore({ store, raw });
+    if (!plan.available) {
+      out.why = plan.why;
+      return out;
+    }
+    out.available = true;
+    if (input.confirm !== true) {
+      out.refused = "no-confirm";
+      return out;
+    }
+    const replace = input.replace === true;
+    const canRaw = !!(raw && typeof raw.setItem === "function" && typeof raw.getItem === "function");
+    out.rawWritten = canRaw;
+    const todo = [];
+    for (const entry of plan.entries) {
+      if (!entry.target) {
+        out.unknown.push(entry.name);
+        continue;
+      }
+      if (entry.state === "same") {
+        out.same.push(entry.target);
+        continue;
+      }
+      if (entry.state === "differs" && !replace) {
+        out.skipped.push(entry.target);
+        continue;
+      }
+      todo.push({ key: entry.target, text: entry.text });
+    }
+    if (!todo.length) {
+      out.complete = true;
+      return out;
+    }
+    const set = {};
+    for (const item of todo) {
+      let live = null;
+      try {
+        live = await store.get(item.key);
+      } catch {
+        live = null;
+      }
+      let liveRaw = null;
+      if (canRaw) {
+        try {
+          liveRaw = raw.getItem(item.key);
+        } catch {
+          liveRaw = null;
+        }
+      }
+      const prior = typeof live === "string" ? live : typeof liveRaw === "string" ? liveRaw : null;
+      if (prior !== null && prior !== item.text) {
+        const name = beforeRestoreName(item.key, now);
+        let kept = false;
+        try {
+          await store.set(name, prior);
+          kept = await store.get(name) === prior;
+        } catch {
+          kept = false;
+        }
+        if (!kept) {
+          out.failed.push({ key: item.key, side: "keep-aside", why: "not-kept" });
+          continue;
+        }
+        out.keptAside.push(name);
+      }
+      set[item.key] = item.text;
+    }
+    const keys = Object.keys(set);
+    if (!keys.length) return out;
+    let stored = false;
+    try {
+      if (typeof store.apply === "function") {
+        await store.apply({ set });
+        stored = true;
+      }
+    } catch {
+      stored = false;
+    }
+    if (!stored) {
+      for (const key of keys) {
+        try {
+          await store.set(key, set[key]);
+        } catch {
+          out.failed.push({ key, side: "store", why: "write-failed" });
+        }
+      }
+    }
+    for (const key of keys) {
+      let back = null;
+      try {
+        back = await store.get(key);
+      } catch {
+        back = null;
+      }
+      if (back !== set[key]) {
+        if (!out.failed.some((f) => f.key === key && f.side === "store")) out.failed.push({ key, side: "store", why: "not-verified" });
+        continue;
+      }
+      if (canRaw) {
+        try {
+          raw.setItem(key, set[key]);
+        } catch {
+          out.failed.push({ key, side: "app-copy", why: "write-failed" });
+          continue;
+        }
+        let rawBack = null;
+        try {
+          rawBack = raw.getItem(key);
+        } catch {
+          rawBack = null;
+        }
+        if (rawBack !== set[key]) {
+          out.failed.push({ key, side: "app-copy", why: "not-verified" });
+          continue;
+        }
+      }
+      out.wrote.push(key);
+    }
+    out.complete = out.wrote.length === keys.length && out.failed.length === 0;
+    return out;
+  }
+
   // packages/persistence/kept-copy.js
   var KEPT_PREFIX = "forge.unreadable.";
   function byteLength(text) {
@@ -5395,6 +5649,15 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
   function mountKeptCopyPanel(input) {
     const { doc, root } = input;
     const storeNow = () => typeof input.store === "function" ? input.store() : input.store;
+    const rawNow = () => {
+      if (typeof input.raw === "function") return input.raw();
+      if (input.raw) return input.raw;
+      try {
+        return doc.defaultView ? doc.defaultView.localStorage : null;
+      } catch {
+        return null;
+      }
+    };
     const lang = () => (typeof input.lang === "function" ? input.lang() : input.lang) === "en" ? "en" : "ar";
     const now = typeof input.now === "function" ? input.now : () => /* @__PURE__ */ new Date();
     const say2 = (key, params) => {
@@ -5416,6 +5679,54 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       root.setAttribute("data-kept-copy", "none");
       if (typeof root.replaceChildren === "function") root.replaceChildren();
     };
+    let busyRestore = false;
+    let confirming = false;
+    let replaceWanted = false;
+    function confirmBlock(plan) {
+      const out = [el2("p", "kept-confirm", say2("shell.keptrestore.confirm", { n: plan.counts.missing, m: plan.counts.differs }))];
+      if (plan.counts.unknown > 0) out.push(el2("p", "kept-unknown", say2("shell.keptrestore.unknown", { n: plan.counts.unknown })));
+      if (plan.counts.differs > 0) {
+        const row = doc.createElement("label");
+        row.className = "kept-replace-row";
+        const box = doc.createElement("input");
+        box.type = "checkbox";
+        box.className = "kept-replace";
+        box.checked = replaceWanted;
+        box.addEventListener("change", () => {
+          replaceWanted = !!box.checked;
+        });
+        row.appendChild(box);
+        row.appendChild(el2("span", "kept-replace-text", say2("shell.keptrestore.replace")));
+        out.push(row);
+      }
+      const go = doc.createElement("button");
+      go.type = "button";
+      go.className = "kept-restore-go";
+      go.textContent = say2("shell.keptrestore.go");
+      go.addEventListener("click", async () => {
+        if (busyRestore) return;
+        busyRestore = true;
+        const done2 = await restoreKeptCopy({ store: storeNow(), raw: rawNow(), confirm: true, replace: replaceWanted, now: now().getTime() });
+        busyRestore = false;
+        confirming = false;
+        let said = say2("shell.keptrestore.failed");
+        if (done2.available && done2.refused) said = say2("shell.keptrestore.failed");
+        else if (done2.available && done2.wrote.length && done2.complete) said = say2("shell.keptrestore.done", { n: done2.wrote.length });
+        else if (done2.available && done2.wrote.length) said = say2("shell.keptrestore.partial", { n: done2.wrote.length, m: done2.failed.length });
+        else if (done2.available) said = say2("shell.keptrestore.none");
+        await draw(said);
+      });
+      const cancel = doc.createElement("button");
+      cancel.type = "button";
+      cancel.className = "kept-restore-cancel";
+      cancel.textContent = say2("shell.keptrestore.cancel");
+      cancel.addEventListener("click", () => {
+        confirming = false;
+        return draw("");
+      });
+      out.push(go, cancel);
+      return out;
+    }
     async function draw(resultSentence) {
       const copy = await readKeptCopy(storeNow());
       if (!copy.available || !copy.keys.length) {
@@ -5463,6 +5774,22 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       });
       nodes.push(button);
       if (resultSentence) nodes.push(el2("p", "kept-result", resultSentence));
+      const plan = await planRestore({ store: storeNow(), raw: rawNow() });
+      const fillable = plan.available ? plan.counts.missing + plan.counts.differs : 0;
+      if (plan.available && fillable > 0) {
+        const restore = doc.createElement("button");
+        restore.type = "button";
+        restore.className = "kept-restore";
+        restore.textContent = say2("shell.keptrestore.open");
+        restore.addEventListener("click", () => {
+          confirming = true;
+          return draw("");
+        });
+        nodes.push(restore);
+      } else if (plan.available && plan.counts.unknown > 0) {
+        nodes.push(el2("p", "kept-unknown", say2("shell.keptrestore.unknown", { n: plan.counts.unknown })));
+      }
+      if (confirming) nodes.push(...confirmBlock(plan));
       root.hidden = false;
       root.setAttribute("data-kept-copy", "on");
       if (typeof root.replaceChildren === "function") root.replaceChildren(...nodes);
