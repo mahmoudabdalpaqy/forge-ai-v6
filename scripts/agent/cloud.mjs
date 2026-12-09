@@ -17,7 +17,8 @@ export function toGemini(messages) {
 
 export function makeGeminiModel({ apiKey, model = 'gemini-2.0-flash', fetchImpl = fetch, maxOutputTokens = 2048, temperature = 0 }) {
   if (!apiKey) throw new Error('the cloud model needs a key: set GEMINI_API_KEY on the job that runs it');
-  return async (messages) => {
+  const usage = { calls: 0, prompt_tokens: 0, output_tokens: 0, total_tokens: 0 };
+  const fn = async (messages) => {
     const body = { ...toGemini(messages), generationConfig: { maxOutputTokens, temperature } };
     const r = await fetchImpl(GEMINI_URL + encodeURIComponent(model) + ':generateContent', {
       method: 'POST',
@@ -26,9 +27,17 @@ export function makeGeminiModel({ apiKey, model = 'gemini-2.0-flash', fetchImpl 
     });
     if (!r || !r.ok) throw new Error('the cloud model answered HTTP ' + (r ? r.status : 'nothing'));
     const j = await r.json();
+    const u = (j && j.usageMetadata) || {};
+    usage.calls += 1;
+    usage.prompt_tokens += Number(u.promptTokenCount || 0);
+    usage.output_tokens += Number(u.candidatesTokenCount || 0);
+    usage.total_tokens += Number(u.totalTokenCount || 0);
     const parts = (j && j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || [];
     const text = parts.map((p) => p.text || '').join('');
     if (!text) throw new Error('the cloud model returned no text');
     return text;
   };
+  // What the run cost, counted from the API's own usage metadata rather than estimated from characters.
+  fn.usage = () => ({ ...usage });
+  return fn;
 }
