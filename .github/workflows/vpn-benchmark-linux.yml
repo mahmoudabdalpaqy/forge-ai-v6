@@ -14,6 +14,10 @@ name: vpn-benchmark-linux
 # default is single-quoted, which fromJSON rejects. The first dispatch died on exactly that ("Invalid workflow file ...
 # Line: 69, Col: 16: Unrecognized"). The list is now in the file, where a change is a reviewable diff.
 on:
+  # The discovery bot runs on its own clock: one job that searches GitHub, tries candidates in isolation, wires only what
+  # passed, and commits the manifest when it changed. Nothing else runs on this trigger, and no model is pulled.
+  schedule:
+    - cron: '0 4 * * 1'
   workflow_dispatch:
     inputs:
       # Which rows to run. 'all' is today's behaviour: the four one-shot rows. 'path-a-loop' runs only the three
@@ -69,6 +73,7 @@ jobs:
   # A checker that passes everything would make every other row meaningless, so it is proven to fail a proxy that
   # answers the handshake and forwards nothing, before any model is asked anything.
   gate-control:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -106,7 +111,7 @@ jobs:
 
   per-model:
     needs: gate-control
-    if: ${{ inputs.rows == '' || inputs.rows == 'all' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && (inputs.rows == '' || inputs.rows == 'all') }}
     runs-on: ubuntu-latest
     timeout-minutes: 75
     strategy:
@@ -193,7 +198,7 @@ jobs:
   # run cannot eat the other two.
   path-a-loop:
     needs: gate-control
-    if: ${{ inputs.rows == 'path-a-loop' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.rows == 'path-a-loop' }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
@@ -270,14 +275,23 @@ jobs:
   # The discovery bot runs first in the same job so the row has a toolbelt to draw on; its manifest travels as an artifact.
   tool-loop:
     needs: gate-control
-    if: ${{ inputs.rows == 'tool-loop' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.rows == 'tool-loop' }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
       fail-fast: false
       max-parallel: 3
+      # Two rows with the toolbelt, one with it empty. The empty row is the one that has to write code: with no GitHub tool in
+      # the belt the model cannot pull an implementation, so the row measures the model and the stuck handler, not retrieval.
       matrix:
-        run: [1, 2, 3]
+        include:
+          - run: 1
+            toolbelt: wired
+          - run: 2
+            toolbelt: wired
+          - run: 3
+            toolbelt: empty
+    name: tool-loop (${{ matrix.run }}, ${{ matrix.toolbelt }})
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -322,9 +336,9 @@ jobs:
         run: |
           set -u
           set +e
-          node scripts/agent/row.mjs --out vpn-out-tool-${{ matrix.run }} 2>&1 | tee toolrow.log
+          node scripts/agent/row.mjs --out vpn-out-tool-${{ matrix.run }} --tools ${{ matrix.toolbelt == 'empty' && 'local' || 'all' }} 2>&1 | tee toolrow.log
           set -e
-          { echo "### tool-loop run ${{ matrix.run }} · qwen2.5-coder:7b"; echo ''; echo '```'; grep -E '^TOOLROW' toolrow.log | head -60; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          { echo "### tool-loop run ${{ matrix.run }} · ${{ matrix.toolbelt }} toolbelt · qwen2.5-coder:7b"; echo ''; echo '```'; grep -E '^TOOLROW' toolrow.log | head -60; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           # the row's verdict is the job's status, exactly as the other rows do it
           if grep -q '^TOOLROW_PASS true' toolrow.log; then exit 0; fi
           exit 1
@@ -339,3 +353,52 @@ jobs:
             forge-toolbelt.json
             scout.log
             toolrow.log
+
+  # The discovery bot on its own clock. It is the same bot the tool-loop rows run, with no model and no benchmark: search
+  # GitHub for a capability Forge lacks, judge licence and upkeep, fetch into an isolated folder, RUN the candidate against
+  # the capability's probe, wire only what passed, and commit the manifest when the run changed it. A candidate that fails
+  # stays in the manifest, unwired, with the reason, so the next run does not re-try it.
+  tool-scout:
+    if: ${{ github.event_name == 'schedule' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: The toolbelt tests
+        run: node --test tests/agent/*.test.js
+
+      - name: The bot searches GitHub and wires only what it ran
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -u
+          set +e
+          node scripts/agent/scout.mjs --max 4 2>&1 | tee scout.log
+          echo "SCOUT_EXIT $?"
+          set -e
+          { echo '### tool scout'; echo ''; echo '```'; grep -E '^SCOUT' scout.log | head -80; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Commit the manifest when the run changed it
+        run: |
+          set -u
+          if git diff --quiet -- forge-toolbelt.json; then echo "SCOUT_COMMIT none"; exit 0; fi
+          git config user.name "forge-scout"
+          git config user.email "forge-scout@users.noreply.github.com"
+          git add forge-toolbelt.json
+          git commit -m "chore(toolbelt): the scout records what it tried and what it wired"
+          git push
+          echo "SCOUT_COMMIT pushed"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tool-scout
+          if-no-files-found: ignore
+          path: |
+            forge-toolbelt.json
+            scout.log
