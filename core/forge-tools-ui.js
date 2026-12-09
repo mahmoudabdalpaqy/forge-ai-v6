@@ -575,7 +575,8 @@
     B.renderPanel({
       doc: root.document, root: el, store: store(), records: B.TOOL_RECORDS, plan: plan, attempts: attempts, snapshots: snapshotsInput(),
       // The permission row is drawn from the first paint, not only when the fix loop is ready: it is the app's own setting.
-      presets: settingsSurface ? { current: settingsSurface.preset(), onPick: function (name) { settingsSurface.set(name); redrawPanel(el); } } : null,
+      presets: settingsSurface ? { current: settingsSurface.preset(), onPick: function (name) { settingsSurface.set(name); redrawPanel(el); },
+        dangerous: { on: settingsSurface.dangerous(), onToggle: function (on) { settingsSurface.setDangerous(on); redrawPanel(el); } } } : null,
       pending: installed ? {
         items: pendingItems(),
         onGrant: function (id) { answerPending(el, id, 'grant'); },
