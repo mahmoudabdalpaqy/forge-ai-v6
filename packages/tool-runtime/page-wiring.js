@@ -7,18 +7,23 @@
 // is exactly what V5 made.
 
 import { createGuardedTools } from './guarded-run.js';
+import { readDangerousOptOut } from '../approvals/preset.js';
 import { createDescriber } from './retrieval.js';
 import { toolMode } from './egress.js';
 
 /** The flag that turns the tool runtime on. Off unless it is exactly 'on'. */
 export const FLAG = 'forge.toolruntime.enforce';
 
-/** @param {any} store @returns {boolean} */
+/**
+ * The flag is ON unless it is exactly 'off'. Why the default changed: the runtime now ships a preset that refuses the tools that
+ * run a program or change files on the user's own computer and allows everything else, so installing it does not change what the
+ * other 71 calls do. Leaving it off made the deny a switch that only looks enforced - the page's own calls never reached it.
+ * @param {any} store @returns {boolean} */
 function flagOn(store) {
   try {
-    return !!store && typeof store.getItem === 'function' && store.getItem(FLAG) === 'on';
+    return !(store && typeof store.getItem === 'function' && store.getItem(FLAG) === 'off');
   } catch {
-    return false;
+    return true;
   }
 }
 
@@ -54,7 +59,7 @@ export function installToolRuntime(input) {
   let mode = toolMode(store);
   // The approval engine travels with the installation, and no engine means ask-all inside the guard: the page path cannot install a
   // runtime that runs calls nobody approved.
-  let guarded = createGuardedTools({ tools: base, records, mode, fetchImpl: i.fetchImpl, log: trail, timeoutMs: i.timeoutMs, approval: i.approval });
+  let guarded = createGuardedTools({ tools: base, records, mode, fetchImpl: i.fetchImpl, log: trail, timeoutMs: i.timeoutMs, approval: i.approval, dangerousOptOut: readDangerousOptOut(store) });
   // Rerouting is what makes the flag mean anything: while the runtime is installed, the page's own `Forge.tools.run` IS the
   // guarded path, so a direct call from V5 code cannot bypass it. The original is kept and put back by uninstall().
   const describer = createDescriber({ now: i.now });
@@ -68,7 +73,7 @@ export function installToolRuntime(input) {
     /** Re-read the mode (and with it the guard) without reinstalling. */
     refresh() {
       mode = toolMode(store);
-      guarded = createGuardedTools({ tools: base, records, mode, fetchImpl: i.fetchImpl, log: trail, timeoutMs: i.timeoutMs, approval: i.approval });
+      guarded = createGuardedTools({ tools: base, records, mode, fetchImpl: i.fetchImpl, log: trail, timeoutMs: i.timeoutMs, approval: i.approval, dangerousOptOut: readDangerousOptOut(store) });
       apiMode.value = guarded.mode;
       return guarded.mode;
     },
