@@ -19,7 +19,7 @@ test('settings: the surface writes the stored key and the engine follows it', ()
   const surface = createSettingsSurface({ store: s, now: () => 7 });
   assert.equal(surface.key, PRESET_KEY);
   // The capability stays in the closure: an enumerable property would be a way in for anything that can walk the surface.
-  assert.deepEqual(Object.keys(surface).sort(), ['engine', 'journal', 'key', 'preset', 'set']);
+  assert.deepEqual(Object.keys(surface).sort(), ['dangerous', 'engine', 'journal', 'key', 'preset', 'set', 'setDangerous'], 'the surface also owns the dangerous-tools switch, and nothing else');
   assert.equal(surface.preset(), DEFAULT_PRESET, 'a fresh profile starts at the shipped default');
   const changed = surface.set('safe-auto');
   assert.equal(changed.ok, true);
