@@ -14,7 +14,7 @@ const root = path.join(tmp, 'proj'); fs.mkdirSync(path.join(root, 'src'), { recu
 const logFile = path.join(tmp, 'log.jsonl');
 
 async function setup(tc, extra) {
-  const h = create({ roots: [root], logFile, trashDir: path.join(tmp, 'trash'), ...(extra || {}) });
+  const h = create({ origins: [ORIGIN], roots: [root], logFile, trashDir: path.join(tmp, 'trash'), ...(extra || {}) });
   await h.listen(0);
   tc.after(() => h.close());
   const base = `http://127.0.0.1:${h.state.port}`;
@@ -58,7 +58,7 @@ test('explicit ui mode still works, and it is a choice the caller makes', async 
 });
 
 test('wrong tokens never lock the helper; wrong pairing codes still do', async t => {
-  const h = create({ roots: [root], logFile, trashDir: path.join(tmp, 'trash2') });
+  const h = create({ origins: [ORIGIN], roots: [root], logFile, trashDir: path.join(tmp, 'trash2') });
   await h.listen(0);
   t.after(() => h.close());
   const base = `http://127.0.0.1:${h.state.port}`;
@@ -88,7 +88,7 @@ test('hostile repo configs are refused before any git process starts', async t =
   for (const name of Object.keys(cases)) makeRepo('repo-' + name, cases[name]);
   const subs = { alias: 'status', fsmonitor: 'status', pager: 'log', textconv: 'diff', filter: 'add', include: 'status', hooksPath: 'commit' };
   // helper rooted at tmp so every crafted repo is inside the allowed folders
-  const h2 = create({ roots: [tmp], logFile, trashDir: path.join(tmp, 'trash3'), askTerminal: (rec, cb) => cb(true) });
+  const h2 = create({ origins: [ORIGIN], roots: [tmp], logFile, trashDir: path.join(tmp, 'trash3'), askTerminal: (rec, cb) => cb(true) });
   await h2.listen(0);
   t.after(() => h2.close());
   const base2 = `http://127.0.0.1:${h2.state.port}`;
@@ -106,7 +106,7 @@ test('hostile repo configs are refused before any git process starts', async t =
 
 test('git inline-config and trust-changing options are refused even in a clean repo', async t => {
   makeRepo('repo-clean', '[core]\n  repositoryformatversion = 0\n');
-  const h = create({ roots: [tmp], logFile, trashDir: path.join(tmp, 'trash4'), askTerminal: (rec, cb) => cb(true) });
+  const h = create({ origins: [ORIGIN], roots: [tmp], logFile, trashDir: path.join(tmp, 'trash4'), askTerminal: (rec, cb) => cb(true) });
   await h.listen(0);
   t.after(() => h.close());
   const base = `http://127.0.0.1:${h.state.port}`;
@@ -119,7 +119,7 @@ test('git inline-config and trust-changing options are refused even in a clean r
 
 test('active hooks are surfaced as an approval warning, not hidden', async t => {
   makeRepo('repo-hooks', '[core]\n  repositoryformatversion = 0\n', ['pre-commit']);
-  const h = create({ roots: [tmp], logFile, trashDir: path.join(tmp, 'trash5'), askTerminal: (rec, cb) => cb(false) });
+  const h = create({ origins: [ORIGIN], roots: [tmp], logFile, trashDir: path.join(tmp, 'trash5'), askTerminal: (rec, cb) => cb(false) });
   await h.listen(0);
   t.after(() => h.close());
   const base = `http://127.0.0.1:${h.state.port}`;
@@ -232,7 +232,8 @@ test('real helper window: one typed y can never approve two commands', async t =
   fs.writeFileSync(path.join(proj, 'b.js'), 'require("fs").writeFileSync("ran-b.txt","b")');
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cli-home-'));
   const port = 8900 + Math.floor(Math.random() * 900);
-  const helper = spawn(process.execPath, [path.join(import.meta.dirname, '..', '..', 'helper', 'forge-helper.cjs'), '--root', proj, '--port', String(port)], { env: { ...process.env, HOME: home, USERPROFILE: home } });
+  // The origin is now required: the helper has no built-in one, so the command line that starts it has to say which page it serves.
+  const helper = spawn(process.execPath, [path.join(import.meta.dirname, '..', '..', 'helper', 'forge-helper.cjs'), '--root', proj, '--port', String(port), '--origin', 'http://127.0.0.1:' + port], { env: { ...process.env, HOME: home, USERPROFILE: home } });
   t.after(() => helper.kill());
   let out = ''; helper.stdout.on('data', d => { out += d; });
   await new Promise(r => setTimeout(r, 1500));
