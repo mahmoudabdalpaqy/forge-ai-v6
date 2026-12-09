@@ -69,9 +69,15 @@
       deps: {
         invoke: function (call) {
           // P7 slice 5: the model hook is read at call time, so nothing changes when it is absent (forge.model.enforce off).
+          // The port hands over { brain, envelope }, while the model port asks for { intent, role }: the envelope's intent is
+          // the prompt, and the brain's role says who is asking. Without this the model port refuses an empty prompt, so the
+          // accepted work could never run even with a model connected.
           var hook = Forge.modelInvoke;
-          if (typeof hook === 'function') return hook(call);
-          throw new Error('brains port invoke is not wired to a model gateway yet (P4 slice 7 wires identity, checksums and the registry; model runs come with the measurement harness)');
+          if (typeof hook !== 'function') throw new Error('no model is connected to run the accepted work');
+          var env = call && call.envelope ? call.envelope : {};
+          var who = call && call.brain ? call.brain : {};
+          // The brain that was invoked stays on the call, so a caller can still tell which port answered.
+          return hook({ intent: String(env.intent || ''), role: 'brain', brain: who, brainId: who.id, brainVersion: who.version });
         },
         audit: function (rec) { audit.push(rec); if (audit.length > MAX_AUDIT) audit.shift(); try { Forge.events && Forge.events.emit && Forge.events.emit('brains:port-invoke', rec); } catch (e) {} },
       },
