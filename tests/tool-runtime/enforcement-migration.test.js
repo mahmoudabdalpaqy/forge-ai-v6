@@ -24,18 +24,21 @@ test('broker: with the flag on today, every V5 tool would be refused - measured,
   assert.deepEqual(byRisk, { read: 40, run: 33, write: 9 }, 'the risk split the migration has to grant');
 });
 
-test('tool runtime: the shipped preset decides 42 run, 0 ask and 41 deny of the 83 records', () => {
-  const count = (preset) => {
+test('tool runtime: the shipped preset decides 10 run, 32 ask and 41 deny of the 83 records', () => {
+  const count = (preset, dangerousOptOut) => {
     const c = { allow: 0, ask: 0, deny: 0 };
-    for (const rec of TOOL_RECORDS) c[decide({ record: rec, call: { toolId: rec.id, args: {} }, preset }).decision] += 1;
+    for (const rec of TOOL_RECORDS) c[decide({ record: rec, call: { toolId: rec.id, args: {} }, preset, dangerousOptOut }).decision] += 1;
     return c;
   };
   assert.equal(TOOL_RECORDS.length, 83, 'the records cover the toolbelt');
-  assert.equal(DEFAULT_PRESET, 'deny-dangerous', 'a fresh profile runs what V5 ran and refuses the tools that act on the machine');
-  // The shipped default: nothing is held (a hold with no surface to answer it is a stall), and the 41 helper run/write records are
-  // refused until the user writes the opt-out. The three older presets keep the counts they were measured with.
+  assert.equal(DEFAULT_PRESET, 'ask-all', 'a fresh profile asks before an ordinary call and refuses the tools that act on the machine');
+  // The shipped default, three answers: the 10 plain reads run, the 32 ordinary run/write records ask and are held at the panel, and
+  // the 41 helper run/write records are refused until the user writes the opt-out. With the opt-out those 41 ask instead, one call
+  // at a time, so the release is never a standing permission. deny-dangerous, the looser preset, keeps the counts it was measured
+  // with; safe-auto and full-auto are unchanged.
+  assert.deepEqual(count('ask-all'), { allow: 10, ask: 32, deny: 41 });
+  assert.deepEqual(count('ask-all', true), { allow: 10, ask: 73, deny: 0 });
   assert.deepEqual(count('deny-dangerous'), { allow: 42, ask: 0, deny: 41 });
-  assert.deepEqual(count('ask-all'), { allow: 10, ask: 73, deny: 0 });
   assert.deepEqual(count('safe-auto'), { allow: 10, ask: 73, deny: 0 });
   assert.deepEqual(count('full-auto'), { allow: 83, ask: 0, deny: 0 });
   assert.deepEqual([...PRESETS], ['deny-dangerous', 'ask-all', 'safe-auto', 'full-auto']);
