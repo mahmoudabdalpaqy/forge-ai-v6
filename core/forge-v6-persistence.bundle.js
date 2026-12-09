@@ -3574,7 +3574,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       "preset.fullAuto": "\u064A\u0639\u0645\u0644 \u0641\u064A \u0643\u0644 \u0634\u064A\u0621",
       "preset.denyDangerous": "\u064A\u0631\u0641\u0636 \u0623\u062F\u0648\u0627\u062A \u062C\u0647\u0627\u0632\u0643",
       "preset.what.denyDangerous": "\u064A\u0639\u0645\u0644 \u0648\u062D\u062F\u0647 \u0641\u064A \u0643\u0644 \u0645\u0627 \u062A\u0633\u0645\u062D \u0628\u0647 \u0627\u0644\u0623\u062F\u0627\u0629 \u0646\u0641\u0633\u0647\u0627\u060C \u0648\u064A\u0631\u0641\u0636 \u0627\u0644\u0623\u062F\u0648\u0627\u062A \u0627\u0644\u062A\u064A \u062A\u0634\u063A\u0651\u0644 \u0628\u0631\u0646\u0627\u0645\u062C\u064B\u0627 \u0623\u0648 \u062A\u063A\u064A\u0651\u0631 \u0645\u0644\u0641\u0627\u062A \u0639\u0644\u0649 \u062C\u0647\u0627\u0632\u0643 \u062D\u062A\u0649 \u062A\u0633\u0645\u062D \u0628\u0647\u0627 \u0628\u0646\u0641\u0633\u0643.",
-      "preset.what.askAll": "\u0643\u0644 \u0634\u064A\u0621 \u064A\u0633\u0623\u0644 \u0642\u0628\u0644 \u0623\u0646 \u064A\u0639\u0645\u0644\u060C \u0645\u0627 \u0639\u062F\u0627 \u0642\u0631\u0627\u0621\u0629 \u0645\u0644\u0641\u0627\u062A \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u062F\u0627\u062E\u0644 \u0627\u0644\u062A\u0637\u0628\u064A\u0642.",
+      "preset.what.askAll": "\u0643\u0644 \u0634\u064A\u0621 \u064A\u0633\u0623\u0644 \u0642\u0628\u0644 \u0623\u0646 \u064A\u0639\u0645\u0644\u060C \u0645\u0627 \u0639\u062F\u0627 \u0642\u0631\u0627\u0621\u0629 \u0645\u0644\u0641\u0627\u062A \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u062F\u0627\u062E\u0644 \u0627\u0644\u062A\u0637\u0628\u064A\u0642. \u0648\u064A\u0631\u0641\u0636 \u0627\u0644\u0623\u062F\u0648\u0627\u062A \u0627\u0644\u062A\u064A \u062A\u0634\u063A\u0651\u0644 \u0628\u0631\u0646\u0627\u0645\u062C\u064B\u0627 \u0623\u0648 \u062A\u063A\u064A\u0651\u0631 \u0645\u0644\u0641\u0627\u062A \u0639\u0644\u0649 \u062C\u0647\u0627\u0632\u0643 \u062D\u062A\u0649 \u062A\u0633\u0645\u062D \u0628\u0647\u0627 \u0628\u0646\u0641\u0633\u0643.",
       "preset.what.safeAuto": "\u064A\u0639\u0645\u0644 \u0648\u062D\u062F\u0647 \u062F\u0627\u062E\u0644 \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0641\u064A \u0627\u0644\u0642\u0631\u0627\u0621\u0629 \u0648\u0627\u0644\u0643\u062A\u0627\u0628\u0629\u060C \u0648\u064A\u0633\u0623\u0644 \u0642\u0628\u0644 \u0627\u0644\u0642\u0631\u0627\u0621\u0629 \u0623\u0648 \u0627\u0644\u0643\u062A\u0627\u0628\u0629 \u062E\u0627\u0631\u062C\u0647\u060C \u0648\u0642\u0628\u0644 \u0623\u0648\u0627\u0645\u0631 \u062C\u0647\u0627\u0632\u0643\u060C \u0648\u0642\u0628\u0644 \u0623\u064A \u0627\u062A\u0635\u0627\u0644 \u0628\u0627\u0644\u0634\u0628\u0643\u0629.",
       "preset.what.fullAuto": "\u064A\u0639\u0645\u0644 \u0648\u062D\u062F\u0647 \u0641\u064A \u0643\u0644 \u0645\u0627 \u062A\u0633\u0645\u062D \u0628\u0647 \u0627\u0644\u0623\u062F\u0627\u0629 \u0646\u0641\u0633\u0647\u0627\u060C \u0648\u0644\u0627 \u064A\u0639\u0645\u0644 \u0623\u064A \u0623\u0645\u0631 \u0639\u0644\u0649 \u062C\u0647\u0627\u0632\u0643 \u062F\u0648\u0646 \u0645\u0648\u0627\u0641\u0642\u0629.",
       "preset.moneyLine": "\u0645\u0627 \u064A\u0635\u0631\u0641 \u0645\u0627\u0644\u064B\u0627 \u0644\u0627 \u064A\u064F\u0646\u0641\u064E\u0651\u0630 \u0645\u0647\u0645\u0627 \u0643\u0627\u0646 \u0627\u0644\u0627\u062E\u062A\u064A\u0627\u0631.",
@@ -3711,7 +3711,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       "preset.fullAuto": "Runs on everything",
       "preset.denyDangerous": "Refuse the tools on my computer",
       "preset.what.denyDangerous": "Works on its own for everything these tools permit, and refuses the tools that run a program or change files on your computer until you allow them yourself.",
-      "preset.what.askAll": "Everything asks before it runs, except reading the project's files inside the app.",
+      "preset.what.askAll": "Everything asks before it runs, except reading the project's files inside the app. It refuses the tools that run a program or change files on your computer until you allow them yourself.",
       "preset.what.safeAuto": "Works on its own inside the project, reading and writing, and asks before reading or writing outside it, before commands on your computer, and before any network call.",
       "preset.what.fullAuto": "Works on its own for everything the tool itself permits, and no command on your computer runs without an approval.",
       "preset.moneyLine": "Anything that spends money does not run, whatever is chosen.",
@@ -3776,8 +3776,9 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
         { behs: ["writeInsideHelper"], expect: "refuse", text: "\u0648\u064A\u0631\u0641\u0636 \u0627\u0644\u0623\u062F\u0648\u0627\u062A \u0627\u0644\u062A\u064A \u062A\u0634\u063A\u0651\u0644 \u0628\u0631\u0646\u0627\u0645\u062C\u064B\u0627 \u0623\u0648 \u062A\u063A\u064A\u0651\u0631 \u0645\u0644\u0641\u0627\u062A \u0639\u0644\u0649 \u062C\u0647\u0627\u0632\u0643 \u062D\u062A\u0649 \u062A\u0633\u0645\u062D \u0628\u0647\u0627 \u0628\u0646\u0641\u0633\u0643." }
       ],
       "ask-all": [
-        { behs: ["readInside", "writeInside", "writeInsideHelper", "writeOutside", "readOutside", "run", "egress"], expect: "ask", text: "\u0643\u0644 \u0634\u064A\u0621 \u064A\u0633\u0623\u0644 \u0642\u0628\u0644 \u0623\u0646 \u064A\u0639\u0645\u0644\u060C" },
-        { behs: ["readLocal"], expect: "run", text: "\u0645\u0627 \u0639\u062F\u0627 \u0642\u0631\u0627\u0621\u0629 \u0645\u0644\u0641\u0627\u062A \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u062F\u0627\u062E\u0644 \u0627\u0644\u062A\u0637\u0628\u064A\u0642." }
+        { behs: ["readInside", "writeInside", "writeOutside", "readOutside", "run", "egress"], expect: "ask", text: "\u0643\u0644 \u0634\u064A\u0621 \u064A\u0633\u0623\u0644 \u0642\u0628\u0644 \u0623\u0646 \u064A\u0639\u0645\u0644\u060C" },
+        { behs: ["readLocal"], expect: "run", text: "\u0645\u0627 \u0639\u062F\u0627 \u0642\u0631\u0627\u0621\u0629 \u0645\u0644\u0641\u0627\u062A \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u062F\u0627\u062E\u0644 \u0627\u0644\u062A\u0637\u0628\u064A\u0642." },
+        { behs: ["writeInsideHelper"], expect: "refuse", text: "\u0648\u064A\u0631\u0641\u0636 \u0627\u0644\u0623\u062F\u0648\u0627\u062A \u0627\u0644\u062A\u064A \u062A\u0634\u063A\u0651\u0644 \u0628\u0631\u0646\u0627\u0645\u062C\u064B\u0627 \u0623\u0648 \u062A\u063A\u064A\u0651\u0631 \u0645\u0644\u0641\u0627\u062A \u0639\u0644\u0649 \u062C\u0647\u0627\u0632\u0643 \u062D\u062A\u0649 \u062A\u0633\u0645\u062D \u0628\u0647\u0627 \u0628\u0646\u0641\u0633\u0643." }
       ],
       "safe-auto": [
         { behs: ["readLocal", "readInside", "writeInside", "writeInsideHelper"], expect: "run", text: "\u064A\u0639\u0645\u0644 \u0648\u062D\u062F\u0647 \u062F\u0627\u062E\u0644 \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0641\u064A \u0627\u0644\u0642\u0631\u0627\u0621\u0629 \u0648\u0627\u0644\u0643\u062A\u0627\u0628\u0629\u060C" },
@@ -3796,8 +3797,9 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
         { behs: ["writeInsideHelper"], expect: "refuse", text: "and refuses the tools that run a program or change files on your computer until you allow them yourself." }
       ],
       "ask-all": [
-        { behs: ["readInside", "writeInside", "writeInsideHelper", "writeOutside", "readOutside", "run", "egress"], expect: "ask", text: "Everything asks before it runs," },
-        { behs: ["readLocal"], expect: "run", text: "except reading the project's files inside the app." }
+        { behs: ["readInside", "writeInside", "writeOutside", "readOutside", "run", "egress"], expect: "ask", text: "Everything asks before it runs," },
+        { behs: ["readLocal"], expect: "run", text: "except reading the project's files inside the app." },
+        { behs: ["writeInsideHelper"], expect: "refuse", text: "It refuses the tools that run a program or change files on your computer until you allow them yourself." }
       ],
       "safe-auto": [
         { behs: ["readLocal", "readInside", "writeInside", "writeInsideHelper"], expect: "run", text: "Works on its own inside the project, reading and writing," },
