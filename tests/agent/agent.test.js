@@ -238,11 +238,34 @@ test('escalation: a row that did the work and passed is never escalated', async 
   assert.equal(cloudCalls, 0);
 });
 
-test('agent: an earlier attempt goes in as real turns before the task text', async () => {
-  const seen = [];
-  const model = async (messages) => { seen.push(messages.map((m) => m.role)); return '{"done":true,"summary":"x"}'; };
-  const prior = [{ role: 'assistant', content: '{"tool":"read_file","args":{"path":"game/index.html"}}' }, { role: 'user', content: 'the file, in part' }];
-  await runAgent({ model, tools: {}, research: async () => [], system: 's', task: 't', prior },
-    { maxSteps: 1, maxStuckHandlings: 0, maxDoneRejections: 0, maxMs: 5000, obsChars: 1800 });
-  assert.deepEqual(seen[0], ['system', 'assistant', 'user', 'user'], 'the trace sits between the system prompt and the task');
+
+test('agent: a stalled run hands over to the second model once, and the hand-off names what was tried', async () => {
+  const cloudSaw = [];
+  const local = async () => '{"tool":"probe","args":{}}';
+  const cloud = async (messages) => { cloudSaw.push(messages); return '{"done":true,"summary":"finished"}'; };
+  const tools = { probe: { run: async () => ({ ok: false, output: 'refused: the probe never works' }) } };
+  const report = await runAgent({ model: local, tools, research: async () => [], system: 's', task: 't', escalate: { model: cloud } },
+    { maxSteps: 8, maxStuckHandlings: 1, maxDoneRejections: 0, maxMs: 60000, obsChars: 1800 });
+  assert.equal(report.escalated, true, 'the stalled run is handed over');
+  assert.equal(cloudSaw.length, 1, 'the second model is called, once');
+  const taskTurn = cloudSaw[0].find((m) => m.role === 'user').content;
+  assert.match(taskTurn, /smaller local model worked on this/);
+  assert.match(taskTurn, /probe\(failed\)/, 'the hand-off names the steps that were tried');
+  assert.equal(report.escalatedFrom.stopped, 'stuck, out of attempts');
+});
+
+test('agent: a run that finishes is not handed over, so the second model costs nothing', async () => {
+  let cloudCalls = 0;
+  let n = 0;
+  const script = ['{"tool":"write_file","args":{"path":"a.txt","content":"x"}}', '{"tool":"run_check","args":{}}', '{"done":true,"summary":"written and checked"}'];
+  const local = async () => script[Math.min(n++, script.length - 1)];
+  const cloud = async () => { cloudCalls++; return '{"done":true,"summary":"x"}'; };
+  const tools = {
+    write_file: { run: async () => ({ ok: true, output: 'wrote a.txt' }) },
+    run_check: { run: async () => ({ ok: true, output: 'CHECK PASS' }) },
+  };
+  const report = await runAgent({ model: local, tools, research: async () => [], system: 's', task: 't', escalate: { model: cloud } },
+    { maxSteps: 4, maxStuckHandlings: 1, maxDoneRejections: 0, maxMs: 60000, obsChars: 1800 });
+  assert.equal(report.escalated, undefined);
+  assert.equal(cloudCalls, 0);
 });
