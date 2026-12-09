@@ -5,6 +5,7 @@
 //   2) runtime-loaded local deps the scripts name as strings (e.g. vendor/jszip-*.min.js)
 import { runBin } from './cli.mjs';
 import { readFileSync, copyFileSync, mkdirSync, existsSync, lstatSync, realpathSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 
 runBin('node_modules/vite/bin/vite.js', ['build']);
@@ -32,6 +33,7 @@ for (const f of readFileSync('scripts/script-files.txt', 'utf8').split('\n').fil
 const idxPath = path.join(dist, 'index.html');
 let idx = readFileSync(idxPath, 'utf8');
 if (idx.includes('crossorigin')) { idx = idx.replace(/\s+crossorigin(?=[\s>])/g, ''); writeFileSync(idxPath, idx); console.log('build-app: stripped crossorigin from dist/index.html (file:// stylesheet load)'); }
+
 // known runtime local deps (loaded by a script string, not named in index.html)
 for (const known of ['vendor/jszip-3.10.1.min.js']) refs.add(known);
 
@@ -52,3 +54,20 @@ for (const r of refs) {
 }
 if (process.exitCode) { console.error('build-app: FAIL (unsafe refs refused above)'); process.exit(process.exitCode); }
 console.log(`build-app: copied ${copied} runtime asset(s) into dist`);
+
+// Cache busting: every local script tag gets ?v=<first 8 hex of the file's sha256>, read from the copy that is in dist. A host
+// that caches by URL then cannot serve the previous bundle after a change, and because the value comes from the content, two
+// builds of the same sources produce the same page. Remote tags and data: URLs are left alone.
+let html = readFileSync(idxPath, 'utf8');
+let stamped = 0;
+html = html.replace(/<script\b[^>]*\bsrc\s*=\s*["']([^"']+)["'][^>]*>/g, (tag, src) => {
+  if (/^(https?:)?\/\//.test(src) || src.startsWith('data:')) return tag;
+  const rel = src.replace(/^\.\//, '').split('?')[0];
+  const onDisk = path.join(dist, rel);
+  if (!existsSync(onDisk)) return tag;
+  const h = createHash('sha256').update(readFileSync(onDisk)).digest('hex').slice(0, 8);
+  stamped++;
+  return tag.replace(src, rel + '?v=' + h);
+});
+writeFileSync(idxPath, html);
+console.log('build-app: fingerprinted ' + stamped + ' local script tag(s) in dist/index.html');
