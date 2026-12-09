@@ -117,7 +117,7 @@ async function gateFixRound(fs,msgs,r,errs,askFn){
 // What the model is told when its change failed: the gate's own words, what the program did when Forge ran it, and which
 // attempt this is, so a repair is a repair of the cause and not a guess. Kept separate so a test can read it.
 function fixPrompt(errs,attempt,max){
- const cut=(Forge.workflow&&Forge.workflow.replyCut&&Forge.workflow.replyCut())?("Your previous answer was cut off by the model's context window ("+Forge.workflow.replyCut().numCtx+" tokens) before the file was finished, so it is incomplete. Write the complete file again, all of it.\n"):'';
+ const cut=(()=>{const c=Forge.workflow&&Forge.workflow.replyCut&&Forge.workflow.replyCut();if(!c)return '';const by=c.numCtx?("the model's context window ("+c.numCtx+' tokens)'):((c.provider||'the provider')+"'s output limit");return 'Your previous answer was cut off by '+by+' before the file was finished, so it is incomplete. Write the complete file again, all of it.\n'})();
  const own=(()=>{try{const T=window.ForgeToolRuntime;if(gateBeh&&gateBeh.applies&&T&&typeof T.behaviourLine==='function')return T.behaviourLine(gateBeh)}catch(e){}return ''})();
  const L=['Attempt '+attempt+' of '+max+': the change you sent failed the check that runs before anything is written.'];
  if(own)L.push("The gate's own words: "+own);
