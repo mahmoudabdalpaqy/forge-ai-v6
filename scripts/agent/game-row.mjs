@@ -46,6 +46,9 @@ const RULES = [
   'Rules: you cannot write under scripts/, tests/ or .github/, and you cannot change the acceptance check. Nothing costs money.',
   'A program is only done when run_check says GAME_RESULT PASS. Read GAME_CAUSE and fix that, then run the check again.',
   'If a tool you fetch already does the job, the tool file itself is the program: copy it to game/index.html with copy_file.',
+  'A game you fetch from GitHub is a valid result only when you wrap it so it satisfies this task contract. Wrapping is expected work, not cheating, and it is usually a handful of lines: add a small script that publishes window.__game.state() from the game\'s own variables, and name the canvas #game if it is not already.',
+  'If a fetched game loads, draws and runs, and the only thing the check complains about is the contract, then adapt that game. Do not throw it away and write your own replacement.',
+  'A page that draws nothing is a failure, not partial progress. Do not keep iterating on a stub that draws one colour: delete it and go back to the thing that already worked.',
 ];
 
 export function buildSystem(names, { network = true } = {}) {
