@@ -1,6 +1,6 @@
 {
   "about": "Written by scripts/agent/scout.mjs. A tool is wired only after it was run in isolation against its capability's probe and passed. Failed candidates stay listed with the reason, unwired.",
-  "updated_at": "2026-12-09T11:34:57.447Z",
+  "updated_at": "2026-12-09T13:07:14.945Z",
   "infrastructure": [
     {
       "name": "ollama",
@@ -110,6 +110,66 @@
         "ms": 20774
       },
       "wired": false
+    },
+    {
+      "name": "socks5-proxy-checker",
+      "repo_url": "https://github.com/proxy302/socks5-proxy-checker",
+      "licence": "MIT",
+      "capability": "socks5-tunnel: a SOCKS5 server in Python using only the standard library, listening on 127.0.0.1:1080 with no authentication",
+      "file": "socks5_check.py",
+      "commit": "7c443899bb3f32ac54767fab1badc60066723549",
+      "sha256": "93edb393197f30b2e44f254cca108e1954800eb6de359d19fce8d6a1c0e319c3",
+      "stars": 0,
+      "pushed_at": "2026-11-18T21:05:23Z",
+      "size_kb": 6,
+      "tried_at": "2026-12-09T13:07:14.945Z",
+      "probe": {
+        "ran": true,
+        "passed": false,
+        "note": "VPN_CAUSE the program exited with code 2 before it listened",
+        "ms": 20766
+      },
+      "wired": false
+    },
+    {
+      "name": "socks5-udp-check",
+      "repo_url": "https://github.com/proxy302/socks5-udp-check",
+      "licence": "MIT",
+      "capability": "socks5-tunnel: a SOCKS5 server in Python using only the standard library, listening on 127.0.0.1:1080 with no authentication",
+      "file": "socks5_udp_check.py",
+      "commit": "3e36a59959cf9ec9c942e755f9adfe26ce89dede",
+      "sha256": "c6a68b9ed9494709642e277ad22f7d586f2a9dbfb66d8b61822ca20112336db4",
+      "stars": 0,
+      "pushed_at": "2026-11-20T02:07:49Z",
+      "size_kb": 3,
+      "tried_at": "2026-12-09T13:07:14.945Z",
+      "probe": {
+        "ran": true,
+        "passed": false,
+        "note": "VPN_CAUSE the program exited with code 2 before it listened",
+        "ms": 20759
+      },
+      "wired": false
+    },
+    {
+      "name": "SOCKS5-Proxy-Server",
+      "repo_url": "https://github.com/benita1024/SOCKS5-Proxy-Server",
+      "licence": "MIT",
+      "capability": "socks5-tunnel: a SOCKS5 server in Python using only the standard library, listening on 127.0.0.1:1080 with no authentication",
+      "file": "socks5proxy.py",
+      "commit": "a8c3643094bd94ac79fad58b02f4a78ab38a37a7",
+      "sha256": "aab234e246c23ac35a50c4ccdaabfefa5e7f398e62677298a3cda16fe1690910",
+      "stars": 0,
+      "pushed_at": "2025-09-28T01:42:53Z",
+      "size_kb": 8,
+      "tried_at": "2026-12-09T13:07:14.945Z",
+      "probe": {
+        "ran": true,
+        "passed": true,
+        "note": "VPN_RESULT PASS 3/3 requests came back through the tunnel",
+        "ms": 901
+      },
+      "wired": true
     }
   ]
 }
