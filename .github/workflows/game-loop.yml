@@ -88,6 +88,26 @@ jobs:
           if [ "$code" -ne 0 ]; then echo "GAME_CONTROL FAIL: the asset judgement cannot pass a real game, so a row verdict would be meaningless"; exit 1; fi
           echo "GAME_CONTROL PASS: the asset judgement passes a real game served the same way"
 
+      # The restart half is what this row's task asks for, so it has to be shown able to fail and able to pass, in this
+      # environment, before a model is judged by it. The page that must pass is the one run #7 handed in: it draws, runs,
+      # answers the arrow keys and starts a new round on Enter, and it is kept in tests/fixtures for exactly this.
+      - name: The restart half fails a game that cannot restart and passes one that can
+        run: |
+          set -u
+          mkdir -p /tmp/restartpass/game /tmp/restartfail/game
+          cp tests/fixtures/snake-with-restart.html /tmp/restartpass/game/index.html
+          cp /tmp/control/game/index.html /tmp/restartfail/game/index.html
+          set +e
+          node tests/browser/game-check.playwright.mjs /tmp/restartpass --asset --restart 2>&1 | tee restartpass.log
+          pass=${PIPESTATUS[0]}
+          node tests/browser/game-check.playwright.mjs /tmp/restartfail --asset --restart 2>&1 | tee restartfail.log
+          fail=${PIPESTATUS[0]}
+          set -e
+          { echo '### the restart half: a game that restarts, and one that cannot'; echo ''; echo '```'; echo 'must pass:'; grep -E '^GAME_(RESULT|CAUSE)' restartpass.log; echo 'must fail:'; grep -E '^GAME_(RESULT|CAUSE)' restartfail.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$pass" -ne 0 ]; then echo "GAME_RESTART_CONTROL FAIL: the restart half cannot pass a game that restarts"; exit 1; fi
+          if [ "$fail" -eq 0 ]; then echo "GAME_RESTART_SELFCHECK FAIL: the restart half passed a game that cannot restart"; exit 1; fi
+          echo "GAME_RESTART_CONTROL PASS: restart passes a game that restarts and fails the unpatched asset"
+
       - name: Install Ollama and pull the model
         run: |
           set -u
