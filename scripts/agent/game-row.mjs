@@ -111,6 +111,33 @@ function keepsUpstream(content, upstream) {
   const kept = lines.filter((l) => content.includes(l)).length;
   return kept / lines.length >= 0.6;
 }
+// No guessed filenames: a fetch is refused unless that repo was listed with github_files in this same run and the path
+// appears in that listing. It saw PLAY.html twice today and still asked for index.html, so this is enforced, not advised.
+const listed = new Map();
+const refusedFetches = [];
+const baseFilesRun = everyTool.github_files.run;
+everyTool.github_files = { run: async (a) => {
+  const r = await baseFilesRun(a);
+  const repo = String((a && a.repo) || '');
+  const paths = new Set(String((r && r.output) || '').split('\n').map((l) => l.trim().split(/\s+/)[0]).filter(Boolean));
+  if (repo && paths.size) listed.set(repo, paths);
+  return r;
+} };
+const baseFetchRun = everyTool.github_fetch.run;
+everyTool.github_fetch = { run: async (a) => {
+  const repo = String((a && a.repo) || '');
+  const file = String((a && (a.file || a.path)) || '');
+  const seen = listed.get(repo);
+  if (!seen) {
+    refusedFetches.push('no listing for ' + repo + ' before fetching ' + file);
+    return { ok: false, output: 'refused: run github_files on ' + repo + ' first. A fetch is only allowed for a file that appears in a listing from this run.' };
+  }
+  if (!seen.has(file)) {
+    refusedFetches.push(file + ' is not in the listing for ' + repo);
+    return { ok: false, output: 'refused: ' + file + ' is not in the listing for ' + repo + '. Files you may fetch: ' + [...seen].slice(0, 12).join(', ') };
+  }
+  return baseFetchRun(a);
+} };
 let contractOnlyFailure = false;
 let abandoned = '';
 const baseCheckRun = everyTool.run_check.run;
@@ -171,7 +198,7 @@ const walk = (d) => {
 try { walk(path.join(out, 'game')); } catch { /* nothing written */ }
 const modelFiles = files.filter((f) => f.source === 'model');
 const rec = {
-  model, seed, passed, check_passed: checkPassed, abandoned, verdict, cause, files, stopped: report.stopped, detail: report.detail,
+  model, seed, passed, check_passed: checkPassed, abandoned, refused_fetches: refusedFetches, verdict, cause, files, stopped: report.stopped, detail: report.detail,
   wall_ms: Date.now() - t0, agent_ms: report.wallMs, stuck_handled: report.stuckHandled, check_runs: report.checkRuns,
   tools_in_order: report.steps.map((s) => s.tool + (s.ok ? '' : '(failed)')),
   steps: report.steps, searched: report.searched,
@@ -186,6 +213,11 @@ for (const q of report.searched) console.log('TOOLROW_SEARCH ' + q.source + ' ::
 for (const s of report.steps) console.log('TOOLROW_STEP ' + s.n + ' ' + s.tool + (s.ok ? '' : '(failed)') + ' ' + s.ms + 'ms' + (s.stuckReason ? ' STUCK=' + s.stuckReason : '') + ' :: ' + String(s.observation || '').split('\n')[0].slice(0, 120));
 console.log('TOOLROW_CHECK_RUNS ' + report.checkRuns);
 console.log('TOOLROW_CHECK_PASS ' + checkPassed);
+for (const r of refusedFetches) console.log('TOOLROW_FETCH_REFUSED ' + r);
+if (!checkPassed && report.stopped === 'done' && report.detail) {
+  console.log('TOOLROW_MODEL_CLAIM ' + String(report.detail).replace(/\s+/g, ' ').slice(0, 300));
+  console.log('TOOLROW_CONFLICT the model ended on a done claim while the check failed; the check is the verdict');
+}
 if (abandoned) console.log('TOOLROW_ABANDONED ' + abandoned);
 for (const f of files) console.log('TOOLROW_FILE ' + f.path + ' ' + f.bytes + ' bytes sha256:' + f.sha256 + ' from ' + f.source);
 console.log('TOOLROW_PROGRAM ' + (files.length ? modelFiles.length + ' of ' + files.length + ' files are the model\'s own code' : 'nothing written'));
