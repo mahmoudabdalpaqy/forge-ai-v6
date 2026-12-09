@@ -31,6 +31,22 @@ const TASK = [
   'اكتب الملف كاملًا بمساره game/index.html، ثم اشرح في سطرين كيف ألعب.',
 ].join('\n');
 
+// The same task in English, word for word, for one controlled comparison: the model is qwen2.5-coder:7b and the Arabic task
+// may be the reason it never wrapped the game it fetched. Only this text changes; the rules, the check, the tools and the
+// controls are identical.
+const EN_TASK = [
+  'Build one game that runs in the browser: Snake on a grid, in exactly one file: game/index.html',
+  'Conditions that must hold literally, the same ones the check tests:',
+  '- A <canvas id="game" width="480" height="480"> element is the field, and the game draws on it.',
+  '- The game publishes its state on window.__game, one function: window.__game.state() returns an object with score, ticks, over, dir and head,',
+  '  where ticks increases with every step or frame, dir is one of "up", "down", "left" or "right", and head is the head position {x,y} on the grid.',
+  '- The keyboard arrows change the direction, and an instant reversal on the same axis is not allowed.',
+  '- The snake moves continuously, eating food increases score, hitting a wall or its own body ends the round (over = true), and Enter starts a new round.',
+  '- Nothing from the internet: no CDN, no external script, no external image. Everything inside the file.',
+  'You cannot modify the tests, scripts or .github folders, or the check itself.',
+  'Write the whole file at game/index.html, then explain in two lines how to play.',
+].join('\n');
+
 const TOOL_DOCS = {
   github_search: 'github_search {"query": "html5 canvas snake game javascript"} - search GitHub for an existing implementation',
   github_files: 'github_files {"repo": "owner/name"} - list the files in a repo',
@@ -49,6 +65,7 @@ const RULES = [
   'A game you fetch from GitHub is a valid result only when you wrap it so it satisfies this task contract. Wrapping is expected work, not cheating, and it is usually a handful of lines: add a small script that publishes window.__game.state() from the game\'s own variables, and name the canvas #game if it is not already.',
   'If a fetched game loads, draws and runs, and the only thing the check complains about is the contract, then adapt that game. Do not throw it away and write your own replacement.',
   'A page that draws nothing is a failure, not partial progress. Do not keep iterating on a stub that draws one colour: delete it and go back to the thing that already worked.',
+  'When you finish, your summary may claim only what the check actually exercised. If nothing proved that a control works, do not tell the reader that it works.',
 ];
 
 export function buildSystem(names, { network = true } = {}) {
@@ -68,6 +85,7 @@ const model = get('--model', process.env.FORGE_MODEL || 'qwen2.5-coder:7b');
 const seed = Number(get('--seed', 4242));
 const manifestPath = path.resolve(get('--manifest', path.join(REPO_ROOT, 'forge-toolbelt.json')));
 const toolMode = get('--tools', 'all');
+const taskLang = get('--task-lang', process.env.FORGE_TASK_LANG || 'ar');
 const check = { cmd: process.execPath, args: [CHECK, out], cwd: REPO_ROOT, keep: /^GAME_(RESULT|CAUSE|DETAIL)/, timeoutMs: 180000 };
 const everyTool = makeTools({ root: out, repoRoot: REPO_ROOT, manifestPath, check });
 const tools = toolMode === 'local'
@@ -78,7 +96,7 @@ fs.mkdirSync(path.join(out, 'game'), { recursive: true });
 const t0 = Date.now();
 const report = await runAgent({
   system: buildSystem(Object.keys(tools), { network: toolMode !== 'local' }),
-  task: TASK,
+  task: taskLang === 'en' ? EN_TASK : TASK,
   model: ollamaModel({ model, seed }),
   tools,
   research,
@@ -118,7 +136,7 @@ const rec = {
   steps: report.steps, searched: report.searched,
 };
 fs.writeFileSync(path.join(out, 'gamerow.json'), JSON.stringify(rec, null, 2));
-console.log('TOOLROW_MODEL ' + model + ' seed=' + seed + ' tools=' + toolMode + ' task=game');
+console.log('TOOLROW_MODEL ' + model + ' seed=' + seed + ' tools=' + toolMode + ' task=game lang=' + taskLang);
 console.log('TOOLROW_AVAILABLE ' + Object.keys(tools).join(','));
 console.log('TOOLROW_TOOLS ' + (rec.tools_in_order.join(' > ') || '(none)'));
 console.log('TOOLROW_STOPPED ' + report.stopped + ' :: ' + report.detail);
