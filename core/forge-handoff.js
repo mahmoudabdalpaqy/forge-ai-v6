@@ -136,6 +136,37 @@
     }
   }
 
+  /**
+   * One sentence for what produce/accept/start returned. Pure: it reads the result and nothing else, so the wording is tested
+   * without a page. When an answer carries the model that produced it, the sentence names it, because a person needs to know
+   * whether a real model or the scripted one answered - and when it carries none, the sentence says that instead of guessing.
+   * @param {any} result
+   * @param {string} [lang]
+   * @returns {string}
+   */
+  function outcomeLine(result, lang) {
+    var r = result && typeof result === 'object' ? result : {};
+    var en = lang !== 'ar';
+    if (r.ok === true) {
+      var inner = r.result && typeof r.result === 'object' ? r.result : {};
+      var model = inner.model || inner.provider || inner.modelName || '';
+      if (model) return en ? 'The brain ran through ' + model + '.' : 'عمل العقل عبر ' + model + '.';
+      return en
+        ? 'The brain ran, but the answer names no model, so which model produced it is unknown.'
+        : 'عمل العقل، لكن الإجابة لا تذكر أي نموذج، فلا نعرف أي نموذج أنتجها.';
+    }
+    var reason = String(r.reason || r.code || 'no reason given');
+    if (r.code === 'E_HANDOFF_INVOKE_FAILED') {
+      return en
+        ? 'Nothing answered the model call, so the handoff stopped before the brain ran: ' + reason + '. Set up a local model, or run the scripted one, and accept again.'
+        : 'لم يجب أي نموذج، فتوقف التسليم قبل أن يعمل العقل: ' + reason + '. شغّل نموذجًا محليًا أو النموذج التجريبي ثم اقبل مرة أخرى.';
+    }
+    if (r.code === 'E_HANDOFF_NO_PORT') {
+      return en ? 'There is no brain port to run the accepted work: ' + reason + '.' : 'لا يوجد منفذ عقل يشغّل العمل المقبول: ' + reason + '.';
+    }
+    return en ? 'The handoff did not start: ' + reason + '.' : 'لم يبدأ التسليم: ' + reason + '.';
+  }
+
   function grant() {
     var g = Forge.brain && Forge.brain.permissions;
     if (!g || typeof g.grantPermission !== 'function') return { ok: false, error: 'no policy guard in this runtime' };
@@ -148,6 +179,7 @@
     produce: produce,
     accept: accept,
     start: start,
+    outcomeLine: outcomeLine,
     grant: grant,
     broker: broker,
     readInputHash: readInputHash,
