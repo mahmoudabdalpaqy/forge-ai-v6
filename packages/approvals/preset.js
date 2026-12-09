@@ -9,12 +9,16 @@ import { ONLINE_PROVIDER_HOSTS } from '../model/online-transport.js';
 
 /** The presets, loosest last. A name outside this list is not a preset. */
 export const PRESETS = Object.freeze(['deny-dangerous', 'ask-all', 'safe-auto', 'full-auto']);
-/** What a fresh profile starts with, and what a profile that was never asked is: every call this record permits runs, except
- * the ones that run a program or change files on the user's own computer. Those are refused until the user allows them by name
- * (DANGER_OPT_OUT), because the page has no approval surface in front of them yet and an approval nobody can answer is a stall,
- * not a question. Measured before this default was chosen: ask-all holds 73 of the 83 records, and a held call with nothing to
- * answer it never runs. */
-export const DEFAULT_PRESET = 'deny-dangerous';
+/**
+ * What a fresh profile starts with: the approval floor, three answers rather than two. A plain local read runs, because V5
+ * already ran it. An ordinary tool that runs or writes asks first, and the answer has a place to land: `pending-surface.js` draws
+ * the held call in the tools panel and a grant runs that one call once. The tools that run a program or change files on the
+ * user's own computer are refused until a person writes the opt-out by name (DANGER_OPT_OUT); with the opt-out they ask like
+ * everything else, so nothing machine-changing is one click from a fresh profile. This is `ask-all` with that one refusal kept.
+ * The earlier reason for shipping `deny-dangerous` was that no V5 call reached an approval surface; the surface exists now
+ * (docs/ENFORCEMENT_MIGRATION.md). The three counts are pinned in tests/approvals/default-floor.test.js.
+ */
+export const DEFAULT_PRESET = 'ask-all';
 /** The tools that run a program or change files on the user's own computer: the helper tiers, everything that is not a read.
  * They are refused under every preset until the opt-out below is set to DANGER_OPT_OUT by a deliberate act. */
 export const DANGER_KEY = 'forge.approval.dangerous-tools';
@@ -237,7 +241,13 @@ export function decide(input) {
       if (isDangerous(record) && i.dangerousOptOut !== true) return verdict('deny', 'dangerous-tool', preset);
       return verdict('allow', 'helper-read', preset);
     }
-    if (preset === 'ask-all') return verdict('ask', 'helper-asks', preset);
+    // ask-all, the shipped default: every helper call asks, a read inside the project included - except the dangerous set, which
+    // stays refused until the opt-out is written on purpose. With the opt-out it asks like the rest, so the release is one call at
+    // a time and never a standing permission.
+    if (preset === 'ask-all') {
+      if (isDangerous(record) && i.dangerousOptOut !== true) return verdict('deny', 'dangerous-tool', preset);
+      return verdict('ask', 'helper-asks', preset);
+    }
     // full-auto runs whatever the record permits. The helper window still asks before it runs a command, and that ask is the
     // helper's own: this layer allows the call, and the helper is what stops it.
     if (preset === 'full-auto') return verdict('allow', 'helper-full-auto', preset);
