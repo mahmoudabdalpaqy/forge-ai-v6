@@ -7651,12 +7651,71 @@ ${body}
     });
   }
 
+  // packages/approvals/protection-status.js
+  var LEVELS = Object.freeze(["on", "partial", "off"]);
+  var TEXT = {
+    on: {
+      label: { en: "Protection: on", ar: "\u0627\u0644\u062D\u0645\u0627\u064A\u0629: \u0645\u0641\u0639\u0651\u0644\u0629" },
+      detail: { en: "every tool call asks before it runs", ar: "\u0643\u0644 \u0623\u062F\u0627\u0629 \u062A\u0637\u0644\u0628 \u0627\u0644\u0625\u0630\u0646 \u0642\u0628\u0644 \u0623\u0646 \u062A\u0639\u0645\u0644" }
+    },
+    partial: {
+      label: { en: "Protection: partly on", ar: "\u0627\u0644\u062D\u0645\u0627\u064A\u0629: \u0645\u0641\u0639\u0651\u0644\u0629 \u062C\u0632\u0626\u064A\u0627\u064B" },
+      detail: {
+        en: "tools that run programs or change files on this computer are refused; the rest still run without asking",
+        ar: "\u0627\u0644\u0623\u062F\u0648\u0627\u062A \u0627\u0644\u062A\u064A \u062A\u0634\u063A\u0651\u0644 \u0628\u0631\u0627\u0645\u062C \u0623\u0648 \u062A\u063A\u064A\u0651\u0631 \u0645\u0644\u0641\u0627\u062A \u0639\u0644\u0649 \u0647\u0630\u0627 \u0627\u0644\u062C\u0647\u0627\u0632 \u0645\u0631\u0641\u0648\u0636\u0629\u060C \u0648\u0627\u0644\u0628\u0627\u0642\u064A \u064A\u0639\u0645\u0644 \u062F\u0648\u0646 \u0633\u0624\u0627\u0644"
+      }
+    },
+    off: {
+      label: { en: "Protection: off", ar: "\u0627\u0644\u062D\u0645\u0627\u064A\u0629: \u0645\u062A\u0648\u0642\u0641\u0629" },
+      detail: { en: "tool calls run without asking", ar: "\u0627\u0644\u0623\u062F\u0648\u0627\u062A \u062A\u0639\u0645\u0644 \u062F\u0648\u0646 \u0633\u0624\u0627\u0644" }
+    }
+  };
+  function protectionState(stored = {}) {
+    const preset = PRESETS.includes(stored.preset) ? stored.preset : DEFAULT_PRESET;
+    const dangerRefused = stored.dangerOptOut !== DANGER_OPT_OUT;
+    let level;
+    if (preset === "ask-all") level = "on";
+    else if (preset === "full-auto" && !dangerRefused) level = "off";
+    else level = "partial";
+    return { level, preset, dangerRefused, label: "", detail: "", text: "" };
+  }
+  function protectionLine(lang, stored = {}) {
+    const state = protectionState(stored);
+    const l = lang === "en" ? "en" : "ar";
+    const words = TEXT[state.level];
+    const label = words.label[l];
+    const detail = words.detail[l];
+    return { ...state, label, detail, text: label + " - " + detail };
+  }
+  function mountProtectionStatus(input) {
+    const { root: root2 } = input;
+    const lang = () => (typeof input.lang === "function" ? input.lang() : input.lang) === "en" ? "en" : "ar";
+    const read = () => {
+      try {
+        const v = typeof input.read === "function" ? input.read() : input.read;
+        return v && typeof v === "object" ? v : {};
+      } catch {
+        return {};
+      }
+    };
+    function draw() {
+      const line = protectionLine(lang(), read());
+      root2.setAttribute("data-protection", line.level);
+      root2.setAttribute("dir", "auto");
+      root2.setAttribute("title", line.detail);
+      root2.textContent = line.label;
+      return line;
+    }
+    return { draw };
+  }
+
   // packages/tool-runtime/browser-entry.js
   var root = (
     /** @type {any} */
     typeof globalThis !== "undefined" ? globalThis : {}
   );
   root.ForgeToolStrings = Object.freeze({ t, readLang, keys, direction, MESSAGES, LANGS, DEFAULT_LANG, LANG_KEY });
+  root.ForgeProtection = Object.freeze({ protectionState, protectionLine, mountProtectionStatus, LEVELS });
   root.ForgeToolRuntime = Object.freeze({ installToolRuntime, pendingLines, mountPendingSurface, isCut, cutLine, renderPanel, panelText, FLAG, LANG_KEY, TOOL_RECORDS, TOOL_LABELS, LATIN_LABEL_IDS, toolLabel, labelIds, SHELL_STRINGS, shellT, shellKeys, applyShell, showSecondInstance, showStorageTooSmall, showFlushFailed, showImportBlocked, shellLang, describeLocalModel, localModelSentence, isLightModel, pickDefaultModel, defaultModelNote, reviewNoChangeLine, gateLine, refusalKind, refusalNudge, refusalSentence, probePlan, behaviourCheck, behaviourLine, probeError, probeOnly, LOCAL_KINDS, isLocalKind, firstTokenMs, localFirstTokenMs, stallMs, coolSecondsFor, stopAfterLocalFailure, waitNote, localFailureLine, localFailureReason, localFailureNext });
   root.ForgeSnapshots = Object.freeze({
     openSnapshotDb,
