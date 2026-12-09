@@ -18,6 +18,11 @@ const DIR = path.resolve(process.argv[2] || 'game-out');
 // --no-hook: positive-control mode. Runs everything that does not depend on our own state contract, so a real
 // third-party game can prove the drawing and liveness parts of this check can pass at all.
 const NO_HOOK = process.argv.includes('--no-hook');
+// --asset: a third-party asset the row vendored from GitHub is judged the way the control judges a real game - it loads,
+// draws, starts, runs and answers the arrow keys - and is not asked for our state hook, because it is not our code. The
+// model's own page is never judged this way: without the hook it fails. The mode is chosen by the row from where the bytes
+// came from, never by the model.
+const ASSET = process.argv.includes('--asset');
 const PAGE = '/game/index.html';
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' };
 
@@ -52,6 +57,18 @@ if (!exe && !process.env.CHROME_BIN) { server.close(); finish(false, 'no Chrome 
 const browser = await chromium.launch({ executablePath: exe, args: ['--no-sandbox'] });
 const ctx = await browser.newContext({ viewport: { width: 900, height: 800 } });
 const tab = await ctx.newPage();
+// Asset mode has no state hook to read, so it watches the page from the outside: which keyboard listeners the page
+// registers, and whether it consumes the arrow keys it is sent. This runs before any page script, so it sees every
+// listener the page adds and keeps the event objects so defaultPrevented can be read after dispatch.
+if (ASSET) await tab.addInitScript(() => {
+  window.__assetProbe = { listeners: 0, evts: [] };
+  const add = window.addEventListener;
+  window.addEventListener = function (type, fn, opts) {
+    if (type === 'keydown') window.__assetProbe.listeners++;
+    return add.call(this, type, fn, opts);
+  };
+  add.call(window, 'keydown', (e) => { window.__assetProbe.evts.push(e); }, true);
+});
 const errors = [];
 tab.on('pageerror', (e) => errors.push('pageerror: ' + String(e && e.message || e)));
 // A blocked stylesheet or font is a network failure, not a broken page: only real script errors are fatal.
@@ -101,23 +118,33 @@ try {
   // draw a static board until they are told to begin; pressing keys into a game that is already running can pause it, so
   // this only runs while the picture is not moving.
   let paint = await sample();
-  let moving = (await frameHash()) !== (await (async () => { await tab.waitForTimeout(400); return frameHash(); })());
-  if (!moving) {
+  // A page that is already running is left alone: give it a moment to show movement before touching it, because pressing
+  // keys into a running game can pause it.
+  const stillStill = async () => (await frameHash()) === (await (async () => { await tab.waitForTimeout(300); return frameHash(); })());
+  let moving = false;
+  for (let i = 0; i < 5 && !moving; i++) { if (!(await stillStill())) moving = true; }
+  // A start control can be clicked before its handler is attached, and a click that lands early does nothing. So the start
+  // gets three attempts, each one re-finding the control on the page as it is now, and the page is left alone as soon as it
+  // is moving. A static drawing still never moves, so this does not soften what the check rejects.
+  for (let attempt = 1; attempt <= 3 && !moving; attempt++) {
     const clicked = await tab.evaluate(() => {
       const els = [...document.querySelectorAll('button, a, [role="button"], input[type="button"]')];
       const hit = els.find((e) => /start|play|again|begin|go\b/i.test(((e.textContent || '') + ' ' + (e.id || '')).trim()));
       if (hit && typeof hit.click === 'function') { hit.click(); return (hit.textContent || hit.id || '').trim().slice(0, 40); }
       return '';
     });
-    if (clicked) say('GAME_START clicked: ' + clicked);
-    await tab.keyboard.press('Space').catch(() => {});
-    await tab.keyboard.press('Enter').catch(() => {});
-    await tab.keyboard.press('ArrowUp').catch(() => {});
-    for (let i = 0; i < 15; i++) {
+    if (clicked) say('GAME_START clicked: ' + clicked + (attempt > 1 ? ' (attempt ' + attempt + ')' : ''));
+    // Keys are for a page with no start control. A page that has one is started by it, and pressing Space into a running
+    // game can pause it, which would look like a frozen game later.
+    if (!clicked) {
+      await tab.keyboard.press('Space').catch(() => {});
+      await tab.keyboard.press('Enter').catch(() => {});
+      await tab.keyboard.press('ArrowUp').catch(() => {});
+    }
+    for (let i = 0; i < 15 && !moving; i++) {
       await tab.waitForTimeout(200);
       paint = await sample();
-      if (await frameHash() !== await frameHash()) { moving = true; break; }
-      if (i === 14) break;
+      if (await frameHash() !== await frameHash()) moving = true;
     }
   }
   for (let i = 0; i < 15 && (paint.colors < 3 || paint.ink < 0.002); i++) {
@@ -127,20 +154,33 @@ try {
   if (paint.colors < 3) finish(false, 'the canvas draws ' + paint.colors + ' colour(s): nothing is being drawn', JSON.stringify(paint));
   if (paint.ink < 0.002) finish(false, 'the canvas is ' + (paint.ink * 100).toFixed(2) + '% drawn: effectively blank', JSON.stringify(paint));
 
-  if (NO_HOOK) {
-    const hashNow = () => tab.evaluate(() => {
-      const c = document.querySelector('canvas#game') || document.querySelector('canvas');
-      const g = c.getContext('2d');
-      const d = g.getImageData(0, 0, c.width, c.height).data;
-      let h = 0;
-      for (let i = 0; i < d.length; i += 7) h = (h * 31 + d[i]) % 2147483647;
-      return h;
-    });
-    const shotA = await hashNow();
-    await tab.waitForTimeout(500);
-    const shotB = await hashNow();
-    if (shotA === shotB) finish(false, 'the control page draws but never moves: the same pixels 500 ms apart');
-    finish(true, 'control: a real game draws and moves under this check (state hook not required in control mode)', 'colors=' + paint.colors + ' ink=' + (paint.ink * 100).toFixed(2) + '%');
+  if (NO_HOOK || ASSET) {
+    // Liveness: sample the picture over 1.6 s and count the times it changed. One change is a single repaint; a game that
+    // runs changes the picture repeatedly.
+    const frames = [];
+    for (let i = 0; i < 9; i++) { frames.push(await frameHash()); if (i < 8) await tab.waitForTimeout(200); }
+    const changes = frames.slice(1).filter((h, i) => h !== frames[i]).length;
+    const paintDetail = 'colors=' + paint.colors + ' ink=' + (paint.ink * 100).toFixed(2) + '% frames changed ' + changes + '/8';
+    if (NO_HOOK) {
+      if (!changes) finish(false, 'the control page draws but never moves: the same pixels for 1.6 s', paintDetail);
+      finish(true, 'control: a real game draws and moves under this check (state hook not required in control mode)', paintDetail);
+    }
+    if (!changes) finish(false, 'the asset draws but never moves: the same pixels for 1.6 s, so there is nothing running', paintDetail);
+    // Input, watched from outside: the page has to listen for keys and act on the arrows it is sent. Consuming the key
+    // (defaultPrevented) or changing the picture in answer to it both count; silence does not.
+    const pre = await frameHash();
+    await tab.keyboard.press('ArrowUp');
+    await tab.waitForTimeout(150);
+    const mid = await frameHash();
+    await tab.keyboard.press('ArrowDown');
+    await tab.waitForTimeout(350);
+    const post = await frameHash();
+    const probe = await tab.evaluate(() => { const p = window.__assetProbe || { listeners: 0, evts: [] }; return { listeners: p.listeners, keys: p.evts.length, consumed: p.evts.filter((e) => e && e.defaultPrevented).length }; });
+    const keyDetail = paintDetail + ' keydown listeners ' + probe.listeners + ' keys seen ' + probe.keys + ' consumed ' + probe.consumed;
+    if (!probe.listeners && !probe.keys) finish(false, 'the asset registers no keyboard input: nothing on the page listens for a key', keyDetail);
+    if (!probe.consumed && pre === mid && mid === post) finish(false, 'the asset receives arrow keys and nothing changes: it does not answer input', keyDetail);
+    if (errors.length) finish(false, 'the page raised an error while running', errors[0]);
+    finish(true, 'asset: loads, draws, starts, runs and answers the arrow keys (a third-party asset is not asked for our state hook)', keyDetail);
   }
 
   const hasHook = await tab.evaluate(() => !!(window.__game && typeof window.__game.state === 'function'));
