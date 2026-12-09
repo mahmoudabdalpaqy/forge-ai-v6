@@ -228,48 +228,34 @@ const t0 = Date.now();
 const system = buildSystem(Object.keys(tools), { network: toolMode !== 'local' });
 const task = taskLang === 'en' ? EN_TASK : TASK;
 const limits = { ...LIMITS, maxSteps: Number(get('--max-steps', 20)) };
-let report = await runAgent({
+
+// The cloud half of the hybrid, behind a switch so a local-only row stays exactly comparable. The loop already knows how to
+// hand a stall over (shouldEscalate plus the hand-off note it builds from the local trace); what was missing was a model to
+// hand it to. The key is read here and nowhere else, it never reaches a URL, a log line or a file, and a job without it
+// still runs, local only.
+const cloudSwitch = String(get('--cloud', process.env.FORGE_CLOUD || 'off')).toLowerCase();
+const cloudModelName = get('--cloud-model', process.env.FORGE_CLOUD_MODEL || 'gemini-2.0-flash');
+const cloudKey = process.env.GEMINI_API_KEY || '';
+let cloudFn = null;
+let cloud = null;
+let cloudUsage = null;
+if (cloudSwitch === 'on') {
+  if (cloudKey) cloudFn = makeGeminiModel({ apiKey: cloudKey, model: cloudModelName });
+  else console.log('TOOLROW_CLOUD off :: the switch is on but GEMINI_API_KEY is not set on this job');
+}
+const report = await runAgent({
   system,
   task,
   model: ollamaModel({ model, seed }),
   tools,
   research,
   searchContext: 'html5 canvas snake game javascript',
+  escalate: cloudFn ? { model: cloudFn } : undefined,
 }, limits);
-
-// The cloud half of the hybrid, behind a switch so a local-only row stays exactly comparable: when the local model runs out
-// of its own moves, the same row continues on a free cloud model, with the local trace as real turns and the project left
-// where the local model left it. Nothing is written over the asset by this hand-over; it is the same toolbelt and the same
-// check. The key is read here and nowhere else.
-const cloudSwitch = String(get('--cloud', process.env.FORGE_CLOUD || 'off')).toLowerCase();
-const cloudModelName = get('--cloud-model', process.env.FORGE_CLOUD_MODEL || 'gemini-2.0-flash');
-const cloudKey = process.env.GEMINI_API_KEY || '';
-let cloud = null;
-let cloudUsage = null;
-if (cloudSwitch === 'on' && /^stuck/.test(String(report.stopped || ''))) {
-  if (!cloudKey) {
-    console.log('TOOLROW_CLOUD off :: the local run stalled and the switch is on, but GEMINI_API_KEY is not set on this job');
-  } else {
-    const prior = [];
-    for (const st of report.steps) {
-      if (!st.tool || st.tool === 'done') continue;
-      prior.push({ role: 'assistant', content: JSON.stringify({ tool: st.tool, args: st.args || {} }) });
-      prior.push({ role: 'user', content: 'tool output: ' + String(st.observation || '').slice(0, 600) });
-    }
-    const cloudFn = makeGeminiModel({ apiKey: cloudKey, model: cloudModelName });
-    console.log('TOOLROW_CLOUD take-over :: ' + cloudModelName + ' after the local model stalled with ' + report.steps.length + ' steps of trace');
-    report = await runAgent({
-      system,
-      task: task + '\n\nA smaller local model already worked on this and stalled. Its tool trace is above; the project on disk is where it left it. Continue from there, change the existing file rather than writing a new one, and run the check.',
-      model: cloudFn,
-      tools,
-      research,
-      prior,
-      searchContext: 'html5 canvas snake game javascript',
-    }, limits);
-    cloud = cloudModelName;
-    cloudUsage = cloudFn.usage();
-  }
+if (report.escalated) {
+  cloud = cloudModelName;
+  cloudUsage = cloudFn.usage();
+  console.log('TOOLROW_CLOUD take-over :: ' + cloudModelName + ' after the local model ' + report.escalatedFrom.stopped + ' with ' + report.escalatedFrom.steps + ' steps of trace');
 }
 
 // The acceptance check, run by this script and not by the agent, so the verdict is independent of the loop.
