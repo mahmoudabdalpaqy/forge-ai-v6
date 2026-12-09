@@ -40,11 +40,12 @@ function provenanceAdd(root, rec) {
 }
 
 // Fetch one file from a repo, only if the repo passes the policy, and record where it came from.
-export async function fetchVendored(root, { repo, file, dest }) {
+export async function fetchVendored(root, { repo, file, dest, commit }) {
   const meta = await gh('/repos/' + repo);
   const j = judgeRepo(meta);
   if (!j.ok) return { ok: false, output: 'refused ' + repo + ': ' + j.reasons.join('; ') };
-  const head = await gh('/repos/' + repo + '/commits/' + meta.default_branch);
+  // A pinned commit is how a tool Forge already holds is re-measured: the same bytes it was wired with, not today's head.
+  const head = commit ? { sha: commit } : await gh('/repos/' + repo + '/commits/' + meta.default_branch);
   const tree = await gh('/repos/' + repo + '/git/trees/' + head.sha + '?recursive=1');
   const entry = (tree.tree || []).find((t) => t.path === file);
   if (!entry) return { ok: false, output: 'no such file in ' + repo + ': ' + file };
@@ -59,7 +60,8 @@ export async function fetchVendored(root, { repo, file, dest }) {
   return { ok: true, output: 'vendored ' + repo + '/' + file + ' (' + rec.licence + ', ' + rec.bytes + ' bytes, commit ' + head.sha.slice(0, 10) + ') to ' + dest, record: rec };
 }
 
-export function makeTools({ root, repoRoot, manifestPath }) {
+export function makeTools({ root, repoRoot, manifestPath, check }) {
+  check = check || { cmd: process.execPath, args: [path.join(repoRoot, 'scripts', 'vpn-benchmark.mjs'), root], cwd: repoRoot, pkill: 'socks5.py' };
   const run = (cmd, ms = 60000) => new Promise((resolve) => {
     if (!commandAllowed(cmd)) return resolve({ ok: false, toolError: true, output: 'refused: that command is not allowed (it touches the check, the workflows or a paid service)' });
     const p = spawn('bash', ['-c', cmd], { cwd: root, env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } });
@@ -96,11 +98,14 @@ export function makeTools({ root, repoRoot, manifestPath }) {
     write_file: { run: async ({ path: p, content }) => { const f = inProject(root, p); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, String(content)); return { ok: true, output: 'wrote ' + p + ' (' + String(content).length + ' chars)' }; } },
     read_file: { run: async ({ path: p }) => ({ ok: true, output: fs.readFileSync(path.resolve(root, String(p)), 'utf8').slice(0, 6000) }) },
     run: { run: async ({ cmd }) => run(cmd) },
+    // The acceptance check for this row. It is injected, so the game row is judged by the game check and the VPN row by the
+    // unchanged tunnel check: the loop never owns the verdict, and the agent cannot reach either one.
     run_check: { run: async () => {
-      spawnSync('pkill', ['-f', 'socks5.py']);
-      const r = spawnSync(process.execPath, [path.join(repoRoot, 'scripts', 'vpn-benchmark.mjs'), root], { cwd: repoRoot, encoding: 'utf8', timeout: 180000 });
-      spawnSync('pkill', ['-f', 'socks5.py']);
-      const lines = String(r.stdout || '').split('\n').filter((l) => /^VPN_(CONNECT_\d+ error|CAUSE|RESULT|SERVER_UP)/.test(l));
+      if (check.pkill) spawnSync('pkill', ['-f', check.pkill]);
+      const r = spawnSync(check.cmd || process.execPath, check.args, { cwd: check.cwd || repoRoot, encoding: 'utf8', timeout: check.timeoutMs || 180000 });
+      if (check.pkill) spawnSync('pkill', ['-f', check.pkill]);
+      const keep = check.keep || /^VPN_(CONNECT_\d+ error|CAUSE|RESULT|SERVER_UP)/;
+      const lines = String(r.stdout || '').split('\n').filter((l) => keep.test(l));
       return { ok: r.status === 0, output: lines.join('\n') || String(r.stderr || '').slice(-400) };
     } },
     toolbelt_list: { run: async () => { const m = JSON.parse(fs.readFileSync(manifestPath, 'utf8')); return { ok: true, output: m.tools.map((t) => t.name + ' wired=' + t.wired + ' ' + t.licence + ' ' + t.repo_url + ' - ' + t.capability).join('\n') || '(empty)' }; } },
