@@ -102,3 +102,42 @@ test('P4 slice 8: with no collab bundle the app reports unavailable and does not
     rt.ctx.ForgeV6Collab = saved;
   } finally { rt.destroy(); }
 });
+
+test('D2: starting an accepted envelope invokes the target brain once, through the model port', async () => {
+  const { rt, F } = seeded();
+  try {
+    const made = F.handoff.produce({
+      from: { role: 'brain', brainId: 'core.architect', version: '1.0.0' },
+      to: { role: 'brain', brainId: 'spec.reviewer', version: '1.0.0' },
+      intent: 'review the plan',
+      refs: ['src/plan.json'],
+      scopes: ['src/plan.json'],
+      requestedAction: 'code.review',
+    });
+    assert.equal(made.ok, true, JSON.stringify(made.errors || made));
+    assert.equal(F.handoff.grant().ok, true);
+    let calls = 0;
+    F.modelInvoke = (call) => { calls += 1; return Promise.resolve({ ok: true, content: 'the review', port: call && call.brain && call.brain.id }); };
+    // The decision alone starts nothing: that is what accept has always done, and it still does.
+    assert.equal(F.handoff.accept(made.envelope).ok, true);
+    assert.equal(calls, 0, 'accept records the decision and starts nothing');
+    // Starting it invokes the target port exactly once, and the answer comes back as the model port gave it.
+    const started = await F.handoff.start(made.envelope);
+    assert.equal(started.ok, true, JSON.stringify(started));
+    assert.equal(started.started, true);
+    assert.equal(calls, 1, 'one accepted envelope is one model call, not two');
+    assert.equal(started.result.content, 'the review');
+    assert.equal(started.result.port, 'spec.reviewer', 'the port that was invoked is the one the envelope named');
+    // An invalid envelope is refused before anything is invoked.
+    const invalid = await F.handoff.start({});
+    assert.equal(invalid.ok, false);
+    assert.equal(invalid.code, 'E_HANDOFF_INVALID');
+    assert.equal(calls, 1, 'a refused envelope never reaches a model');
+    // With no model port installed the start stops and says which piece is missing, instead of reporting success.
+    delete F.modelInvoke;
+    const stopped = await F.handoff.start(made.envelope);
+    assert.equal(stopped.ok, false);
+    assert.equal(stopped.code, 'E_HANDOFF_INVOKE_FAILED');
+    assert.match(stopped.reason, /model gateway|not wired/i);
+  } finally { rt.destroy(); }
+});
