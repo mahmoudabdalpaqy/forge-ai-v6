@@ -24,12 +24,14 @@ const rec = (over = {}) => ({
   ...over,
 });
 
-test('presets: the vocabulary is exactly three names, and an unknown name falls back to asking', () => {
-  assert.deepEqual([...PRESETS], ['ask-all', 'safe-auto', 'full-auto']);
-  assert.equal(DEFAULT_PRESET, 'ask-all');
+test('presets: the vocabulary is four names, and an unknown name falls back to the shipped default', () => {
+  // deny-dangerous was added as the shipped default: it runs what V5 ran and refuses the tools that run a program or change files
+  // on the user's own computer until the opt-out is written. The three older names keep the meanings they were tested with.
+  assert.deepEqual([...PRESETS], ['deny-dangerous', 'ask-all', 'safe-auto', 'full-auto']);
+  assert.equal(DEFAULT_PRESET, 'deny-dangerous');
   const engine = createPresetEngine({ preset: 'yolo' });
-  assert.equal(engine.preset(), 'ask-all', 'an unknown preset name is not a preset');
-  assert.equal(decide({ record: rec({ risk: 'write' }), call: { path: 'a.txt' }, preset: 'yolo' }).decision, 'ask');
+  assert.equal(engine.preset(), 'deny-dangerous', 'an unknown preset name is not a preset');
+  assert.equal(decide({ record: rec({ risk: 'write' }), call: { path: 'a.txt' }, preset: 'yolo' }).decision, 'allow', 'and it falls back to the default, not to asking');
 });
 
 test('presets: ask-all asks for every write and every run', () => {
