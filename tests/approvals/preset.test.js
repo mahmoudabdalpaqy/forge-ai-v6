@@ -25,13 +25,14 @@ const rec = (over = {}) => ({
 });
 
 test('presets: the vocabulary is four names, and an unknown name falls back to the shipped default', () => {
-  // deny-dangerous was added as the shipped default: it runs what V5 ran and refuses the tools that run a program or change files
-  // on the user's own computer until the opt-out is written. The three older names keep the meanings they were tested with.
+  // ask-all is the shipped default, with one refusal kept inside it: ordinary run and write tools ask, and the tools that run a
+  // program or change files on the user's own computer are refused until the opt-out is written. The other names keep the
+  // meanings they were tested with.
   assert.deepEqual([...PRESETS], ['deny-dangerous', 'ask-all', 'safe-auto', 'full-auto']);
-  assert.equal(DEFAULT_PRESET, 'deny-dangerous');
+  assert.equal(DEFAULT_PRESET, 'ask-all');
   const engine = createPresetEngine({ preset: 'yolo' });
-  assert.equal(engine.preset(), 'deny-dangerous', 'an unknown preset name is not a preset');
-  assert.equal(decide({ record: rec({ risk: 'write' }), call: { path: 'a.txt' }, preset: 'yolo' }).decision, 'allow', 'and it falls back to the default, not to asking');
+  assert.equal(engine.preset(), 'ask-all', 'an unknown preset name is not a preset');
+  assert.equal(decide({ record: rec({ risk: 'write' }), call: { path: 'a.txt' }, preset: 'yolo' }).decision, 'ask', 'and it falls back to the default, which asks for a write rather than letting it run');
 });
 
 test('presets: ask-all asks for every write and every run', () => {
@@ -340,10 +341,14 @@ test('presets: a helper write inside the project runs on its own under safe-auto
   assert.equal(outside.decision, 'ask');
   assert.equal(outside.why, 'helper-asks');
   assert.equal(decide({ record: write, call: { path: '' }, preset: 'safe-auto' }).why, 'unresolvable');
-  // ask-all asks about it - that is the preset the user chose - and full-auto runs it.
+  // ask-all refuses it, because this record runs a program or changes files on the user's computer: the shipped default keeps that
+  // refusal inside it. With the opt-out written it asks instead. full-auto runs it.
   const askAll = decide({ record: write, call: { path: 'proj/a.txt' }, preset: 'ask-all' });
-  assert.equal(askAll.decision, 'ask');
-  assert.equal(askAll.why, 'helper-asks');
+  assert.equal(askAll.decision, 'deny');
+  assert.equal(askAll.why, 'dangerous-tool');
+  const askAllAllowed = decide({ record: write, call: { path: 'proj/a.txt' }, preset: 'ask-all', dangerousOptOut: true });
+  assert.equal(askAllAllowed.decision, 'ask');
+  assert.equal(askAllAllowed.why, 'helper-asks', 'the opt-out turns the refusal into one ask per call, never into an allow');
   const auto = decide({ record: write, call: { path: 'proj/a.txt' }, preset: 'full-auto' });
   assert.equal(auto.decision, 'allow');
   assert.equal(auto.why, 'helper-full-auto');
