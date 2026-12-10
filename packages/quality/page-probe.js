@@ -69,7 +69,7 @@ function whyOf(errors, lang) {
 /**
  * Load the written page in a browser and report what happened.
  * @param {Record<string, string>} files
- * @param {{lang?: string, load?: (doc: string, blobs: Record<string, string>) => Promise<string[]>, now?: number}} [deps]
+ * @param {{lang?: string, load?: (doc: string, paths: string[]) => Promise<string[]>, now?: number}} [deps]
  *   `load` is the browser step: it receives the document and a map of blob URLs for the referenced files, and returns the
  *   errors the page raised. Without it (or without a document to load) the probe states that it could not run.
  */
@@ -195,7 +195,7 @@ export async function loadPageInFrame(files, opts = {}) {
  * `state` can make a pass, so the probe is translated here instead of the loop being taught a second shape.
  * @param {{state: string, line: string, missing?: string[], errors?: string[]}} probe
  * @param {{id?: string, at?: number}} [opts]
- * @returns {{id: string, kind: string, state: string, reason: string, counts: {unit: string, total: number, passed: number, failed: number, skipped: number}, exitCode: number, at: number}}
+ * @returns {{id: string, kind: string, state: string, reason: string, failures: {id: string, line: string}[], counts: {unit: string, total: number, passed: number, failed: number, skipped: number}, exitCode: number, at: number}}
  */
 export function gateCheckResult(probe, opts = {}) {
   const p = probe && typeof probe === 'object' ? probe : {};
