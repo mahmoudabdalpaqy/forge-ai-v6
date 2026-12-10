@@ -91,7 +91,7 @@ export function createGeminiAdapter(deps) {
       const c = /** @type {any} */ (invokeInput || {});
       if (!apiKey) {
         // No key is a refusal that says so, never a silent no-op and never a request without a key.
-        return refused('E_CLOUD_DISABLED', 'online fallback is on but no key is configured for the online provider, so nothing was sent', { provider: 'gemini' });
+        return refused('E_CLOUD_DISABLED', 'online fallback is on but no key is configured for the online provider, so nothing was sent; paste a free key in Settings and try again', { provider: 'gemini' });
       }
       const messages = Array.isArray(c.messages) ? c.messages : [];
       // Planned against the online profile first: an over-window conversation is refused here, so no body and no request
@@ -114,9 +114,9 @@ export function createGeminiAdapter(deps) {
         }
         const status = Number(r.status) || 0;
         if (status === 429) {
-          return unavailable('E_ONLINE_UNAVAILABLE', 'the online provider\'s free quota is exhausted; nothing was retried and nothing was upgraded', { provider: 'gemini', status });
+          return unavailable('E_ONLINE_UNAVAILABLE', 'the online provider\'s free quota is exhausted; nothing was retried and nothing was upgraded. Wait for the free limit to reset, switch to another provider, or use a local model', { provider: 'gemini', status });
         }
-        return unavailable('E_ONLINE_UNAVAILABLE', `the online provider did not answer usefully (${status || 'no status'})`, { provider: 'gemini', status });
+        return unavailable('E_ONLINE_UNAVAILABLE', `the online provider did not answer usefully (${status || 'no status'}); check the connection and try again, or switch to another provider`, { provider: 'gemini', status });
       }
       /** @type {any} */
       let parsed = null;
@@ -126,7 +126,7 @@ export function createGeminiAdapter(deps) {
         parsed = null;
       }
       if (!parsed || typeof parsed !== 'object') {
-        return unavailable('E_ONLINE_UNAVAILABLE', 'the online provider answered with something that is not JSON', { provider: 'gemini' });
+        return unavailable('E_ONLINE_UNAVAILABLE', 'the online provider answered with something that is not JSON; try again, or switch to another provider', { provider: 'gemini' });
       }
       const candidate = Array.isArray(parsed.candidates) ? parsed.candidates[0] : null;
       const parts = candidate && candidate.content && Array.isArray(candidate.content.parts) ? candidate.content.parts : [];
