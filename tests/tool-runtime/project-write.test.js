@@ -30,12 +30,39 @@ function pageWith(files, opts) {
     modules: { register() {} },
   };
   root.save = () => { state.saves += 1; if (o.saveThrows) throw new Error('QuotaExceededError'); };
+  // V5's own replace: the closure map and the mirror move together, exactly as app.js does it, and save() may throw after both
+  // have moved (a full store), which is the case the rollback exists for.
+  root.Forge.state.replaceFiles = (next, reason) => {
+    state.files = Object.assign({}, next);
+    state.reason = reason;
+    root.save();
+    return state.files;
+  };
+  root.Forge.v6write = (owner, method, value, reason) => {
+    if (owner !== 'brain') throw new Error('undeclared owner ' + owner);
+    return root.Forge.state[method](value, reason);
+  };
   root.render = () => { state.renders += 1; };
   vm.createContext(root);
   vm.runInContext(read('core/forge-tools.js'), root, { filename: 'core/forge-tools.js' });
   vm.runInContext(read('tools/web-tools.js'), root, { filename: 'tools/web-tools.js' });
   return { root, state, tools: root.Forge.tools };
 }
+
+// The bug this test exists for: writing one file through the fix loop DROPPED every other file, because the write went into a
+// map the app had already replaced and the next save() repointed the project at that stale map. A single-file write must never
+// cost the project its other files.
+test('project.write: writing one file never drops another, and the write goes through the declared owner', async () => {
+  const start = { 'index.html': '<html></html>', 'styles.css': 'body{color:red}', 'app.js': 'let old = 1;' };
+  const { tools, state } = pageWith(start);
+  const r = await tools.run('project.write', { path: 'app.js', content: 'let fresh = 1;' });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.deepEqual(Object.keys(state.files).sort(), ['app.js', 'index.html', 'styles.css'], 'every other file is still there');
+  assert.equal(state.files['index.html'], start['index.html']);
+  assert.equal(state.files['styles.css'], start['styles.css']);
+  assert.equal(state.files['app.js'], 'let fresh = 1;');
+  assert.equal(state.reason, 'fix write', 'and it is the declared write, not a second path into the store');
+});
 
 test('project.write: it writes the map the check reads, and refuses a path it must not write', async () => {
   const { tools, state } = pageWith({ 'index.html': '<html></html>' });
