@@ -21,4 +21,5 @@ close asserts `PLANNED.P7` is empty.
 
 ## What these rows do not cover
 Model quality, speed, GPU behaviour, multi-device use, and anything on a model or OS not run here. Windows stays deferred
-under EXCEPTION-001.
+under EXCEPTION-001. The machine the local model is sized for, its real numbers, the model-cache placement and what is
+measured there versus only calculated are in `docs/LOCAL_MACHINE.md`.

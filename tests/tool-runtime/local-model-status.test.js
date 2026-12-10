@@ -103,9 +103,13 @@ test('the default local model is the accurate one at 8 GB, and the light one onl
 
 test('the note explains the default on this machine, in both directions', () => {
   const big = defaultModelNote('ar', 8);
-  assert.match(big, /8 جيجابايت/);
+  // 8 is the browser cap, not necessarily the machine RAM: the label says or-more there.
+  assert.match(big, /8 جيجابايت أو أكثر/);
   assert.match(big, /النموذج الأدق/);
-  assert.match(big, /دقيقة ونصف/);
+  // No duration is promised: the number that used to be here was never measured on a machine without a
+  // graphics card, so the note now says only what is certain - the first answer is slower than the next ones.
+  assert.match(big, /أول رد أبطأ من الردود التي بعده/);
+  assert.doesNotMatch(big, /دقيقة/);
   assert.match(big, /النموذج الخفيف/);
   assert.doesNotMatch(big, /فالافتراضي النموذج الخفيف/);
   const small = defaultModelNote('ar', 4);
@@ -114,6 +118,8 @@ test('the note explains the default on this machine, in both directions', () => 
   assert.match(small, /النموذج الكبير/);
   // Both languages must carry the large-machine sentence, or an English page shows an empty note.
   assert.match(defaultModelNote('en', 8), /more accurate model/);
+  assert.match(defaultModelNote('en', 8), /8 GB or more/);
+  assert.match(defaultModelNote('en', 4), /4 GB,/);
   assert.match(defaultModelNote('en', 4), /light model is the default/);
 });
 

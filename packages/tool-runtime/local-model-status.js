@@ -30,9 +30,14 @@ export function pickDefaultModel(ramGB) {
 /** @param {unknown} ramGB @returns {string} the sentence that explains which model is the default on this machine */
 export function defaultModelNote(lang, ramGB) {
   const gb = Number(ramGB);
-  const ram = Number.isFinite(gb) && gb > 0 ? String(Math.round(gb)) : '8';
+  const ram = Number.isFinite(gb) && gb > 0 ? Math.round(gb) : 8;
+  // At the cap the browser cannot see past 8, so a 12 GB or 32 GB machine reads as 8. Saying "8 GB" there would be a
+  // wrong statement about the user's computer - the machine this was sized for has 12 - so the label says "or more".
+  const label = ram >= 8
+    ? shellT(lang, 'shell.local.ramAtLeast', { ram: String(ram) })
+    : shellT(lang, 'shell.local.ramExact', { ram: String(ram) });
   const key = pickDefaultModel(gb) === LARGE_TAG ? 'shell.local.ramLarge' : 'shell.local.ramLight';
-  return shellT(lang, key, { ram });
+  return shellT(lang, key, { ram: label });
 }
 
 /** @param {string} name @returns {boolean} */
