@@ -18,6 +18,8 @@
   // D2: the last thing the accept button and the write button said, kept here so a redraw (files:changed re-renders this panel)
   // does not wipe the sentence a person is reading.
   let lastHandoffOutcome = null;
+  // The gate line is stored for the same reason: a redraw must not erase the result the gate produced.
+  let lastGateLine = null;
   let lastSiteWrite = null;
   let uiNotice = null;
   let isRendering = false;
@@ -493,6 +495,13 @@
         out.style.fontWeight = '600';
         out.style.marginTop = '6px';
         let paint = () => {};
+        const gateOut = el('div', 'small', '');
+        gateOut.setAttribute('data-gate-line', lastGateLine ? 'shown' : 'none');
+        if (lastGateLine) gateOut.textContent = lastGateLine;
+        gateOut.style.color = '#e6edf3';
+        gateOut.style.fontWeight = '600';
+        gateOut.style.marginTop = '4px';
+        let paintGate = () => {};
         startBtn.onclick = async () => {
           startBtn.disabled = true;
           out.setAttribute('data-handoff-outcome', 'starting');
@@ -504,6 +513,14 @@
             paint('stopped', 'The handoff did not start: ' + String((e && e.message) || e) + '.');
           } finally {
             startBtn.disabled = false;
+          }
+        };
+        paintGate = (state, text) => {
+          lastGateLine = text;
+          const live = document.querySelector('[data-gate-line]');
+          if (live) {
+            live.setAttribute('data-gate-line', state);
+            live.textContent = text;
           }
         };
         const runAccept = async () => {
@@ -556,9 +573,21 @@
           }
           const started = await Forge.handoff.start(made.envelope);
           say(started);
+          // The gate runs after the execution and its result is shown, whatever it found. It is not allowed to be silent: a
+          // run with no gate line would read as a run that passed one.
+          if (started && started.ok === true) {
+            const lang = (Forge.toolStrings && Forge.toolStrings.readLang && Forge.toolStrings.readLang()) === 'ar' ? 'ar' : 'en';
+            const files = Object.assign({}, (Forge.state && Forge.state.files) || {});
+            try {
+              const gated = await window.ForgeQualityGate.pageGate(files, { lang });
+              paintGate('shown', String((gated && gated.line) || ''));
+            } catch (e) {
+              paintGate('shown', 'Gate: the check could not run (' + String((e && e.message) || e) + '), so nothing here says the site works.');
+            }
+          }
         };
         row.append(targetSel, startBtn);
-        card.append(row, out);
+        card.append(row, out, gateOut);
       }
     }
 
