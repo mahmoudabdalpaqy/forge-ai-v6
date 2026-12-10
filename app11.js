@@ -12,9 +12,8 @@ function parseTasks(md){return(md||'').split('\n').map(l=>l.match(/^\s*-\s*\[ \]
 (function(){const s=$('#mode');if(![...s.options].some(o=>o.value==='spec'))s.appendChild(new Option('Spec / plan / tasks','spec'))})();
 // D3, TD-01: spec mode was a reassignment of the ask global; it is the named step "spec-mode" now, registered by this file in
 // load order, so it sits inside the steps that load after it exactly as the old wrapper did.
-// This is also the first file in load order that binds ask, so it registers the base: what ask was when this file ran, which is
-// app8's and app9's wrappers over the original. When app9 and app8 are moved, the base moves to the earliest of them and this
-// core() call goes with it; registering it twice is refused by name rather than becoming a loop.
+// This is the first file in load order that binds ask (app9 loads after app15), so it registers the base: what ask was when this
+// file ran, which is app8's wrapper over the original. When app8 is moved, the base moves there and this core() call goes with it.
 Forge.ai.pipeline.core('ask',ask);
 Forge.ai.pipeline.use('ask','spec-mode',async function(args,next){const msgs=args[0],d=args[1],opt=args[2];
  const main=msgs&&msgs[0]&&typeof msgs[0].content==='string'&&msgs[0].content.startsWith(SYS.slice(0,60));
