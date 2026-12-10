@@ -3,8 +3,7 @@
 // (c) models that failed 3 times in a row recently are tried last. The existing provider chain, cooldowns and mid-answer hand-over stay as they are.
 let routeHint='';const MSK='forge.mstats';
 let MST=(()=>{const v=Forge.storage.readJson(MSK,{});return v&&typeof v==='object'&&!Array.isArray(v)?v:{}})();
-Forge.state.modelStats=MST;
-function mstSave(){Forge.storage.writeJson(MSK,MST);Forge.state.modelStats=MST;Forge.events.emit('routing:stats-updated',{keys:Object.keys(MST).length})}
+function mstSave(){Forge.storage.writeJson(MSK,MST);Forge.events.emit('routing:stats-updated',{keys:Object.keys(MST).length})}
 function mkey(e,m){return e.kind+'|'+m}
 function strength(e,m){const n=(m||'').toLowerCase();let s=1;
  const loc=e.kind==='ollama'||e.kind==='lmstudio';
