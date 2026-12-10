@@ -10,6 +10,8 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { runAgent, LIMITS } from './loop.mjs';
 import { makeTools, research, ollamaModel } from './tools.mjs';
+import { makeGeminiModel } from './cloud.mjs';
+import { modelOrder } from './row-models.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -75,14 +77,25 @@ const toolContext = wired.length
   : '\nThe toolbelt is empty, so search GitHub for an implementation first.\n';
 
 const t0 = Date.now();
+// ADR-P7-10: the cloud model is the primary path when the switch is on and a key is present; a local model is the take-over.
+const cloudSwitch = String(get('--cloud', process.env.FORGE_CLOUD || 'off')).toLowerCase();
+const cloudKey = process.env.GEMINI_API_KEY || '';
+const cloudModelName = get('--cloud-model', process.env.FORGE_CLOUD_MODEL || '');
+const order = modelOrder({ cloud: cloudSwitch === 'on', hasKey: !!cloudKey });
+if (order.warn === 'cloud-on-without-key') console.log('TOOLROW_CLOUD off :: the switch is on but GEMINI_API_KEY is not set on this job');
+const localModelFn = ollamaModel({ model, seed });
+let cloudFn = null;
+if (order.primary === 'cloud') cloudFn = makeGeminiModel({ apiKey: cloudKey, models: cloudModelName ? [cloudModelName] : undefined });
 const report = await runAgent({
   system: buildSystem(Object.keys(tools), { network: toolMode !== 'local' }),
   task: TASK + '\n\n' + (toolMode === 'local' ? '' : toolContext),
-  model: ollamaModel({ model, seed }),
+  model: cloudFn || localModelFn,
   tools,
   research,
   searchContext: 'python socks5',
+  escalate: order.escalate === 'local' ? { model: localModelFn } : undefined,
 }, { ...LIMITS, maxSteps: Number(get('--max-steps', LIMITS.maxSteps)) });
+if (cloudFn) console.log('TOOLROW_CLOUD primary :: ' + ((typeof cloudFn.model === 'function' && cloudFn.model()) || '(none)') + (report.escalated ? ' then the local model took over after ' + report.escalatedFrom.stopped : ' ran the row from the start'));
 
 // The acceptance check, unchanged, run by this script and not by the agent, so the verdict is independent of the loop.
 spawnSync('pkill', ['-f', 'socks5.py']);

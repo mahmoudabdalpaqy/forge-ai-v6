@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { runAgent, LIMITS } from './loop.mjs';
 import { makeTools, research, ollamaModel } from './tools.mjs';
 import { makeGeminiModel } from './cloud.mjs';
+import { modelOrder, codingRecord } from './row-models.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const CHECK = path.join(REPO_ROOT, 'scripts', 'checks', 'parse-check.mjs');
@@ -84,24 +85,27 @@ const cloudKey = process.env.GEMINI_API_KEY || '';
 let cloudFn = null;
 let cloud = null;
 let cloudUsage = null;
-if (cloudSwitch === 'on') {
-  if (cloudKey) cloudFn = makeGeminiModel({ apiKey: cloudKey, models: cloudModelName ? [cloudModelName] : undefined });
-  else console.log('FILEROW_CLOUD off :: the switch is on but GEMINI_API_KEY is not set on this job');
-}
+// ADR-P7-10: the cloud model is the primary path. With the switch on and a key present the row STARTS on the cloud model and a
+// local model is only the take-over if the cloud one stalls; with the switch off the row stays local, as before.
+const order = modelOrder({ cloud: cloudSwitch === 'on', hasKey: !!cloudKey });
+if (order.warn === 'cloud-on-without-key') console.log('FILEROW_CLOUD off :: the switch is on but GEMINI_API_KEY is not set on this job');
+const localModelFn = ollamaModel({ model, seed });
+if (cloudSwitch === 'on' && cloudKey) cloudFn = makeGeminiModel({ apiKey: cloudKey, models: cloudModelName ? [cloudModelName] : undefined });
+if (order.primary === 'cloud') cloud = (typeof cloudFn.model === 'function' && cloudFn.model()) || cloudModelName || '(none)';
 
 const report = await runAgent({
   system: buildSystem(Object.keys(tools)),
   task: TASK,
-  model: ollamaModel({ model, seed }),
+  model: order.primary === 'cloud' ? cloudFn : localModelFn,
   tools,
   research,
-  escalate: cloudFn ? { model: cloudFn } : undefined,
+  escalate: order.escalate === 'local' ? { model: localModelFn } : undefined,
 }, { ...LIMITS, maxSteps: Number(get('--max-steps', 16)) });
-if (report.escalated) {
-  cloud = (typeof cloudFn.model === 'function' && cloudFn.model()) || cloudModelName || '(none)';
+if (cloudFn) {
   cloudUsage = cloudFn.usage();
-  console.log('FILEROW_CLOUD take-over :: ' + cloud + ' after the local model ' + report.escalatedFrom.stopped);
+  if (order.primary === 'cloud' && !report.escalated) console.log('FILEROW_CLOUD primary :: ' + cloud + ' ran the row from the start');
 }
+if (report.escalated) console.log('FILEROW_TAKE_OVER :: ' + (order.escalate === 'local' ? 'the local model ' + model : 'the cloud model ' + cloud) + ' after ' + report.escalatedFrom.stopped);
 
 // The verdict is the check's, run here and not by the agent.
 const { spawnSync } = await import('node:child_process');
@@ -117,15 +121,14 @@ const bytes = fs.existsSync(filePath) ? fs.statSync(filePath).size : 0;
 // What this row actually measured, recorded next to the verdict rather than only in a report: with no local model on
 // the machine, the loop takes over on the cloud model and the coding in the verdict is the cloud model's. The local
 // model's coding is then unmeasured, and the record has to say so in the same object as the pass.
-const measured = {
-  cloud_coding: report.escalated ? (cloud || 'cloud model') : null,
-  local_model: model,
-  local_steps: report.escalated ? report.escalatedFrom.steps : null,
-  local_stopped: report.escalated ? report.escalatedFrom.stopped : null,
-  note: report.escalated
-    ? 'the coding in this verdict is the cloud model\'s: the local model stopped after ' + report.escalatedFrom.steps + ' step(s) (' + report.escalatedFrom.stopped + ') and wrote nothing the verdict rests on. The local model\'s own coding is unmeasured on this machine.'
-    : 'the coding in this verdict is the local model\'s.',
-};
+const measured = codingRecord({
+  order,
+  escalated: !!report.escalated,
+  cloudName: cloud,
+  localModel: model,
+  localStopped: report.escalated ? report.escalatedFrom.stopped : null,
+  localSteps: report.escalated ? report.escalatedFrom.steps : null,
+});
 const rec = {
   model, cloud, measured, cloud_usage: cloudUsage, seed, passed: checkPassed, check_passed: checkPassed,
   cases, cause, file_bytes: bytes, check_runs: report.checkRuns, check_causes: checkCauses,

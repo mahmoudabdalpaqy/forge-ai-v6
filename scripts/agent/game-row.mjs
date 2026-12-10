@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { runAgent, LIMITS } from './loop.mjs';
 import { makeTools, research, ollamaModel } from './tools.mjs';
 import { makeGeminiModel } from './cloud.mjs';
+import { modelOrder } from './row-models.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const CHECK = path.join(REPO_ROOT, 'tests', 'browser', 'game-check.playwright.mjs');
@@ -241,23 +242,27 @@ const cloudKey = process.env.GEMINI_API_KEY || '';
 let cloudFn = null;
 let cloud = null;
 let cloudUsage = null;
-if (cloudSwitch === 'on') {
-  if (cloudKey) cloudFn = makeGeminiModel({ apiKey: cloudKey, models: cloudModelName ? [cloudModelName] : undefined });
-  else console.log('TOOLROW_CLOUD off :: the switch is on but GEMINI_API_KEY is not set on this job');
-}
+// ADR-P7-10: with the switch on and a key present the row STARTS on the cloud model; a local model is the take-over only.
+const order = modelOrder({ cloud: cloudSwitch === 'on', hasKey: !!cloudKey });
+if (order.warn === 'cloud-on-without-key') console.log('TOOLROW_CLOUD off :: the switch is on but GEMINI_API_KEY is not set on this job');
+const localModelFn = ollamaModel({ model, seed });
+if (cloudSwitch === 'on' && cloudKey) cloudFn = makeGeminiModel({ apiKey: cloudKey, models: cloudModelName ? [cloudModelName] : undefined });
+if (order.primary === 'cloud' && cloudFn) cloud = (typeof cloudFn.model === 'function' && cloudFn.model()) || cloudModelName || '(none)';
 const report = await runAgent({
   system,
   task,
-  model: ollamaModel({ model, seed }),
+  model: order.primary === 'cloud' && cloudFn ? cloudFn : localModelFn,
   tools,
   research,
   searchContext: 'html5 canvas snake game javascript',
-  escalate: cloudFn ? { model: cloudFn } : undefined,
+  escalate: order.escalate === 'local' ? { model: localModelFn } : undefined,
 }, limits);
-if (report.escalated) {
-  cloud = (typeof cloudFn.model === 'function' && cloudFn.model()) || cloudModelName || '(none)';
+if (cloudFn) {
   cloudUsage = cloudFn.usage();
-  console.log('TOOLROW_CLOUD take-over :: ' + cloud + ' after the local model ' + report.escalatedFrom.stopped + ' with ' + report.escalatedFrom.steps + ' steps of trace');
+  if (order.primary === 'cloud' && !report.escalated) console.log('TOOLROW_CLOUD primary :: ' + cloud + ' ran the row from the start');
+}
+if (report.escalated) {
+  console.log('TOOLROW_TAKE_OVER :: ' + (order.escalate === 'local' ? 'the local model ' + model : 'the cloud model ' + cloud) + ' after ' + report.escalatedFrom.stopped + ' with ' + report.escalatedFrom.steps + ' steps of trace');
 }
 
 // The acceptance check, run by this script and not by the agent, so the verdict is independent of the loop.
