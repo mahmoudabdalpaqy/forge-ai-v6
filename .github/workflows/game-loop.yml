@@ -76,14 +76,16 @@ jobs:
           if [ "$code" -eq 0 ]; then echo "GAME_ASSET_SELFCHECK FAIL: the asset judgement passed a stub that does not play"; exit 1; fi
           echo "GAME_ASSET_SELFCHECK PASS: the asset judgement rejects a stub that draws but never runs"
 
-      # The ruler has to be able to pass a real game, or a row's FAIL says nothing about the bot. This fetches a known-good
-      # open-source snake at a pinned commit, serves it exactly the way the build is served, and requires the check to pass
-      # it. If this fails, the job fails here, before any model is asked to build anything.
+      # The ruler has to be able to pass a real game, or a row's FAIL says nothing about the bot. This serves a known-good
+      # MIT snake vendored at a pinned commit (tests/fixtures/snake-mit, with its licence) exactly the way the build is
+      # served, and requires the check to pass it. The suite runs the same control in
+      # tests/browser/game-check-control.test.js, so the two cannot drift. If this fails, the job fails here, before any
+      # model is asked to build anything.
       - name: The check can pass a real game
         run: |
           set -u
           mkdir -p /tmp/control/game
-          curl -fsSL https://raw.githubusercontent.com/kianPk/neon-serpent/7f76f4042a/PLAY.html -o /tmp/control/game/index.html
+          cp tests/fixtures/snake-mit/PLAY.html /tmp/control/game/index.html
           set +e
           node tests/browser/game-check.playwright.mjs /tmp/control --asset 2>&1 | tee control.log
           code=${PIPESTATUS[0]}
