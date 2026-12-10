@@ -29,6 +29,9 @@
     core(name, fn) {
       if (typeof name !== 'string' || !name) throw new Error('a pipeline core needs a name');
       if (typeof fn !== 'function') throw new Error('a pipeline core must be a function');
+      // A binding made by bind() already ends at the chain, so registering it as the base would call itself forever. That is the
+      // exact mistake the old rebinding pattern invited, so it is refused by name instead of becoming a stack overflow.
+      if (fn.__pipelineName === name) throw new Error('the base for ' + name + ' cannot be the pipeline binding for ' + name);
       cores[name] = fn;
       return fn;
     },
@@ -60,6 +63,7 @@
    */
   ai.bind = function bind(name) {
     const fn = function () { return run(name, Array.prototype.slice.call(arguments)); };
+    fn.__pipelineName = name;
     ai[name] = fn;
     return fn;
   };
