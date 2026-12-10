@@ -212,7 +212,25 @@ function coolSeconds(e,err){const f=window.ForgeToolRuntime&&window.ForgeToolRun
  if(LOCALK(e.kind))return 0;let s=60;if(err.status===429||err.status===402){const t=(err.text||'').toLowerCase();s=err.retryAfter||(/day|daily|quota|exhaust/.test(t)?3600:60);if(s>7200)s=7200}else if(err.status>=500||err.status===0)s=120;else if(err.status===401||err.status===403){s=86400}else s=300;return s}
 function cool(e,err){const s=coolSeconds(e,err);if(!s){e.until=0;e.why='error '+(err.status||'network');return}e.until=Date.now()+s*1000;e.why=err.status===429?'cap hit':err.status===401||err.status===403?'bad key':'error '+err.status}
 const hhmm=t=>new Date(t).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
-function statusLine(){const on=cfg.eps.filter(ready);const cd=on.filter(e=>e.until>Date.now());const until=e=>{const n=epName(e).split(' ')[0];return sh('shell.providers.until',{name:n,time:hhmm(e.until)},n+' until '+hhmm(e.until))};return on.length?sh('shell.providers.available',{n:on.length-cd.length,m:on.length},`${on.length-cd.length}/${on.length} providers available`)+(cd.length?sh('shell.providers.capped',{list:cd.map(until).join(', ')},` · capped: ${cd.map(until).join(', ')}`):''):sh('shell.providers.none',null,'no provider set up (enter keys in Settings)')}
+// A newcomer's first wall is not knowing that Forge needs a model, or that a free one is a key away. The top bar says "no
+// provider set up"; this card says what that means and puts the way to fix it one click away. It is drawn on the Chat tab,
+// which exists with no project and no preview, and it removes itself as soon as a provider is ready. statusLine() calls it
+// because that is the one function every provider change already goes through.
+function setupCard(){
+ const panel=document.getElementById('t-chat');if(!panel)return null;
+ const on=cfg.eps.filter(ready);
+ let box=document.getElementById('setupcard');
+ if(on.length){if(box)box.remove();return null}
+ if(!box){box=document.createElement('div');box.id='setupcard';box.className='pad';panel.insertBefore(box,panel.firstChild)}
+ box.innerHTML='';
+ const h=document.createElement('b');h.textContent=sh('shell.setup.title',null,'Forge needs a model');box.appendChild(h);
+ const p=document.createElement('div');p.className='small';p.textContent=sh('shell.setup.body',null,'Nothing is set up yet, so a message has nowhere to go. Add one free provider in Settings: Gemini, Groq, OpenRouter, Cerebras or Mistral. For no cap at all, run Ollama on your own PC.');box.appendChild(p);
+ const go=document.createElement('button');go.id='setupgo';go.textContent=sh('shell.setup.open',null,'Open Settings');
+ go.onclick=()=>{const n=document.querySelector('nav button[data-t="set"]');if(n)n.click()};
+ box.appendChild(go);
+ return box;
+}
+function statusLine(){try{setupCard()}catch(e){}const on=cfg.eps.filter(ready);const cd=on.filter(e=>e.until>Date.now());const until=e=>{const n=epName(e).split(' ')[0];return sh('shell.providers.until',{name:n,time:hhmm(e.until)},n+' until '+hhmm(e.until))};return on.length?sh('shell.providers.available',{n:on.length-cd.length,m:on.length},`${on.length-cd.length}/${on.length} providers available`)+(cd.length?sh('shell.providers.capped',{list:cd.map(until).join(', ')},` · capped: ${cd.map(until).join(', ')}`):''):sh('shell.providers.none',null,'no provider set up (enter keys in Settings)')}
 // preview (accepts explicit fileMap so gateCheck never mutates global files)
 function assemble(fileMap=files){const fm=fileMap||files;let h=fm['index.html'];if(h==null){const k=Object.keys(fm).find(x=>/\.html?$/.test(x));if(!k)return null;h=fm[k]}
  h=h.replace(/<link[^>]+href=["']([^"']+\.css)["'][^>]*>/g,(m,p)=>fm[p]!=null?`<style>${String(fm[p]).replace(/<\/style/gi,'<\\/style')}</style>`:m);
