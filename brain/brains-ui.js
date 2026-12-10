@@ -579,7 +579,8 @@
             const lang = (Forge.toolStrings && Forge.toolStrings.readLang && Forge.toolStrings.readLang()) === 'ar' ? 'ar' : 'en';
             const files = Object.assign({}, (Forge.state && Forge.state.files) || {});
             try {
-              const gated = await window.ForgeQualityGate.pageGate(files, { lang });
+              const QG = window.ForgeQualityGate;
+              const gated = await QG.pageProbe(files, { lang, load: () => QG.loadPageInFrame(files) });
               paintGate('shown', String((gated && gated.line) || ''));
             } catch (e) {
               paintGate('shown', 'Gate: the check could not run (' + String((e && e.message) || e) + '), so nothing here says the site works.');
