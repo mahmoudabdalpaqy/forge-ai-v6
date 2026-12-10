@@ -17,7 +17,7 @@ qualification (EXCEPTION-001, his message 2026-12-01 07:49:27); it is not tested
 | P5 | policy layer, isolation, escape suite | CLOSED (rounds 1-2 applied) | every enforcement flag is off by default, so the shipped configuration enforces none of it; the OS sandbox adapter waits for Windows (ADR-P5-06) |
 | P6 | quality model, checks, evidence pack, gate | closed (slices 1-7) | no in-app caller of the gate or the pack; the helper-side real-browser requirement (ADR-P6-04) unbuilt; no Quality and Delivery UI |
 | P7 | local model runtime, tool runtime, egress, approvals | closed through slice 10(d) and the post-10 ideas 2, 3, 4 | the approval floor is live only with `forge.toolruntime.enforce` on; a pre-install `Forge.tools.run` reference and a tool that ignores the configured fetch are known boundaries (IDEA-4 section 10) |
-| **P8** | **persistence and recovery** | **BUILT, through the step-history switch and the kept-aside copy panel** - the fold engine, the key store, the V5 import, the launcher, the decider table and the in-session switch are in the tree and wired at boot; measured at a79c27a: tests/persistence 750 tests (750 pass, 5 skipped, 0 fail), tests/snapshots 110 (all pass) | the kill inside a migration's steps (cut-only, named in the phase report); reload freshness measured on a host I control. (Restoring a kept-aside copy into the work store: BUILT 2026-12-09, `packages/persistence/kept-restore.js`, 20 tests. Backup retention warning: already built and drawn - see the note below.) |
+| **P8** | **persistence and recovery** | **BUILT, through the step-history switch and the kept-aside copy panel** - the fold engine, the key store, the V5 import, the launcher, the decider table and the in-session switch are in the tree and wired at boot; measured at a79c27a: tests/persistence 750 tests (750 pass, 5 skipped, 0 fail), tests/snapshots 110 (all pass) | reload freshness measured on a host I control (the migration kill is built and measured, see the P8 section). (Restoring a kept-aside copy into the work store: BUILT 2026-12-09, `packages/persistence/kept-restore.js`, 20 tests. Backup retention warning: already built and drawn - see the note below.) |
 | **P9** | **Windows productization** | **NOT STARTED** - deferred by the user to the end. The step-history switch its own design describes is built and wired (see the P8 row) | the whole phase: the desktop shell decision, installer, uninstaller, update package, local assets, diagnostics, clean install and uninstall and offline startup on Windows, the requirements note |
 | **P10** | **qualification and stable release** | **NOT STARTED** - after P0-P9 by the spec's own order | the whole phase |
 
@@ -57,8 +57,18 @@ Still open, with where each is stated:
   throwing are both supported answers, opening read-write on the IndexedDB backend with a write that survives a reload. The other two
   rows of the matrix were already named tests before this: a quota error on the store is `storage-too-small` and a torn image refuses
   to return half of one (both `tests/persistence/storage-quota.test.js`), and a failing step rolls back with no table and no version
-  bump (`tests/persistence/schema.test.js`). What is still missing from slice 8: the kill inside a migration's steps. The P8 phase report is written:
-  `docs/TEST_EVIDENCE/P8/PHASE-REPORT.md` (2026-12-10), and it lists that kill as cut-only rather than claiming it.
+  bump (`tests/persistence/schema.test.js`). The P8 phase report is written: `docs/TEST_EVIDENCE/P8/PHASE-REPORT.md` (2026-12-10).
+- **A kill inside a migration's steps.** BUILT 2026-12-10: `tests/browser/migration-kill.playwright.mjs` with
+  `tests/browser/harness/migration-kill.html`. The build's own schema has one step, so the fixture hands the REAL runner a synthetic
+  migration of four steps over 20,000 rows, each step rewriting every row and appending a marker, the version recorded last inside the
+  same transaction; the migration is started on a timer so the kill can land inside it rather than after it. Measured here: 20 runs at
+  the fixture's flush trigger of 2 writes, 20 reopened, 13 at the final version, 7 still at the old one, 0 at an intermediate version and
+  0 with a half-applied step; 5 runs at the store's default trigger of 20, 5 reopened, 1 new, 4 old, 0 partial. Positive control
+  (`FORGE_MIG_CONTROL=half`): a step applied to half the rows and flushed makes the no-partial-step assertion fire, so the check is live.
+  An intermediate version was never observed and is not expected: the runner's loop over the steps never yields, so no flush can land
+  between two steps and the persisted image is the one before the migration or the one after it. What this means honestly: the step is
+  protected by the flush granularity (a whole-image export) as much as by the transaction, and this probe cannot separate the two. It is
+  Linux Chrome here, not his laptop.
 - **The randomised kill sweep.** BUILT 2026-12-10: `tests/browser/kill-restart.playwright.mjs` with
   `tests/browser/harness/kill-restart.html`. The page appends numbered records in a loop, one per transaction, each carrying its
   length and a checksum over its body; the probe SIGKILLs the whole browser process tree at a random offset inside the writing window,
@@ -111,7 +121,7 @@ P10 cannot be claimed from this box - it is measured on his device, or it is lab
    (two real windows pass locally), then the retention decision, which is his. The rest of P8 is the durable store, then the
    event journal and artifact store wiring, then backup/restore with a migration preview and rollback, then the kill/restart
    tests (the kill inside the flush window, the engine's four-row fault set and the randomised kill sweep are BUILT 2026-12-10, see the
-   P8 section; the kill inside a migration's steps remains, and the P8 phase report is written (docs/TEST_EVIDENCE/P8/PHASE-REPORT.md)). Each slice gets its own gate and independent review, as P4-P7 did.
+   P8 section; the kill inside a migration's steps is BUILT 2026-12-10 (tests/browser/migration-kill.playwright.mjs, 20 runs, no partial step), and the P8 phase report is written (docs/TEST_EVIDENCE/P8/PHASE-REPORT.md)). Each slice gets its own gate and independent review, as P4-P7 did.
 2. **P9** stays last: the Windows phase is his to test at the end, and the desktop shell decision is his.
 3. **P10** after P8 and P9, with its benchmark and soak claims made only where the evidence can be produced.
 4. The register pass (panel strings to Fusha, Arabic tool labels, `project.write` staying Latin) is done: two strings in the

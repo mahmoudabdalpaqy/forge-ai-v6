@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head><meta charset="utf-8"><base href="/"><title>migration kill harness</title></head>
+<body>
+<!-- Test harness, not product code. The design's larger fixture for the one kill point a loop-sized window cannot reach: a kill
+     INSIDE a migration's steps. The real build has a single schema step, so this fixture hands the real migration runner a
+     synthetic migration of four steps over a table of thousands of rows. Each step rewrites every row's `v` to its own version
+     and appends one row to `log`, and the runner records the version LAST inside the same transaction - so a kill mid-step must
+     leave the store at the previous version with no row carrying the interrupted step's value. The widening lives here, in the
+     fixture; no production code changes. -->
+<pre id="out">…</pre>
+<script src="/vendor/sqlite/sql-wasm.js"></script>
+<script src="/vendor/sqlite/sql-wasm-b64.js"></script>
+<script type="module">
+  window.__ready = null;
+  window.__error = null;
+  window.__done = null;
+  const FIRST = 2;          // the first synthetic step's version; the real build's schema is version 1
+  const STEPS = 4;          // synthetic steps: versions 2..5
+  try {
+    const mod = await import('/packages/persistence/index.js');
+    const mig = await import('/packages/persistence/migrate.js');
+    const sch = await import('/packages/persistence/schema.js');
+    // ?trigger=N sets the store's write-count flush trigger for this fixture only. The default is the store's own 20, at which
+    // four steps never flush inside the migration; a lower number flushes at a step boundary, which is what lets a kill land at
+    // an intermediate version. Both are run and reported; neither changes production code.
+    const trigger = Number(new URLSearchParams(location.search).get('trigger') || 20);
+    const db = await mod.openDatabase({ name: 'forge-migration-kill', writeTrigger: trigger });
+    window.__db = db;
+    window.__version = () => { try { return mig.currentVersion(db); } catch { return null; } };
+    window.__ready = { mode: db.mode, backend: db.backend, expected: sch.SCHEMA_VERSION, version: window.__version(), first: FIRST, steps: STEPS };
+
+    window.__prepare = async (rows) => {
+      window.__rows = rows;
+      if (window.__version() === 0) mig.migrate(db);          // the real migration, once, to the build's own schema
+      db.exec('CREATE TABLE IF NOT EXISTS bulk (n INTEGER PRIMARY KEY, v INTEGER NOT NULL)');
+      db.exec('CREATE TABLE IF NOT EXISTS log (k INTEGER PRIMARY KEY)');
+      const have = db.exec('SELECT count(*) FROM bulk')[0].values[0][0];
+      if (have < rows) {
+        // One statement, not one exec per row: the fixture is thousands of rows and the probe repeats it per run.
+        db.exec(`WITH RECURSIVE c(n) AS (SELECT ${have + 1} UNION ALL SELECT n + 1 FROM c WHERE n < ${rows})
+                 INSERT INTO bulk (n, v) SELECT n, 1 FROM c`);
+      }
+      // The fixture has to be on disk before the migration starts, or a kill loses it as well and the run says nothing about a
+      // step. This flush is the fixture's, not the migration's: the migration's own flushes are the store's business.
+      await db.flush();
+      return { version: window.__version(), rows: db.exec('SELECT count(*) FROM bulk')[0].values[0][0], trigger };
+    };
+
+    // The synthetic steps: each rewrites every row and appends its own marker, all inside the runner's transaction.
+    const steps = [];
+    for (let k = 0; k < STEPS; k += 1) {
+      const version = FIRST + k;
+      steps.push({ version, sql: [`UPDATE bulk SET v = ${version}`, `INSERT INTO log (k) VALUES (${version})`] });
+    }
+    // Positive control, ?half=1: write a step's effect on HALF the rows and record its version, then flush. The probe's
+    // "no partial step" assertion must fire on this, which is what shows the check is live rather than green because it looks at
+    // nothing. It is a fault in the fixture, never in production code.
+    window.__half = new URLSearchParams(location.search).get('half') === '1';
+    window.__runMigration = async () => {
+      if (window.__half) {
+        db.exec('BEGIN');
+        db.exec('UPDATE bulk SET v = 3 WHERE n <= ' + Math.floor((window.__rows || 20000) / 2));
+        db.exec('PRAGMA user_version = 3');
+        db.exec('COMMIT');
+        await db.flush();
+        return { control: 'half', version: window.__version() };
+      }
+      const marks = [];
+      const t0 = performance.now();
+      try {
+        mig.migrate(db, { steps, onStep: (s) => marks.push({ version: s.version, at: performance.now() - t0 }) });
+      } catch (e) {
+        window.__error = 'migrate: ' + ((e && e.code) || '') + ' ' + ((e && e.message) || e);
+        return { error: window.__error };
+      }
+      const total = performance.now() - t0;
+      const spans = marks.map((m, i) => Math.round((i + 1 < marks.length ? marks[i + 1].at : total) - m.at));
+      window.__done = { total: Math.round(total), spans, version: window.__version() };
+      return window.__done;
+    };
+
+    // Start the migration on a timer, so the caller's evaluate returns FIRST. Without this the migration runs to completion
+    // inside the evaluate call and the kill can never land inside a step - which is the one thing this probe exists to do.
+    window.__startLater = (ms) => {
+      setTimeout(() => { window.__migAt = performance.now(); window.__runMigration(); }, ms);
+      return { armed: true, delay: ms };
+    };
+
+    window.__report = () => {
+      const out = { error: null, version: null, rows: null, distinct: [], log: [], sum: null };
+      try {
+        out.version = window.__version();
+        out.rows = db.exec('SELECT count(*) FROM bulk')[0].values[0][0];
+        out.distinct = db.exec('SELECT v, count(*) FROM bulk GROUP BY v ORDER BY v')[0].values.map(([v, c]) => ({ v, c }));
+        const lr = db.exec('SELECT k FROM log ORDER BY k');
+        out.log = lr[0] ? lr[0].values.map(([k]) => k) : [];
+        const sr = db.exec('SELECT sum(v) FROM bulk');
+        out.sum = sr[0] ? sr[0].values[0][0] : null;
+      } catch (e) { out.error = String((e && e.message) || e); }
+      return out;
+    };
+    document.getElementById('out').textContent = JSON.stringify(window.__ready);
+  } catch (err) {
+    window.__error = { code: (err && err.code) || null, message: String((err && err.message) || err) };
+    document.getElementById('out').textContent = JSON.stringify(window.__error);
+  }
+</script>
+</body>
+</html>

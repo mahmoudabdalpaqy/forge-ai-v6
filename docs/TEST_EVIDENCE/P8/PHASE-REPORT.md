@@ -48,10 +48,16 @@ found something can be replayed by pinning it, and is not reproduced here.
 - **Inside the flush window:** killed, one run per invocation, with the timer set to 60 s so only the write trigger can
   flush inside the window. The probe asserts the image opens, the rows are a prefix, none is past what was written, and at
   least one flush landed; it prints the loss window rather than hiding it.
-- **Inside a migration's steps:** NOT KILLED. Cut-only. The design's larger fixture (thousands of records, several
-  migration steps, built by the test) is not built, so a random offset would almost never land inside a step, and this
-  report does not claim a kill it did not make. What covers the same ground today is the fake-store cut and
-  `tests/persistence/schema.test.js`: a failing step rolls back with no table and no version bump.
+- **Inside a migration's steps:** killed, with the design's larger fixture. The build's own schema has one step, so
+  `tests/browser/migration-kill.playwright.mjs` hands the real runner a synthetic migration of four steps over 20,000 rows,
+  each step rewriting every row and appending a marker, the version recorded last inside the same transaction. The migration
+  is started on a timer, so the kill lands inside it rather than after it. Measured here: 20 runs at the fixture's flush
+  trigger of 2 writes gave 20 reopens, 13 at the final version, 7 at the old one, 0 at an intermediate version and 0 with a
+  half-applied step; 5 runs at the store's default trigger of 20 gave 1 new, 4 old, 0 partial. The positive control
+  (`FORGE_MIG_CONTROL=half`, a step applied to half the rows and flushed) makes the assertion fire, so the check is live.
+  An intermediate version is not expected and was not seen: the runner's loop never yields, so no flush lands between two
+  steps. Stated plainly: the step is protected by the whole-image flush as much as by the transaction, and this probe cannot
+  separate the two.
 - **The fault matrix, for what a process kill cannot reach deterministically:** four rows in a fresh profile each. A wasm
   asset that cannot be loaded refuses the open with the named `engine-not-loaded`. A wasm payload the engine cannot start
   on refused with a raw `CompileError` and no code when first measured, which is the defect that row found; the engine's
