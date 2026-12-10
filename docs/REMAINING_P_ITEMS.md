@@ -78,13 +78,18 @@ P10 cannot be claimed from this box - it is measured on his device, or it is lab
 
 ## Order I will follow
 
-1. **P8's remaining holes**, in the order the evidence puts them: reaching a kept-aside unreadable copy (done, including the restore-in-place step - packages/persistence/kept-restore.js with tests/persistence/kept-restore.test.js), then the reload-freshness check, which is the FIRST OPEN item here and cannot be closed from this box because it needs a real host (two real windows pass locally), then the retention decision, which is his.
-   store, then the event journal and artifact store wiring, then backup/restore with a migration preview and rollback, then
-   the kill/restart tests. Each slice gets its own gate and independent review, as P4-P7 did.
+1. **P8's remaining holes**, in the order the evidence puts them: reaching a kept-aside unreadable copy (done, including the
+   restore-in-place step - packages/persistence/kept-restore.js with tests/persistence/kept-restore.test.js), then the
+   reload-freshness check, which is the FIRST OPEN item here and cannot be closed from this box because it needs a real host
+   (two real windows pass locally), then the retention decision, which is his. The rest of P8 is the durable store, then the
+   event journal and artifact store wiring, then backup/restore with a migration preview and rollback, then the kill/restart
+   tests. Each slice gets its own gate and independent review, as P4-P7 did.
 2. **P9** stays last: the Windows phase is his to test at the end, and the desktop shell decision is his.
 3. **P10** after P8 and P9, with its benchmark and soak claims made only where the evidence can be produced.
-4. The register pass (panel strings to Fusha, Arabic tool labels, `project.write` staying Latin) is queued as its own
-   strings-only slice and touches no behaviour.
+4. The register pass (panel strings to Fusha, Arabic tool labels, `project.write` staying Latin) is done: two strings in the
+   local-model note were in the Egyptian register and are Fusha now, the shared colloquial list grew by nine markers so that
+   drift fails the register test, and `project.write` is still the only Latin label. Touched strings and the test only, no
+   behaviour.
 
 ## Not in scope, and not to be built without a decision
 
