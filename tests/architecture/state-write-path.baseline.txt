@@ -6,12 +6,9 @@ app.js|property-write|replaceFiles|1
 app.js|property-write|snaps|2
 app.js|property-write|ui.activeFile|1
 app.js|property-write|ui.activeTab|1
-app12.js|property-write|modelStats|2
 app4.js|property-write|mem|1
-app5.js|property-write|run|2
 app7.js|property-write|queue|1
 app9.js|property-write|checkpoints|2
-app9.js|property-write|heldPatch|2
 core/forge-state.js|alias|Forge.state|2
 core/forge-v6-loader.js|alias|Forge.state|2
 editor/diagnostics.js|property-write|ide.diagnostics|1
