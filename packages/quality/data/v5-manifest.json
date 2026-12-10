@@ -533,10 +533,6 @@
       "owner": "app5.js"
     },
     {
-      "global": "_ask9",
-      "owner": "app9.js"
-    },
-    {
       "global": "_cl12",
       "owner": "app12.js"
     },
