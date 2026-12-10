@@ -348,11 +348,101 @@ test('pipeline: the spec-mode step agrees with the wrapper it replaced', async (
 });
 
 test('only the first file that binds ask registers the base, and the later ones do not', () => {
+  const a8 = read('app8.js');
   const a11 = read('app11.js');
   const a12 = read('app12.js');
   const a13 = read('app13.js');
-  assert.ok(a11.includes("Forge.ai.pipeline.core('ask',ask);"), 'app11 registers the ask base, because it is the first file in load order that binds ask (app9 loads after app15)');
-  for (const [name, src] of [['app12', a12], ['app13', a13]]) {
+  assert.ok(a8.includes("Forge.ai.pipeline.core('ask',ask);"), 'app8 registers the ask base, because it is the first file in load order that binds ask');
+  for (const [name, src] of [['app11', a11], ['app12', a12], ['app13', a13]]) {
     assert.ok(!src.includes("core('ask'"), `${name} must not register the ask base as well: a second registration would take the pipeline binding as its base`);
+  }
+});
+
+// The fifth ask move, and the innermost: app8's architect pass. The reference is the shipped wrapper from git history; the step
+// under test is the real block sliced out of app8.js. The planning model, the editor model and the diff applier are stubs, so what
+// is compared is the wrapper's own decisions: when it takes over, what it says, what it sends, and what it hands back.
+function app8AskStepBlock() {
+  const src = read('app8.js');
+  const start = src.indexOf("Forge.ai.pipeline.core('ask',ask);");
+  const bind = "ask=Forge.ai.bind('ask');";
+  const end = src.indexOf(bind, start);
+  assert.ok(start >= 0 && end > start, 'app8.js still holds the architect step where this test expects it');
+  return src.slice(start, end + bind.length);
+}
+
+function architectHarness(root, trace, opts) {
+  root.SYS = SYS_TEXT13;
+  root.ARCH_SYS = 'You are the ARCHITECT.';
+  root.EDIT_FMT = 'EDIT FMT';
+  root.ctx = () => ' CTX';
+  root.files = opts.files;
+  root.LS = { getItem: (k) => (k === 'forge.split' ? opts.split : null) };
+  root.$ = () => ({ value: opts.mode });
+  root.chainList = async () => [{ m: opts.model || 'model-a', e: 'ep' }];
+  root.fmtFor = () => opts.fmt || 'diff';
+  root.parseEdits = () => opts.edits || [];
+  root.applyEdits = () => opts.apply || { files: {}, changed: [], failed: [] };
+  root.parseFiles = () => [];
+  root.add = (kind, text) => { trace.added.push([kind, text]); return { appendChild() {} }; };
+  const F = root.Forge || (root.Forge = {});
+  F.errors = { record: (err, code) => trace.errors.push([code, String(err && err.message || err)]) };
+}
+
+test('pipeline: the architect step agrees with the wrapper it replaced', async () => {
+  const big = { 'a.js': 'x'.repeat(1600) };
+  const cases = [
+    { name: 'not the main chat turn', sys: 'plain', mode: 'build', files: big, split: null, replies: [] },
+    { name: 'a list request', sys: SYS_TEXT13, mode: 'build', files: big, split: null, list: true, replies: [] },
+    { name: 'not build mode', sys: SYS_TEXT13, mode: 'discuss', files: big, split: null, replies: [] },
+    { name: 'no files yet', sys: SYS_TEXT13, mode: 'build', files: {}, split: null, replies: [] },
+    { name: 'files too small to split', sys: SYS_TEXT13, mode: 'build', files: { 'a.js': 'tiny' }, split: null, replies: [] },
+    { name: 'split switched off', sys: SYS_TEXT13, mode: 'build', files: big, split: 'off', replies: [] },
+    { name: 'the architect answered nothing', sys: SYS_TEXT13, mode: 'build', files: big, split: null, replies: [{ ok: true, out: '   ' }] },
+    { name: 'plan then a whole-file answer', sys: SYS_TEXT13, mode: 'build', files: big, split: null, fmt: 'whole', replies: [{ ok: true, out: 'the plan', who: 'model-a' }, { ok: true, out: 'files here' }] },
+    { name: 'plan then applied edits', sys: SYS_TEXT13, mode: 'build', files: big, split: null, replies: [{ ok: true, out: 'the plan', who: 'model-a' }, { ok: true, out: 'prose\n```edit:a.js\n@@\n```' }], edits: [{ path: 'a.js' }], apply: { files: { 'a.js': 'NEW' }, changed: ['a.js'], failed: [] } },
+  ];
+  for (const c of cases) {
+    const mk = (trace) => {
+      const root = { console, setTimeout, clearTimeout, Promise };
+      root.window = root; root.globalThis = root;
+      architectHarness(root, trace, c);
+      root.pendingCarry = null;
+      return root;
+    };
+    // BEFORE
+    const bt = { added: [], errors: [], calls: [] };
+    const before = mk(bt);
+    let bi = 0;
+    before.ask = async (msgs, d, opt) => { bt.calls.push([msgs, d, opt]); return JSON.parse(JSON.stringify(c.replies[Math.min(bi++, c.replies.length - 1)] || { ok: true, out: 'base' })); };
+    vm.createContext(before);
+    vm.runInContext(read('tests/ai/fixtures/app8-ask-before.js'), before, { filename: 'app8-ask-before.js' });
+    const bMsgs = [{ role: 'system', content: c.sys }, { role: 'user', content: 'build it' }];
+    const bD = { textContent: '' };
+    const oldRes = await before.ask(bMsgs, bD, { list: !!c.list });
+
+    // AFTER
+    const at = { added: [], errors: [], calls: [] };
+    const after = mk(at);
+    let ai = 0;
+    after.ask = async (msgs, d, opt) => { at.calls.push([msgs, d, opt]); return JSON.parse(JSON.stringify(c.replies[Math.min(ai++, c.replies.length - 1)] || { ok: true, out: 'base' })); };
+    vm.createContext(after);
+    vm.runInContext(read('core/forge-ai-pipeline.js'), after, { filename: 'core/forge-ai-pipeline.js' });
+    after.Forge.ai.pipeline.core('ask', after.ask);
+    vm.runInContext(app8AskStepBlock(), after, { filename: 'app8-ask-step.js' });
+    const aMsgs = [{ role: 'system', content: c.sys }, { role: 'user', content: 'build it' }];
+    const aD = { textContent: '' };
+    const newRes = await after.ask(aMsgs, aD, { list: !!c.list });
+
+    const label = `case "${c.name}"`;
+    assert.equal(at.calls.length, bt.calls.length, `${label}: same number of calls to the previous binding`);
+    assert.equal(at.added.length, bt.added.length, `${label}: same number of chat lines`);
+    assert.equal(at.added.map((x) => x[0]).join(','), bt.added.map((x) => x[0]).join(','), `${label}: same line kinds`);
+    assert.equal(at.added.map((x) => x[1]).join('|'), bt.added.map((x) => x[1]).join('|'), `${label}: same line text`);
+    assert.equal(aD.textContent, bD.textContent, `${label}: same card text`);
+    assert.equal(String(newRes.out), String(oldRes.out), `${label}: same reply text`);
+    assert.equal(at.errors.length, bt.errors.length, `${label}: same errors recorded`);
+    if (bt.calls.length) {
+      assert.equal(at.calls[0][0][0].content, bt.calls[0][0][0].content, `${label}: same first message to the base`);
+    }
   }
 });
