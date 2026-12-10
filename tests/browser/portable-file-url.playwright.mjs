@@ -18,7 +18,9 @@ import path from 'node:path';
 import http from 'node:http';
 
 const ROOT = process.cwd();
-const PAGE = 'file://' + path.resolve(ROOT, 'dist/index.html');
+// FORGE_PORTABLE_INDEX points this at a built portable folder instead of dist, so the artifact the user is handed is the one
+// measured, not only the tree it was copied from.
+const PAGE = 'file://' + path.resolve(ROOT, process.env.FORGE_PORTABLE_INDEX || 'dist/index.html');
 
 let chromium = null;
 let executablePath = null;

@@ -47,6 +47,16 @@ server and without the file-access flag. Measured 2026-12-10 on the Linux test b
 - the welcome dialog the user sees says what the decision says: the app runs in the browser, with no server and no cost, and
   reaches a free AI model with the user's own key.
 
+## The folder, built
+
+`scripts/portable-folder.mjs` copies `dist/` into `build/Forge-portable/` and writes two text files next to it: `Forge.cmd`
+(two lines, `@echo off` then `start "" "%~dp0index.html"`) and `README.txt` (how to run, what it needs, where the work is
+kept, how to update, how to remove it, and what to do if a managed PC blocks a local file). Built 2026-12-10: 79 files,
+3.5 MB. `tests/portable/portable-folder.test.js` pins the launcher byte for byte and refuses a line that could elevate,
+schedule anything, reach the network or name a script host, because "no installer, no admin" is only true while nobody adds
+one. The `file://` probe was then run against the built folder itself, not only against `dist/`: same result - it boots,
+draws its nav, and the only failed request is the Monaco loader that is absent by design.
+
 ## Consequences
 
 - **Storage backend.** OPFS is refused from `file://` (measured in `tests/browser/recovery-faults.playwright.mjs` as a
