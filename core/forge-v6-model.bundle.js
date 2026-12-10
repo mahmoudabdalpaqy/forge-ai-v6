@@ -580,8 +580,8 @@ var ForgeV6Model = (() => {
     E_NO_MODEL_ID: Object.freeze({ category: "answer", text: "the daemon did not say which model answered" }),
     E_NO_USAGE: Object.freeze({ category: "answer", text: "the daemon reported no token counts, so the answer could not be checked for truncation" }),
     // The online path: the fallback's own refusals and failures. Never read as a local daemon problem.
-    E_ONLINE_HOST_REFUSED: Object.freeze({ category: "refused", text: "the online address is not in the fixed provider set, so this runtime refused it before sending anything" }),
-    E_ONLINE_UNAVAILABLE: Object.freeze({ category: "online", text: "the online provider did not answer usefully (unreachable, an error status, or the free quota exhausted)" }),
+    E_ONLINE_HOST_REFUSED: Object.freeze({ category: "refused", text: "the online address is not in the fixed provider set, so this runtime refused it before sending anything; use one of the providers the app lists" }),
+    E_ONLINE_UNAVAILABLE: Object.freeze({ category: "online", text: "the online provider did not answer usefully: it was unreachable, it refused the request, or its free quota is used up for now. Wait for the free limit to reset, switch to another provider, or use a local model" }),
     // The caller stopped it.
     E_CANCELLED: Object.freeze({ category: "cancelled", text: "the request was cancelled before it finished" })
   });
@@ -1364,7 +1364,7 @@ var ForgeV6Model = (() => {
           invokeInput || {}
         );
         if (!apiKey) {
-          return refused("E_CLOUD_DISABLED", "online fallback is on but no key is configured for the online provider, so nothing was sent", { provider: "gemini" });
+          return refused("E_CLOUD_DISABLED", "online fallback is on but no key is configured for the online provider, so nothing was sent; paste a free key in Settings and try again", { provider: "gemini" });
         }
         const messages = Array.isArray(c.messages) ? c.messages : [];
         const plan = (
@@ -1390,9 +1390,9 @@ var ForgeV6Model = (() => {
           }
           const status = Number(r.status) || 0;
           if (status === 429) {
-            return unavailable("E_ONLINE_UNAVAILABLE", "the online provider's free quota is exhausted; nothing was retried and nothing was upgraded", { provider: "gemini", status });
+            return unavailable("E_ONLINE_UNAVAILABLE", "the online provider's free quota is exhausted; nothing was retried and nothing was upgraded. Wait for the free limit to reset, switch to another provider, or use a local model", { provider: "gemini", status });
           }
-          return unavailable("E_ONLINE_UNAVAILABLE", `the online provider did not answer usefully (${status || "no status"})`, { provider: "gemini", status });
+          return unavailable("E_ONLINE_UNAVAILABLE", `the online provider did not answer usefully (${status || "no status"}); check the connection and try again, or switch to another provider`, { provider: "gemini", status });
         }
         let parsed = null;
         try {
@@ -1401,7 +1401,7 @@ var ForgeV6Model = (() => {
           parsed = null;
         }
         if (!parsed || typeof parsed !== "object") {
-          return unavailable("E_ONLINE_UNAVAILABLE", "the online provider answered with something that is not JSON", { provider: "gemini" });
+          return unavailable("E_ONLINE_UNAVAILABLE", "the online provider answered with something that is not JSON; try again, or switch to another provider", { provider: "gemini" });
         }
         const candidate = Array.isArray(parsed.candidates) ? parsed.candidates[0] : null;
         const parts = candidate && candidate.content && Array.isArray(candidate.content.parts) ? candidate.content.parts : [];

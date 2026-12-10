@@ -46,6 +46,7 @@ var ForgeV6Persistence = (() => {
     checkRollback: () => checkRollback,
     chunkKey: () => chunkKey,
     copyTime: () => copyTime,
+    createDualWriter: () => createDualWriter,
     createFoldLauncher: () => createFoldLauncher,
     foldSentenceOf: () => sentenceOf,
     keptCopyPayload: () => keptCopyPayload,
@@ -238,10 +239,10 @@ var ForgeV6Persistence = (() => {
     secondInstanceEn: "the app is open in another window",
     secondInstanceHintAr: "\u0633\u062A\u0635\u0628\u062D \u0647\u0630\u0647 \u0627\u0644\u0646\u0627\u0641\u0630\u0629 \u062C\u0627\u0647\u0632\u0629 \u0644\u0644\u0643\u062A\u0627\u0628\u0629 \u0639\u0646\u062F\u0645\u0627 \u062A\u064F\u063A\u0644\u0642 \u0627\u0644\u0646\u0627\u0641\u0630\u0629 \u0627\u0644\u0623\u062E\u0631\u0649.",
     secondInstanceHintEn: "this window becomes writable when the other window closes.",
-    notSavedAr: "\u062A\u0639\u0630\u0651\u0631 \u062D\u0641\u0638 \u0627\u0644\u0639\u0645\u0644 \u0639\u0644\u0649 \u0627\u0644\u062C\u0647\u0627\u0632",
-    notSavedEn: "the work could not be saved to this device",
-    tooSmallAr: "\u0627\u0644\u062A\u062E\u0632\u064A\u0646 \u0645\u0645\u062A\u0644\u0626 \u0623\u0648 \u063A\u064A\u0631 \u0643\u0627\u0641\u064D \u0644\u0647\u0630\u0627 \u0627\u0644\u0645\u0634\u0631\u0648\u0639",
-    tooSmallEn: "storage is full or too small for this project"
+    notSavedAr: "\u062A\u0639\u0630\u0651\u0631 \u062D\u0641\u0638 \u0627\u0644\u0639\u0645\u0644 \u0639\u0644\u0649 \u0627\u0644\u062C\u0647\u0627\u0632. \u0627\u0644\u0639\u0645\u0644 \u0645\u0627 \u0632\u0627\u0644 \u0641\u064A \u0647\u0630\u0647 \u0627\u0644\u0635\u0641\u062D\u0629\u060C \u0648\u062A\u064F\u0639\u0627\u062F \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629 \u0643\u0644 \u0628\u0636\u0639 \u062B\u0648\u0627\u0646\u064D\u061B \u0635\u062F\u0651\u0631 \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0641\u064A \u0645\u0644\u0641 \u0644\u062A\u062D\u062A\u0641\u0638 \u0628\u0647.",
+    notSavedEn: "the work could not be saved to this device. It is still on this page and it is tried again every few seconds; export the project to a file to keep it.",
+    tooSmallAr: "\u0627\u0644\u062A\u062E\u0632\u064A\u0646 \u0645\u0645\u062A\u0644\u0626 \u0623\u0648 \u063A\u064A\u0631 \u0643\u0627\u0641\u064D \u0644\u0647\u0630\u0627 \u0627\u0644\u0645\u0634\u0631\u0648\u0639. \u0623\u0641\u0631\u063A \u0645\u0633\u0627\u062D\u0629 \u0639\u0644\u0649 \u0647\u0630\u0627 \u0627\u0644\u062C\u0647\u0627\u0632\u060C \u0623\u0648 \u0635\u062F\u0651\u0631 \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0641\u064A \u0645\u0644\u0641 \u062D\u062A\u0649 \u0644\u0627 \u064A\u0636\u064A\u0639 \u0634\u064A\u0621.",
+    tooSmallEn: "storage is full or too small for this project. Free space on this device, or export the project to a file so nothing is lost."
   };
   function secondInstanceState() {
     return {
@@ -1350,6 +1351,60 @@ var ForgeV6Persistence = (() => {
       }
     }
     return { materialised: true, reason: "restored", keys: carried.map((c) => c.key), at: typeof marker.at === "number" ? marker.at : null };
+  }
+
+  // packages/persistence/dual-write.js
+  var ALLOWED = new Set(DUAL_WRITTEN);
+  function assertDual(key) {
+    if (!ALLOWED.has(key)) throw new Error(`dual-write: "${key}" is not a dual-written key (allowed: ${DUAL_WRITTEN.join(", ")})`);
+  }
+  function createDualWriter(options) {
+    const { raw, store } = options;
+    if (!raw || typeof raw.setItem !== "function") throw new Error("dual-write: a raw storage is required");
+    if (!store || typeof store.setItem !== "function") throw new Error("dual-write: a repository store is required");
+    let divergences = 0;
+    let lastDivergence = null;
+    function stats() {
+      return { divergences, last: lastDivergence };
+    }
+    function write(key, value) {
+      assertDual(key);
+      const text = String(value);
+      raw.setItem(key, text);
+      try {
+        store.setItem(key, text);
+        return { key, ok: true, raw: true, store: true };
+      } catch (err2) {
+        return { key, ok: false, raw: true, store: false, error: String(err2 && err2.message || err2) };
+      }
+    }
+    function read(key) {
+      assertDual(key);
+      const rawValue = raw.getItem(key);
+      const stored = store.getItem(key);
+      if (rawValue === null || rawValue === void 0) return stored === null || stored === void 0 ? null : String(stored);
+      const text = String(rawValue);
+      if (stored === null || stored === void 0 || String(stored) !== text) {
+        divergences += 1;
+        try {
+          store.setItem(key, text);
+        } catch (err2) {
+          lastDivergence = { key, error: String(err2 && err2.message || err2), at: Date.now() };
+        }
+      }
+      return text;
+    }
+    function remove(key) {
+      assertDual(key);
+      raw.removeItem(key);
+      try {
+        store.removeItem(key);
+        return { key, ok: true, raw: true, store: true };
+      } catch (err2) {
+        return { key, ok: false, raw: true, store: false, error: String(err2 && err2.message || err2) };
+      }
+    }
+    return { write, read, remove, keys: [...DUAL_WRITTEN], stats };
   }
 
   // packages/persistence/key-store.js
@@ -3517,8 +3572,10 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       "fixloop.stopped.needsApproval": "\u0627\u0644\u0625\u0635\u0644\u0627\u062D \u064A\u062D\u062A\u0627\u062C \u0625\u0630\u0646\u0643 \u0642\u0628\u0644 \u0623\u0646 \u064A\u064F\u0643\u062A\u0628. \u0627\u0636\u063A\u0637 \u0632\u0631 \u0627\u0644\u0633\u0645\u0627\u062D \u0641\u064A \u0647\u0630\u0647 \u0627\u0644\u0644\u0648\u062D\u0629\u060C \u062B\u0645 \u062C\u0631\u0651\u0628 \u0645\u0631\u0629 \u0623\u062E\u0631\u0649.",
       "fixloop.stillFailing": "\u0645\u0627 \u0632\u0627\u0644 \u0641\u0627\u0634\u0644\u064B\u0627: {ids}",
       "fixloop.changes.kept": "\u0627\u0644\u062A\u0639\u062F\u064A\u0644\u0627\u062A \u0627\u0644\u062A\u064A \u0623\u064F\u062C\u0631\u064A\u062A \u062D\u062A\u0649 \u0627\u0644\u0622\u0646 \u0645\u0627 \u0632\u0627\u0644\u062A \u0641\u064A \u0645\u0643\u0627\u0646\u0647\u0627",
-      "fixloop.offer": "\u0647\u0644 \u0623\u062D\u0627\u0648\u0644 \u0625\u0635\u0644\u0627\u062D\u0647\u0627\u061F \u0633\u064A\u064F\u0634\u063A\u0651\u0644 \u0647\u0630\u0627 \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0644\u0644\u062A\u0623\u0643\u062F",
+      "fixloop.offer": "\u0647\u0644 \u0623\u062D\u0627\u0648\u0644 \u0625\u0635\u0644\u0627\u062D\u0647\u0627\u061F \u062D\u062A\u0649 {max} \u0645\u062D\u0627\u0648\u0644\u0627\u062A\u060C \u0648\u0643\u0644 \u0645\u062D\u0627\u0648\u0644\u0629 \u062A\u064F\u0634\u063A\u0651\u0644 \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0644\u0644\u062A\u0623\u0643\u062F",
       "fixloop.offerAction": "\u0623\u0635\u0644\u062D\u0647\u0627",
+      "fixloop.attemptLine": "\u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629 {n} \u0645\u0646 {max}: \u0643\u064F\u062A\u0628 {files}. \u0642\u0627\u0644 \u0627\u0644\u0641\u062D\u0635: {said}",
+      "fixloop.attemptLine.wroteNothing": "\u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629 {n} \u0645\u0646 {max}: \u0644\u0645 \u064A\u064F\u0643\u062A\u0628 \u0634\u064A\u0621. \u0642\u0627\u0644 \u0627\u0644\u0641\u062D\u0635: {said}",
       // Run #25: the applier's own refusal was wrapped in this Arabic line and left in English inside it. A person who pressed
       // Refuse gets one sentence, in the language of the panel, and it says what did not happen.
       "fixloop.refused.inPanel": "\u0631\u0641\u0636\u062A\u064E \u0643\u062A\u0627\u0628\u0629 \u0627\u0644\u0625\u0635\u0644\u0627\u062D \u0641\u064A \u0644\u0648\u062D\u0629 \u0627\u0644\u0645\u0648\u0627\u0641\u0642\u0627\u062A\u060C \u0641\u0644\u0645 \u064A\u064F\u0643\u062A\u0628 \u0634\u064A\u0621. \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0643\u0645\u0627 \u0647\u0648.",
@@ -3656,8 +3713,10 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       "fixloop.stopped.needsApproval": "the fix needs your permission before it is written; press Allow in this panel, then try again",
       "fixloop.stillFailing": "still failing: {ids}",
       "fixloop.changes.kept": "the changes made so far are still in place",
-      "fixloop.offer": "Shall I try to fix it? This runs the project to check it.",
+      "fixloop.offer": "Shall I try to fix it? Up to {max} attempts, and each one runs the project to check it.",
       "fixloop.offerAction": "Fix it",
+      "fixloop.attemptLine": "Attempt {n} of {max}: wrote {files}. The check said: {said}",
+      "fixloop.attemptLine.wroteNothing": "Attempt {n} of {max}: nothing was written. The check said: {said}",
       "fixloop.refused.inPanel": "you refused the fix in the approval panel, so nothing was written; the project is unchanged",
       "fixloop.refused.withReason": "the fix was refused: {reason}",
       "fixloop.unavailable": "the fix loop is not ready here: {why}",
@@ -3814,7 +3873,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     }
   });
 
-  // packages/tool-runtime/shell.js
+  // packages/tool-runtime/shell-strings.js
   var SHELL_STRINGS = Object.freeze({
     ar: Object.freeze({
       "shell.title": "\u2066Forge\u2069 - \u0645\u0647\u0646\u062F\u0633 \u0628\u0631\u0645\u062C\u064A\u0627\u062A \u0645\u062C\u0627\u0646\u064A",
@@ -3961,7 +4020,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       "shell.keptcopy.line": "\u062D\u064F\u0641\u0638\u062A {n} \u0645\u0641\u0627\u062A\u064A\u062D ({size}) \u0644\u0623\u0646 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629 \u062A\u0639\u0630\u0651\u0631\u062A \u0642\u0631\u0627\u0621\u062A\u0647\u0627. \u0644\u0645 \u062A\u064F\u0633\u062A\u0628\u062F\u0644 \u0648\u0644\u0645 \u062A\u064F\u062D\u0630\u0641. \u0627\u062D\u0641\u0638\u0647\u0627 \u0641\u064A \u0645\u0644\u0641 \u0644\u062A\u062D\u062A\u0641\u0638 \u0628\u0647\u0627 \u0623\u0648 \u0644\u062A\u0631\u0633\u0644\u0647\u0627.",
       "shell.keptcopy.save": "\u0627\u062D\u0641\u0638 \u0646\u0633\u062E\u0629 \u0645\u0646\u0647\u0627 \u0641\u064A \u0645\u0644\u0641",
       "shell.keptcopy.saved": "\u062D\u064F\u0641\u0638 \u0627\u0644\u0645\u0644\u0641. \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629 \u062C\u0627\u0646\u0628\u064B\u0627 \u0644\u0645 \u062A\u062A\u063A\u064A\u0651\u0631.",
-      "shell.keptcopy.failed": "\u062A\u0639\u0630\u0651\u0631\u062A \u0642\u0631\u0627\u0621\u0629 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629 \u062C\u0627\u0646\u0628\u064B\u0627 \u0627\u0644\u0622\u0646\u060C \u0641\u0644\u0645 \u064A\u064F\u062D\u0641\u0638 \u0645\u0644\u0641. \u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621.",
+      "shell.keptcopy.failed": "\u062A\u0639\u0630\u0651\u0631\u062A \u0642\u0631\u0627\u0621\u0629 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629 \u062C\u0627\u0646\u0628\u064B\u0627 \u0627\u0644\u0622\u0646\u060C \u0641\u0644\u0645 \u064A\u064F\u062D\u0641\u0638 \u0645\u0644\u0641. \u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621. \u0623\u0639\u062F \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629 \u0628\u0639\u062F \u0642\u0644\u064A\u0644.",
       "shell.keptrestore.open": "\u0623\u0639\u0650\u062F \u0627\u0644\u0646\u0633\u062E\u0629 \u0625\u0644\u0649 \u0627\u0644\u0645\u0634\u0631\u0648\u0639",
       "shell.keptrestore.confirm": "\u0633\u064A\u064F\u0639\u0627\u062F {n} \u0645\u0646 \u0627\u0644\u0645\u0641\u0627\u062A\u064A\u062D \u0625\u0644\u0649 \u0645\u062E\u0632\u0646 \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0648\u0625\u0644\u0649 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u062A\u064A \u064A\u0642\u0631\u0623\u0647\u0627 \u0627\u0644\u062A\u0637\u0628\u064A\u0642\u060C \u0648{m} \u0645\u0646 \u0627\u0644\u0645\u0641\u0627\u062A\u064A\u062D \u062A\u062D\u0645\u0644 \u0627\u0644\u0622\u0646 \u0646\u0635\u064B\u0651\u0627 \u0645\u062E\u062A\u0644\u0641\u064B\u0627 \u0633\u062A\u0628\u0642\u0649 \u0643\u0645\u0627 \u0647\u064A \u0625\u0644\u0627 \u0625\u0630\u0627 \u0627\u062E\u062A\u0631\u062A \u0627\u0633\u062A\u0628\u062F\u0627\u0644\u0647\u0627.",
       "shell.keptrestore.replace": "\u0627\u0633\u062A\u0628\u062F\u0644 \u0623\u064A\u0636\u064B\u0627 \u0627\u0644\u0645\u0641\u0627\u062A\u064A\u062D \u0627\u0644\u062A\u064A \u062A\u062D\u0645\u0644 \u0646\u0635\u064B\u0651\u0627 \u0645\u062E\u062A\u0644\u0641\u064B\u0627\u060C \u0645\u0639 \u0627\u0644\u0627\u062D\u062A\u0641\u0627\u0638 \u0628\u0646\u0635\u0647\u0627 \u0627\u0644\u062D\u0627\u0644\u064A \u062C\u0627\u0646\u0628\u064B\u0627 \u0623\u0648\u0644\u064B\u0627",
@@ -3970,15 +4029,15 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       "shell.keptrestore.done": "\u0623\u064F\u0639\u064A\u062F {n} \u0645\u0646 \u0627\u0644\u0645\u0641\u0627\u062A\u064A\u062D\u060C \u0648\u0642\u064F\u0631\u0626 \u0643\u0644 \u0645\u0646\u0647\u0627 \u0645\u0631\u0629 \u0623\u062E\u0631\u0649 \u0628\u0639\u062F \u0627\u0644\u0643\u062A\u0627\u0628\u0629. \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629 \u062C\u0627\u0646\u0628\u064B\u0627 \u0628\u0627\u0642\u064A\u0629 \u0643\u0645\u0627 \u0647\u064A.",
       "shell.keptrestore.partial": "\u0623\u064F\u0639\u064A\u062F {n} \u0645\u0646 \u0627\u0644\u0645\u0641\u0627\u062A\u064A\u062D \u0648\u062A\u0639\u0630\u0651\u0631 {m}. \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629 \u062C\u0627\u0646\u0628\u064B\u0627 \u0628\u0627\u0642\u064A\u0629\u060C \u0648\u064A\u0645\u0643\u0646 \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629 \u0645\u0631\u0629 \u0623\u062E\u0631\u0649.",
       "shell.keptrestore.none": "\u0644\u0627 \u0634\u064A\u0621 \u064A\u064F\u0639\u0627\u062F: \u0643\u0644 \u0645\u0627 \u062D\u064F\u0641\u0638 \u062C\u0627\u0646\u0628\u064B\u0627 \u0645\u0648\u062C\u0648\u062F \u0628\u0627\u0644\u0641\u0639\u0644 \u0641\u064A \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0628\u0627\u0644\u0646\u0635 \u0646\u0641\u0633\u0647.",
-      "shell.keptrestore.failed": "\u062A\u0639\u0630\u0651\u0631\u062A \u0642\u0631\u0627\u0621\u0629 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0622\u0646\u060C \u0641\u0644\u0645 \u064A\u064F\u0643\u062A\u0628 \u0634\u064A\u0621. \u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621.",
+      "shell.keptrestore.failed": "\u062A\u0639\u0630\u0651\u0631\u062A \u0642\u0631\u0627\u0621\u0629 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0622\u0646\u060C \u0641\u0644\u0645 \u064A\u064F\u0643\u062A\u0628 \u0634\u064A\u0621. \u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621. \u0623\u0639\u062F \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629 \u0628\u0639\u062F \u0642\u0644\u064A\u0644.",
       "shell.keptrestore.unknown": "{n} \u0645\u0646 \u0627\u0644\u0645\u0641\u0627\u062A\u064A\u062D \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629 \u0644\u0627 \u064A\u064F\u0639\u0631\u0641 \u0645\u0643\u0627\u0646\u0647\u0627 \u0641\u064A \u0627\u0644\u0645\u0634\u0631\u0648\u0639\u060C \u0641\u0644\u0645 \u062A\u064F\u0643\u062A\u0628. \u0627\u062D\u0641\u0638\u0647\u0627 \u0641\u064A \u0645\u0644\u0641 \u0644\u062A\u062D\u062A\u0641\u0638 \u0628\u0647\u0627.",
       "shell.pending.title": "{n} \u0645\u0646 \u0627\u0644\u0623\u062F\u0648\u0627\u062A \u062A\u0646\u062A\u0638\u0631 \u0645\u0648\u0627\u0641\u0642\u062A\u0643\u060C \u0648\u0644\u0645 \u062A\u064F\u0646\u0641\u064E\u0651\u0630 \u0628\u0639\u062F.",
       "shell.pending.args": "\u0627\u0644\u0645\u062F\u062E\u0644\u0627\u062A: {keys}",
       "shell.pending.grant": "\u0646\u0641\u0651\u0630\u0647\u0627",
       "shell.pending.refuse": "\u0644\u0627 \u062A\u0646\u0641\u0651\u0630\u0647\u0627",
       "shell.pending.granted": "\u0646\u064F\u0641\u0650\u0651\u0630\u062A {tool} \u0645\u0631\u0629 \u0648\u0627\u062D\u062F\u0629. \u0627\u0644\u0645\u0648\u0627\u0641\u0642\u0629 \u0644\u0627 \u062A\u0633\u0631\u064A \u0639\u0644\u0649 \u0627\u0633\u062A\u062F\u0639\u0627\u0621 \u0622\u062E\u0631.",
-      "shell.pending.refused": "\u0644\u0645 \u062A\u064F\u0646\u0641\u064E\u0651\u0630 {tool}.",
-      "shell.pending.failed": "\u062A\u0639\u0630\u0651\u0631 \u062A\u0646\u0641\u064A\u0630 {tool} \u0628\u0639\u062F \u0645\u0648\u0627\u0641\u0642\u062A\u0643\u060C \u0641\u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621.",
+      "shell.pending.refused": "\u0644\u0645 \u062A\u064F\u0646\u0641\u064E\u0651\u0630 {tool}\u060C \u0648\u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621.",
+      "shell.pending.failed": "\u062A\u0639\u0630\u0651\u0631 \u062A\u0646\u0641\u064A\u0630 {tool} \u0628\u0639\u062F \u0645\u0648\u0627\u0641\u0642\u062A\u0643\u060C \u0641\u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621. \u0648\u0627\u0641\u0642 \u0645\u0631\u0629 \u0623\u062E\u0631\u0649 \u0644\u0625\u0639\u0627\u062F\u0629 \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629.",
       "shell.fold.reason.reset-in-progress": "\u0625\u0639\u0627\u062F\u0629 \u0627\u0644\u0646\u0642\u0644 \u0645\u0646 \u0627\u0644\u0628\u062F\u0627\u064A\u0629 \u0644\u0645 \u062A\u0646\u062A\u0647\u0650 \u0628\u0639\u062F\u060C \u0641\u0644\u0627 \u064A\u0628\u062F\u0623 \u0646\u0642\u0644 \u0622\u062E\u0631 \u062D\u062A\u0649 \u062A\u0643\u062A\u0645\u0644.",
       "shell.fold.reason.steps-written-since-move": "\u062D\u064F\u0641\u0638\u062A \u062E\u0637\u0648\u0627\u062A \u0628\u0639\u062F \u0627\u0644\u0646\u0642\u0644\u060C \u0641\u0644\u0627 \u064A\u0645\u0643\u0646 \u0627\u0644\u0631\u062C\u0648\u0639 \u0625\u0644\u0649 \u0645\u0627 \u0642\u0628\u0644\u0647 \u0648\u0644\u0627 \u0627\u0633\u062A\u0639\u0627\u062F\u0629 \u0646\u0633\u062E\u0629 \u0627\u062D\u062A\u064A\u0627\u0637\u064A\u0629 \u0641\u064A \u0647\u0630\u0627 \u0627\u0644\u0645\u062A\u0635\u0641\u062D \u062D\u062A\u0649 \u064A\u062A\u0648\u0641\u0631 \u062F\u0645\u062C \u0627\u0644\u062E\u0637\u0648\u0627\u062A. \u062E\u0637\u0648\u0627\u062A\u0643 \u0627\u0644\u062D\u0627\u0644\u064A\u0629 \u0643\u0645\u0627 \u0647\u064A.",
       "shell.fold.reason.reset-backup-failed": "\u062A\u0639\u0630\u0651\u0631 \u062D\u0641\u0638 \u0646\u0633\u062E\u0629 \u0627\u062D\u062A\u064A\u0627\u0637\u064A\u0629 \u0645\u0646 \u062E\u0637\u0648\u0627\u062A\u0643 \u0627\u0644\u062D\u0627\u0644\u064A\u0629\u060C \u0641\u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621 \u0648\u0644\u0645 \u062A\u0628\u062F\u0623 \u0625\u0639\u0627\u062F\u0629 \u0627\u0644\u0646\u0642\u0644.",
@@ -4019,7 +4078,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       "shell.backup.unknown.nothing": "\u0644\u0645 \u064A\u064F\u062D\u0630\u0641 \u0634\u064A\u0621\u060C \u0648\u0645\u0634\u0631\u0648\u0639\u0643 \u0648\u062E\u0637\u0648\u0627\u062A\u0643 \u0643\u0645\u0627 \u0647\u064A.",
       "shell.backup.unknown.choice": "\u0625\u0646 \u0627\u062E\u062A\u0631\u062A\u064E \u0627\u0644\u0645\u062A\u0627\u0628\u0639\u0629\u060C \u064A\u062D\u0630\u0641 \u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0645\u062E\u0627\u0632\u0646\u0647 \u0627\u0644\u0642\u062F\u064A\u0645\u0629 \u0627\u0644\u0623\u0631\u0628\u0639\u0629 \u0641\u0642\u0637\u060C \u0648\u064A\u064F\u0628\u0642\u064A \u0647\u0630\u0647 \u0627\u0644\u0645\u062E\u0627\u0632\u0646 \u0641\u064A \u0645\u0643\u0627\u0646\u0647\u0627 \u062F\u0648\u0646 \u0645\u0633\u0627\u0633.",
       "shell.backup.unknown.button": "\u0623\u0628\u0642\u0650 \u0647\u0630\u0647 \u0627\u0644\u0645\u062E\u0627\u0632\u0646 \u0648\u062A\u0627\u0628\u0639",
-      "shell.backup.refused.failed": "\u062A\u0639\u0630\u0651\u0631\u062A \u0627\u0644\u0627\u0633\u062A\u0639\u0627\u062F\u0629 \u0644\u0633\u0628\u0628 \u063A\u064A\u0631 \u0645\u062A\u0648\u0642\u0639. \u0627\u0644\u0646\u0633\u062E \u0627\u0644\u0645\u0648\u062C\u0648\u062F\u0629 \u0641\u064A \u0627\u0644\u0642\u0627\u0626\u0645\u0629 \u0644\u0645 \u062A\u064F\u062D\u0630\u0641.",
+      "shell.backup.refused.failed": "\u062A\u0639\u0630\u0651\u0631\u062A \u0627\u0644\u0627\u0633\u062A\u0639\u0627\u062F\u0629 \u0644\u0633\u0628\u0628 \u063A\u064A\u0631 \u0645\u062A\u0648\u0642\u0639. \u0627\u0644\u0646\u0633\u062E \u0627\u0644\u0645\u0648\u062C\u0648\u062F\u0629 \u0641\u064A \u0627\u0644\u0642\u0627\u0626\u0645\u0629 \u0644\u0645 \u062A\u064F\u062D\u0630\u0641. \u0623\u0639\u062F \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629\u060C \u0623\u0648 \u0627\u062E\u062A\u0631 \u0646\u0633\u062E\u0629 \u0623\u062E\u0631\u0649 \u0645\u0646 \u0627\u0644\u0642\u0627\u0626\u0645\u0629.",
       "shell.backup.refused.already-running": "\u0639\u0645\u0644\u064A\u0629 \u0623\u062E\u0631\u0649 \u062A\u0639\u0645\u0644 \u0639\u0644\u0649 \u0627\u0644\u0646\u0633\u062E \u0627\u0644\u0622\u0646. \u0627\u0646\u062A\u0638\u0631 \u062D\u062A\u0649 \u062A\u0646\u062A\u0647\u064A \u062B\u0645 \u0623\u0639\u062F \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629.",
       "shell.backup.refused.source-missing": "\u0644\u0645 \u064A\u0639\u062F \u0627\u0644\u0646\u0642\u0644 \u064A\u062C\u062F \u0642\u0627\u0639\u062F\u0629 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u0642\u062F\u064A\u0645\u0629\u060C \u0641\u0644\u0627 \u064A\u0645\u0643\u0646 \u0625\u0643\u0645\u0627\u0644\u0647.",
       "shell.backup.refused.no-such-backup": "\u0647\u0630\u0647 \u0627\u0644\u0646\u0633\u062E\u0629 \u0644\u0645 \u062A\u0639\u062F \u0645\u0648\u062C\u0648\u062F\u0629.",
@@ -4069,8 +4128,8 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       "shell.set.modelsFound": "\u0639\u062F\u062F \u0627\u0644\u0646\u0645\u0627\u0630\u062C \u0627\u0644\u062A\u064A \u0648\u064F\u062C\u062F\u062A: {n}. \u062A\u0645 \u0627\u0644\u0627\u062A\u0635\u0627\u0644.",
       "shell.set.error": "\u062E\u0637\u0623",
       "shell.set.ollamaHint": "\u0641\u064A \u2066Ollama\u2069 \u0627\u0636\u0628\u0637 \u2066OLLAMA_ORIGINS\u2069 \u0639\u0644\u0649 \u0639\u0646\u0648\u0627\u0646 \u0647\u0630\u0627 \u0627\u0644\u0645\u0648\u0642\u0639 \u062B\u0645 \u0623\u0639\u062F \u062A\u0634\u063A\u064A\u0644\u0647.",
-      "shell.local.down": "Ollama \u0644\u0627 \u064A\u0639\u0645\u0644 \u0627\u0644\u0622\u0646\u060C \u0644\u0630\u0644\u0643 \u0644\u0627 \u064A\u0648\u062C\u062F \u0646\u0645\u0648\u0630\u062C \u0645\u062D\u0644\u064A \u064A\u0639\u0645\u0644.",
-      "shell.local.none": "\u0644\u0627 \u064A\u0648\u062C\u062F \u0646\u0645\u0648\u0630\u062C \u0645\u062D\u0644\u064A \u0639\u0644\u0649 \u062C\u0647\u0627\u0632\u0643 \u062D\u062A\u0649 \u064A\u062A\u0645 \u062A\u0646\u0632\u064A\u0644\u0647. Ollama \u064A\u0639\u0645\u0644\u060C \u0644\u0643\u0646 \u0644\u0645 \u064A\u064F\u0646\u0632\u064E\u0651\u0644 \u0623\u064A \u0646\u0645\u0648\u0630\u062C \u0628\u0639\u062F.",
+      "shell.local.down": "Ollama \u0644\u0627 \u064A\u0639\u0645\u0644 \u0627\u0644\u0622\u0646\u060C \u0644\u0630\u0644\u0643 \u0644\u0627 \u064A\u0648\u062C\u062F \u0646\u0645\u0648\u0630\u062C \u0645\u062D\u0644\u064A \u064A\u0639\u0645\u0644. \u0634\u063A\u0651\u0644 Ollama \u0639\u0644\u0649 \u062C\u0647\u0627\u0632\u0643\u060C \u0623\u0648 \u0627\u0633\u062A\u062E\u062F\u0645 \u0645\u0632\u0648\u0651\u062F\u064B\u0627 \u0633\u062D\u0627\u0628\u064A\u064B\u0651\u0627 \u0645\u062C\u0627\u0646\u064A\u064B\u0651\u0627 \u062D\u062A\u0649 \u064A\u0639\u0645\u0644.",
+      "shell.local.none": "\u0644\u0627 \u064A\u0648\u062C\u062F \u0646\u0645\u0648\u0630\u062C \u0645\u062D\u0644\u064A \u0639\u0644\u0649 \u062C\u0647\u0627\u0632\u0643 \u062D\u062A\u0649 \u064A\u062A\u0645 \u062A\u0646\u0632\u064A\u0644\u0647. Ollama \u064A\u0639\u0645\u0644\u060C \u0644\u0643\u0646 \u0644\u0645 \u064A\u064F\u0646\u0632\u064E\u0651\u0644 \u0623\u064A \u0646\u0645\u0648\u0630\u062C \u0628\u0639\u062F. \u0646\u0632\u0651\u0644 \u0646\u0645\u0648\u0630\u062C\u064B\u0627 \u0645\u0646 Ollama\u060C \u0623\u0648 \u0627\u0633\u062A\u062E\u062F\u0645 \u0645\u0632\u0648\u0651\u062F\u064B\u0627 \u0633\u062D\u0627\u0628\u064A\u064B\u0651\u0627 \u0645\u062C\u0627\u0646\u064A\u064B\u0651\u0627.",
       "shell.local.ready": "\u0627\u0644\u0646\u0645\u0648\u0630\u062C \u0627\u0644\u0645\u062D\u0644\u064A \u0627\u0644\u0630\u064A \u064A\u0639\u0645\u0644: {name} (\u062D\u062C\u0645\u0647 \u062D\u0648\u0627\u0644\u064A {size} \u062C\u064A\u062C\u0627\u0628\u0627\u064A\u062A). \u064A\u0645\u0643\u0646\u0643 \u062A\u063A\u064A\u064A\u0631\u0647 \u0645\u0646 \u0627\u0644\u0642\u0627\u0626\u0645\u0629.",
       "shell.local.readyNoSize": "\u0627\u0644\u0646\u0645\u0648\u0630\u062C \u0627\u0644\u0645\u062D\u0644\u064A \u0627\u0644\u0630\u064A \u064A\u0639\u0645\u0644: {name}. \u064A\u0645\u0643\u0646\u0643 \u062A\u063A\u064A\u064A\u0631\u0647 \u0645\u0646 \u0627\u0644\u0642\u0627\u0626\u0645\u0629.",
       "shell.local.missing": "\u0627\u0644\u0646\u0645\u0648\u0630\u062C \u0627\u0644\u0645\u062E\u062A\u0627\u0631 {name} \u063A\u064A\u0631 \u0645\u0648\u062C\u0648\u062F \u0639\u0644\u0649 \u062C\u0647\u0627\u0632\u0643. \u0627\u062E\u062A\u0631 \u0646\u0645\u0648\u0630\u062C\u064B\u0627 \u0622\u062E\u0631 \u0645\u0646 \u0627\u0644\u0642\u0627\u0626\u0645\u0629 \u0623\u0648 \u0623\u0646\u0632\u0644\u0647 \u0623\u0648\u0644\u064B\u0627.",
@@ -4114,7 +4173,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       "shell.set.mem.test": "\u0627\u062E\u062A\u0628\u0631 \u0645\u0632\u0648\u0651\u062F\u064A\u0651",
       "shell.set.mem.export": "\u062A\u0635\u062F\u064A\u0631 \u0627\u0644\u0645\u0634\u0631\u0648\u0639",
       "shell.set.mem.import": "\u0627\u0633\u062A\u064A\u0631\u0627\u062F \u0627\u0644\u0645\u0634\u0631\u0648\u0639",
-      "shell.set.mem.none": "\u0644\u0627 \u064A\u0648\u062C\u062F \u0645\u0632\u0648\u0651\u062F \u0645\u064F\u0639\u062F\u0651 \u0628\u0639\u062F.",
+      "shell.set.mem.none": "\u0644\u0627 \u064A\u0648\u062C\u062F \u0645\u0632\u0648\u0651\u062F \u0645\u064F\u0639\u062F\u0651 \u0628\u0639\u062F. \u0627\u062E\u062A\u0631 \u0645\u0632\u0648\u0651\u062F\u064B\u0627 \u0645\u062C\u0627\u0646\u064A\u064B\u0651\u0627 \u0645\u0646 \u0627\u0644\u0623\u0633\u0641\u0644\u060C \u0648\u0623\u0644\u0635\u0642 \u0645\u0641\u062A\u0627\u062D\u0647\u060C \u062B\u0645 \u0627\u0636\u063A\u0637 \xAB\u0627\u062E\u062A\u0628\u0631 \u0645\u0632\u0648\u0651\u062F\u064A\u0651\xBB.",
       "shell.set.mem.replace": "\u0647\u0644 \u062A\u0633\u062A\u0628\u062F\u0644 \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u0627\u0644\u062D\u0627\u0644\u064A \u0628\u0647\u0630\u0627 \u0627\u0644\u0645\u0644\u0641\u061F",
       "shell.set.mem.invalid": "\u0647\u0630\u0627 \u0644\u064A\u0633 \u0645\u0644\u0641 \u0645\u0634\u0631\u0648\u0639 \u2066Forge\u2069 \u0635\u0627\u0644\u062D\u064B\u0627",
       "shell.set.testOk": "\u2713 {name} \xB7 {model}: \u064A\u0639\u0645\u0644 ({secs} \u062B)",
@@ -4245,7 +4304,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       "shell.tools.helper.approve.ui": "\u062A\u0648\u0627\u0641\u0642 \u062F\u0627\u062E\u0644 \u2066Forge\u2069",
       "shell.tools.helper.approve.win": "\u062A\u0648\u0627\u0641\u0642 \u0641\u064A \u0646\u0627\u0641\u0630\u0629 \u0627\u0644\u0645\u0633\u0627\u0639\u062F",
       "shell.tools.helper.blocked": "\u0627\u0644\u0623\u0648\u0627\u0645\u0631 \u0627\u0644\u062A\u064A \u062A\u0634\u063A\u0651\u0644 \u2066shells\u2069 \u0623\u0648 \u2066curl\u2069 \u0623\u0648 \u2066registry\u2069 \u0623\u0648 \u2066format\u2069 \u0648\u0645\u0627 \u0634\u0627\u0628\u0647\u0647\u0627 \u0645\u062D\u062C\u0648\u0628\u0629 \u062F\u0627\u0626\u0645\u064B\u0627.",
-      "shell.tools.helper.info.fail": "\u062A\u0639\u0630\u0651\u0631\u062A \u0642\u0631\u0627\u0621\u0629 \u0645\u0639\u0644\u0648\u0645\u0627\u062A \u0627\u0644\u0645\u0633\u0627\u0639\u062F: {err}",
+      "shell.tools.helper.info.fail": "\u062A\u0639\u0630\u0651\u0631\u062A \u0642\u0631\u0627\u0621\u0629 \u0645\u0639\u0644\u0648\u0645\u0627\u062A \u0627\u0644\u0645\u0633\u0627\u0639\u062F: {err}. \u062A\u0623\u0643\u0651\u062F \u0623\u0646 \u0627\u0644\u0645\u0633\u0627\u0639\u062F \u064A\u0639\u0645\u0644 \u0639\u0644\u0649 \u0647\u0630\u0627 \u0627\u0644\u0639\u0646\u0648\u0627\u0646 (\u0627\u0644\u062E\u0637\u0648\u0629 1)\u060C \u062B\u0645 \u0623\u0639\u062F \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629.",
       "shell.tools.helper.found": "\u0627\u0644\u0645\u0648\u062C\u0648\u062F \u0639\u0644\u0649 \u0647\u0630\u0627 \u0627\u0644\u062D\u0627\u0633\u0648\u0628 ({n})",
       "shell.tools.helper.none": "\u0644\u0645 \u064A\u064F\u0639\u062B\u0631 \u0639\u0644\u0649 \u0634\u064A\u0621. \u062B\u0628\u0651\u062A \u2066Python\u2069 \u0623\u0648 \u2066Node\u2069 \u0623\u0648 \u0645\u062A\u0631\u062C\u0645 \u2066C++\u2069 \u0623\u0648 .\u2066NET\u2069 \u0623\u0648 \u2066Rust\u2069 \u0623\u0648 \u2066Go\u2069 \u0644\u0641\u062A\u062D \u0623\u062F\u0648\u0627\u062A\u0647\u0627.",
       "shell.tools.appr.title": "\u0627\u0644\u0645\u0648\u0627\u0641\u0642\u0627\u062A",
@@ -4258,9 +4317,9 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       "shell.tools.appr.approve": "\u0645\u0648\u0627\u0641\u0642\u0629",
       "shell.tools.appr.deny": "\u0631\u0641\u0636",
       "shell.tools.appr.approved": "\u062A\u0645\u062A \u0627\u0644\u0645\u0648\u0627\u0641\u0642\u0629: {cmd}",
-      "shell.tools.appr.approve.fail": "\u062A\u0639\u0630\u0651\u0631\u062A \u0627\u0644\u0645\u0648\u0627\u0641\u0642\u0629: {err}",
+      "shell.tools.appr.approve.fail": "\u062A\u0639\u0630\u0651\u0631\u062A \u0627\u0644\u0645\u0648\u0627\u0641\u0642\u0629: {err}. \u062A\u0623\u0643\u0651\u062F \u0623\u0646 \u0627\u0644\u0645\u0633\u0627\u0639\u062F \u064A\u0639\u0645\u0644 (\u0627\u0644\u062E\u0637\u0648\u0629 1)\u060C \u062B\u0645 \u0648\u0627\u0641\u0642 \u0645\u0631\u0629 \u0623\u062E\u0631\u0649.",
       "shell.tools.appr.denied": "\u0645\u0631\u0641\u0648\u0636: {cmd}",
-      "shell.tools.appr.info.fail": "\u062A\u0639\u0630\u0651\u0631\u062A \u0642\u0631\u0627\u0621\u0629 \u0645\u0639\u0644\u0648\u0645\u0627\u062A \u0627\u0644\u0645\u0633\u0627\u0639\u062F.",
+      "shell.tools.appr.info.fail": "\u062A\u0639\u0630\u0651\u0631\u062A \u0642\u0631\u0627\u0621\u0629 \u0645\u0639\u0644\u0648\u0645\u0627\u062A \u0627\u0644\u0645\u0633\u0627\u0639\u062F. \u062A\u0623\u0643\u0651\u062F \u0623\u0646 \u0627\u0644\u0645\u0633\u0627\u0639\u062F \u064A\u0639\u0645\u0644 (\u0627\u0644\u062E\u0637\u0648\u0629 1)\u060C \u062B\u0645 \u0623\u0639\u062F \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629.",
       "shell.tools.appr.waiting": "\u0623\u0645\u0631 \u0628\u0627\u0646\u062A\u0638\u0627\u0631 \u0645\u0648\u0627\u0641\u0642\u062A\u0643: {cmd}. {where}",
       "shell.tools.appr.where.ui": "\u0627\u0641\u062A\u062D \u0627\u0644\u0623\u062F\u0648\u0627\u062A \u2190 \u0627\u0644\u0645\u0648\u0627\u0641\u0642\u0627\u062A.",
       "shell.tools.appr.where.term": "\u0627\u0639\u062A\u0645\u062F\u0647 \u0641\u064A \u0646\u0627\u0641\u0630\u0629 \u0627\u0644\u0645\u0633\u0627\u0639\u062F \u0639\u0644\u0649 \u0647\u0630\u0627 \u0627\u0644\u062D\u0627\u0633\u0648\u0628.",
@@ -4302,13 +4361,13 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       "shell.tools.chg.replaced": "\u0645\u0633\u062A\u0628\u062F\u0644",
       "shell.tools.chg.undone": "\u062A\u0645 \u0627\u0644\u062A\u0631\u0627\u062C\u0639",
       "shell.tools.chg.undo": "\u062A\u0631\u0627\u062C\u0639",
-      "shell.tools.chg.undo.fail": "\u062A\u0639\u0630\u0651\u0631 \u0627\u0644\u062A\u0631\u0627\u062C\u0639: {err}",
+      "shell.tools.chg.undo.fail": "\u062A\u0639\u0630\u0651\u0631 \u0627\u0644\u062A\u0631\u0627\u062C\u0639: {err}. \u062A\u0623\u0643\u0651\u062F \u0623\u0646 \u0627\u0644\u0645\u0633\u0627\u0639\u062F \u064A\u0639\u0645\u0644 (\u0627\u0644\u062E\u0637\u0648\u0629 1)\u060C \u062B\u0645 \u062A\u0631\u0627\u062C\u0639 \u0645\u0631\u0629 \u0623\u062E\u0631\u0649.",
       "shell.tools.log.title": "\u0633\u062C\u0644 \u0627\u0644\u0645\u0633\u0627\u0639\u062F",
       "shell.tools.log.refresh": "\u062A\u062D\u062F\u064A\u062B",
       "shell.tools.log.lead": "\u0643\u0644 \u0645\u0627 \u0641\u0639\u0644\u0647 \u0627\u0644\u0645\u0633\u0627\u0639\u062F\u060C \u0645\u062D\u0641\u0648\u0638 \u0639\u0644\u0649 \u062D\u0627\u0633\u0648\u0628\u0643. \u0627\u0644\u0623\u0633\u0631\u0627\u0631 \u0645\u062D\u062C\u0648\u0628\u0629.",
       "shell.tools.log.none": "\u0627\u062A\u0635\u0644 \u0628\u0627\u0644\u0645\u0633\u0627\u0639\u062F \u0644\u0639\u0631\u0636 \u0633\u062C\u0644\u0647.",
       "shell.tools.log.empty": "\u0641\u0627\u0631\u063A.",
-      "shell.tools.log.fail": "\u062A\u0639\u0630\u0651\u0631\u062A \u0642\u0631\u0627\u0621\u0629 \u0627\u0644\u0633\u062C\u0644: {err}",
+      "shell.tools.log.fail": "\u062A\u0639\u0630\u0651\u0631\u062A \u0642\u0631\u0627\u0621\u0629 \u0627\u0644\u0633\u062C\u0644: {err}. \u0648\u0635\u0651\u0644 \u0627\u0644\u0645\u0633\u0627\u0639\u062F (\u0627\u0644\u062E\u0637\u0648\u0629 1) \u0648\u0623\u0639\u062F \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629.",
       "shell.tools.set.title": "\u062D\u0644\u0642\u0629 \u0627\u0644\u0623\u062F\u0648\u0627\u062A \u0648\u0627\u0644\u0633\u0644\u0627\u0645\u0629",
       "shell.tools.set.act": "\u062A\u0646\u0641\u064A\u0630 (\u0643\u062A\u0627\u0628\u0629 + \u062A\u0634\u063A\u064A\u0644)",
       "shell.tools.set.ask": "\u0633\u0624\u0627\u0644 (\u0642\u0631\u0627\u0621\u0629 \u0641\u0642\u0637)",
@@ -4486,7 +4545,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       "shell.keptcopy.line": "It holds {n} keys ({size}) because the saved copy could not be opened. It was not replaced and not deleted. Save it to a file to keep it or to send it on.",
       "shell.keptcopy.save": "Save a copy to a file",
       "shell.keptcopy.saved": "The file was saved. The kept-aside copy is unchanged.",
-      "shell.keptcopy.failed": "The kept-aside copy could not be read just now, so no file was saved. Nothing changed.",
+      "shell.keptcopy.failed": "The kept-aside copy could not be read just now, so no file was saved. Nothing changed. Try again in a moment.",
       "shell.keptrestore.open": "Put the copy back into the project",
       "shell.keptrestore.confirm": "{n} keys will be put back into the project store and into the copy the app reads, and {m} keys that now hold different text will stay as they are unless you choose to replace them.",
       "shell.keptrestore.replace": "Also replace the keys that now hold different text, keeping their current text aside first",
@@ -4495,15 +4554,15 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       "shell.keptrestore.done": "Put back {n} keys and read each one again after writing. The kept-aside copy is unchanged.",
       "shell.keptrestore.partial": "Put back {n} keys and {m} could not be. The kept-aside copy is unchanged, and this can be tried again.",
       "shell.keptrestore.none": "Nothing to put back: everything kept aside is already in the project with the same text.",
-      "shell.keptrestore.failed": "The copy could not be read just now, so nothing was written. Nothing changed.",
+      "shell.keptrestore.failed": "The copy could not be read just now, so nothing was written. Nothing changed. Try again in a moment.",
       "shell.keptrestore.unknown": "{n} kept keys name no place in the project, so they were not written. Save them to a file to keep them.",
       "shell.pending.title": "{n} tools are waiting for your approval and have not run.",
       "shell.pending.args": "Inputs: {keys}",
       "shell.pending.grant": "Run it",
       "shell.pending.refuse": "Do not run it",
       "shell.pending.granted": "{tool} ran once. The approval does not carry to another call.",
-      "shell.pending.refused": "{tool} was not run.",
-      "shell.pending.failed": "{tool} could not run after your approval, so nothing changed.",
+      "shell.pending.refused": "{tool} was not run, and nothing changed.",
+      "shell.pending.failed": "{tool} could not run after your approval, so nothing changed. Approve it again to retry.",
       "shell.fold.reason.reset-in-progress": "Starting the move again from the beginning has not finished, so no other move starts until it does.",
       "shell.fold.reason.steps-written-since-move": "Steps were saved after the move, so going back to before it or restoring a backup is not possible in this browser until steps can be merged. Your current steps are as they were.",
       "shell.fold.reason.reset-backup-failed": "A backup of your current steps could not be saved, so nothing changed and starting again did not begin.",
@@ -4544,7 +4603,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       "shell.backup.unknown.nothing": "Nothing was deleted, and your project and steps are as they were.",
       "shell.backup.unknown.choice": "If you choose to continue, the app deletes only its own four old stores and leaves these where they are, untouched.",
       "shell.backup.unknown.button": "Keep these stores and continue",
-      "shell.backup.refused.failed": "The restore failed for a reason the app did not expect. The backups in the list were not deleted.",
+      "shell.backup.refused.failed": "The restore failed for a reason the app did not expect. The backups in the list were not deleted. Try again, or pick another backup from the list.",
       "shell.backup.refused.already-running": "Another operation is working on the backups right now. Wait for it to finish, then try again.",
       "shell.backup.refused.source-missing": "The move can no longer find the old step database, so it cannot be finished.",
       "shell.backup.refused.no-such-backup": "That backup is no longer there.",
@@ -4593,8 +4652,8 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       "shell.set.modelsFound": "{n} models found. Connected.",
       "shell.set.error": "error",
       "shell.set.ollamaHint": "For Ollama set OLLAMA_ORIGINS to this site and restart it.",
-      "shell.local.down": "Ollama is not running, so no local model is running.",
-      "shell.local.none": "There is no local model on your computer until one is downloaded. Ollama is running, but no model has been downloaded yet.",
+      "shell.local.down": "Ollama is not running, so no local model is running. Start Ollama on your computer, or use a free cloud provider until it is running.",
+      "shell.local.none": "There is no local model on your computer until one is downloaded. Ollama is running, but no model has been downloaded yet. Download one in Ollama, or use a free cloud provider.",
       "shell.local.ready": "The local model that runs: {name} (about {size} GB). You can change it from the list.",
       "shell.local.readyNoSize": "The local model that runs: {name}. You can change it from the list.",
       "shell.local.missing": "The chosen model {name} is not on your computer. Pick another from the list or download it first.",
@@ -4638,7 +4697,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       "shell.set.mem.test": "Test my providers",
       "shell.set.mem.export": "Export project",
       "shell.set.mem.import": "Import project",
-      "shell.set.mem.none": "No provider set up yet.",
+      "shell.set.mem.none": "No provider set up yet. Pick a free provider below, paste its key, then tap Test my providers.",
       "shell.set.mem.replace": "Replace the current project with this file?",
       "shell.set.mem.invalid": "Not a valid Forge project file",
       "shell.set.testOk": "\u2713 {name} \xB7 {model}: works ({secs}s)",
@@ -4767,7 +4826,7 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       "shell.tools.helper.approve.ui": "you approve in Forge",
       "shell.tools.helper.approve.win": "you approve in the helper window",
       "shell.tools.helper.blocked": "Shells, curl, registry, format and similar programs are always blocked.",
-      "shell.tools.helper.info.fail": "Could not read helper info: {err}",
+      "shell.tools.helper.info.fail": "Could not read helper info: {err}. Check the helper is running at this address (step 1), then try again.",
       "shell.tools.helper.found": "Found on this computer ({n})",
       "shell.tools.helper.none": "Nothing found. Install Python, Node, a C++ compiler, .NET, Rust or Go to unlock their tools.",
       "shell.tools.appr.title": "Approvals",
@@ -4780,9 +4839,9 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       "shell.tools.appr.approve": "Approve",
       "shell.tools.appr.deny": "Deny",
       "shell.tools.appr.approved": "Approved: {cmd}",
-      "shell.tools.appr.approve.fail": "Could not approve: {err}",
+      "shell.tools.appr.approve.fail": "Could not approve: {err}. Check the helper is running (step 1), then approve again.",
       "shell.tools.appr.denied": "Denied: {cmd}",
-      "shell.tools.appr.info.fail": "Could not read helper info.",
+      "shell.tools.appr.info.fail": "Could not read helper info. Check the helper is running (step 1), then try again.",
       "shell.tools.appr.waiting": "A command is waiting for your approval: {cmd}. {where}",
       "shell.tools.appr.where.ui": "Open Tools > Approvals.",
       "shell.tools.appr.where.term": "Approve it in the helper window on this computer.",
@@ -4824,13 +4883,13 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       "shell.tools.chg.replaced": "replaced",
       "shell.tools.chg.undone": "undone",
       "shell.tools.chg.undo": "Undo",
-      "shell.tools.chg.undo.fail": "Could not undo: {err}",
+      "shell.tools.chg.undo.fail": "Could not undo: {err}. Check the helper is running (step 1), then undo again.",
       "shell.tools.log.title": "Helper log",
       "shell.tools.log.refresh": "Refresh",
       "shell.tools.log.lead": "Everything the helper did, kept on your computer. Secrets are masked.",
       "shell.tools.log.none": "Connect the helper to see its log.",
       "shell.tools.log.empty": "Empty.",
-      "shell.tools.log.fail": "Could not read the log: {err}",
+      "shell.tools.log.fail": "Could not read the log: {err}. Connect the helper (step 1) and try again.",
       "shell.tools.set.title": "Tool loop and safety",
       "shell.tools.set.act": "Act (write + run)",
       "shell.tools.set.ask": "Ask (read only)",
@@ -4861,6 +4920,8 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
       "shell.how.ok": "OK"
     })
   });
+
+  // packages/tool-runtime/shell.js
   function shellT(lang, key, params) {
     return fromTable(SHELL_STRINGS, lang, key, params);
   }

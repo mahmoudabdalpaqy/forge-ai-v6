@@ -15,7 +15,7 @@
         "packages/planning",
         "packages/contracts"
       ],
-      "sha256": "38740b59588a5a9dc62659e737fa0f3a7a13d6bc3fccb369b173dd32bc1af90f"
+      "sha256": "0db3837e954e3d292a4da6ad96cade20b088109971577a5dbd0a5929c1055c27"
     },
     "core/forge-v6-brains.bundle.js": {
       "entry": "packages/brains/browser-entry.js",
@@ -38,7 +38,7 @@
       "roots": [
         "packages/model"
       ],
-      "sha256": "48207bf0c073ab6d6c057f8a20e42b7e4f2b4f31e0b39948ca8ed94fb8747c84"
+      "sha256": "ebf802c37f0ddc75baf2e6587ed5842f5a2d9367570308efe0301a48a8f43401"
     },
     "core/forge-v6-tools.bundle.js": {
       "entry": "packages/tool-runtime/browser-entry.js",
@@ -50,14 +50,14 @@
         "packages/planning-ui",
         "packages/snapshots"
       ],
-      "sha256": "ac4b9da0f0d36f534e4ee722b0cf4c83c1e217f48d4454ed692fcd79aac2e9db"
+      "sha256": "e5a57521bd123b73fdf6073775ba75f1f475107e67c51971ffca549bd79c01e0"
     },
     "core/forge-v6-persistence.bundle.js": {
       "entry": "packages/persistence/index.js",
       "roots": [
         "packages/persistence"
       ],
-      "sha256": "23fd445e4e861c8f1cbaabbcded44a155c902036f549632ac29ce7e5ca7adf4e"
+      "sha256": "74b518ab83c9a294b24735432d3dd1928fead459e7dca73be473bebc45cf2b97"
     }
   }
 }
