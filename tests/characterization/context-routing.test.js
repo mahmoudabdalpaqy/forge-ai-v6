@@ -17,6 +17,8 @@ function baseCtx() {
   };
   vm.runInNewContext(fs.readFileSync('core/forge-storage.js', 'utf8'), ctx);
   vm.runInNewContext(fs.readFileSync('core/forge-state.js', 'utf8'), ctx);
+  // D3: app12 registers its ask step into the explicit pipeline, so the harness must load it the way index.html does.
+  vm.runInNewContext(fs.readFileSync('core/forge-ai-pipeline.js', 'utf8'), ctx);
   return ctx;
 }
 function loadAppChain() {
