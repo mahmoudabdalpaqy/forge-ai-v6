@@ -27,6 +27,7 @@ export { mountImportEntry } from './import-ui.js';
 export { renderCopyStatus, copyTime } from './copy-status-ui.js';
 export { materialise } from './materialise.js';
 export { planImport } from './import-v5.js';
+export { createDualWriter } from './dual-write.js';
 export { runImport, sweepStage, STAGE_PREFIX } from './import-run.js';
 export { verifyStore, readMarker, parseMarker, writeMarker, markerPayload, projectIsGone, IMPORT_MARKER_KEY } from './read-source.js';
 export { openKeyStore, memoryKeyStore, KeyStoreError } from './key-store.js';
