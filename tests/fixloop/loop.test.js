@@ -6,6 +6,8 @@ import assert from 'node:assert/strict';
 import { runFixLoop, isGuardedApply, GUARDED_APPLY, MAX_ATTEMPTS, NO_PROPOSER, STOPPED } from '../../packages/fixloop/loop.js';
 import { createFixApplier, APPROVAL_REASON, REFUSED_REASON } from '../../packages/fixloop/apply.js';
 import { failureDigest, normaliseLine } from '../../packages/fixloop/digest.js';
+import { fixLoopLines } from '../../packages/fixloop/counter.js';
+import { t, LANGS } from '../../packages/tool-runtime/strings.js';
 
 // A fake guarded runtime: it records every call and answers however the test needs.
 function fakeRuntime(answer = () => ({ ok: true })) {
@@ -427,4 +429,47 @@ test('fixloop: an attempt says how long the proposer took, and says nothing when
   // A passing check never asks either.
   const green = await runFixLoop({ check: async () => pass(), propose: async () => { throw new Error('never'); }, apply: applier(fakeRuntime()) });
   assert.equal(green.attempts[0].proposeMs, null);
+});
+
+// The limit must reach the person before the loop does any work, not only in the sentence after it stops: a run that starts
+// silently and announces "3 attempts" at the end told them nothing while it was spending their time and their model calls.
+test('fixloop: the attempt limit is announced before the first attempt does any work', async () => {
+  const rt = fakeRuntime();
+  const events = [];
+  const order = [];
+  let n = 0;
+  let k = 0;
+  const r = await runFixLoop({
+    // A different failure each time, so the loop keeps trying: the same failure twice is its own (correct) early stop.
+    check: async () => { order.push('check'); k += 1; return fail('p6:test', 'boom ' + k); },
+    propose: async () => { order.push('propose'); n += 1; return { patch: { files: [{ path: 'src/a.js', content: 'v' + n }] } }; },
+    apply: applier(rt),
+    onProgress: (e) => { events.push(e); order.push('progress:' + e.step); },
+  });
+  assert.equal(r.stopped, 'max');
+  assert.ok(events.length > 0, 'the loop reported progress at all');
+  assert.equal(events[0].attempt, 1, 'the first event is attempt 1');
+  assert.equal(events[0].maxAttempts, MAX_ATTEMPTS, 'and it carries the loop\'s own limit');
+  assert.equal(order[0], 'progress:check', 'the limit is on screen before the first check runs, not after it');
+});
+
+// A loop that ends without a passing check is a stop, and it must read like the other refusals: the last attempt is not a
+// result, and nothing in the lines says the work is done.
+test('fixloop: a loop that ends at the limit says so, and never reports its last attempt as a result', async () => {
+  const rt = fakeRuntime();
+  let n = 0;
+  let k = 0;
+  const r = await runFixLoop({
+    check: async () => { k += 1; return fail('p6:test', 'still broken ' + k); },
+    propose: async () => { n += 1; return { patch: { files: [{ path: 'src/a.js', content: 'attempt-' + n }] } }; },
+    apply: applier(rt),
+  });
+  assert.equal(r.stopped, 'max');
+  assert.equal(r.attempts.length, MAX_ATTEMPTS, 'it used the whole announced budget');
+  for (const lang of LANGS) {
+    const lines = fixLoopLines(r, lang);
+    assert.ok(lines.includes(t(lang, 'fixloop.stopped.max', { max: MAX_ATTEMPTS })), `${lang}: the stop names the limit`);
+    assert.equal(lines.includes(t(lang, 'fixloop.stopped.pass')), false, `${lang}: a stop is not a pass`);
+  }
+  assert.equal(r.verified === true, false, 'the loop result is not a verified result');
 });
