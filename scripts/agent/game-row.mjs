@@ -234,13 +234,15 @@ const limits = { ...LIMITS, maxSteps: Number(get('--max-steps', 20)) };
 // hand it to. The key is read here and nowhere else, it never reaches a URL, a log line or a file, and a job without it
 // still runs, local only.
 const cloudSwitch = String(get('--cloud', process.env.FORGE_CLOUD || 'off')).toLowerCase();
-const cloudModelName = get('--cloud-model', process.env.FORGE_CLOUD_MODEL || 'gemini-2.0-flash');
+// Empty means the ordered candidate list in cloud.mjs, which is what survives a name Google retires; the model
+// reported below is the one that actually answered, not the one we asked for.
+const cloudModelName = get('--cloud-model', process.env.FORGE_CLOUD_MODEL || '');
 const cloudKey = process.env.GEMINI_API_KEY || '';
 let cloudFn = null;
 let cloud = null;
 let cloudUsage = null;
 if (cloudSwitch === 'on') {
-  if (cloudKey) cloudFn = makeGeminiModel({ apiKey: cloudKey, model: cloudModelName });
+  if (cloudKey) cloudFn = makeGeminiModel({ apiKey: cloudKey, models: cloudModelName ? [cloudModelName] : undefined });
   else console.log('TOOLROW_CLOUD off :: the switch is on but GEMINI_API_KEY is not set on this job');
 }
 const report = await runAgent({
@@ -253,9 +255,9 @@ const report = await runAgent({
   escalate: cloudFn ? { model: cloudFn } : undefined,
 }, limits);
 if (report.escalated) {
-  cloud = cloudModelName;
+  cloud = (typeof cloudFn.model === 'function' && cloudFn.model()) || cloudModelName || '(none)';
   cloudUsage = cloudFn.usage();
-  console.log('TOOLROW_CLOUD take-over :: ' + cloudModelName + ' after the local model ' + report.escalatedFrom.stopped + ' with ' + report.escalatedFrom.steps + ' steps of trace');
+  console.log('TOOLROW_CLOUD take-over :: ' + cloud + ' after the local model ' + report.escalatedFrom.stopped + ' with ' + report.escalatedFrom.steps + ' steps of trace');
 }
 
 // The acceptance check, run by this script and not by the agent, so the verdict is independent of the loop.

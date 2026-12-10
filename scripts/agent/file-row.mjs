@@ -77,13 +77,15 @@ tools.run_check = { run: async (a) => {
 
 const t0 = Date.now();
 const cloudSwitch = String(get('--cloud', process.env.FORGE_CLOUD || 'off')).toLowerCase();
-const cloudModelName = get('--cloud-model', process.env.FORGE_CLOUD_MODEL || 'gemini-2.0-flash');
+// Empty means the ordered candidate list in cloud.mjs, which is what survives a name Google retires; the model
+// reported below is the one that actually answered, not the one we asked for.
+const cloudModelName = get('--cloud-model', process.env.FORGE_CLOUD_MODEL || '');
 const cloudKey = process.env.GEMINI_API_KEY || '';
 let cloudFn = null;
 let cloud = null;
 let cloudUsage = null;
 if (cloudSwitch === 'on') {
-  if (cloudKey) cloudFn = makeGeminiModel({ apiKey: cloudKey, model: cloudModelName });
+  if (cloudKey) cloudFn = makeGeminiModel({ apiKey: cloudKey, models: cloudModelName ? [cloudModelName] : undefined });
   else console.log('FILEROW_CLOUD off :: the switch is on but GEMINI_API_KEY is not set on this job');
 }
 
@@ -96,9 +98,9 @@ const report = await runAgent({
   escalate: cloudFn ? { model: cloudFn } : undefined,
 }, { ...LIMITS, maxSteps: Number(get('--max-steps', 16)) });
 if (report.escalated) {
-  cloud = cloudModelName;
+  cloud = (typeof cloudFn.model === 'function' && cloudFn.model()) || cloudModelName || '(none)';
   cloudUsage = cloudFn.usage();
-  console.log('FILEROW_CLOUD take-over :: ' + cloudModelName + ' after the local model ' + report.escalatedFrom.stopped);
+  console.log('FILEROW_CLOUD take-over :: ' + cloud + ' after the local model ' + report.escalatedFrom.stopped);
 }
 
 // The verdict is the check's, run here and not by the agent.

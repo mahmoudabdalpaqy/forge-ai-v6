@@ -15,29 +15,76 @@ export function toGemini(messages) {
   return system ? { systemInstruction: { parts: [{ text: system }] }, contents } : { contents };
 }
 
-export function makeGeminiModel({ apiKey, model = 'gemini-2.0-flash', fetchImpl = fetch, maxOutputTokens = 2048, temperature = 0 }) {
+// The model names the cloud half tries, in order, and the date those answers were checked against a live free-tier key.
+// Google closes names to new keys without warning: on 2026-12-10 a fresh key got HTTP 404 "no longer available to new
+// users" for gemini-2.0-flash and gemini-2.5-flash, while the three below answered. So the default is a list tried in
+// order rather than one string that can die under us, a run reports the name that actually answered, and when every
+// name is dead the error carries the provider's own sentence instead of a bare status code.
+// docs/MODEL_AVAILABILITY.md records the probe.
+export const CLOUD_MODELS = Object.freeze(['gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite']);
+export const CLOUD_MODELS_CHECKED_ON = '2026-12-10';
+
+/**
+ * @param {{ apiKey?: string, model?: string, models?: string[], fetchImpl?: any, maxOutputTokens?: number, temperature?: number }} [opts]
+ */
+export function makeGeminiModel(opts = {}) {
+  const { apiKey, model, fetchImpl = fetch, maxOutputTokens = 2048, temperature = 0 } = opts;
+
   if (!apiKey) throw new Error('the cloud model needs a key: set GEMINI_API_KEY on the job that runs it');
+  const candidates = Array.isArray(opts.models) && opts.models.length ? opts.models.slice()
+    : (model ? [String(model)] : CLOUD_MODELS.slice());
   const usage = { calls: 0, prompt_tokens: 0, output_tokens: 0, total_tokens: 0 };
+  /** @type {string|null} */
+  let chosen = null;
+  /** @type {{ name: string, status: number, message: string }[]} */
+  const dead = [];
+  const providerMessage = async (r) => {
+    let raw = '';
+    try { raw = typeof r.text === 'function' ? await r.text() : ''; } catch { raw = ''; }
+    try {
+      const parsed = JSON.parse(raw || '{}');
+      return String((parsed && parsed.error && parsed.error.message) || '');
+    } catch { return ''; }
+  };
   const fn = async (messages) => {
     const body = { ...toGemini(messages), generationConfig: { maxOutputTokens, temperature } };
-    const r = await fetchImpl(GEMINI_URL + encodeURIComponent(model) + ':generateContent', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
-      body: JSON.stringify(body),
-    });
-    if (!r || !r.ok) throw new Error('the cloud model answered HTTP ' + (r ? r.status : 'nothing'));
-    const j = await r.json();
-    const u = (j && j.usageMetadata) || {};
-    usage.calls += 1;
-    usage.prompt_tokens += Number(u.promptTokenCount || 0);
-    usage.output_tokens += Number(u.candidatesTokenCount || 0);
-    usage.total_tokens += Number(u.totalTokenCount || 0);
-    const parts = (j && j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || [];
-    const text = parts.map((p) => p.text || '').join('');
-    if (!text) throw new Error('the cloud model returned no text');
-    return text;
+    const order = chosen ? [chosen] : candidates;
+    for (const name of order) {
+      const r = await fetchImpl(GEMINI_URL + encodeURIComponent(name) + ':generateContent', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
+        body: JSON.stringify(body),
+      });
+      if (!r || !r.ok) {
+        const status = Number(r && r.status) || 0;
+        const message = await providerMessage(r || {});
+        // A dead name is the provider's 404, or its own sentence saying the name is gone. Anything else (a quota
+        // refusal, a server error) is that thing and is reported as itself, not retried down the list.
+        const deadName = status === 404 || /no longer available|not found|does not exist/i.test(message);
+        if (deadName) { dead.push({ name, status, message }); continue; }
+        throw new Error('the cloud model answered HTTP ' + (status || 'nothing') + (message ? ': ' + message : ''));
+      }
+      const j = await r.json();
+      const u = (j && j.usageMetadata) || {};
+      usage.calls += 1;
+      usage.prompt_tokens += Number(u.promptTokenCount || 0);
+      usage.output_tokens += Number(u.candidatesTokenCount || 0);
+      usage.total_tokens += Number(u.totalTokenCount || 0);
+      const parts = (j && j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || [];
+      const text = parts.map((p) => p.text || '').join('');
+      if (!text) throw new Error('the cloud model returned no text from ' + name);
+      chosen = name;
+      return text;
+    }
+    const named = dead.map((d) => `${d.name} (HTTP ${d.status || 'no status'}${d.message ? ': ' + d.message : ''})`).join('; ');
+    throw new Error('this model name is dead and no fallback answered: ' + named
+      + ' - the provider\'s own message names a live model; pass --cloud-model or set FORGE_CLOUD_MODEL. '
+      + 'The names that answered on ' + CLOUD_MODELS_CHECKED_ON + ': ' + CLOUD_MODELS.join(', '));
   };
   // What the run cost, counted from the API's own usage metadata rather than estimated from characters.
   fn.usage = () => ({ ...usage });
+  // Which name actually answered, so a row reports the model it ran on rather than the one it asked for.
+  fn.model = () => chosen;
+  fn.dead = () => dead.slice();
   return fn;
 }

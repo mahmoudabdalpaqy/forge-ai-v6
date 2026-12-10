@@ -74,18 +74,18 @@ test('gemini adapter: the key travels in a header and nowhere else, and the answ
   const stub = await geminiStub(() => ({ status: 200, body: JSON.stringify({
     candidates: [{ content: { parts: [{ text: 'online hello' }] } }],
     usageMetadata: { promptTokenCount: 11, candidatesTokenCount: 3 },
-    modelVersion: 'gemini-2.0-flash',
+    modelVersion: 'gemini-3.5-flash',
   }) }));
   try {
     const adapter = createGeminiAdapter({ transport: stubTransport(stub.base), apiKey: 'k-test-123' });
     const r = await adapter.invoke({ messages: [{ role: 'user', content: 'hi' }] });
     assert.equal(r.state, 'served');
     assert.equal(r.content, 'online hello');
-    assert.equal(r.servedModelId, 'gemini-2.0-flash');
+    assert.equal(r.servedModelId, 'gemini-3.5-flash', 'the default model name is a live one (docs/MODEL_AVAILABILITY.md)');
     assert.equal(stub.seen.length, 1);
     assert.equal(stub.seen[0].headers['x-goog-api-key'], 'k-test-123');
     assert.equal(stub.seen[0].url.includes('k-test-123'), false, 'the key is not in the URL');
-    assert.match(stub.seen[0].url, /\/v1beta\/models\/gemini-2\.0-flash:generateContent$/);
+    assert.match(stub.seen[0].url, /\/v1beta\/models\/gemini-3\.5-flash:generateContent$/);
     assert.equal(JSON.parse(stub.seen[0].body).contents[0].parts[0].text, 'hi');
   } finally {
     await stub.close();
@@ -375,4 +375,22 @@ test('notice: the first line is a neutral frame with the real cause inside it, n
 
   const unknown = buildFallbackNotice({ cause: 'E_SOMETHING_NEW', provider: 'gemini' });
   assert.equal(/did not answer/i.test(unknown.title), false, 'even an unknown cause keeps the neutral frame');
+});
+
+// The name that started this: on 2026-12-10 gemini-2.0-flash answered HTTP 404 "no longer available to new users" for a
+// fresh key. The adapter has to say the name is dead, with the provider's own sentence, rather than report it as the
+// provider failing to answer usefully - otherwise the person retries a request that can never succeed.
+test('gemini adapter: a retired model name is reported as dead, with the provider sentence', async () => {
+  const stub = await geminiStub(() => ({ status: 404, body: JSON.stringify({
+    error: { code: 404, message: 'This model models/gemini-2.0-flash is no longer available to new users. Please update your code to use models/gemini-3.5-flash-lite.' },
+  }) }));
+  try {
+    const adapter = createGeminiAdapter({ transport: stubTransport(stub.base), apiKey: 'k', model: 'gemini-2.0-flash' });
+    const r = await adapter.invoke({ messages: [{ role: 'user', content: 'hi' }] });
+    assert.equal(r.state, 'unavailable');
+    assert.match(String(r.reason), /this model name is dead/);
+    assert.match(String(r.reason), /no longer available to new users/, 'the provider sentence is carried, not paraphrased away');
+  } finally {
+    await stub.close();
+  }
 });

@@ -7,7 +7,10 @@
 import { served, refused, unavailable, unverified } from './contract.js';
 import { resolveProfile, estimateTokens, DEFAULT_PROFILE_ID } from './profiles.js';
 
-export const DEFAULT_ONLINE_MODEL = 'gemini-2.0-flash';
+// A live name, checked on 2026-12-10: gemini-2.0-flash and gemini-2.5-flash answer HTTP 404 "no longer available to new
+// users" for a fresh key, which is why a dead name is reported as dead rather than as a connection problem below.
+// docs/MODEL_AVAILABILITY.md records the probe; scripts/agent/cloud.mjs carries the ordered fallback list for rows.
+export const DEFAULT_ONLINE_MODEL = 'gemini-3.5-flash';
 export const DEFAULT_ONLINE_BASE = 'https://generativelanguage.googleapis.com';
 /** The online path starts from the same conservative profile the local path uses; a wider window needs evidence. */
 export const ONLINE_PROFILE_ID = DEFAULT_PROFILE_ID;
@@ -113,6 +116,16 @@ export function createGeminiAdapter(deps) {
           return refused(r.code, r.reason || 'the online request was refused', { provider: 'gemini' });
         }
         const status = Number(r.status) || 0;
+        // A retired model name is not a network problem, and retrying will not fix it: carry the provider's own
+        // sentence so the notice says the name is dead and the person can pick another model in Settings.
+        let providerSaid = '';
+        try {
+          const parsedBody = r.body ? JSON.parse(String(r.body)) : null;
+          providerSaid = String((parsedBody && parsedBody.error && parsedBody.error.message) || '');
+        } catch { providerSaid = ''; }
+        if (status === 404 || /no longer available to new users/i.test(providerSaid)) {
+          return unavailable('E_ONLINE_UNAVAILABLE', `this model name is dead for this key (HTTP ${status || 'no status'}${providerSaid ? ': ' + providerSaid : ''}) - pick another model in Settings`, { provider: 'gemini', status, model });
+        }
         if (status === 429) {
           return unavailable('E_ONLINE_UNAVAILABLE', 'the online provider\'s free quota is exhausted; nothing was retried and nothing was upgraded. Wait for the free limit to reset, switch to another provider, or use a local model', { provider: 'gemini', status });
         }

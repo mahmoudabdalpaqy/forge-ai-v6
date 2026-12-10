@@ -1288,7 +1288,7 @@ var ForgeV6Model = (() => {
   }
 
   // packages/model/online-adapters.js
-  var DEFAULT_ONLINE_MODEL = "gemini-2.0-flash";
+  var DEFAULT_ONLINE_MODEL = "gemini-3.5-flash";
   var DEFAULT_ONLINE_BASE = "https://generativelanguage.googleapis.com";
   var ONLINE_PROFILE_ID = DEFAULT_PROFILE_ID;
   function resolveOnlineProfile(input) {
@@ -1389,6 +1389,16 @@ var ForgeV6Model = (() => {
             return refused(r.code, r.reason || "the online request was refused", { provider: "gemini" });
           }
           const status = Number(r.status) || 0;
+          let providerSaid = "";
+          try {
+            const parsedBody = r.body ? JSON.parse(String(r.body)) : null;
+            providerSaid = String(parsedBody && parsedBody.error && parsedBody.error.message || "");
+          } catch {
+            providerSaid = "";
+          }
+          if (status === 404 || /no longer available to new users/i.test(providerSaid)) {
+            return unavailable("E_ONLINE_UNAVAILABLE", `this model name is dead for this key (HTTP ${status || "no status"}${providerSaid ? ": " + providerSaid : ""}) - pick another model in Settings`, { provider: "gemini", status, model });
+          }
           if (status === 429) {
             return unavailable("E_ONLINE_UNAVAILABLE", "the online provider's free quota is exhausted; nothing was retried and nothing was upgraded. Wait for the free limit to reset, switch to another provider, or use a local model", { provider: "gemini", status });
           }
