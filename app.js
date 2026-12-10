@@ -224,9 +224,9 @@ $('#runpy').onclick=async()=>{const o=$('#pyout');o.style.display='block';o.text
 // D3, state ownership: the undo is a project write like any other, so it goes through the one write that sanitizes, saves and
 // announces it (Forge.state.replaceFiles), not through the local binding.
 $('#undo').onclick=()=>{if(!snaps.length)return alert('Nothing to undo');Forge.state.replaceFiles(snaps.pop(),'undo');render()};
-$('#dl').onclick=async()=>{if(!Object.keys(files).length)return alert('No files');
+$('#dl').onclick=async()=>{if(!Object.keys(files).length)return alert('There is nothing to download yet: this project has no files. Ask Forge to write one, then try again.');
  try{if(!window.JSZip)await new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js';s.onload=ok;s.onerror=no;document.head.appendChild(s)});
-  const z=new JSZip();for(const[p,c]of Object.entries(files))z.file(p,redactSecrets(c));const b=await z.generateAsync({type:'blob'});downloadBlob('project.zip',b,'application/zip')}catch(e){Forge.errors.record(e,'ZIP_BUILD_ERROR');alert('Could not build zip')}};
+  const z=new JSZip();for(const[p,c]of Object.entries(files))z.file(p,redactSecrets(c));const b=await z.generateAsync({type:'blob'});downloadBlob('project.zip',b,'application/zip')}catch(e){Forge.errors.record(e,'ZIP_BUILD_ERROR');alert('The zip could not be built, so nothing was downloaded and your project is unchanged. The zip library is loaded from the internet: check your connection and try again, or use "Download the files as a zip" in the Brains panel, which builds it inside the page.')}};
 // code view (updates #files/#src safely and synchronizes the Phase 2 IDE workbench)
 let cur=null;
 function showCode(){const k=Object.keys(files);$('#files').textContent='';if(!k.length){$('#src').textContent='No files yet.';if(Forge.ide&&typeof Forge.ide.syncFromFiles==='function')Forge.ide.syncFromFiles();return}
