@@ -20,6 +20,12 @@
   let lastHandoffOutcome = null;
   // The gate line is stored for the same reason: a redraw must not erase the result the gate produced.
   let lastGateLine = null;
+  // The fix run's lines too: the card is redrawn on every state change, and a run that wrote a fix must not vanish with it.
+  let lastFix = null;
+  // The fix loop's write can be held for the person's permission, and that prompt has to be ON THIS CARD: a line that says
+  // "press Allow in this panel" while the control sits on another tab is the defect this host replaces. One node for the life
+  // of the page, moved into whichever card is live, so a redraw does not take the Allow button away mid-hold.
+  let fixPendingHost = null;
   let lastSiteWrite = null;
   let uiNotice = null;
   let isRendering = false;
@@ -459,7 +465,9 @@
           return;
         }
         const made = planning.scaffoldSite(said);
-        Forge.v6write('brain', 'setFiles', Object.assign({}, made.files), 'site scaffold');
+        // replaceFiles, not setFiles: V5's own replace is the write that keeps the map the editor, the preview and save() use
+        // in step with Forge.state.files. setFiles moved the mirror and left V5's map stale, so the next save() dropped the site.
+        Forge.v6write('brain', 'replaceFiles', Object.assign({}, made.files), 'site scaffold');
         pathInp.value = made.entry;
         lastSiteWrite = { state: 'wrote', text: 'Wrote ' + made.names.length + ' files: ' + made.names.join(', ') + '. They are the files a handoff will hash.' };
         wroteLine.setAttribute('data-site-write', lastSiteWrite.state);
@@ -495,6 +503,19 @@
         out.style.fontWeight = '600';
         out.style.marginTop = '6px';
         let paint = () => {};
+        // D2: the fix loop, bound to the gate. A failing gate is the only thing that can put a fix on offer; the loop's own
+        // check IS the gate, so "fixed" means the page loads and reports no errors; and a run that ends still failing says the
+        // problem stands. The limit is in the question, before anything is spent. Nothing here starts on its own.
+        const fixBtn = el('button', '', '');
+        fixBtn.type = 'button';
+        fixBtn.style.display = 'none';
+        const fixOut = el('div', 'small', '');
+        fixOut.setAttribute('data-fix-lines', lastFix ? lastFix.state : 'none');
+        fixOut.style.color = '#e6edf3';
+        fixOut.style.fontWeight = '600';
+        fixOut.style.marginTop = '4px';
+        fixOut.style.whiteSpace = 'pre-wrap';
+        if (lastFix && lastFix.lines && lastFix.lines.length) fixOut.textContent = lastFix.lines.join('\n');
         const gateOut = el('div', 'small', '');
         gateOut.setAttribute('data-gate-line', lastGateLine ? 'shown' : 'none');
         if (lastGateLine) gateOut.textContent = lastGateLine;
@@ -576,19 +597,136 @@
           // The gate runs after the execution and its result is shown, whatever it found. It is not allowed to be silent: a
           // run with no gate line would read as a run that passed one.
           if (started && started.ok === true) {
-            const lang = (Forge.toolStrings && Forge.toolStrings.readLang && Forge.toolStrings.readLang()) === 'ar' ? 'ar' : 'en';
-            const files = Object.assign({}, (Forge.state && Forge.state.files) || {});
+            const S = (Forge.toolStrings && typeof Forge.toolStrings.t === 'function') ? Forge.toolStrings
+              : (root.ForgeToolStrings && typeof root.ForgeToolStrings.t === 'function' ? root.ForgeToolStrings : null);
+            const lang = S && typeof S.readLang === 'function' && S.readLang() === 'ar' ? 'ar' : 'en';
+            const say2 = (key, params) => (S ? S.t(lang, key, params) : key);
+            // The map as it is NOW: the loop writes into it, so a check that read a snapshot taken before the write would pass
+            // or fail on files the person no longer has.
+            const filesNow = () => Object.assign({}, (Forge.state && Forge.state.files) || {});
+            const files = filesNow();
+            const QG = root.ForgeQualityGate;
+            let gated = null;
             try {
-              const QG = window.ForgeQualityGate;
-              const gated = await QG.pageProbe(files, { lang, load: () => QG.loadPageInFrame(files) });
+              gated = await QG.pageProbe(files, { lang, load: () => QG.loadPageInFrame(files) });
               paintGate('shown', String((gated && gated.line) || ''));
             } catch (e) {
               paintGate('shown', 'Gate: the check could not run (' + String((e && e.message) || e) + '), so nothing here says the site works.');
             }
+            // A gate that failed is the one thing that offers a fix. A gate that passed, or one that could not measure
+            // anything, offers nothing: there is either nothing to fix or no measurement to fix against.
+            if (gated && gated.state === 'fail') offerFix(gated);
+
+            /** The pieces the loop needs, named. A missing piece means no offer, and the card says which one. */
+            function fixMissingPieces() {
+              const FL = root.ForgeFixLoop;
+              const missing = [];
+              if (!FL || typeof FL.createPageFixLoop !== 'function') missing.push('the fix loop module');
+              if (!Forge || typeof Forge.modelInvoke !== 'function') missing.push('the model port');
+              if (typeof root.parseFiles !== 'function') missing.push('the file-block reader');
+              if (!QG || typeof QG.pageProbe !== 'function' || typeof QG.gateCheckResult !== 'function') missing.push('the page probe');
+              if (!(Forge.state && Forge.state.files && typeof Forge.state.files === 'object')) missing.push('the project map');
+              if (!Forge.toolRuntime || !Forge.toolRuntime.installed) missing.push('the guarded tool runtime');
+              return missing;
+            }
+
+            function offerFix(failedGate) {
+              const FL = root.ForgeFixLoop;
+              const missing = fixMissingPieces();
+              if (missing.length) {
+                lastFix = { state: 'unavailable', lines: [say2('fixloop.unavailable', { why: missing.join(', ') })] };
+                const live = document.querySelector('[data-fix-lines]');
+                if (live) { live.setAttribute('data-fix-lines', lastFix.state); live.textContent = lastFix.lines.join('\n'); }
+                return;
+              }
+              // One loop per card: the check is the gate, the proposal comes from the model port, the write goes through the
+              // guarded runtime, and one snapshot is taken before the first write of a run.
+              const loop = FL.createPageFixLoop({
+                check: async () => {
+                  const now = filesNow();
+                  const probe = await QG.pageProbe(now, { lang, load: () => QG.loadPageInFrame(now) });
+                  return QG.gateCheckResult(probe);
+                },
+                propose: FL.createProposer({ modelInvoke: Forge.modelInvoke, parseFiles: root.parseFiles, files: filesNow }),
+                apply: FL.createFixApplier({ runtime: Forge.toolRuntime, toolId: 'project.write' }),
+                snapshot: () => {
+                  if (!Forge.state.snaps || typeof Forge.state.snaps.push !== 'function') throw new Error('no undo stack');
+                  Forge.state.snaps.push(JSON.parse(JSON.stringify(filesNow())));
+                },
+                lang,
+                attemptMs: FL.FIX_ATTEMPT_MS,
+                totalMs: FL.FIX_TOTAL_MS,
+              });
+              // The gate has already failed: the loop's own offer is the same question the gate just earned, with the limit in it.
+              // It is handed the gate's CHECK RESULT, not the probe, so the failure keeps the gate's own words and its failures.
+              loop.afterCheck(QG.gateCheckResult(failedGate));
+              const question = loop.offer();
+              const paintFix = (state, lines) => {
+                lastFix = { state, lines: lines || [] };
+                const live = document.querySelector('[data-fix-lines]');
+                if (live) { live.setAttribute('data-fix-lines', state); live.textContent = lastFix.lines.join('\n'); }
+              };
+              // The approval surface for a held write, over the host this card owns. Without it the loop's own sentence
+              // would point at a control that is not here.
+              const TR = root.ForgeToolRuntime;
+              const pendingSurface = TR && typeof TR.mountPendingSurface === 'function' && fixPendingHost
+                ? TR.mountPendingSurface({
+                  doc: root.document,
+                  root: fixPendingHost,
+                  runtime: () => Forge.toolRuntime || null,
+                  lang: () => lang,
+                  t: (key, params) => say2(key, params),
+                })
+                : null;
+              const drawPending = () => {
+                if (!pendingSurface) return;
+                try { Promise.resolve(pendingSurface.draw()).catch(() => {}); } catch { /* a prompt that cannot draw says nothing */ }
+              };
+              fixBtn.textContent = question || say2('fixloop.offerAction');
+              fixBtn.style.display = '';
+              fixBtn.disabled = false;
+              fixBtn.onclick = async () => {
+                // The question becomes the record: from here on the lines say what each attempt did.
+                fixBtn.disabled = true;
+                fixBtn.style.display = 'none';
+                paintFix('running', []);
+                try {
+                  const out = await loop.run({
+                    onProgress: (progress) => {
+                      const line = FL.fixLoopProgressLine(lang, progress);
+                      if (line) paintFix('running', [line]);
+                      // A write the guard held is on the runtime's pending list: draw it now, while the attempt is alive.
+                      if (progress && progress.step === 'waiting') drawPending();
+                    },
+                  });
+                  if (!out || out.started !== true) {
+                    paintFix('stopped', [String((out && out.why) || 'the fix did not start')]);
+                    return;
+                  }
+                  // Attempt by attempt first, then the loop's own sentence: a stop at the limit reads "the problem stands" there.
+                  paintFix(out.result && out.result.stopped === 'pass' ? 'passed' : 'stopped', [].concat(out.attemptLines || [], out.lines || []));
+                } catch (e) {
+                  paintFix('stopped', ['The fix stopped with an error: ' + String((e && e.message) || e)]);
+                } finally {
+                  fixBtn.disabled = false;
+                  // A hold that is still unanswered when the attempt's clock ran out is shown too: the person can still answer
+                  // it, and a prompt nobody sees would read as the app going quiet.
+                  drawPending();
+                }
+              };
+            }
           }
         };
         row.append(targetSel, startBtn);
-        card.append(row, out, gateOut);
+        // The pending host exists only once there is a document to build it in; it is re-appended on every redraw so a held
+        // write keeps its Allow button on screen.
+        if (!fixPendingHost && root.document && typeof root.document.createElement === 'function') {
+          fixPendingHost = root.document.createElement('div');
+          fixPendingHost.setAttribute('data-fix-pending', 'none');
+          fixPendingHost.hidden = true;
+        }
+        card.append(row, out, gateOut, fixBtn, fixOut);
+        if (fixPendingHost) card.append(fixPendingHost);
       }
     }
 
