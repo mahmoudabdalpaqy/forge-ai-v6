@@ -159,3 +159,24 @@ export async function loadPageInFrame(files, opts = {}) {
     for (const url of made) { try { root.URL.revokeObjectURL(url); } catch (e) { /* a blob that is already gone */ } }
   }
 }
+
+/**
+ * The page probe's result as a check result the fix loop can read. The loop trusts only the quality vocabulary and only a
+ * `state` can make a pass, so the probe is translated here instead of the loop being taught a second shape.
+ * @param {{state: string, line: string, missing?: string[], errors?: string[]}} probe
+ * @param {{id?: string, at?: number}} [opts]
+ * @returns {{id: string, kind: string, state: string, reason: string, counts: {unit: string, total: number, passed: number, failed: number, skipped: number}, exitCode: number, at: number}}
+ */
+export function gateCheckResult(probe, opts = {}) {
+  const state = probe && probe.state === 'pass' ? 'pass' : 'fail';
+  const reason = String((probe && probe.line) || 'the page probe gave no reason');
+  return {
+    id: String(opts.id || 'p6:page-probe'),
+    kind: 'e2e',
+    state,
+    reason,
+    counts: { unit: 'page load', total: 1, passed: state === 'pass' ? 1 : 0, failed: state === 'pass' ? 0 : 1, skipped: 0 },
+    exitCode: state === 'pass' ? 0 : 1,
+    at: Number(opts.at) || 0,
+  };
+}
