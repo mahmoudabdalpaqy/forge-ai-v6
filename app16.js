@@ -13,18 +13,21 @@
   var BOX = 'border:1px solid #2f4a78;border-radius:10px;padding:8px;margin:8px 0;background:rgba(20,36,66,.5)';
 
   // 1) the tool loop: wraps ask() for the main chat only
-  var _ask16 = ask;
-  ask = async function (msgs, d, opt) {
+  // D3, TD-01: this was a reassignment of the ask global; it is the named step "tools-loop" now, registered by this file in
+  // load order. The body is unchanged apart from calling the rest of the chain where it called the previous binding.
+  Forge.ai.pipeline.use('ask','tools-loop',async function (args, next) {
+    var msgs = args[0], d = args[1], opt = args[2];
+    var call = function (m, d2, o2) { var a = args.slice(); a[0] = m; a[1] = d2; a[2] = o2; return next(a); };
     var main = msgs && msgs[0] && typeof msgs[0].content === 'string' && msgs[0].content.startsWith(SYS.slice(0, 60));
-    if (!agentOn() || !main || (opt && opt.list)) return _ask16(msgs, d, opt);
+    if (!agentOn() || !main || (opt && opt.list)) return call(msgs, d, opt);
     var last = msgs[msgs.length - 1], text = last && typeof last.content === 'string' ? last.content : '';
     var ins = A.instructions(T, text, null);
-    if (!ins) return _ask16(msgs, d, opt);
+    if (!ins) return call(msgs, d, opt);
     var base = msgs.slice(); base[0] = { role: 'system', content: msgs[0].content + '\n\n' + ins };
     var resultTexts = [];
     var convo = base, r, used = [];
     for (var round = 0; round <= A.MAX_ROUNDS; round++) {
-      r = await _ask16(convo, d, opt);
+      r = await call(convo, d, opt);
       if (!r || !r.ok || typeof r.out !== 'string') return r;
       var calls = A.parseCalls(r.out);
       if (!calls.length || round === A.MAX_ROUNDS) break;
@@ -50,7 +53,8 @@
     r.out = A.stripCalls(r.out) || 'Done.';
     if (used.length) r.out += '\n\n(Tools used: ' + used.join(', ') + ')';
     return r;
-  };
+  });
+  ask = Forge.ai.bind('ask');
 
   // One shell string, from the table, with the English in this file as the fallback a page without the table still reads.
   function S16(k, v, f) { try { return Forge.shellStr(k, v, f); } catch (e) { return f; } }
