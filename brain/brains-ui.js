@@ -725,7 +725,53 @@
           fixPendingHost.setAttribute('data-fix-pending', 'none');
           fixPendingHost.hidden = true;
         }
-        card.append(row, out, gateOut, fixBtn, fixOut);
+        // D2's last two pieces: the site as it looks, and the project as one file to keep. Both act on what is in the project
+        // now, and neither needs the network: the zip is written here, not by a script fetched from a CDN.
+        const handRow = el('div', 'brain-actions');
+        const previewBtn = el('button', '', 'Preview the site');
+        previewBtn.type = 'button';
+        previewBtn.onclick = () => {
+          if (typeof root.render === 'function') root.render();
+          const nav = root.document ? root.document.querySelector('#nav button[data-t="prev"]') : null;
+          if (nav && typeof nav.click === 'function') nav.click();
+          paintHand('preview', 'The preview shows the files as they are now.');
+        };
+        const zipBtn = el('button', '', 'Download the files as a zip');
+        zipBtn.type = 'button';
+        const handOut = el('div', 'small', '');
+        handOut.setAttribute('data-handoff-file', 'none');
+        handOut.style.color = '#e6edf3';
+        handOut.style.fontWeight = '600';
+        handOut.style.marginTop = '4px';
+        const paintHand = (state, text) => {
+          const live = document.querySelector('[data-handoff-file]');
+          if (live) { live.setAttribute('data-handoff-file', state); live.textContent = text; }
+          else { handOut.setAttribute('data-handoff-file', state); handOut.textContent = text; }
+        };
+        zipBtn.onclick = () => {
+          const Z = root.ForgeHandoffZip;
+          const now = Object.assign({}, (Forge.state && Forge.state.files) || {});
+          const names = Object.keys(now);
+          if (!Z || typeof Z.buildZipStore !== 'function') { paintHand('stopped', 'The zip could not be built: the archive module is not loaded.'); return; }
+          if (!names.length) { paintHand('stopped', 'Nothing to hand over yet: the project has no files.'); return; }
+          try {
+            const bytes = Z.buildZipStore(now);
+            const blob = new root.Blob([bytes], { type: 'application/zip' });
+            const url = root.URL.createObjectURL(blob);
+            const a = root.document.createElement('a');
+            a.href = url;
+            a.download = 'project.zip';
+            root.document.body.appendChild(a);
+            a.click();
+            root.document.body.removeChild(a);
+            root.setTimeout(() => { try { root.URL.revokeObjectURL(url); } catch { /* already gone */ } }, 10_000);
+            paintHand('made', 'The zip has ' + names.length + ' file' + (names.length === 1 ? '' : 's') + ' (' + names.join(', ') + '). Open it to check the site before you send it anywhere.');
+          } catch (e) {
+            paintHand('stopped', 'The zip could not be built: ' + String((e && e.message) || e) + '.');
+          }
+        };
+        handRow.append(previewBtn, zipBtn);
+        card.append(row, out, gateOut, fixBtn, fixOut, handRow, handOut);
         if (fixPendingHost) card.append(fixPendingHost);
       }
     }
