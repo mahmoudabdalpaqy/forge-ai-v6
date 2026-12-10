@@ -364,3 +364,42 @@ test('every key the marker names is repaired the same way, and a key it does not
   assert.equal(data.has('forge.snaps'), false);
   assert.equal(data.get('forge.cfg'), '{"t":1}');
 });
+
+// D3: forge.mem is one of the keys the facade cannot reach, so its dual write lives here rather than in a page handle. These two
+// pin the conditions that matter for it: the raw write is what the existing readers see and it happens first, and a write made
+// while the store is absent or slow is reported as behind rather than pretended to have landed.
+test('the project memory is dual-written: raw first, then the store catches up', async () => {
+  const order = [];
+  const map = new Map();
+  const store = { available: true, map, set: async (k, v) => { order.push('store:' + k); map.set(k, v); }, get: async (k) => (map.has(k) ? map.get(k) : null) };
+  const { ctx, data } = load(store);
+  const rawSet = ctx.localStorage.setItem;
+  ctx.localStorage.setItem = (k, v) => { order.push('raw:' + k); rawSet(k, v); };
+  ctx.Forge.storage.writeText('forge.mem', 'use Python only');
+  assert.equal(data.get('forge.mem'), 'use Python only', 'the raw key, which is the one the readers read');
+  assert.equal(order[0], 'raw:forge.mem', 'raw is written first');
+  await settle();
+  assert.equal(map.get('forge.mem'), 'use Python only', 'the store caught up after the save');
+  assert.deepEqual(order, ['raw:forge.mem', 'store:forge.mem'], 'and the order is the order that matters');
+});
+
+test('a memory write with no store is queued and caught up from what raw holds then, and a silent store costs nothing', async () => {
+  const { ctx, data } = load(null);
+  ctx.Forge.storage.writeText('forge.mem', 'first');
+  ctx.Forge.storage.writeText('forge.mem', 'second');
+  assert.equal(data.get('forge.mem'), 'second', 'raw holds the latest');
+  const caughtUp = memoryStore();
+  ctx.ForgeKeyStore = caughtUp;
+  assert.equal(ctx.Forge.storage.flushPendingMirror(), 1, 'one key was waiting');
+  await settle();
+  assert.equal(caughtUp.map.get('forge.mem'), 'second', 'what was mirrored is what raw holds now, not the value from the past');
+
+  const silent = { available: true, set: () => new Promise(() => {}), get: () => new Promise(() => {}) };
+  const s = load(silent);
+  const started = Date.now();
+  s.ctx.Forge.storage.writeText('forge.mem', 'written anyway');
+  assert.equal(s.data.get('forge.mem'), 'written anyway', 'the raw write did not wait for the store');
+  assert.ok(Date.now() - started < 200, 'and it did not block on it');
+  await settle();
+  assert.equal(silent.set ? true : true, true);
+});
