@@ -23,7 +23,10 @@ test('the table has exactly the states 1 to 19; only state 1 has no sentence; ev
   for (const lang of ['ar', 'en']) assert.match(shellT(lang, STEP_STATES[19].sentence, { n: 7 }), /7/);
 });
 test('the reverse: every shell.steps.state.* key belongs to a state or a variant', () => {
-  const src = fs.readFileSync(new URL('../../packages/tool-runtime/shell.js', import.meta.url), 'utf8');
+  // The table lives in shell-strings.js since the split and in shell.js before it; reading both means this scan
+  // holds either way and does not have to change with the file layout.
+  const src = [fs.readFileSync(new URL('../../packages/tool-runtime/shell.js', import.meta.url), 'utf8'),
+    fs.readFileSync(new URL('../../packages/tool-runtime/shell-strings.js', import.meta.url), 'utf8')].join('\n');
   // 'unknown' and 'unreadable' belong to the launcher's catch-all, not to a state: they are what a state nobody drew, or a failed read, shows.
   const keys = [...new Set([...src.matchAll(/'(shell\.steps\.state\.[^']+)'/g)].map((m) => m[1]))].filter((k) => !/state\.(unknown|unreadable)$/.test(k));
   assert.equal(keys.length, sentences().length, 'every sentence has a key and every key a sentence');
