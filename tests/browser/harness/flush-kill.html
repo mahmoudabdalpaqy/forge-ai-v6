@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head><meta charset="utf-8"><title>flush kill harness</title></head>
+<body>
+<!-- Test harness, not product code. It opens the real persistence entry point with a flush every 5 writes and a 60 s timer, so
+     only the write trigger can flush inside the probe's window, then writes numbered rows slowly enough for the probe to crash
+     the renderer part-way through. -->
+<pre id="out">…</pre>
+<script src="/vendor/sqlite/sql-wasm.js"></script>
+<script src="/vendor/sqlite/sql-wasm-b64.js"></script>
+<script type="module">
+  const out = document.getElementById('out');
+  window.__ready = null;
+  window.__error = null;
+  window.__wrote = 0;
+  window.__db = null;
+  try {
+    const mod = await import('/packages/persistence/index.js');
+    const db = await mod.openDatabase({ name: 'forge-kill-probe', flushMs: 60000, writeTrigger: 5 });
+    window.__db = db;
+    try { db.exec('CREATE TABLE IF NOT EXISTS probe (id INTEGER PRIMARY KEY, v TEXT NOT NULL)'); } catch (e) { window.__error = 'create: ' + e.message; }
+    window.__ready = { mode: db.mode };
+    window.__loop = async (n) => {
+      for (let i = 1; i <= n; i += 1) {
+        try { db.exec("INSERT INTO probe (id, v) VALUES (" + i + ", 'x')"); } catch (e) { window.__error = 'insert ' + i + ': ' + e.message; return; }
+        window.__wrote = i;
+        await new Promise((r) => setTimeout(r, 4));
+      }
+    };
+    window.__read = () => { const r = db.exec('SELECT id FROM probe ORDER BY id'); return r[0] ? r[0].values.map((v) => v[0]) : []; };
+    out.textContent = JSON.stringify(window.__ready);
+  } catch (err) {
+    window.__error = String((err && err.message) || err);
+    out.textContent = window.__error;
+  }
+</script>
+</body>
+</html>
