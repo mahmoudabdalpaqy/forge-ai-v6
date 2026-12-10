@@ -174,7 +174,7 @@ function drawQualityCard(){
  const esc=t=>String(t==null?'':t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
  const lines=m.checked.map(c=>'<div class="small">'+(c.state==='done'?'\u2713 ':c.state==='failed'?'\u2717 ':'\u2013 ')+esc(c.label)+'</div>').join('');
  box.innerHTML='<div><b>'+esc(say('shell.q.title','Quality and delivery'))+'</b></div><div class="small" id="qhead">'+esc(m.head)+'</div>'+lines+(m.failure?'<div class="small" id="qfail" style="opacity:.75">'+esc(m.failure)+'</div>':'')+'<button id="qdeliver">'+esc(m.deliver.label)+'</button><div class="small">'+esc(m.deliver.note)+'</div>';
- const b=box.querySelector('#qdeliver');if(b){b.disabled=!m.files;b.onclick=()=>{const dl=document.getElementById('dl');if(dl)dl.click()}}
+ const b=box.querySelector('#qdeliver');if(b instanceof HTMLButtonElement){b.disabled=!m.files;b.onclick=()=>{const dl=document.getElementById('dl');if(dl instanceof HTMLElement)dl.click()}}
  return m;
 }
 Forge.modules.register('app9',{layer:'workflow',responsibility:'Pre-write static and runtime test gate plus reversible project checkpoints',exports:['gateCheck','buildGateSnapshot','staticErrs','cpMake','cpRevert']});
