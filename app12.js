@@ -31,10 +31,13 @@ stream=async function(e,msgs,onTok,signal){let got=0;const on=t=>{got+=t.length;
  catch(x){if(x&&x.name==='AbortError')throw x;const st=x&&x.status;
   if(got===0&&(st>=500||st===0||st===undefined)&&!(signal&&signal.aborted)){await new Promise(r=>setTimeout(r,1500));if(signal&&signal.aborted)throw x;return await _st12(e,msgs,on,signal)}
   throw x}};
-const _ask12=ask;
-ask=async function(msgs,d,opt){const sys=msgs&&msgs[0]&&typeof msgs[0].content==='string'?msgs[0].content:'';
+// D3, TD-01: this was a reassignment of the ask global; it is a named step now, so the chain reads as a list. The body is the
+// same: set the route hint for the call, clear it after, and note a good answer against the model that gave it.
+Forge.ai.pipeline.core('ask',ask);
+Forge.ai.pipeline.use('ask','route-hint',async function(args,next){const msgs=args[0];const sys=msgs&&msgs[0]&&typeof msgs[0].content==='string'?msgs[0].content:'';
  routeHint=/STAGE [14] of 5: (PROJECT RULES|TASKS)/.test(sys)?'cheap':(sys.startsWith(SYS.slice(0,60))||sys.startsWith('You are the ARCHITECT')||sys.startsWith('You are a senior debugger')?'hard':'');
- try{const r=await _ask12(msgs,d,opt);if(r&&r.ok&&typeof lastWho!=='undefined')noteOk(lastWho);return r}finally{routeHint=''}};
+ try{const r=await next(args);if(r&&r.ok&&typeof lastWho!=='undefined')noteOk(lastWho);return r}finally{routeHint=''}});
+ask=Forge.ai.bind('ask');
 
 Forge.ai.strength=strength;Forge.ai.recentlyBad=recentlyBad;
 Forge.modules.register('app12',{layer:'ai-orchestration',responsibility:'Step-aware free-model routing, transient retry, and failure streak tracking',exports:['strength','cheapFirst','recentlyBad']});
