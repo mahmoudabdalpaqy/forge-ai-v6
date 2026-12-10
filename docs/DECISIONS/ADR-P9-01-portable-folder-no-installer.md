@@ -57,6 +57,13 @@ schedule anything, reach the network or name a script host, because "no installe
 one. The `file://` probe was then run against the built folder itself, not only against `dist/`: same result - it boots,
 draws its nav, and the only failed request is the Monaco loader that is absent by design.
 
+## Offline
+
+`tests/browser/portable-offline.playwright.mjs` puts the browser offline before the first navigation and then opens the built
+folder. Measured 2026-12-10: the page drew itself in 478 ms with the nav and its first chat line, no uncaught error, and its
+status line said "no provider set up (enter keys in Settings)". So the folder opens on a locked-down or disconnected machine
+and says something true; it cannot answer a model there, and nothing in the app claims it can.
+
 ## Consequences
 
 - **Storage backend.** OPFS is refused from `file://` (measured in `tests/browser/recovery-faults.playwright.mjs` as a
