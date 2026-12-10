@@ -72,12 +72,12 @@ Forge.ai.pipeline.use('ask','gate',async function(args,next){
  if(round.action!=='hold'){finishGate(round.fs,msgs,round.res,gateBeh,round.action==='write-failed');return round.res}
  fs=round.fs;errs=round.errs;
  // Nothing was written: V5 holds the patch and offers Apply anyway (unchanged behaviour for a real failure).
- heldPatch=fs.map(f=>({path:f.path,content:f.content}));Forge.state.heldPatch=heldPatch;
+ heldPatch=fs.map(f=>({path:f.path,content:f.content}));
  const note=fs.map(f=>f.path).join(', ');
  Forge.events.emit('gate:held',{files:fs.map(f=>f.path),errors:errs.slice(0,4)});
  if(probeOnlyErrs(errs))Forge.workflow.probeFailed={paths:fs.map(f=>f.path),reason:String(errs[0]).replace(/^behaviour: /,'').slice(0,200)};
  const hold=add('sys err',finalSentence({beh:gateBeh,errs:errs,attempts:round.attempts})+'. Your project is unchanged. Held files: '+note);
- const b=document.createElement('button');b.textContent='Apply anyway';b.onclick=()=>{if(!heldPatch)return;cpMake('before held patch',files);snaps.push(JSON.parse(JSON.stringify(files)));heldPatch.forEach(f=>{if(!UNSAFE_KEYS.has(f.path))files[f.path]=f.content});files=Forge.v6write('patches','setFiles',files,'held-patch');heldPatch=null;Forge.state.heldPatch=null;save();render();if(typeof showCode==='function')showCode();Forge.events.emit('gate:held-applied',{});b.disabled=true;b.textContent='Applied'};
+ const b=document.createElement('button');b.textContent='Apply anyway';b.onclick=()=>{if(!heldPatch)return;cpMake('before held patch',files);snaps.push(JSON.parse(JSON.stringify(files)));heldPatch.forEach(f=>{if(!UNSAFE_KEYS.has(f.path))files[f.path]=f.content});files=Forge.v6write('patches','setFiles',files,'held-patch');heldPatch=null;save();render();if(typeof showCode==='function')showCode();Forge.events.emit('gate:held-applied',{});b.disabled=true;b.textContent='Applied'};
  hold.appendChild(document.createElement('br'));hold.appendChild(b);
  r.out=r.out.replace(/```file:([^\n`]+)\n[\s\S]*?\n```/g,(_,p)=>'[held, not written: '+p.trim()+']');
  return r;
