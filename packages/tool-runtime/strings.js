@@ -69,8 +69,10 @@ export const MESSAGES = Object.freeze({
     'fixloop.stopped.needsApproval': 'الإصلاح يحتاج إذنك قبل أن يُكتب. اضغط زر السماح في هذه اللوحة، ثم جرّب مرة أخرى.',
     'fixloop.stillFailing': 'ما زال فاشلًا: {ids}',
     'fixloop.changes.kept': 'التعديلات التي أُجريت حتى الآن ما زالت في مكانها',
-    'fixloop.offer': 'هل أحاول إصلاحها؟ سيُشغّل هذا المشروع للتأكد',
+        'fixloop.offer': 'هل أحاول إصلاحها؟ حتى {max} محاولات، وكل محاولة تُشغّل المشروع للتأكد',
     'fixloop.offerAction': 'أصلحها',
+    'fixloop.attemptLine': 'المحاولة {n} من {max}: كُتب {files}. قال الفحص: {said}',
+    'fixloop.attemptLine.wroteNothing': 'المحاولة {n} من {max}: لم يُكتب شيء. قال الفحص: {said}',
     // Run #25: the applier's own refusal was wrapped in this Arabic line and left in English inside it. A person who pressed
     // Refuse gets one sentence, in the language of the panel, and it says what did not happen.
     'fixloop.refused.inPanel': 'رفضتَ كتابة الإصلاح في لوحة الموافقات، فلم يُكتب شيء. المشروع كما هو.',
@@ -209,8 +211,10 @@ export const MESSAGES = Object.freeze({
     'fixloop.stopped.needsApproval': 'the fix needs your permission before it is written; press Allow in this panel, then try again',
     'fixloop.stillFailing': 'still failing: {ids}',
     'fixloop.changes.kept': 'the changes made so far are still in place',
-    'fixloop.offer': 'Shall I try to fix it? This runs the project to check it.',
+        'fixloop.offer': 'Shall I try to fix it? Up to {max} attempts, and each one runs the project to check it.',
     'fixloop.offerAction': 'Fix it',
+    'fixloop.attemptLine': 'Attempt {n} of {max}: wrote {files}. The check said: {said}',
+    'fixloop.attemptLine.wroteNothing': 'Attempt {n} of {max}: nothing was written. The check said: {said}',
     'fixloop.refused.inPanel': 'you refused the fix in the approval panel, so nothing was written; the project is unchanged',
     'fixloop.refused.withReason': 'the fix was refused: {reason}',
     'fixloop.unavailable': 'the fix loop is not ready here: {why}',
