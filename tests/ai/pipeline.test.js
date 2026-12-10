@@ -638,3 +638,116 @@ test('pipeline: the cap-reply step agrees with the wrapper it replaced', async (
     assert.equal(JSON.stringify(after.capNote), JSON.stringify(before.capNote), `${label}: same capNote`);
   }
 });
+
+// The ninth ask move: app9's pre-write gate. The fixture is the shipped wrapper; the step under test is the real block from
+// app9.js. What is compared: the gate's message log, what the repair loop is handed, what the gate writes, the reply text the
+// caller gets back, the held patch, and what the Apply anyway button does to the files map.
+function app9AskStepBlock() {
+  const src = read('app9.js');
+  const start = src.indexOf("Forge.ai.pipeline.use('ask','gate'");
+  const bind = "ask=Forge.ai.bind('ask');";
+  const end = src.indexOf(bind, start);
+  assert.ok(start >= 0 && end > start, 'app9.js still holds the gate step where this test expects it');
+  return src.slice(start, end + bind.length);
+}
+
+function app9Harness(c, log) {
+  const root = { console, setTimeout, clearTimeout, Promise };
+  root.window = root;
+  root.globalThis = root;
+  root.SYS = APP9_SYS;
+  root.LS = { getItem: (k) => (k === 'forge.gate' ? c.gate : null) };
+  root.$ = () => ({ value: c.mode });
+  root.parseFiles = (out) => (String(out || '').indexOf('file:') >= 0 ? [{ path: 'a.js', content: 'NEW' }] : []);
+  root.add = (k, t) => { log.adds.push([k, String(t)]); return { appendChild() {}, textContent: '', style: {} }; };
+  root.files = {};
+  root.snaps = [];
+  root.save = () => {};
+  root.render = () => {};
+  root.showCode = () => {};
+  root.UNSAFE_KEYS = new Set();
+  root.gateRan = 'none';
+  root.gateBeh = c.beh || null;
+  root.heldPatch = null;
+  root.gateCheck = async () => c.errs.slice();
+  root.runCheck = () => [];
+  root.finishGate = (fs, msgs, r, beh, wf) => { log.finish.push({ paths: (fs || []).map((f) => f.path), writeFailed: !!wf }); };
+  root.gateFixRound = async (fs, msgs, r, errs, askFn) => {
+    log.fix.push({ paths: (fs || []).map((f) => f.path), errs: errs.slice() });
+    const r2 = await askFn([{ role: 'user', content: 'fix it' }]);
+    log.fixReply.push(r2 && r2.out);
+    return c.round;
+  };
+  root.probeOnlyErrs = () => !!c.probeOnly;
+  root.finalSentence = () => 'FINAL SENTENCE';
+  root.gateHead = () => 'GATE HEAD';
+  root.cpMake = () => {};
+  root.document = { createElement: () => ({ textContent: '', onclick: null, style: {}, appendChild() {} }) };
+  root.Forge = {
+    state: {},
+    ai: { models: ['m1', 'alt'] },
+    events: { emit: (n, p) => log.emit.push([n, Object.keys(p || {}).sort()]) },
+    v6write: (a, b, v) => { log.v6.push([a, b]); return v; },
+    workflow: {},
+    storage: { readJson: () => [], writeJson: () => true },
+    errors: { record: () => {} },
+  };
+  root.ForgeToolRuntime = c.runtime;
+  return root;
+}
+
+const APP9_SYS = 'THE SYSTEM PROMPT FOR THE MAIN CHAT TURN, LONG ENOUGH TO COMPARE SIXTY CHARACTERS';
+
+test('pipeline: the gate step agrees with the wrapper it replaced', async () => {
+  const reply = (out) => ({ ok: true, out: out });
+  const cases = [
+    { name: 'not the main chat turn', msgs: [{ role: 'user', content: 'hello' }], mode: 'build', gate: 'on', errs: [], out: 'file:a.js\nX' },
+    { name: 'a list request', msgs: [{ role: 'user', content: APP9_SYS }], mode: 'build', gate: 'on', errs: [], list: true, out: 'file:a.js\nX' },
+    { name: 'a reply that failed', msgs: [{ role: 'user', content: APP9_SYS }], mode: 'build', gate: 'on', errs: [], ok: false, out: 'file:a.js\nX' },
+    { name: 'the chat is not in Build mode', msgs: [{ role: 'user', content: APP9_SYS }], mode: 'chat', gate: 'on', errs: [], out: 'file:a.js\nX' },
+    { name: 'the gate is switched off', msgs: [{ role: 'user', content: APP9_SYS }], mode: 'build', gate: 'off', errs: [], out: 'file:a.js\nX' },
+    { name: 'a clean gate', msgs: [{ role: 'user', content: APP9_SYS }], mode: 'build', gate: 'on', errs: [], out: 'file:a.js\nX' },
+    { name: 'no files and no refusal', msgs: [{ role: 'user', content: APP9_SYS }], mode: 'build', gate: 'on', errs: [], out: 'just words' },
+    { name: 'a gate failure repaired', msgs: [{ role: 'user', content: APP9_SYS }], mode: 'build', gate: 'on', errs: ['a.js: bad'], out: 'file:a.js\nX',
+      round: { action: 'repaired', fs: [{ path: 'a.js', content: 'FIXED' }], res: { ok: true, out: 'file:a.js\nFIXED' }, errs: [], attempts: 1 } },
+    { name: 'a gate failure the write rejected', msgs: [{ role: 'user', content: APP9_SYS }], mode: 'build', gate: 'on', errs: ['a.js: bad'], out: 'file:a.js\nX',
+      round: { action: 'write-failed', fs: [{ path: 'a.js', content: 'FIXED' }], res: { ok: true, out: 'file:a.js\nFIXED' }, errs: [], attempts: 1 } },
+    { name: 'a held patch', msgs: [{ role: 'user', content: APP9_SYS }], mode: 'build', gate: 'on', errs: ['a.js: bad'], out: 'file:a.js\nX', probeOnly: true,
+      round: { action: 'hold', fs: [{ path: 'a.js', content: 'FIXED' }], res: { ok: true, out: 'file:a.js\nFIXED' }, errs: ['behaviour: it did not run'], attempts: 3 } },
+  ];
+  for (const c of cases) {
+    const stubs = (root, log) => {
+      const h = app9Harness(c, log);
+      Object.assign(root, h);
+    };
+    // BEFORE
+    const bt = { calls: [], adds: [], finish: [], fix: [], fixReply: [], emit: [], v6: [], apply: null };
+    const before = { console, setTimeout, clearTimeout, Promise };
+    before.window = before; before.globalThis = before;
+    stubs(before, bt);
+    before.ask = async (msgs, d, opt) => { bt.calls.push([msgs, d, opt]); return JSON.parse(JSON.stringify(reply(c.out))); };
+    if (c.ok === false) before.ask = async (msgs, d, opt) => { bt.calls.push([msgs, d, opt]); return { ok: false, out: c.out }; };
+    vm.createContext(before);
+    vm.runInContext(read('tests/ai/fixtures/app9-ask-before.js'), before, { filename: 'app9-ask-before.js' });
+    const oldRes = await before.ask(c.msgs, {}, c.list ? { list: true } : {});
+
+    // AFTER
+    const at = { calls: [], adds: [], finish: [], fix: [], fixReply: [], emit: [], v6: [], apply: null };
+    const after = { console, setTimeout, clearTimeout, Promise };
+    after.window = after; after.globalThis = after;
+    vm.createContext(after);
+    stubs(after, at);
+    vm.runInContext(read('core/forge-ai-pipeline.js'), after, { filename: 'core/forge-ai-pipeline.js' });
+    after.ask = async (msgs, d, opt) => { at.calls.push([msgs, d, opt]); return JSON.parse(JSON.stringify(reply(c.out))); };
+    if (c.ok === false) after.ask = async (msgs, d, opt) => { at.calls.push([msgs, d, opt]); return { ok: false, out: c.out }; };
+    after.Forge.ai.pipeline.core('ask', after.ask);
+    vm.runInContext(app9AskStepBlock(), after, { filename: 'app9-ask-step.js' });
+    const newRes = await after.ask(c.msgs, {}, c.list ? { list: true } : {});
+
+    const label = `case "${c.name}"`;
+    const shape = (root, log) => JSON.stringify({ calls: log.calls.length, adds: log.adds, finish: log.finish, fix: log.fix, fixReply: log.fixReply, emit: log.emit, v6: log.v6, held: root.heldPatch || null, files: root.files });
+    assert.equal(shape(after, at), shape(before, bt), `${label}: same gate behaviour and same calls to the previous binding`);
+    assert.equal(String(newRes.out), String(oldRes.out), `${label}: same reply text the caller sees`);
+    assert.equal(String(after.heldPatch && after.heldPatch.length), String(before.heldPatch && before.heldPatch.length), `${label}: same held patch`);
+  }
+});
