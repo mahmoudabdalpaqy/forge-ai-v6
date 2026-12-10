@@ -529,10 +529,6 @@
       "owner": "brain/brain-contract.js"
     },
     {
-      "global": "_ask11",
-      "owner": "app11.js"
-    },
-    {
       "global": "_ask5",
       "owner": "app5.js"
     },
