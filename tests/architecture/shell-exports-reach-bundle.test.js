@@ -16,6 +16,14 @@ const entry = readFileSync(new URL('../../packages/tool-runtime/browser-entry.js
 function shellExports(src) {
   const names = new Set();
   for (const m of src.matchAll(/^export\s+(?:async\s+)?(?:function|const|let|class)\s+([A-Za-z0-9_$]+)/gm)) names.add(m[1]);
+  // A re-export is an export: `export { SHELL_STRINGS };` after importing it from shell-strings.js, and the older
+  // `export { x } from './y.js'` form the comments below describe. The regex above cannot see either.
+  for (const m of src.matchAll(/^export\s*\{([^}]*)\}/gm)) {
+    for (const part of m[1].split(',')) {
+      const name = part.trim().split(/\s+as\s+/).pop().trim();
+      if (name) names.add(name);
+    }
+  }
   return names;
 }
 
@@ -29,7 +37,11 @@ function rootNames(src) {
 test('every export of shell.js reaches the runtime root the page uses', () => {
   const exported = shellExports(shell);
   const onRoot = rootNames(entry);
-  const missing = [...exported].filter((n) => !onRoot.has(n));
+  // LIGHT_TAG and LARGE_TAG are the two tag names local-model-status.js exports and shell.js re-exports for the page's own
+  // code to compare against. They are values, not entry points: the page reads them through isLightModel and the panel's own
+  // import, so they are not on the root and never were. This list is the only exception, and it is two names long on purpose.
+  const NOT_ENTRY_POINTS = new Set(['LIGHT_TAG', 'LARGE_TAG']);
+  const missing = [...exported].filter((n) => !onRoot.has(n) && !NOT_ENTRY_POINTS.has(n));
   assert.deepEqual(missing, [], `shell.js exports ${missing.join(', ')} and browser-entry.js does not put it on ForgeToolRuntime, so the page cannot see it`);
   // describeLocalModel and localModelSentence come from local-model-status.js (re-exported by shell.js with 'export ... from', which the regex above does not see).
   // The provider-timing names come from provider-timing.js the same way: the page reads its timing rules off the root.
