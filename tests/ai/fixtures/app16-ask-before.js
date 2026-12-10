@@ -1,17 +1,18 @@
 // The app16 tool-loop ask wrapper exactly as it shipped before the D3 move, taken from git history (4b436f8:app16.js),
-// with the previous binding _ask16 renamed to base. Byte for byte otherwise.
-  var base = ask;
+// with the previous binding _ask16 renamed to prev. Byte for byte otherwise. (It is prev, not base, because the wrapper
+// already declares its own local `base` for the rewritten message list.)
+  var prev = ask;
   ask = async function (msgs, d, opt) {
     var main = msgs && msgs[0] && typeof msgs[0].content === 'string' && msgs[0].content.startsWith(SYS.slice(0, 60));
-    if (!agentOn() || !main || (opt && opt.list)) return base(msgs, d, opt);
+    if (!agentOn() || !main || (opt && opt.list)) return prev(msgs, d, opt);
     var last = msgs[msgs.length - 1], text = last && typeof last.content === 'string' ? last.content : '';
     var ins = A.instructions(T, text, null);
-    if (!ins) return base(msgs, d, opt);
+    if (!ins) return prev(msgs, d, opt);
     var base = msgs.slice(); base[0] = { role: 'system', content: msgs[0].content + '\n\n' + ins };
     var resultTexts = [];
     var convo = base, r, used = [];
     for (var round = 0; round <= A.MAX_ROUNDS; round++) {
-      r = await base(convo, d, opt);
+      r = await prev(convo, d, opt);
       if (!r || !r.ok || typeof r.out !== 'string') return r;
       var calls = A.parseCalls(r.out);
       if (!calls.length || round === A.MAX_ROUNDS) break;
