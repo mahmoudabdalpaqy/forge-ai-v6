@@ -29,16 +29,16 @@ function staticErrs(fs){const e=[];for(const[p,c]of Object.entries(fs)){
  return e}
 function buildGateSnapshot(fs,baseFiles=files){const tmp=sanitizeFilesMap(baseFiles);
  for(const f of (fs||[])){if(!f||typeof f.path!=='string'||UNSAFE_KEYS.has(f.path))continue;tmp[f.path]=f.content}
- return tmp}let gateRan='none',gateBeh=null;
+ return tmp}let gateRan='none',gateBeh=null,gateLastErrs=[];
 async function gateCheck(fs,baseFiles=files,checkFn=runCheck){
  const candidateFiles=buildGateSnapshot(fs,baseFiles);
  const proposedMap={};for(const f of (fs||[])){if(f&&f.path&&!UNSAFE_KEYS.has(f.path))proposedMap[f.path]=candidateFiles[f.path]}
  const errs=staticErrs(proposedMap);
- if(errs.length){gateRan='none';gateBeh=null;return errs}
+ if(errs.length){gateRan='none';gateBeh=null;gateLastErrs=errs.slice();return errs}
  let r=null;
  try{r=await checkFn(Object.assign({},candidateFiles))}
  catch(x){Forge.errors.record(x,'GATE_CHECK_ERROR');r=null}
- gateRan=Array.isArray(r)?'runtime':'none';gateBeh=await gateProbe(candidateFiles);if(gateBeh&&gateBeh.ran)gateRan='runtime';return (Array.isArray(r)?r:[]).concat(gateBeh&&gateBeh.state==='fail'?[probeErrText(gateBeh)]:[])}
+ gateRan=Array.isArray(r)?'runtime':'none';gateBeh=await gateProbe(candidateFiles);if(gateBeh&&gateBeh.ran)gateRan='runtime';const allErrs=(Array.isArray(r)?r:[]).concat(gateBeh&&gateBeh.state==='fail'?[probeErrText(gateBeh)]:[]);gateLastErrs=allErrs.slice();return allErrs}
 let heldPatch=null;
 // D3, TD-01: this was a reassignment of the ask global; it is the named step "gate" now, registered by this file in load
 // order. The body is unchanged apart from calling the rest of the chain where it called the previous binding.
@@ -100,7 +100,7 @@ function finalSentence(o){
  else why='the model sent no file that could be checked';
  return '⛔ Not written after '+n+' attempt'+(n===1?'':'s')+': '+why+'. Next: ask again with another model in the model menu, or press Apply anyway to keep this file and fix it yourself.';
 }
-Forge.workflow.gateCheck=gateCheck;Forge.workflow.cpMake=cpMake;Forge.workflow.cpRevert=cpRevert;Forge.workflow.gateLastRan=()=>gateRan;Forge.workflow.gateLastBehaviour=()=>gateBeh;Forge.workflow.gateFixRound=gateFixRound;Forge.workflow.finalSentence=finalSentence;Forge.workflow.gateHead=gateHead;
+Forge.workflow.qualityCard=qualityCard;Forge.workflow.drawQualityCard=drawQualityCard;Forge.workflow.gateCheck=gateCheck;Forge.workflow.cpMake=cpMake;Forge.workflow.cpRevert=cpRevert;Forge.workflow.gateLastRan=()=>gateRan;Forge.workflow.gateLastBehaviour=()=>gateBeh;Forge.workflow.gateFixRound=gateFixRound;Forge.workflow.finalSentence=finalSentence;Forge.workflow.gateHead=gateHead;
 async function gateFixRound(fs,msgs,r,errs,askFn){
  const MAX=3;let cur=fs,lastRes=r,lastErrs=errs;
  for(let attempt=1;attempt<=MAX;attempt++){
@@ -131,11 +131,49 @@ function fixPrompt(errs,attempt,max){
  return cut+L.join('\n');
 }
 
+
+// ---- Quality and delivery: the three things a person needs in one place before handing a project over ---------------
+// What the gate decided, what it actually checked, and the one action that hands the project over. The model is pure on
+// purpose: plain inputs in, plain data out, so a test can read it without a DOM. The drawer below is the only part that
+// touches the page, and every sentence goes through `say` so both languages stay in the shell's table.
+function qualityCard(inp){
+ const g=inp||{},ran=g.ran||'none',beh=g.beh||null;
+ const errs=Array.isArray(g.errs)?g.errs.filter(Boolean):[];
+ const files=g.files||{},say=typeof g.say==='function'?g.say:((k,f)=>f);
+ const n=Object.keys(files).length,probe=beh&&typeof beh==='object'?beh:null;
+ const failed=errs.length>0||!!(probe&&probe.state==='fail');
+ const state=failed?'failed':ran==='runtime'?'passed':'syntax-only';
+ const head=state==='failed'?say('shell.q.failed','The last change did not pass its check, so what is on this page is the last thing that did.')
+  :state==='passed'?say('shell.q.passed','The last change ran on a temporary copy and reported no error. That is not a check that it does what you asked.')
+  :say('shell.q.syntax','Only the syntax was checked. Nothing was run, so nothing here says this works.');
+ const checked=[{label:say('shell.q.check.syntax','Every file: JSON and JavaScript syntax'),state:'done'}];
+ checked.push({label:ran==='runtime'?say('shell.q.check.ran','The project: ran on a temporary copy'):say('shell.q.check.notrun','The project: not run (nothing here could run)'),state:ran==='runtime'?'done':'skipped'});
+ if(probe)checked.push({label:say('shell.q.check.page','The page: loaded in a browser'),state:probe.state==='pass'?'done':probe.state==='fail'?'failed':'skipped'});
+ // The gate already bounds its own messages (80 for a syntax error, 240 for the page probe), so the card shows them whole
+ // rather than cutting a second time and hiding where the cut was.
+ const failure=String(errs[0]||(probe&&probe.line)||'');
+ return {state:state,head:head,checked:checked,failure:failure,files:n,
+  deliver:{label:say('shell.q.deliver','Download the project (.zip)'),
+   note:n?say('shell.q.deliver.n','The zip carries all '+n+' file'+(n===1?'':'s')+' as they are on this page.'):say('shell.q.deliver.empty','There is nothing to hand over yet: this project has no files.')}};
+}
+// ---- the card on the page --------------------------------------------------------------------------------------------
+function drawQualityCard(){
+ const panel=document.getElementById('t-prev');if(!panel)return null;
+ let box=document.getElementById('qcard');
+ if(!box){box=document.createElement('div');box.id='qcard';box.className='prov';box.style.flex='0 0 auto';box.style.alignSelf='flex-start';box.style.height='auto';box.style.marginBottom='8px';panel.insertBefore(box,panel.firstChild)}
+ const say=(k,f)=>{try{return sh(k,null,f)}catch(e){return f}};
+ const m=qualityCard({ran:gateRan,beh:gateBeh,files:files,errs:gateLastErrs,say:say});
+ const esc=t=>String(t==null?'':t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+ const lines=m.checked.map(c=>'<div class="small">'+(c.state==='done'?'\u2713 ':c.state==='failed'?'\u2717 ':'\u2013 ')+esc(c.label)+'</div>').join('');
+ box.innerHTML='<div><b>'+esc(say('shell.q.title','Quality and delivery'))+'</b></div><div class="small" id="qhead">'+esc(m.head)+'</div>'+lines+(m.failure?'<div class="small" id="qfail" style="opacity:.75">'+esc(m.failure)+'</div>':'')+'<button id="qdeliver">'+esc(m.deliver.label)+'</button><div class="small">'+esc(m.deliver.note)+'</div>';
+ const b=box.querySelector('#qdeliver');if(b){b.disabled=!m.files;b.onclick=()=>{const dl=document.getElementById('dl');if(dl)dl.click()}}
+ return m;
+}
 Forge.modules.register('app9',{layer:'workflow',responsibility:'Pre-write static and runtime test gate plus reversible project checkpoints',exports:['gateCheck','buildGateSnapshot','staticErrs','cpMake','cpRevert']});
 function probeErrText(beh){try{const T=window.ForgeToolRuntime;if(T&&typeof T.probeError==='function')return T.probeError(beh)}catch(e){}return 'behaviour: '+String((beh&&beh.reason)||'').slice(0,240)}
 function probeOnlyErrs(errs){try{const T=window.ForgeToolRuntime;if(T&&typeof T.probeOnly==='function')return T.probeOnly(errs)}catch(e){}return Array.isArray(errs)&&errs.length>0&&errs.every(x=>typeof x==='string'&&x.indexOf('behaviour: ')===0)}
 function gateSentence(beh,failed){try{const T=window.ForgeToolRuntime;if(beh&&beh.applies&&T&&typeof T.behaviourLine==='function')return T.behaviourLine(beh);if(T&&typeof T.gateLine==='function')return T.gateLine({errs:[],ran:gateRan})}catch(e){}return failed?'🧪 Gate: this change was written but it failed its test.':(gateRan==='runtime'?'🧪 Gate passed: the file ran on a temporary copy and reported no error. That is not a check that it does what you asked.':'🧪 Gate: syntax checked only. Nothing in this change could be run on a temporary copy, so nothing here says it works.')}
-function finishGate(fs,msgs,res,beh,failed){
+function finishGate(fs,msgs,res,beh,failed){try{drawQualityCard()}catch(e){}
  res.out=fs.map(f=>'```file:'+f.path+'\n'+f.content+'\n```').join('\n\n')+'\n\n'+res.out.replace(/```file:[^\n`]+\n[\s\S]*?\n```/g,'').trim();
  cpMake('before: '+((msgs[msgs.length-1].content||'').replace(/^\[MODE[^\]]*\]\s*/,'').slice(0,60)),files);
  const paths=fs.map(f=>f.path);
