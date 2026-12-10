@@ -137,6 +137,28 @@ export function fixLoopLines(result, lang) {
   return lines;
 }
 
+/**
+ * One line per attempt, in order: which attempt, what it wrote, and what the check said at the end of it. A person reading a
+ * run needs the two halves together - "changed something" and "the gate now says this" - or a run that wrote a fix and still
+ * fails reads the same as one that wrote nothing.
+ * @param {any} result @param {string} lang @returns {string[]}
+ */
+export function fixLoopAttemptLines(result, lang) {
+  const attempts = attemptsOf(result);
+  const max = maxOf(result) || attempts.length;
+  const out = [];
+  for (const a of attempts) {
+    const n = Number.isInteger(a && a.attempt) ? a.attempt : out.length + 1;
+    // What the check said, in its own words: the probe's sentence when the gate ran, the loop's reason when it did not.
+    const said = a && a.result && typeof a.result.reason === 'string' && a.result.reason ? a.result.reason : '';
+    const wrote = a && Array.isArray(a.written) ? a.written : [];
+    out.push(wrote.length
+      ? t(lang, 'fixloop.attemptLine', { n, max, files: wrote.join(', '), said })
+      : t(lang, 'fixloop.attemptLine.wroteNothing', { n, max, said }));
+  }
+  return out;
+}
+
 /** The same lines as one block of text, for chat. */
 export function fixLoopText(result, lang) {
   return fixLoopLines(result, lang).join('\n');
