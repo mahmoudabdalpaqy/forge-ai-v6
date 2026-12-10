@@ -533,14 +533,6 @@
       "owner": "app11.js"
     },
     {
-      "global": "_ask12",
-      "owner": "app12.js"
-    },
-    {
-      "global": "_ask13",
-      "owner": "app13.js"
-    },
-    {
       "global": "_ask5",
       "owner": "app5.js"
     },
@@ -555,10 +547,6 @@
     {
       "global": "_cl12",
       "owner": "app12.js"
-    },
-    {
-      "global": "_cl13",
-      "owner": "app13.js"
     },
     {
       "global": "_ctx",
