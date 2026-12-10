@@ -1353,7 +1353,8 @@ var ForgeV6Tools = (() => {
       "shell.fold.reason.fold:unstable": "\u0644\u0645 \u064A\u0633\u062A\u0642\u0631 \u0627\u0644\u0646\u0642\u0644: \u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621 \u0623\u062B\u0646\u0627\u0621 \u0627\u0644\u0646\u0642\u0644\u060C \u0641\u064A \u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u0642\u062F\u064A\u0645 \u0623\u0648 \u0641\u064A \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u062C\u062F\u064A\u062F\u0629\u060C \u0648\u0631\u0628\u0645\u0627 \u062A\u0643\u062A\u0628 \u0646\u0627\u0641\u0630\u0629 \u0623\u062E\u0631\u0649 \u0644\u0647\u0630\u0627 \u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0627\u0644\u0622\u0646. \u062A\u0648\u0642\u0651\u0641 \u0627\u0644\u0646\u0642\u0644 \u0642\u0628\u0644 \u0623\u0646 \u064A\u0643\u062A\u0645\u0644 \u0648\u0644\u0645 \u064A\u064F\u062D\u0630\u0641 \u0634\u064A\u0621. \u0623\u063A\u0644\u0642 \u0627\u0644\u0646\u0648\u0627\u0641\u0630 \u0627\u0644\u0623\u062E\u0631\u0649 \u062B\u0645 \u0623\u0639\u062F \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629.",
       "shell.fold.reason.old-lost-rows": "\u0641\u0642\u062F \u0633\u062C\u0644\u0651 \u0627\u0644\u062E\u0637\u0648\u0627\u062A \u0627\u0644\u0642\u062F\u064A\u0645 \u0628\u0639\u0636 \u062E\u0637\u0648\u0627\u062A\u0647 \u0642\u0628\u0644 \u0623\u0646 \u064A\u0643\u062A\u0645\u0644 \u0627\u0644\u0646\u0642\u0644\u060C \u0641\u0644\u0645 \u064A\u0643\u062A\u0645\u0644 \u0627\u0644\u0646\u0642\u0644 \u0648\u0644\u0645 \u064A\u064F\u062D\u0630\u0641 \u0634\u064A\u0621 \u0648\u0644\u0645 \u064A\u062A\u063A\u064A\u0651\u0631 \u0634\u064A\u0621 \u0641\u064A \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u062C\u062F\u064A\u062F\u0629.",
       "shell.backup.total": "\u0639\u062F\u062F \u0627\u0644\u0646\u0633\u062E: {n}\u060C \u0648\u062D\u062C\u0645\u0647\u0627 \u0645\u0639\u064B\u0627 \u0646\u062D\u0648 {size}.",
-      "shell.backup.retention.warn": "\u0627\u0644\u0646\u0633\u062E \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629 \u0635\u0627\u0631\u062A {n}\u060C \u0623\u0643\u062B\u0631 \u0645\u0646 {kept} \u0627\u0644\u062A\u064A \u064A\u064F\u0628\u0642\u064A\u0647\u0627 \u0627\u0644\u062A\u0637\u0628\u064A\u0642 \u0639\u0627\u062F\u0629\u064B\u060C \u0648\u062D\u062C\u0645\u0647\u0627 \u0645\u0639\u064B\u0627 \u0646\u062D\u0648 {size}. \u0644\u0627 \u064A\u064F\u062D\u0630\u0641 \u0645\u0646\u0647\u0627 \u0634\u064A\u0621 \u062A\u0644\u0642\u0627\u0626\u064A\u064B\u0627 \u0623\u0628\u062F\u064B\u0627: \u0625\u0646 \u0623\u0631\u062F\u062A \u062A\u0642\u0644\u064A\u0644\u0647\u0627\u060C \u0627\u062D\u0630\u0641 \u0646\u0633\u062E\u0629 \u0648\u0627\u062D\u062F\u0629 \u0628\u064A\u062F\u0643 \u0645\u0646 \u0627\u0644\u0642\u0627\u0626\u0645\u0629 \u0623\u062F\u0646\u0627\u0647.",
+      "shell.backup.retention.warn": "\u0627\u0644\u0646\u0633\u062E \u0627\u0644\u0645\u062D\u0641\u0648\u0638\u0629 \u062D\u062C\u0645\u0647\u0627 \u0645\u0639\u064B\u0627 \u0646\u062D\u0648 {size}\u060C \u0648\u0647\u0648 \u0641\u0648\u0642 \u0627\u0644\u062D\u062F {line}\u060C \u0648\u0644\u0645 \u064A\u062A\u0628\u0642\u064E\u0651 \u0645\u0627 \u064A\u0645\u0643\u0646 \u062D\u0630\u0641\u0647 \u0644\u0623\u0646 \u0645\u0627 \u0628\u0642\u064A \u0647\u0648 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u062A\u064A \u062A\u0639\u064A\u062F\u0643 \u0625\u0644\u0649 \u0645\u0627 \u0642\u0628\u0644 \u0627\u0644\u062E\u0637\u0648\u0629. \u0644\u0627 \u064A\u064F\u062D\u0630\u0641 \u0634\u064A\u0621 \u0622\u062E\u0631 \u0644\u0625\u0631\u0636\u0627\u0621 \u0631\u0642\u0645: \u0625\u0646 \u0623\u0631\u062F\u062A \u0645\u0633\u0627\u062D\u0629\u060C \u0627\u062D\u0630\u0641 \u0646\u0633\u062E\u0629 \u0628\u064A\u062F\u0643 \u0645\u0646 \u0627\u0644\u0642\u0627\u0626\u0645\u0629 \u0623\u062F\u0646\u0627\u0647.",
+      "shell.backup.retention.removed": "\u062D\u064F\u0630\u0641\u062A \u0646\u0633\u062E\u0629 \u062A\u0644\u0642\u0627\u0626\u064A\u064B\u0627 \u0641\u064A {when} \u0644\u062A\u0628\u0642\u0649 \u0627\u0644\u0646\u0633\u062E \u062A\u062D\u062A \u0627\u0644\u062D\u062F\u060C \u0648\u0643\u0627\u0646 \u0639\u062F\u062F\u0647\u0627 {n} \u0648\u0648\u0641\u0651\u0631\u062A {size}.",
       "shell.backup.remove": "\u062D\u0630\u0641 \u0647\u0630\u0647 \u0627\u0644\u0646\u0633\u062E\u0629",
       "shell.backup.remove.ask": "\u062D\u0630\u0641 \u0647\u0630\u0647 \u0627\u0644\u0646\u0633\u062E\u0629\u061F \u0627\u0644\u062D\u0630\u0641 \u0644\u0627 \u064A\u064F\u0633\u062A\u0639\u0627\u062F\u060C \u0648\u0644\u0646 \u062A\u064F\u062D\u0630\u0641 \u063A\u064A\u0631\u0647\u0627.",
       "shell.backup.remove.yes": "\u0646\u0639\u0645\u060C \u0627\u062D\u0630\u0641\u0647\u0627",
@@ -1881,7 +1882,8 @@ var ForgeV6Tools = (() => {
       "shell.fold.reason.fold:unstable": "The move did not settle: something changed during it, in the old step history or in the new copy, and another window of this app may be writing right now. The move stopped before finishing and nothing was deleted. Close any other windows, then try again.",
       "shell.fold.reason.old-lost-rows": "The old step history lost some of its steps before the move finished, so the move did not finish, nothing was deleted and the new copy was not changed.",
       "shell.backup.total": "Backups: {n}, about {size} in all.",
-      "shell.backup.retention.warn": "There are {n} backups now, more than the {kept} this app usually keeps, about {size} in all. Nothing is ever deleted automatically: if you want fewer, delete one at a time by hand from the list below.",
+      "shell.backup.retention.warn": "The backups come to about {size}, over the {line} line, and nothing more can be removed because what is left is the copy that takes you back to before the step. Nothing else is deleted to satisfy a number: if you want space, delete one by hand from the list below.",
+      "shell.backup.retention.removed": "A copy was removed automatically on {when} to keep the backups under the line: {n} in all, freeing {size}.",
       "shell.backup.remove": "Delete this backup",
       "shell.backup.remove.ask": "Delete this backup? A delete cannot be undone, and no other backup is touched.",
       "shell.backup.remove.yes": "Yes, delete it",
@@ -6550,6 +6552,41 @@ ${body}
     return value;
   }
 
+  // packages/persistence/retention.js
+  var BACKUP_LIMIT_BYTES = 48 * 1024 * 1024;
+  function planRetention(backups, options = {}) {
+    const limitBytes = typeof options.limitBytes === "number" && options.limitBytes >= 0 ? options.limitBytes : BACKUP_LIMIT_BYTES;
+    const protect = new Set((options.protectedIds || []).filter((x) => typeof x === "string" && x));
+    const list = (Array.isArray(backups) ? backups : []).filter((b) => b && typeof b.id === "string" && b.id);
+    const size = (b) => typeof b.bytes === "number" && Number.isFinite(b.bytes) && b.bytes > 0 ? b.bytes : 0;
+    const total = list.reduce((n, b) => n + size(b), 0);
+    if (total <= limitBytes) return { remove: [], freed: 0, total, over: 0, kept: list.map((b) => b.id) };
+    const order = list.slice().sort((a, b) => {
+      const ta = Number.isFinite(a.at) ? (
+        /** @type {number} */
+        a.at
+      ) : -Infinity;
+      const tb = Number.isFinite(b.at) ? (
+        /** @type {number} */
+        b.at
+      ) : -Infinity;
+      if (ta !== tb) return ta - tb;
+      return (b.unreadable ? 1 : 0) - (a.unreadable ? 1 : 0);
+    });
+    const remove = [];
+    let freed = 0;
+    let remaining = total;
+    for (const b of order) {
+      if (remaining <= limitBytes) break;
+      if (protect.has(b.id)) continue;
+      remove.push({ id: b.id, bytes: size(b) });
+      freed += size(b);
+      remaining -= size(b);
+    }
+    const gone = new Set(remove.map((r) => r.id));
+    return { remove, freed, total, over: Math.max(0, remaining - limitBytes), kept: list.filter((b) => !gone.has(b.id)).map((b) => b.id) };
+  }
+
   // packages/persistence/snapshot-fold.js
   var FOLD_STORES = Object.freeze(["blobs", "snapshots", "journal", "meta"]);
   var SNAPSHOT_PREFIX = "snapshot:";
@@ -6579,6 +6616,7 @@ ${body}
     return false;
   };
   var LAST_BACKUP_KEY = "lastBackup";
+  var BACKUP_REMOVALS_KEY = "backupRemoved";
   var MAX_VERIFY_PASSES = 5;
   var FoldError = class extends Error {
     /** @param {string} code @param {string} message */
@@ -7120,6 +7158,29 @@ ${body}
     await evictBackups(ctx.target, keep, KEEP_BACKUPS);
     return { state: "unstable", reason: "fold:unstable", passes };
   }
+  async function retainBackups(target, hash, protectedIds, options = {}) {
+    const limitBytes = typeof options.limitBytes === "number" ? options.limitBytes : BACKUP_LIMIT_BYTES;
+    const rows = (await target.all("meta")).filter((r) => typeof r.key === "string" && r.key.startsWith(BACKUP_PREFIX));
+    const facts = rows.map((r) => {
+      const v = parseBackup(r);
+      const bytes = typeof r.value === "string" ? r.value.length : JSON.stringify(r.value === void 0 ? null : r.value).length;
+      return { id: r.key.slice(BACKUP_PREFIX.length), at: v && typeof v.at === "number" ? v.at : void 0, bytes, unreadable: !v };
+    });
+    const plan = planRetention(facts, { limitBytes, protectedIds });
+    if (!plan.remove.length) return { removed: [], freed: 0, over: plan.over, at: null };
+    const at = Date.now();
+    const prior = await readJsonSafe(target, BACKUP_REMOVALS_KEY);
+    const log = Array.isArray(prior) ? prior : [];
+    const gone = new Set(plan.remove.map((x) => x.id));
+    const leftBytes = facts.filter((f) => !gone.has(f.id)).reduce((n, f) => n + f.bytes, 0);
+    const entry = { at, reason: "retention", limitBytes, removed: plan.remove.map((x) => ({ id: x.id, bytes: x.bytes })), freed: plan.freed, leftBytes };
+    await target.transaction(async (tx) => {
+      for (const id of gone) await tx.delete("meta", BACKUP_PREFIX + id);
+      await tx.put("meta", { key: BACKUP_REMOVALS_KEY, value: canonicalJson(log.concat([entry])) });
+    });
+    await target.flush();
+    return { removed: plan.remove, freed: plan.freed, over: plan.over, at };
+  }
   async function takeBackup(ctx) {
     const { target, hash, now } = ctx;
     const stamped = now();
@@ -7154,7 +7215,13 @@ ${body}
       await tx.put("meta", { key: LAST_BACKUP_KEY, value: canonicalJson({ id, at: now(), kind: "pre-fold", checksum }) });
     });
     await target.flush();
-    return { id, checksum, pin: back.pin };
+    const protect = [id];
+    for (const k of [FOLD_KEYS.complete, FOLD_KEYS.reset, FOLD_KEYS.manifest]) {
+      const r = await readJson(target, k);
+      if (r && typeof r.backupId === "string") protect.push(r.backupId);
+    }
+    const retained = await retainBackups(target, hash, protect);
+    return { id, checksum, pin: back.pin, retained };
   }
   async function checkRollbackRaw(target, backupId, hash) {
     if (typeof hash !== "function") fail("fold:setup", "checkRollback needs the hash, to check the fold backup's pinned kind and time");
@@ -7243,7 +7310,9 @@ ${body}
     backups.sort((a, b) => (b.at || 0) - (a.at || 0) || (a.id < b.id ? -1 : 1));
     const ownId = own && own.backupId;
     const offered = fold === "done" && ownId ? backups.find((b) => b.id === ownId) : null;
-    return { fold, own: ownId || null, backups, rollback: offered && offered.restorable ? { id: offered.id, offered: true } : null };
+    const logged = await readJsonSafe(target, BACKUP_REMOVALS_KEY);
+    const removals = (Array.isArray(logged) ? logged : []).filter((e) => e && typeof e === "object");
+    return { fold, own: ownId || null, backups, removals, rollback: offered && offered.restorable ? { id: offered.id, offered: true } : null };
   }
 
   // packages/snapshots/kv-adapter.js
