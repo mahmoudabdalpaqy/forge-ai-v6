@@ -128,7 +128,7 @@ let lastCut=null;
 // One loud line for a reply a model stopped short of finishing, whichever path carried it. Without it the repair prompt asks the
 // model to fix a file that was never finished, and a file that happens to parse gets written as if it were complete.
 function cutNotice(e,numCtx){let line='';try{const T=window.ForgeToolRuntime;if(T&&typeof T.cutLine==='function')line=T.cutLine(epName(e),numCtx)}catch(x){}
- if(!line){const w=numCtx?(' inside the '+numCtx+'-token window this model was given'):'';line='⚠️ The answer was cut off: '+epName(e)+' stopped at its output limit'+w+', so the last file in it is incomplete.'}
+ if(!line){const w=numCtx?(' inside the '+numCtx+'-token window this model was given'):'';line='⚠️ The answer was cut off: '+epName(e)+' stopped at its output limit'+w+', so the last file in it is incomplete. The text before that point is kept: ask for the rest of that file, or ask for a smaller one.'}
  add('sys err',line)}
 function isCutChunk(kind,j){try{const T=window.ForgeToolRuntime;if(T&&typeof T.isCut==='function')return T.isCut(kind,j)}catch(x){}
  if(kind==='gemini')return (j&&j.candidates&&j.candidates[0]&&j.candidates[0].finishReason)==='MAX_TOKENS';
