@@ -15,7 +15,7 @@
         "packages/planning",
         "packages/contracts"
       ],
-      "sha256": "cfde4c73a768c747552c4ddfefa661de600c5b26cc54d6c5a722c2e3f158fd17"
+      "sha256": "38740b59588a5a9dc62659e737fa0f3a7a13d6bc3fccb369b173dd32bc1af90f"
     },
     "core/forge-v6-brains.bundle.js": {
       "entry": "packages/brains/browser-entry.js",
@@ -50,7 +50,7 @@
         "packages/planning-ui",
         "packages/snapshots"
       ],
-      "sha256": "ec3d3b63e7931ddc57a79b7ef01d2a20f48e764d3e476bbf6925c75b5f230ae5"
+      "sha256": "ac4b9da0f0d36f534e4ee722b0cf4c83c1e217f48d4454ed692fcd79aac2e9db"
     },
     "core/forge-v6-persistence.bundle.js": {
       "entry": "packages/persistence/index.js",
