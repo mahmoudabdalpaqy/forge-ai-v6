@@ -71,6 +71,10 @@ and says something true; it cannot answer a model there, and nothing in the app 
   The durability work still applies - the flush, the prefix assertion, the loss window - but the OPFS path is not the one a
   `file://` user gets, and no sentence may claim it is.
 - **Updates** are replacing the folder. **Uninstalling** is deleting it. Nothing is left behind outside the browser profile.
+  Measured (`tests/browser/portable-move.playwright.mjs`): work written in one copy of the folder reads back from the same
+  content at a different path with the same browser profile, and reads back empty in a fresh profile - so "your work stays when
+  you replace the folder" and "clearing the browser data removes it" are both true. The procedure is in
+  `docs/P9_UPDATE_AND_REMOVAL.md`.
 - **Diagnostics** are the app's own error records, not OS-level logs. There is no crash reporter and no background process.
 - **No signature, no SmartScreen prompt, no execution policy**: no binary and no script is run.
 
