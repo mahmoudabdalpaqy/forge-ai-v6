@@ -105,3 +105,76 @@ test('pipeline: the chainList step gives the same list as the wrapper it replace
     assert.equal(Array.from(newList).map(key).join(','), Array.from(oldList).map(key).join(','), `same order for avoidKey=${JSON.stringify(c.avoid)} over ${c.list.length} entries`);
   }
 });
+
+// The ask chain, step by step. Same shape as the chainList move: the wrapper that shipped is copied verbatim as the reference, the
+// registered step must agree with it on every observable - the args it passes on, the hint it sets during the call, the value it
+// returns, whether it notes the model, and that the hint is cleared afterwards.
+const REFERENCE_ROUTE_HINT = `async function (msgs, d, opt) {
+  const sys = msgs && msgs[0] && typeof msgs[0].content === 'string' ? msgs[0].content : '';
+  routeHint = /STAGE [14] of 5: (PROJECT RULES|TASKS)/.test(sys) ? 'cheap' : (sys.startsWith(SYS.slice(0, 60)) || sys.startsWith('You are the ARCHITECT') || sys.startsWith('You are a senior debugger') ? 'hard' : '');
+  try { const r = await _ask12(msgs, d, opt); if (r && r.ok && typeof lastWho !== 'undefined') noteOk(lastWho); return r } finally { routeHint = '' }
+}`;
+
+const SYS_TEXT = 'You are Forge, the engineer. '.repeat(4);
+
+test('app12: the ask route hint is a named pipeline step, not a reassigned global', () => {
+  const src = read('app12.js');
+  assert.ok(src.includes("Forge.ai.pipeline.use('ask','route-hint'"), 'the step is registered by name');
+  assert.ok(!src.includes('const _ask12=ask'), 'the old rebinding is gone');
+});
+
+test('pipeline: the route-hint step agrees with the wrapper it replaced', async () => {
+  const cases = [
+    { name: 'main chat turn', sys: SYS_TEXT, ok: true },
+    { name: 'stage 1 of 5', sys: 'STAGE 1 of 5: PROJECT RULES', ok: true },
+    { name: 'stage 4 of 5', sys: 'STAGE 4 of 5: TASKS', ok: false },
+    { name: 'architect', sys: 'You are the ARCHITECT. Plan it.', ok: true },
+    { name: 'debugger', sys: 'You are a senior debugger.', ok: true },
+    { name: 'unrelated system text', sys: 'Just a plain instruction.', ok: true },
+  ];
+  for (const c of cases) {
+    const trace = (tag) => {
+      const seen = { hintDuringCall: null, args: null, noted: [], hintAfter: null };
+      return { seen, tag };
+    };
+    // BEFORE
+    const b = trace('before');
+    const before = { SYS: { slice: () => SYS_TEXT.slice(0, 60) }, lastWho: { key: '0|m', label: 'm' }, routeHint: '' };
+    before.noteOk = (w) => b.seen.noted.push(w && w.key);
+    before._ask12 = async (msgs, d, opt) => { b.seen.hintDuringCall = before.routeHint; b.seen.args = [msgs, d, opt]; return { ok: c.ok, out: 'x' }; };
+    before.window = before; before.globalThis = before;
+    vm.createContext(before);
+    const ref = vm.runInContext(`(${REFERENCE_ROUTE_HINT})`, before, { filename: 'reference-route-hint.js' });
+    const msgs = [{ role: 'system', content: c.sys }, { role: 'user', content: 'go' }];
+    const d = { textContent: '' }; const opt = { list: false };
+    const oldRes = await ref(msgs, d, opt);
+    b.seen.hintAfter = before.routeHint;
+
+    // AFTER
+    const a = trace('after');
+    const after = withPipeline(`Forge.ai.pipeline.core('ask', async (msgs, d, opt) => {
+      globalThis.__seen.hintDuringCall = routeHint; globalThis.__seen.args = [msgs, d, opt]; return { ok: ${c.ok}, out: 'x' };
+    });`);
+    after.__seen = a.seen;
+    after.SYS = { slice: () => SYS_TEXT.slice(0, 60) };
+    after.lastWho = { key: '0|m', label: 'm' };
+    after.routeHint = '';
+    after.noteOk = (w) => a.seen.noted.push(w && w.key);
+    vm.runInContext(`
+      Forge.ai.pipeline.use('ask','route-hint',async function(args,next){const msgs=args[0];const sys=msgs&&msgs[0]&&typeof msgs[0].content==='string'?msgs[0].content:'';
+       routeHint=/STAGE [14] of 5: (PROJECT RULES|TASKS)/.test(sys)?'cheap':(sys.startsWith(SYS.slice(0,60))||sys.startsWith('You are the ARCHITECT')||sys.startsWith('You are a senior debugger')?'hard':'');
+       try{const r=await next(args);if(r&&r.ok&&typeof lastWho!=='undefined')noteOk(lastWho);return r}finally{routeHint=''}});
+    `, after, { filename: 'app12-step.js' });
+    const newRes = await after.Forge.ai.pipeline.run('ask', [msgs, d, opt]);
+    a.seen.hintAfter = after.routeHint;
+
+    const label = `case "${c.name}"`;
+    assert.equal(a.seen.hintDuringCall, b.seen.hintDuringCall, `${label}: same hint during the call`);
+    assert.equal(a.seen.hintAfter, b.seen.hintAfter, `${label}: hint cleared the same way`);
+    assert.equal(a.seen.args[0], msgs, `${label}: same messages object reaches the base`);
+    assert.equal(a.seen.args[1], d, `${label}: same card object reaches the base`);
+    assert.equal(a.seen.args[2], opt, `${label}: same options reach the base`);
+    assert.equal(newRes.ok, oldRes.ok, `${label}: same result`);
+    assert.equal(a.seen.noted.join(','), b.seen.noted.join(','), `${label}: same noteOk calls`);
+  }
+});
