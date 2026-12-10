@@ -96,15 +96,18 @@
   }
 
   // ---- #7: size/count limits on a reply, and a "what changed" note with one-tap undo ----
-  var _ask15b = ask;
-  ask = async function (msgs, d, opt) {
-    var r = await _ask15b(msgs, d, opt);
+  // D3, TD-01: the reply cap was a reassignment of the ask global; it is the named step "cap-reply" now. capNote stays in this
+  // closure because the after-reply note below reads it.
+  Forge.ai.pipeline.use('ask','cap-reply',async function (args, next) {
+    var opt = args[2];
+    var r = await next(args);
     if (on('limits') && r && r.ok && typeof r.out === 'string' && !(opt && opt.list)) {
       var c = H.capReply(r.out, files);
       if (c.dropped.length) { r.out = c.text; capNote = c.dropped; }
     }
     return r;
-  };
+  });
+  ask = Forge.ai.bind('ask');
   var capNote = null;
   var _send15 = send;
   send = async function (auto) {
