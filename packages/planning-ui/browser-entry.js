@@ -6,8 +6,9 @@ import { createPlanningController } from './controller.js';
 import { createPlanningPanel } from './panel.js';
 
 import { scaffoldSite } from '../planning/site-scaffold.js';
+import { buildSitePrompt, parseSiteAnswer, modelNameOf } from '../planning/model-site.js';
 
-export { sha256, createPlanningController, createPlanningPanel, scaffoldSite };
+export { sha256, createPlanningController, createPlanningPanel, scaffoldSite, buildSitePrompt, parseSiteAnswer, modelNameOf };
 
 /**
  * Mount the planning panel into the host element the app provides (#plan-host, falling back to the #t-plan tab).
