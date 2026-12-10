@@ -6,9 +6,9 @@
 // What this proves: no run without a failing check, no snapshot per attempt, and no write before the snapshot.
 // What this does NOT prove: that the check or the proposal is right - see the spec, 7.7.
 
-import { runFixLoop, GUARDED_APPLY, isGuardedApply } from './loop.js';
+import { runFixLoop, GUARDED_APPLY, isGuardedApply, MAX_ATTEMPTS } from './loop.js';
 import { checkResultFromV5 } from './check-result.js';
-import { fixLoopLines, fixLoopText } from './counter.js';
+import { fixLoopLines, fixLoopText, fixLoopAttemptLines } from './counter.js';
 import { t } from '../tool-runtime/strings.js';
 import { FIX_CALL_MS } from './propose.js';
 
@@ -31,6 +31,10 @@ export function createPageFixLoop(input) {
   if (!isGuardedApply(i.apply)) throw new Error('fixloop page: the applier must be the guarded write path');
   const run = typeof i.loop === 'function' ? i.loop : runFixLoop;
   const lang = typeof i.lang === 'string' ? i.lang : 'ar';
+  // The limit is announced BEFORE the run, in the question itself: a person deciding whether to spend their model calls on a
+  // fix is entitled to know how many attempts it will take at most. The loop clamps to the same range, so this is the number
+  // the run will actually use.
+  const announcedMax = Number.isInteger(i.maxAttempts) && i.maxAttempts > 0 ? Math.min(i.maxAttempts, MAX_ATTEMPTS) : MAX_ATTEMPTS;
   let lastCheck = null;
   let lastRun = null;
 
@@ -62,7 +66,12 @@ export function createPageFixLoop(input) {
   return Object.freeze({
     /** The app's own check result. It is the only thing that can make an offer appear. */
     afterCheck(returned) {
-      lastCheck = checkResultFromV5(returned);
+      // A check that already speaks the quality vocabulary - the page gate does - is passed through untouched, the same rule
+      // run()'s check follows. Mapping it a second time would turn a measured failure into "the check returned [object
+      // Object]", which is not a failure the loop may offer to fix, so a failing gate would offer nothing at all.
+      lastCheck = returned && typeof returned === 'object' && !Array.isArray(returned) && typeof returned.state === 'string'
+        ? returned
+        : checkResultFromV5(returned);
       return lastCheck.state === 'fail';
     },
     /** True when the last check failed and a run is therefore on offer. */
@@ -71,7 +80,7 @@ export function createPageFixLoop(input) {
     },
     /** The question, in the page's language. Null when there is nothing to offer. */
     offer() {
-      return lastCheck && lastCheck.state === 'fail' ? t(lang, 'fixloop.offer') : null;
+      return lastCheck && lastCheck.state === 'fail' ? t(lang, 'fixloop.offer', { max: announcedMax }) : null;
     },
     /** One run. Refuses to start when the last check did not fail. */
     async run(opts) {
@@ -100,7 +109,14 @@ export function createPageFixLoop(input) {
         onProgress: typeof o.onProgress === 'function' ? o.onProgress : i.onProgress,
       });
       lastRun = result;
-      return Object.freeze({ started: true, result, lines: Object.freeze(fixLoopLines(result, lang)), text: fixLoopText(result, lang) });
+      return Object.freeze({
+        started: true,
+        result,
+        lines: Object.freeze(fixLoopLines(result, lang)),
+        // What each attempt wrote and what the check said at the end of it, so the panel can show the run attempt by attempt.
+        attemptLines: Object.freeze(fixLoopAttemptLines(result, lang)),
+        text: fixLoopText(result, lang),
+      });
     },
     last() {
       return lastRun;
