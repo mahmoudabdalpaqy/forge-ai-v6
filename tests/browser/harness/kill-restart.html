@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head><meta charset="utf-8"><base href="/"><title>kill restart harness</title></head>
+<body>
+<!-- Test harness, not product code. It opens the real persistence entry point and appends numbered records in a loop, one record
+     per transaction, each carrying its number, its length and a checksum over its body. The probe kills the browser part-way and
+     reads the store back through __report(), which is what the three assertions run on. -->
+<pre id="out">…</pre>
+<script src="/vendor/sqlite/sql-wasm.js"></script>
+<script src="/vendor/sqlite/sql-wasm-b64.js"></script>
+<script type="module">
+  window.__ready = null;
+  window.__error = null;
+  window.__acked = 0;
+  window.__attempted = 0;
+  const fnv = (s) => { let h = 0x811c9dc5; for (let i = 0; i < s.length; i += 1) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(16).padStart(8, '0'); };
+  const body = (n) => 'record-' + n + '-' + 'x'.repeat(40);
+  try {
+    const mod = await import('/packages/persistence/index.js');
+    const db = await mod.openDatabase({ name: 'forge-kill-restart' });
+    window.__db = db;
+    window.__ready = { mode: db.mode, backend: db.backend, userVersion: (() => { try { const r = db.exec('PRAGMA user_version'); return r[0] ? r[0].values[0][0] : null; } catch { return null; } })() };
+    try { db.exec('CREATE TABLE IF NOT EXISTS rec (n INTEGER PRIMARY KEY, len INTEGER NOT NULL, sum TEXT NOT NULL)'); } catch (e) { window.__error = 'create: ' + e.message; }
+    window.__loop = async (count) => {
+      for (let n = 1; n <= count; n += 1) {
+        const b = body(n);
+        window.__attempted = n;
+        try { db.exec(`INSERT OR REPLACE INTO rec (n, len, sum) VALUES (${n}, ${b.length}, '${fnv(b)}')`); } catch (e) { window.__error = 'insert ' + n + ': ' + e.message; return; }
+        window.__acked = n;
+        await new Promise((r) => setTimeout(r, 6));
+      }
+    };
+    window.__report = () => {
+      const out = { error: null, rows: [], userVersion: null };
+      try {
+        const v = db.exec('PRAGMA user_version'); out.userVersion = v[0] ? v[0].values[0][0] : null;
+        const r = db.exec('SELECT n, len, sum FROM rec ORDER BY n');
+        out.rows = r[0] ? r[0].values.map(([n, len, sum]) => ({ n, len, sum })) : [];
+      } catch (e) { out.error = String(e && e.message); }
+      return out;
+    };
+    window.__expect = (n) => ({ len: body(n).length, sum: fnv(body(n)) });
+    document.getElementById('out').textContent = JSON.stringify(window.__ready);
+  } catch (err) {
+    window.__error = { code: (err && err.code) || null, message: String((err && err.message) || err) };
+    document.getElementById('out').textContent = JSON.stringify(window.__error);
+  }
+</script>
+</body>
+</html>

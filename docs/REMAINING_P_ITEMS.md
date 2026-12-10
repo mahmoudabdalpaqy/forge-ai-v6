@@ -57,8 +57,17 @@ Still open, with where each is stated:
   throwing are both supported answers, opening read-write on the IndexedDB backend with a write that survives a reload. The other two
   rows of the matrix were already named tests before this: a quota error on the store is `storage-too-small` and a torn image refuses
   to return half of one (both `tests/persistence/storage-quota.test.js`), and a failing step rolls back with no table and no version
-  bump (`tests/persistence/schema.test.js`). What is still missing from slice 8: the randomised kill sweep the design names (loop-writing
-  page, random offset, repeats) and the P8 phase report.
+  bump (`tests/persistence/schema.test.js`). What is still missing from slice 8: the kill inside a migration's steps and the P8 phase
+  report.
+- **The randomised kill sweep.** BUILT 2026-12-10: `tests/browser/kill-restart.playwright.mjs` with
+  `tests/browser/harness/kill-restart.html`. The page appends numbered records in a loop, one per transaction, each carrying its
+  length and a checksum over its body; the probe SIGKILLs the whole browser process tree at a random offset inside the writing window,
+  relaunches on the same profile and asserts three things on the reopened image: it opens with the same schema version, every record
+  verifies its own length and checksum (no torn record), and the records are a prefix 1..k with no gap and none past what was
+  attempted. Measured here: 20 repeats, 20 reopened cleanly, the loss window 1 to 20 records (worst 20); every offset is logged so a
+  run that found something can be replayed. Red proof: making the read return a short image turns it red with the torn-record
+  assertion firing. What it does not cover: a kill inside a migration's steps (the design's larger fixture), which stays listed as
+  cut-only until it is built; and it is Linux Chrome here, not his laptop.
 - **Reload freshness, measured on a host I control.** tests/browser/reload-freshness.playwright.mjs loads the built page twice with the bundle changed in between: with no cache headers the reload runs the new bundle; with Cache-Control max-age=600 the reload runs the old one. So a reload delivers the current files only when the host does not cache them, and this repo sets no cache headers of its own. Until the real host is known, nothing in the product may promise that a reload is enough. (`docs/P9_SWITCH_DESIGN.md`, checks 3 and 4). No sentence tells anyone to reload until the second is run against a real host.
 - **Known limits, recorded and not fixed:** integrity once a step was saved after the move, and the acknowledgement covering step ids rather than their content (end of `P9_SWITCH_DESIGN.md`).
 - The carried-forward P1 and P3 items above are unchanged.
@@ -100,8 +109,8 @@ P10 cannot be claimed from this box - it is measured on his device, or it is lab
    reload-freshness check, which is the FIRST OPEN item here and cannot be closed from this box because it needs a real host
    (two real windows pass locally), then the retention decision, which is his. The rest of P8 is the durable store, then the
    event journal and artifact store wiring, then backup/restore with a migration preview and rollback, then the kill/restart
-   tests (the kill inside the flush window and the engine's four-row fault set are BUILT 2026-12-10, see the P8 section; the randomised
-   kill sweep and the P8 phase report remain). Each slice gets its own gate and independent review, as P4-P7 did.
+   tests (the kill inside the flush window, the engine's four-row fault set and the randomised kill sweep are BUILT 2026-12-10, see the
+   P8 section; the kill inside a migration's steps and the P8 phase report remain). Each slice gets its own gate and independent review, as P4-P7 did.
 2. **P9** stays last: the Windows phase is his to test at the end, and the desktop shell decision is his.
 3. **P10** after P8 and P9, with its benchmark and soak claims made only where the evidence can be produced.
 4. The register pass (panel strings to Fusha, Arabic tool labels, `project.write` staying Latin) is done: two strings in the
