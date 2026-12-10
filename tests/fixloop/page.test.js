@@ -34,8 +34,25 @@ test('fixloop: the page loop offers the question and starts nothing', () => {
   assert.equal(loop.offer(), null, 'a pass offers nothing');
   const failed = loop.afterCheck(['ERROR boom']);
   assert.equal(failed, true);
-  assert.equal(loop.offer(), t('en', 'fixloop.offer'));
+  // The limit is in the question, before anything is spent: the person deciding whether to pay for a fix is told how many
+  // attempts it can take.
+  assert.equal(loop.offer(), t('en', 'fixloop.offer', { max: 3 }));
+  assert.match(loop.offer(), /3 attempts/, 'the question carries the limit');
   assert.equal(state.checks + state.model + state.snapshots + state.writes.length, 0, 'offering started nothing');
+});
+
+// The gate's own result is already a check result: handed to afterCheck it must be judged as the failure it is, not mapped a
+// second time into "the app's check returned [object Object]". Without this a failing gate offers nothing to fix.
+test('fixloop: a quality-shaped check result is judged as itself, and a failing one offers the fix', () => {
+  const { loop } = page();
+  const gateFail = { id: 'p6:page-probe', kind: 'e2e', state: 'fail', reason: 'Gate: index.html asks for app.js, which is not in the project.', failures: [{ id: 'p6:missing:app.js', line: 'index.html asks for app.js' }], exitCode: 1, counts: { unit: 'page load', total: 1, passed: 0, failed: 1, skipped: 0 } };
+  assert.equal(loop.afterCheck(gateFail), true, 'a failing gate is a failure to fix');
+  assert.equal(loop.lastCheck().reason, gateFail.reason, 'its own reason travels, not a mapping of it');
+  assert.equal(loop.lastCheck().failures.length, 1, 'and its failures');
+  assert.equal(loop.offer(), t('en', 'fixloop.offer', { max: 3 }));
+  const gateCouldNotRun = { id: 'p6:page-probe', kind: 'e2e', state: 'inconclusive', reason: 'no browser', exitCode: 1, counts: { unit: 'page load', total: 1, passed: 0, failed: 0, skipped: 1 } };
+  assert.equal(loop.afterCheck(gateCouldNotRun), false, 'a gate that measured nothing offers nothing');
+  assert.equal(loop.offer(), null);
 });
 
 test('fixloop: a page run with a failing check then a pass reports attempt 2 of 3 and passed', async () => {
