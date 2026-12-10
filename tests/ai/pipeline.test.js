@@ -751,3 +751,120 @@ test('pipeline: the gate step agrees with the wrapper it replaced', async () => 
     assert.equal(String(after.heldPatch && after.heldPatch.length), String(before.heldPatch && before.heldPatch.length), `${label}: same held patch`);
   }
 });
+
+// The tenth ask move: app16's tool loop. The fixture is the shipped wrapper; the step under test is the real block from
+// app16.js. What is compared: every conversation the rest of the chain is handed (so a multi-round loop is compared round by
+// round), the tool calls the runtime was asked to run, the messages the loop logs, the changes list, and the reply text.
+function app16AskStepBlock() {
+  const src = read('app16.js');
+  const start = src.indexOf("Forge.ai.pipeline.use('ask','tools-loop'");
+  const bind = "  ask = Forge.ai.bind('ask');";
+  const end = src.indexOf(bind, start);
+  assert.ok(start >= 0 && end > start, 'app16.js still holds the tool-loop step where this test expects it');
+  return src.slice(start, end + bind.length);
+}
+
+const APP16_SYS = 'THE SYSTEM PROMPT FOR THE MAIN CHAT TURN, LONG ENOUGH TO COMPARE SIXTY CHARACTERS';
+
+function app16Harness(c, log) {
+  const root = { console, setTimeout, clearTimeout, Promise };
+  root.window = root;
+  root.globalThis = root;
+  root.SYS = APP16_SYS;
+  const store = { 'forge.agent': c.agent, 'forge.toolmode': c.mode };
+  root.LS = { getItem: (k) => (k in store ? store[k] : null) };
+  root.T = {};
+  root.changes = [];
+  root.add = (k, t) => { log.adds.push([k, String(t)]); return { appendChild() {} }; };
+  root.S16 = (k, v, f) => f;
+  root.toolMode = () => (root.LS.getItem('forge.toolmode') === 'act' ? 'act' : 'ask');
+  root.agentOn = () => root.LS.getItem('forge.agent') === 'on'; // app16 defines this beside the wrapper; the harness puts it here
+  let round = 0;
+  root.A = {
+    MAX_ROUNDS: c.maxRounds === undefined ? 2 : c.maxRounds,
+    instructions: () => (c.instructions === undefined ? 'TOOL INSTRUCTIONS' : c.instructions),
+    // a fresh copy per call: the loop writes provenance onto the call objects, so sharing one array between the two runs would
+    // let the first run's mutation be read by the second and hide a real difference.
+    parseCalls: () => JSON.parse(JSON.stringify(c.callsPerRound[Math.min(round++, c.callsPerRound.length - 1)] || [])),
+    runCalls: async (calls, tools, mode, hooks) => {
+      log.ran.push(calls.map((x) => x.id + ':' + JSON.stringify(x.args) + (x.args && x.args.fromContent ? '+fromContent' : '')));
+      const out = [];
+      for (const c2 of calls) {
+        if (hooks && hooks.before) hooks.before({ id: c2.id, risk: c2.id === 'run' ? 'run' : 'read' }, c2);
+        const r = { ok: true, result: c2.id === 'fs.write' ? { undoId: 'u1', path: 'a.js', created: true } : {} };
+        if (hooks && hooks.after) hooks.after({ id: c2.id, risk: 'read' }, c2, r);
+        out.push(r);
+      }
+      return out;
+    },
+    formatResults: () => (c.resultText || 'TOOL OUTPUT 424242'),
+    stripCalls: (out) => (c.stripped === undefined ? 'Stripped answer' : c.stripped),
+  };
+  root.Forge = { state: {}, events: { emit: () => {} } };
+  return root;
+}
+
+test('pipeline: the tools-loop step agrees with the wrapper it replaced', async () => {
+  const cases = [
+    { name: 'the agent loop switched off', agent: 'off', replies: ['plain'] },
+    { name: 'not the main chat turn', agent: 'on', msgs: [{ role: 'user', content: 'hello' }], replies: ['plain'] },
+    { name: 'a list request', agent: 'on', list: true, replies: ['plain'] },
+    { name: 'no tool instructions', agent: 'on', instructions: null, replies: ['plain'] },
+    { name: 'one tool round then an answer', agent: 'on', replies: ['has a call', 'final'], callsPerRound: [[{ id: 'fs.read', args: { path: 'a.js' } }], []] },
+    { name: 'a run command that echoes earlier tool output', agent: 'on', replies: ['has a call', 'has a call', 'final'], resultText: 'TOOL OUTPUT 424242',
+      callsPerRound: [[{ id: 'fs.read', args: { path: 'a.js' } }], [{ id: 'run', args: { cmd: 'TOOL OUTPUT 424242' } }], []] },
+    { name: 'a write that records an undo', agent: 'on', replies: ['has a call', 'final'],
+      callsPerRound: [[{ id: 'fs.write', args: { path: 'a.js' } }], []] },
+    { name: 'the round limit reached', agent: 'on', maxRounds: 1, replies: ['has a call', 'has a call'], callsPerRound: [[{ id: 'fs.read', args: { path: 'a.js' } }]] },
+    { name: 'a reply that failed', agent: 'on', fail: true, replies: ['has a call'] },
+  ];
+  for (const c of cases) {
+    const msgsIn = c.msgs || [{ role: 'system', content: APP16_SYS }, { role: 'user', content: 'build it' }];
+    const runOne = async (makeRoot, log) => {
+      const root = makeRoot();
+      let n = 0;
+      const chain = async (msgs, d, opt) => {
+        log.calls.push(JSON.parse(JSON.stringify(msgs)));
+        const reply = c.replies[Math.min(n++, c.replies.length - 1)];
+        return c.fail ? { ok: false, out: reply } : { ok: true, out: reply };
+      };
+      return { root, chain };
+    };
+    // BEFORE: the fixture replaces the ask binding
+    const bt = { calls: [], adds: [], ran: [] };
+    const before = { console, setTimeout, clearTimeout, Promise };
+    before.window = before; before.globalThis = before;
+    Object.assign(before, app16Harness(c, bt));
+    before.ask = async (msgs, d, opt) => {
+      bt.calls.push(JSON.parse(JSON.stringify(msgs)));
+      const reply = c.replies[Math.min(bt.calls.length - 1, c.replies.length - 1)];
+      return c.fail ? { ok: false, out: reply } : { ok: true, out: reply };
+    };
+    vm.createContext(before);
+    vm.runInContext(read('tests/ai/fixtures/app16-ask-before.js'), before, { filename: 'app16-ask-before.js' });
+    const oldRes = await before.ask(msgsIn, {}, c.list ? { list: true } : {});
+
+    // AFTER: the same chain is the pipeline base
+    const at = { calls: [], adds: [], ran: [] };
+    const after = { console, setTimeout, clearTimeout, Promise };
+    after.window = after; after.globalThis = after;
+    vm.createContext(after);
+    Object.assign(after, app16Harness(c, at));
+    let m = 0;
+    after.ask = async (msgs, d, opt) => {
+      at.calls.push(JSON.parse(JSON.stringify(msgs)));
+      const reply = c.replies[Math.min(m++, c.replies.length - 1)];
+      return c.fail ? { ok: false, out: reply } : { ok: true, out: reply };
+    };
+    vm.runInContext(read('core/forge-ai-pipeline.js'), after, { filename: 'core/forge-ai-pipeline.js' });
+    after.Forge.ai.pipeline.core('ask', after.ask);
+    vm.runInContext(app16AskStepBlock(), after, { filename: 'app16-ask-step.js' });
+    const newRes = await after.ask(msgsIn, {}, c.list ? { list: true } : {});
+
+    const label = `case "${c.name}"`;
+    const shape = (log) => JSON.stringify({ calls: log.calls, ran: log.ran, adds: log.adds });
+    assert.equal(shape(at), shape(bt), `${label}: same conversations to the chain, same tool calls, same messages`);
+    assert.equal(String(newRes.out), String(oldRes.out), `${label}: same reply text`);
+    assert.equal(JSON.stringify(after.changes), JSON.stringify(before.changes), `${label}: same changes list`);
+  }
+});
