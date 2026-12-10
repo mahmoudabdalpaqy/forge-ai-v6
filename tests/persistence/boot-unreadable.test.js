@@ -21,6 +21,9 @@ function run({ materialise, lang = 'ar', setFails = false, setLies = false }) {
   const els = { restored: { hidden: true, spans: {}, querySelector(s) { const k = /data-i18n="([^"]+)"/.exec(s)[1]; return (this.spans[k] ||= { textContent: '', setAttribute() {} }); } } };
   const log = { gate: 0, events, held };
   const ls = new Map();
+  // A browser that has saved before: these tests are about what the boot does once the database opens, and a first visit
+  // now opens nothing at all (tests/persistence/boot-lazy.test.js holds that side).
+  ls.set('forge.savedOnce', '1700000000000');
   const win = {
     setTimeout: (f, ms) => (ms > 2000 ? 0 : setTimeout(f, ms)),
     localStorage: { getItem: (k) => (ls.has(k) ? ls.get(k) : null), setItem: (k, v) => ls.set(k, String(v)), removeItem: (k) => ls.delete(k) },

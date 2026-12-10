@@ -8,9 +8,19 @@ const ROOT = process.cwd();
 // cannot drift from the shipped app (review F6: the hand-kept list missed
 // visuals.js, so the fixture loaded 47 of the 48 scripts the app loads).
 const INDEX_HTML = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-const FORGE_SCRIPTS = [...INDEX_HTML.matchAll(/<script[^>]*\bsrc\s*=\s*["']([^"']+)["']/g)]
+const PAGE_SCRIPTS = [...INDEX_HTML.matchAll(/<script[^>]*\bsrc\s*=\s*["']([^"']+)["']/g)]
   .map((m) => m[1])
   .filter((u) => u.endsWith('.js') && !/^(?:https?:)?\/\//.test(u));
+// The page no longer carries the two sql.js vendor scripts: it injects them on the first storage use, so a first visit never
+// pulls 960 KB. The tests still exercise real persistence, so the engine is loaded here, explicitly, in the position the page
+// used to give it - immediately before the persistence bundle that needs initSqlJs and the base64 asset.
+const ENGINE_SCRIPTS = ['vendor/sqlite/sql-wasm.js', 'vendor/sqlite/sql-wasm-b64.js'];
+const FORGE_SCRIPTS = (() => {
+  const out = PAGE_SCRIPTS.filter((f) => !ENGINE_SCRIPTS.includes(f));
+  const at = out.indexOf('core/forge-v6-persistence.bundle.js');
+  out.splice(at < 0 ? out.length : at, 0, ...ENGINE_SCRIPTS);
+  return out;
+})();
 
 function parseSimpleAttr(raw, name) {
   const re = new RegExp(`${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i');

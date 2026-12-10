@@ -17,6 +17,9 @@ const rwHandle = () => ({ mode: 'read-write', lockMechanism: 'navigator.locks', 
 
 function run({ dbPromise, keyStore, lang = 'ar' } = {}) {
   const ls = new Map();
+  // A browser that has saved before: these tests are about what the boot does once the database opens, and a first visit
+  // now opens nothing at all (tests/persistence/boot-lazy.test.js holds that side).
+  ls.set('forge.savedOnce', '1700000000000');
   const panels = {};
   const captured = {};
   const kv = keyStore || { available: true, get: async () => null, set: async () => {}, keys: async () => [], apply: async () => {} };

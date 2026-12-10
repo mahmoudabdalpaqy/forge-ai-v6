@@ -25,6 +25,9 @@
   // The wait is bounded from the moment the boot starts, not from page load: a slow phone spends its time loading scripts before the boot
   // can even begin, and a bound that ran during that would open the gate before the choice had been tried. 2.5 s is about eight times the
   // slowest healthy boot-to-choice time measured (315 ms, store-open-380).
+  // Written on the first successful save and read on the next load: it is the one cheap fact that says this browser has a
+  // project worth restoring, so a first visit can skip opening the database (and loading the 960 KB engine) entirely.
+  var FIRST_SAVE_KEY = 'forge.savedOnce';
   var GATE_BOUND_MS = 2500;
   var LOADING_AFTER_MS = 350;
   var gateOpen = false;
@@ -591,23 +594,44 @@
         copyStatus(P, null);
       }
     } catch (e) { tellThenOpen(true); /* no store is a normal answer, not a reason to fail the open */ }
-    var opening;
-    try { opening = P.openDatabase({ name: 'forge' }); } catch (err) { /** @type {any} */ (g).ForgePersistenceError = String((err && err.message) || err); return; }
-    opening.then(function (db) {
-      /** @type {any} */ (g).ForgePersistence = db;
-      maybeStepsLauncher(P);
-      // The second-instance state is the tab that is open while another window holds the database: read-only, named, waiting.
-      state(db.mode === 'read-only');
-      storageState(db);
-      // Auto-flush failures arrive here too: the listener is on the handle, not on the button that nobody presses.
-      if (typeof db.onFlushFailure === 'function') db.onFlushFailure(flushState);
-      if (db.whenWritable && typeof db.whenWritable.then === 'function') {
-        db.whenWritable.then(function () { state(false); }, function () { /* it stays read-only, and the state stays up */ });
-      }
-    }, function (err) {
-      /** @type {any} */ (g).ForgePersistenceError = String((err && err.message) || err);
-      settleStepsLauncher(null);
-    });
+    var opening = null;
+    // The database IS the saved project, so a skipped open is a restore that does not happen. This only defers when there is
+    // provably nothing to restore: no first-save marker, no files in the app's own copy, no restore note from an earlier
+    // session. A localStorage that throws counts as "might have something" and opens - being slow is recoverable, losing a
+    // restore is not.
+    function openNow() {
+      if (opening) return opening;
+      try { opening = P.openDatabase({ name: 'forge' }); } catch (err) { /** @type {any} */ (g).ForgePersistenceError = String((err && err.message) || err); return null; }
+      opening.then(function (db) {
+        /** @type {any} */ (g).ForgePersistence = db;
+        maybeStepsLauncher(P);
+        // The second-instance state is the tab that is open while another window holds the database: read-only, named, waiting.
+        state(db.mode === 'read-only');
+        storageState(db);
+        // Auto-flush failures arrive here too: the listener is on the handle, not on the button that nobody presses.
+        if (typeof db.onFlushFailure === 'function') db.onFlushFailure(flushState);
+        if (db.whenWritable && typeof db.whenWritable.then === 'function') {
+          db.whenWritable.then(function () { state(false); }, function () { /* it stays read-only, and the state stays up */ });
+        }
+      }, function (err) {
+        /** @type {any} */ (g).ForgePersistenceError = String((err && err.message) || err);
+        settleStepsLauncher(null);
+      });
+      return opening;
+    }
+    function markFirstSave() { try { if (g.localStorage.getItem(FIRST_SAVE_KEY) === null) g.localStorage.setItem(FIRST_SAVE_KEY, String(Date.now())); } catch (e) { /* a marker is a shortcut, never a promise */ } }
+    function savedBefore() {
+      try { if (g.localStorage.getItem(FIRST_SAVE_KEY) !== null) return true; } catch (e) { return true; }
+      if (!rawFilesGone()) return true;
+      if (readNote()) return true;
+      return false;
+    }
+    // The first successful save is the moment this page has something to restore: it writes the marker and opens the database
+    // if this load deferred it. A page that never saves never pays for the engine.
+    try { if (g.Forge && g.Forge.events && typeof g.Forge.events.on === 'function') g.Forge.events.on('project:saved', function () { markFirstSave(); openNow(); }); } catch (e) { /* no bus is no reason to fail the boot */ }
+    /** @type {any} */ (g).ForgeEnsurePersistence = openNow;
+    if (savedBefore()) openNow();
+    else { openGate(); settleStepsLauncher(null); }
     // A bound on the wait, not on the launcher's life: if either piece never settles, Steps keep the old adapter path.
     g.setTimeout(function () { settleStepsLauncher(null); }, 60000);
   }

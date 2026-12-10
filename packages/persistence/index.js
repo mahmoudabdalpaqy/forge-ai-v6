@@ -387,9 +387,32 @@ async function idbWriteImage(name, bytes) {
   } finally { db.close(); }
 }
 
-/** The wasm engine, from the two vendor scripts the page loads. No fetch: the bytes come from the base64 asset (ADR-P8-08 §2). */
+/**
+ * The two vendor scripts are not in index.html any more: a first visit that never opens a project must not pull 960 KB of
+ * engine. They are appended here, in order, the first time the engine is actually needed, and awaited before the globals are
+ * read. No fetch of the wasm itself: the bytes still come from the base64 asset (ADR-P8-08 §2), and the loader is still
+ * always called with wasmBinary.
+ * @param {any} w the global object
+ */
+function ensureEngineScripts(w) {
+  if (typeof w['initSqlJs'] === 'function' && typeof w['__forgeSqliteWasmBase64'] === 'string') return Promise.resolve();
+  const doc = w['document'];
+  if (!doc || typeof doc.createElement !== 'function') return Promise.resolve(); // no page: the caller supplies the engine
+  const load = (src) => new Promise((resolve, reject) => {
+    const s = doc.createElement('script');
+    s.src = src;
+    s.async = false;
+    s.onload = () => resolve(undefined);
+    s.onerror = () => reject(new PersistenceError('engine-not-loaded', 'could not load ' + src));
+    (doc.head || doc.documentElement).appendChild(s);
+  });
+  return load('vendor/sqlite/sql-wasm.js').then(() => load('vendor/sqlite/sql-wasm-b64.js'));
+}
+
+/** The wasm engine, from the two vendor scripts the page loads on demand. No fetch: the bytes come from the base64 asset (ADR-P8-08 §2). */
 async function loadEngine() {
   const w = /** @type {any} */ (globalThis);
+  await ensureEngineScripts(w);
   const initSqlJs = w['initSqlJs'];
   const b64 = w['__forgeSqliteWasmBase64'];
   if (typeof initSqlJs !== 'function') throw new PersistenceError('engine-not-loaded', 'the sql.js loader script is not on the page');

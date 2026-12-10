@@ -32,14 +32,18 @@ test('the asset the page decodes is the pinned base64, not a path the loader wou
   assert.doesNotMatch(text, /locateFile\s*:/, 'nothing points the loader at a URL to fetch');
 });
 
-test('the census row for the vendored loader matches what the file actually contains', () => {
-  // The row is a claim about this file, so the file gets to check it. If a future vendoring changes the call sites, this fails
-  // with the number to put in the baseline rather than leaving a row that describes a loader we no longer ship.
+test('the vendored loader keeps its two fetch call sites, and the page is what keeps them unused', () => {
+  // The census row for this file is gone on purpose: the census only walks the scripts index.html loads, and the loader is now
+  // injected on the first storage use instead. That removes the row, not the risk, so the two facts that make the risk small
+  // are asserted here instead of resting on a baseline line that no longer exists.
   const loader = fs.readFileSync(path.join(ROOT, 'vendor/sqlite/sql-wasm.js'), 'utf8');
   const fetches = (loader.match(/fetch\(/g) || []).length;
   const xhr = (loader.match(/new XMLHttpRequest\(/g) || []).length;
-  const baseline = fs.readFileSync(path.join(ROOT, 'tests/architecture/execution-surface-baseline.txt'), 'utf8');
-  assert.equal(fetches, 2, 'the vendored loader has two fetch call sites; update the census baseline if this changed');
+  assert.equal(fetches, 2, 'the vendored loader has two fetch call sites; if vendoring changes that, this number moves');
   assert.equal(xhr, 0, 'the vendored loader builds no XMLHttpRequest; the identifier in the file is a feature test');
-  assert.match(baseline, /^callsite vendor\/sqlite\/sql-wasm\.js fetch 2$/m, 'the baseline carries exactly this row');
+  const page = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  assert.ok(!page.includes('vendor/sqlite/sql-wasm.js'), 'the page must not load the loader directly, or a first visit pays for it again');
+  const engine = fs.readFileSync(path.join(ROOT, 'packages/persistence/index.js'), 'utf8');
+  assert.match(engine, /vendor\/sqlite\/sql-wasm\.js/, 'the only way in is the injection in the persistence module');
+  assert.match(engine, /vendor\/sqlite\/sql-wasm-b64\.js/, 'and the asset it decodes is injected right after it');
 });
