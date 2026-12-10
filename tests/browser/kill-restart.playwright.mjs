@@ -3,8 +3,8 @@
 // P8 slice 8, the real kill (ADR-P8-06 section 4.7). A page appends numbered records in a loop, one record per transaction, each
 // carrying its number, its length and a checksum over its body. The probe waits a RANDOM offset inside the writing window, SIGKILLs
 // the whole browser process tree, relaunches on the same profile and asserts three things on the reopened image, not one:
-//   1. the store opens, and the schema version is the same one the first open reported (this harness opens the store WITHOUT running
-//      the migration, so the number is the engine's default 0 and the assertion is "unchanged by the kill", not "known to this build");
+//   1. the store opens and the schema version is the one THIS BUILD knows: the harness runs the real migration before the kill, so
+//      the number is the build's own schema version, not the engine's default;
 //   2. every record present verifies its own length and checksum - no torn record;
 //   3. the records are a PREFIX of the written sequence: 1..k with no gap, k at most the number attempted.
 // The offset is logged, so a run that found something can be replayed by pinning it. N repeats, N stated: the default is 20, each
@@ -79,7 +79,8 @@ try {
     await page.waitForFunction(() => window.__ready || window.__error, null, { timeout: 30000 });
     const second = await page.evaluate(() => ({ ready: window.__ready, error: window.__error }));
     if (second.error || !second.ready) { fail(`run ${run} (offset ${offsetMs} ms): the store does not open after the kill: ${JSON.stringify(second.error)}`); await ctx.close().catch(() => {}); failures += 1; continue; }
-    if (second.ready.userVersion !== first.ready.userVersion) { fail(`run ${run} (offset ${offsetMs} ms): the schema version is ${second.ready.userVersion}, not ${first.ready.userVersion}`); failures += 1; }
+    if (first.ready.userVersion !== first.ready.expected) { fail(`run ${run}: the first open is at schema ${first.ready.userVersion}, not the build's ${first.ready.expected}`); failures += 1; }
+    if (second.ready.userVersion !== first.ready.expected) { fail(`run ${run} (offset ${offsetMs} ms): the reopened store is at schema ${second.ready.userVersion}/${first.ready.expected}, not the build's ${first.ready.expected}`); failures += 1; }
     const rep = await page.evaluate(() => window.__report());
     const expect = await page.evaluate((n) => Array.from({ length: n }, (_, i) => window.__expect(i + 1)), Math.max(before.attempted, before.acked));
     if (rep.error) fail(`run ${run} (offset ${offsetMs} ms): reading back failed: ${rep.error}`);
@@ -95,7 +96,7 @@ try {
     if (gapAt) fail(`run ${run} (offset ${offsetMs} ms): the records are not a prefix - gap at position ${gapAt.at}, found record ${gapAt.got}`);
     if (rep.rows.length > before.attempted) fail(`run ${run} (offset ${offsetMs} ms): ${rep.rows.length} records present but only ${before.attempted} were attempted`);
     const kept = rep.rows.length;
-    report.push(`run ${String(run).padStart(2)} offset ${String(offsetMs).padStart(3)} ms: acked ${before.acked}, attempted ${before.attempted}, reopened with ${kept} records (lost ${before.attempted - kept}), schema ${second.ready.userVersion}, backend ${second.ready.backend}`);
+    report.push(`run ${String(run).padStart(2)} offset ${String(offsetMs).padStart(3)} ms: acked ${before.acked}, attempted ${before.attempted}, reopened with ${kept} records (lost ${before.attempted - kept}), schema ${second.ready.userVersion}/${first.ready.expected}, backend ${second.ready.backend}`);
     if (torn || gapAt) failures += 1;
     await ctx.close().catch(() => {});
   }

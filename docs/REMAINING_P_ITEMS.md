@@ -62,9 +62,10 @@ Still open, with where each is stated:
 - **The randomised kill sweep.** BUILT 2026-12-10: `tests/browser/kill-restart.playwright.mjs` with
   `tests/browser/harness/kill-restart.html`. The page appends numbered records in a loop, one per transaction, each carrying its
   length and a checksum over its body; the probe SIGKILLs the whole browser process tree at a random offset inside the writing window,
-  relaunches on the same profile and asserts three things on the reopened image: it opens with the same schema version, every record
+  relaunches on the same profile and asserts three things on the reopened image: it opens at the schema version THIS BUILD knows (the
+  harness runs the real migration before the kill, so the number is the build's own, not the engine's default), every record
   verifies its own length and checksum (no torn record), and the records are a prefix 1..k with no gap and none past what was
-  attempted. Measured here: 20 repeats, 20 reopened cleanly, the loss window 1 to 20 records (worst 20); every offset is logged so a
+  attempted. Measured here: 20 repeats, 20 reopened cleanly at schema 1, the loss window 0 to 22 records (worst 22, one run lost nothing); every offset is logged so a
   run that found something can be replayed. Red proof: making the read return a short image turns it red with the torn-record
   assertion firing. What it does not cover: a kill inside a migration's steps (the design's larger fixture), which stays listed as
   cut-only until it is built; and it is Linux Chrome here, not his laptop.

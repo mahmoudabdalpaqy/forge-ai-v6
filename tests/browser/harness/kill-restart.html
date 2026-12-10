@@ -17,9 +17,14 @@
   const body = (n) => 'record-' + n + '-' + 'x'.repeat(40);
   try {
     const mod = await import('/packages/persistence/index.js');
+    const mig = await import('/packages/persistence/migrate.js');
+    const sch = await import('/packages/persistence/schema.js');
     const db = await mod.openDatabase({ name: 'forge-kill-restart' });
     window.__db = db;
-    window.__ready = { mode: db.mode, backend: db.backend, userVersion: (() => { try { const r = db.exec('PRAGMA user_version'); return r[0] ? r[0].values[0][0] : null; } catch { return null; } })() };
+    // The real migration, so the version the probe asserts on is the build's own and not the engine's default. It is idempotent:
+    // on the reopen it finds the version and does nothing, which is exactly what a restart should do.
+    try { mig.migrate(db); } catch (e) { window.__error = 'migrate: ' + ((e && e.code) || '') + ' ' + ((e && e.message) || e); }
+    window.__ready = { mode: db.mode, backend: db.backend, expected: sch.SCHEMA_VERSION, userVersion: (() => { try { return mig.currentVersion(db); } catch { return null; } })() };
     try { db.exec('CREATE TABLE IF NOT EXISTS rec (n INTEGER PRIMARY KEY, len INTEGER NOT NULL, sum TEXT NOT NULL)'); } catch (e) { window.__error = 'create: ' + e.message; }
     window.__loop = async (count) => {
       for (let n = 1; n <= count; n += 1) {

@@ -56,6 +56,28 @@ jobs:
       # tests with an ImportError, which is what made the whole rebuild job red for a reason that was not the code.
       - run: python -m pip install --quiet --disable-pip-version-check openpyxl
 
+      # The tree this job is about to commit has to be tested the way ci.yml tests it, browser control included. Without Chrome
+      # here, tests/browser/game-check-control.test.js would SKIP, the suite would stay green, and the head this job pushes would
+      # be one the browser row never ran against - the same false green ci.yml installs Chrome to avoid.
+      - name: install Chrome for the browser control
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y wget gnupg
+          wget -q -O - https://dl.google.com/linux/linux_signing_key.pub | sudo gpg --batch --yes --dearmor -o /usr/share/keyrings/google-chrome.gpg
+          echo "deb [arch=amd64 signed-by=/usr/share/keyrings/google-chrome.gpg] http://dl.google.com/linux/chrome/deb/ stable main" | sudo tee /etc/apt/sources.list.d/google-chrome.list > /dev/null
+          sudo apt-get update
+          sudo apt-get install -y google-chrome-stable
+      - name: Chrome must be there, or the control cannot run
+        run: |
+          set -euo pipefail
+          bin="$(command -v google-chrome-stable || command -v google-chrome || true)"
+          if [ -z "$bin" ]; then
+            echo "REBUILD_CHROME FAIL: no Chrome after the install step, so the browser control would skip and the tree this job commits would carry a verdict nobody showed working"
+            exit 1
+          fi
+          "$bin" --version
+
       # One step, up to three attempts. The branch can move while this builds: a push that lands mid-run makes `git push`
       # fail with "fetch first" AFTER every check passed, which is a race, not a red result (runs 47908594762 and
       # 47908716939 both died that way, with every CHECK line exit=0). The concurrency group above stops two rebuild runs
@@ -88,6 +110,10 @@ jobs:
               echo "=== $name: $*"
               out=$("$@" 2>&1)
               code=$?
+              # Keep the whole output of every check: the browser-control gate below has to read what the suite actually said, not
+              # a tail of it.
+              mkdir -p /tmp/rebuild-checks
+              printf '%s\n' "$out" > "/tmp/rebuild-checks/${name//:/_}.log"
               printf '%s\n' "$out" | tail -25
               echo "CHECK $name exit=$code" | tee -a "$GITHUB_STEP_SUMMARY"
               if [ "$code" -ne 0 ]; then
@@ -117,6 +143,24 @@ jobs:
               run_check tests:root node --test --test-reporter=tap 'tests/*.test.js'
             fi
             if [ "$fail" -ne 0 ]; then echo "REBUILD: a check failed, nothing is committed"; exit 1; fi
+
+            # The suite stays green when the browser control skips, so the rebuilt tree is not "tested" until this gate passes:
+            # the control has to be in the run, and it has to have RUN. Same predicate as ci.yml, on the same output.
+            blog=/tmp/rebuild-checks/tests_browser.log
+            if [ ! -f "$blog" ]; then
+              echo "REBUILD_GAME_CONTROL FAIL: the browser tests produced no log, so the control cannot be judged here"
+              exit 1
+            fi
+            if ! grep -q 'the check passes a real vendored snake game' "$blog"; then
+              echo "REBUILD_GAME_CONTROL FAIL: the browser control is not in the run this job is about to commit"
+              exit 1
+            fi
+            if grep -E '# SKIP' "$blog" | grep -qE 'vendored snake game|draws once and never runs|restart half|hook judgement rejects'; then
+              echo "REBUILD_GAME_CONTROL FAIL: the browser control skipped, so the tree this job commits would carry a verdict nobody showed working"
+              grep -E '# SKIP' "$blog" | grep -E 'vendored snake game|draws once and never runs|restart half|hook judgement rejects'
+              exit 1
+            fi
+            echo "REBUILD: the browser control ran here and did not skip"
 
             # dist/ is built and ignored (it is not tracked in this repo); only the bundles and their record are committed.
             git add -A -- 'core/forge-v6-*.bundle.js' core/bundles.sources.json
