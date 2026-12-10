@@ -1,7 +1,7 @@
 // app7: step queue with idempotency keys. Steps run one by one; finished steps are never redone; the queue survives stops (browser storage, exportable as JSON for a repo worker).
 const QK='forge.queue';
 let Q=(()=>{const v=Forge.storage.readJson(QK,null);return v&&Array.isArray(v.steps)?v:{steps:[]}})();
-Forge.state.queue=Q;
+Forge.v6write('queue','setQueue',Q);
 function qkey(t){let h=5381;for(const c of t.trim().toLowerCase())h=((h<<5)+h+c.charCodeAt(0))>>>0;return 'k'+h.toString(36)}
 function qsave(){Forge.storage.writeJson(QK,Q);if(typeof idbPut==='function')idbPut('queue',Q);Forge.events.emit('queue:changed',{total:Q.steps.length,done:Q.steps.filter(s=>s.state==='done').length});qdraw()}
 function qadd(texts){let n=0;for(const t of texts){const x=t.trim();if(!x)continue;const k=qkey(x);if(Q.steps.some(s=>s.key===k))continue;Q.steps.push({key:k,text:x,state:'pending',tries:0,at:0});n++}qsave();return n}

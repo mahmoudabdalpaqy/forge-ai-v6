@@ -336,7 +336,7 @@
       const rank = { error: 0, warning: 1, info: 2 };
       all.sort((a, b) => (rank[a.severity] - rank[b.severity]) || a.file.localeCompare(b.file) || (a.line - b.line) || (a.column - b.column));
       combined = all;
-      if (Forge.state.ide) Forge.state.ide.diagnostics = combined.slice();
+      Forge.v6write('ide', 'setDiagnostics', combined);
       Forge.events.emit('ide:diagnostics-changed', getSummary());
     }
 

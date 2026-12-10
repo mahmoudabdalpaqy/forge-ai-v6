@@ -25,6 +25,7 @@ function fakeForge() {
   }
   Object.assign(forge.state, {
     setFiles: (f) => f, replaceFiles: (f) => f, setHist: (h) => h, setMem: (m) => m, setBusy: (b) => Boolean(b),
+    setQueue: (q) => q, setCheckpoints: (c) => c, setActiveFile: (p) => p, setIde: (i) => i, setDiagnostics: (d) => d,
   });
   return forge;
 }

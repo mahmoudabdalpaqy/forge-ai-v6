@@ -200,7 +200,7 @@
       expandAncestors(p);
       const prev = ideState.activeFile;
       ideState.activeFile = p;
-      Forge.state.ui.activeFile = p;
+      Forge.v6write('ui', 'setActiveFile', p);
       if (opts.line || opts.column) {
         const vs = ideState.viewStates.get(p) || {};
         vs.cursorLine = Math.max(1, Number(opts.line) || 1);
@@ -232,7 +232,7 @@
       if (ideState.activeFile === path) {
         const next = ideState.openTabs[idx] || ideState.openTabs[idx - 1] || null;
         ideState.activeFile = next;
-        Forge.state.ui.activeFile = next;
+        Forge.v6write('ui', 'setActiveFile', next);
       }
       Forge.events.emit('ide:tab-closed', { path, activeFile: ideState.activeFile, openTabs: ideState.openTabs.slice() });
       Forge.events.emit('ide:dirty-changed', { dirtyFiles: getDirtyFiles() });
@@ -389,7 +389,7 @@
         if (tabIdx >= 0) ideState.openTabs[tabIdx] = newPath;
         if (ideState.activeFile === oldPath) {
           ideState.activeFile = newPath;
-          Forge.state.ui.activeFile = newPath;
+          Forge.v6write('ui', 'setActiveFile', newPath);
         }
         expandAncestors(newPath);
         commitFilesMap(fm, 'ide-rename-file');
@@ -427,7 +427,7 @@
         if (tIdx >= 0) ideState.openTabs[tIdx] = dst;
         if (ideState.activeFile === src) {
           ideState.activeFile = dst;
-          Forge.state.ui.activeFile = dst;
+          Forge.v6write('ui', 'setActiveFile', dst);
         }
       }
       const nextVirtual = new Set();
@@ -491,7 +491,7 @@
       }
       if (removed.includes(ideState.activeFile)) {
         ideState.activeFile = ideState.openTabs[0] || Object.keys(fm)[0] || null;
-        Forge.state.ui.activeFile = ideState.activeFile;
+        Forge.v6write('ui', 'setActiveFile', ideState.activeFile);
       }
       commitFilesMap(fm, 'ide-delete');
       Forge.events.emit('ide:entry-deleted', { target, removed });
@@ -715,7 +715,7 @@
         ideState.activeFile = null;
       }
 
-      Forge.state.ui.activeFile = ideState.activeFile;
+      Forge.v6write('ui', 'setActiveFile', ideState.activeFile);
       Forge.events.emit('ide:synced', { activeFile: ideState.activeFile, openTabs: ideState.openTabs.slice() });
     }
 
@@ -734,7 +734,7 @@
       ideState.viewStates.clear();
       ideState.virtualFolders.clear();
       ideState.diagnostics = [];
-      Forge.state.ui.activeFile = null;
+      Forge.v6write('ui', 'setActiveFile', null);
       Forge.events.emit('ide:synced', { activeFile: null, openTabs: [] });
     });
 
@@ -774,7 +774,7 @@
   Forge.ide = Forge.ide || {};
   const workspace = createIdeState();
   Forge.ide.workspace = workspace;
-  Forge.state.ide = workspace.raw;
+  Forge.v6write('ide', 'setIde', workspace.raw);
 
   Forge.modules.register('editor/editor-state', {
     layer: 'ide',

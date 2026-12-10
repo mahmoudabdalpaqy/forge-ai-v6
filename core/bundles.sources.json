@@ -6,7 +6,7 @@
       "roots": [
         "packages/core"
       ],
-      "sha256": "9b488d42607d95a3c70d70353634ecd4fc3246b21cae433af36e249f5024832b"
+      "sha256": "fa11a9fd4e73865eb372b6b02070a3bf0d13c08119b31ba8393c197654280ce7"
     },
     "core/forge-v6-planning.bundle.js": {
       "entry": "packages/planning-ui/browser-entry.js",

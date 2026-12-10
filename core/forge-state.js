@@ -41,6 +41,33 @@
       Forge.events.emit('ui:busy', { busy: state.ui.busy });
       return state.ui.busy;
     },
+    setQueue(nextQueue, reason = 'update') {
+      const q = nextQueue && Array.isArray(nextQueue.steps) ? nextQueue : { steps: [] };
+      state.queue = q;
+      Forge.events.emit('queue:changed', { total: q.steps.length, done: q.steps.filter(s => s.state === 'done').length, reason });
+      return state.queue;
+    },
+    setCheckpoints(nextCheckpoints, reason = 'update') {
+      state.checkpoints = Array.isArray(nextCheckpoints) ? nextCheckpoints.slice() : [];
+      Forge.events.emit('checkpoints:changed', { count: state.checkpoints.length, reason });
+      return state.checkpoints;
+    },
+    setActiveFile(path, reason = 'update') {
+      state.ui.activeFile = path == null ? null : String(path);
+      Forge.events.emit('ui:active-file', { activeFile: state.ui.activeFile, reason });
+      return state.ui.activeFile;
+    },
+    setIde(nextIde, reason = 'update') {
+      state.ide = nextIde || null;
+      Forge.events.emit('ide:store', { present: Boolean(state.ide), reason });
+      return state.ide;
+    },
+    setDiagnostics(nextDiagnostics, reason = 'update') {
+      if (!state.ide) return null; // the IDE store installs it; until then there is nothing to attach to
+      state.ide.diagnostics = Array.isArray(nextDiagnostics) ? nextDiagnostics.slice() : [];
+      Forge.events.emit('ide:store-diagnostics', { count: state.ide.diagnostics.length, reason });
+      return state.ide.diagnostics;
+    },
     getSummary() {
       return {
         fileCount: Object.keys(state.files).length,
@@ -75,6 +102,23 @@
     },
   };
 
+  // The write shim lives with the store, not with the facade: core/forge-v6-loader.js
+  // is the last script the page loads, and the seed writes in app4/app7/app9 and
+  // editor/editor-state.js run long before it. With no facade the shim calls the store
+  // setter directly (the V5 path, unchanged); once forge.v6 is installed the same call
+  // goes through the module's owned handle and its ownership check.
+  if (typeof Forge.v6write !== 'function') {
+    Forge.v6write = function (owner, method, value, reason) {
+      if (method === 'replaceFiles' && typeof state.replaceFiles !== 'function') method = 'setFiles';
+      const v6 = Forge.v6;
+      if (v6 && typeof v6.ownerFor === 'function' && typeof state[method] === 'function') {
+        const handle = v6.ownerFor(owner);
+        if (handle && typeof handle[method] === 'function') return handle[method](value, reason);
+      }
+      return state[method](value, reason);
+    };
+  }
+
   Forge.state = state;
   Forge.ui = ui;
   Forge.ai = Forge.ai || {};
@@ -84,6 +128,6 @@
   Forge.modules.register('core/forge-state', {
     layer: 'core',
     responsibility: 'Centralized application state container and ordered UI panel registry',
-    exports: ['Forge.state', 'Forge.ui'],
+    exports: ['Forge.state', 'Forge.ui', 'Forge.v6write'],
   });
 })(typeof globalThis !== 'undefined' ? globalThis : window);

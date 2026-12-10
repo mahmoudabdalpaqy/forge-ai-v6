@@ -12,7 +12,10 @@
 
   // One-line shim for V5 call sites: use the module's owned handle when the
   // facade is installed, otherwise call the V5 setter directly (unchanged).
-  Forge.v6write = function (owner, method, value, reason) {
+  // core/forge-state.js defines it first, because it loads before the app
+  // scripts that call it; this copy only covers a harness that loads the loader
+  // without the store.
+  if (typeof Forge.v6write !== 'function') Forge.v6write = function (owner, method, value, reason) {
     if (method === 'replaceFiles' && typeof Forge.state.replaceFiles !== 'function') method = 'setFiles';
     var v6 = Forge.v6;
     if (v6 && typeof v6.ownerFor === 'function' && typeof Forge.state[method] === 'function') {

@@ -21,7 +21,7 @@ function fakeForge() {
     forge[ns] = {};
     for (const m of methods) forge[ns][m] = () => 'v5';
   }
-  Object.assign(forge.state, { getFiles: () => ({}), replaceFiles: () => ({}), setFiles: () => ({}), setHist: () => [], setMem: () => '', setBusy: () => false, getSummary: () => ({}) });
+  Object.assign(forge.state, { getFiles: () => ({}), replaceFiles: () => ({}), setFiles: () => ({}), setHist: () => [], setMem: () => '', setBusy: () => false, getSummary: () => ({}), setQueue: () => ({ steps: [] }), setCheckpoints: () => [], setActiveFile: () => null, setIde: () => null, setDiagnostics: () => null });
   return forge;
 }
 

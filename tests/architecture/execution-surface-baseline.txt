@@ -109,7 +109,7 @@ resource app3.js concurrency 1
 resource app3.js max-output 5
 resource app4.js max-output 2
 resource app5.js max-output 1
-resource app7.js concurrency 16
+resource app7.js concurrency 17
 resource app7.js max-output 1
 resource app8.js max-output 2
 # The gate's behaviour wiring (this commit) truncates probe reasons before they reach the chat: three more slice(0, N)
@@ -142,7 +142,7 @@ resource core/forge-policy.js concurrency 17
 resource core/forge-policy.js max-output 4
 resource core/forge-policy.js timeout 7
 resource core/forge-roles.js max-output 2
-resource core/forge-state.js concurrency 5
+resource core/forge-state.js concurrency 13
 resource core/forge-tools.js max-output 1
 resource core/forge-v6-loader.js concurrency 2
 resource editor/diagnostics.js max-output 1

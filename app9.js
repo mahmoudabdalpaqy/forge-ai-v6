@@ -3,12 +3,11 @@
 // If it fails, one repair round runs. If it still fails the change is NOT written; it is held and the user can apply it anyway.
 let cpN=0;const CPK='forge.cps';
 let CPS=(()=>{const v=Forge.storage.readJson(CPK,[]);return Array.isArray(v)?v:[]})();
-Forge.state.checkpoints=CPS;
+Forge.v6write('checkpoints','setCheckpoints',CPS,'seed');
 function cpSave(){
  if(!Forge.storage.writeJson(CPK,CPS.slice(-12))){CPS=CPS.slice(-4);Forge.storage.writeJson(CPK,CPS)}
- Forge.state.checkpoints=CPS;
+ Forge.v6write('checkpoints','setCheckpoints',CPS,'save');
  if(typeof idbPut==='function')idbPut('cps',CPS.slice(-12));
- Forge.events.emit('checkpoints:changed',{count:CPS.length});
 }
 function cpMake(label,sourceFiles=files){CPS.push({id:'c'+Date.now().toString(36)+(++cpN).toString(36),at:Date.now(),label:String(label).slice(0,70),files:sanitizeFilesMap(sourceFiles)});CPS=CPS.slice(-12);cpSave();cpDraw()}
 function cpRevert(id){const c=CPS.find(x=>x.id===id);if(!c)return false;cpMake('before revert',files);files=Forge.v6write('patches','setFiles',c.files,'checkpoint-revert');save();render();if(typeof showCode==='function')showCode();return true}

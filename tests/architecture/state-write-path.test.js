@@ -42,7 +42,10 @@ test('the baseline has no stale entries (a fixed write must update the docs)', (
 });
 
 test('the migrated call sites use the shim with a declared owner', () => {
-  const allowedOwners = ['runtime', 'memory', 'patches', 'brain', 'editor', 'history', 'ui'];
+  // Every owner named here is a row in the loader's ownership table; the P1
+  // follow-through added the last three when queue, checkpoints and the IDE store
+  // moved onto the shim.
+  const allowedOwners = ['runtime', 'memory', 'patches', 'brain', 'editor', 'history', 'ui', 'queue', 'checkpoints', 'ide'];
   const owners = new Set();
   let sites = 0;
   for (const entry of scan()) {

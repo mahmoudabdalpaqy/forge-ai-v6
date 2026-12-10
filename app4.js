@@ -1,6 +1,6 @@
 // app4: how-it-works panel, project memory, provider self-test, project export/import
 let mem=Forge.storage.readText('forge.mem','');
-Forge.state.mem=mem;
+Forge.v6write('memory','setMem',mem);
 const _ctx=ctx;ctx=function(){return(mem.trim()?`\n\nProject memory (the user's standing decisions and rules for this project; always follow them):\n${mem.slice(0,4000)}`:'')+_ctx()};
 async function testProv(e,out){const t0=Date.now();const ac=new AbortController();const to=setTimeout(()=>ac.abort(),20000);let got='';
  try{let m=e.model;if(e.kind==='openrouter'||e.kind==='gemini'||e.kind==='groq'){const ms=await models(e);m=ms[0]}

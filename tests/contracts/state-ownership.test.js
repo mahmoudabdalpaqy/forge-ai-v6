@@ -45,6 +45,11 @@ test('owned state: reads pass through, writes are gated on the V5 namespace', ()
     setHist: (h) => calls.push(['setHist', h]),
     setMem: (m) => calls.push(['setMem', m]),
     setBusy: (b) => calls.push(['setBusy', b]),
+    setQueue: () => ({ steps: [] }),
+    setCheckpoints: () => [],
+    setActiveFile: () => null,
+    setIde: () => null,
+    setDiagnostics: () => null,
   };
   const ownership = createOwnershipRegistry({ owners: { editor: ['files'] } });
   const scoped = createOwnedState({ state, ownership, owner: 'editor' });
@@ -89,6 +94,11 @@ test('owned state: setBusy is gated on the ui key it actually writes', () => {
     setHist: () => [],
     setMem: () => '',
     setBusy: (b) => { calls.push(b); return Boolean(b); },
+    setQueue: () => ({ steps: [] }),
+    setCheckpoints: () => [],
+    setActiveFile: () => null,
+    setIde: () => null,
+    setDiagnostics: () => null,
   };
   const ownership = createOwnershipRegistry({ owners: { ui: ['ui'] }, writers: { ui: ['runtime'] } });
   const runtime = createOwnedState({ state, ownership, owner: 'runtime' });

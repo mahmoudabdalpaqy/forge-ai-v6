@@ -38,7 +38,7 @@ app6.js(20,1): error TS2630: Cannot assign to 'save' because it is a function.
 app6.js(22,1): error TS2630: Cannot assign to 'runSave' because it is a function.
 app6.js(7,1): error TS2630: Cannot assign to 'listModels' because it is a function.
 app8.js(62,1): error TS2630: Cannot assign to 'ask' because it is a function.
-app9.js(85,1): error TS2630: Cannot assign to 'ask' because it is a function.
+app9.js(84,1): error TS2630: Cannot assign to 'ask' because it is a function.
 core/forge-bus.js(30,23): error TS2339: Property 'redactSecrets' does not exist on type 'typeof globalThis'.
 core/forge-bus.js(31,21): error TS2339: Property 'redactSecrets' does not exist on type 'typeof globalThis'.
 core/forge-bus.js(49,31): error TS2339: Property 'status' does not exist on type 'ForgeError'.

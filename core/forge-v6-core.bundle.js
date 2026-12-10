@@ -363,7 +363,7 @@ var ForgeV6Core = (() => {
     if (!ownership || typeof ownership.assertWrite !== "function") {
       throw new ForgeError(ERROR_CODES.CONTRACT_INVALID, "createOwnedState: an ownership registry must be injected", { details: { owner } });
     }
-    for (const method of ["getFiles", "replaceFiles", "setFiles", "setHist", "setMem", "setBusy", "getSummary"]) {
+    for (const method of ["getFiles", "replaceFiles", "setFiles", "setHist", "setMem", "setBusy", "getSummary", "setQueue", "setCheckpoints", "setActiveFile", "setIde", "setDiagnostics"]) {
       if (typeof state[method] !== "function") {
         throw new ForgeError(ERROR_CODES.CONTRACT_INVALID, `createOwnedState: V5 state is missing ${method}`, { details: { owner, method } });
       }
@@ -381,7 +381,15 @@ var ForgeV6Core = (() => {
       setHist: (hist, ...rest) => write("hist", () => state.setHist(hist, ...rest)),
       setMem: (mem, ...rest) => write("mem", () => state.setMem(mem, ...rest)),
       // setBusy writes `state.ui.busy`, so the gated key is `ui` (review finding 1).
-      setBusy: (busy, ...rest) => write("ui", () => state.setBusy(busy, ...rest))
+      setBusy: (busy, ...rest) => write("ui", () => state.setBusy(busy, ...rest)),
+      setQueue: (queue, ...rest) => write("queue", () => state.setQueue(queue, ...rest)),
+      setCheckpoints: (list, ...rest) => write("checkpoints", () => state.setCheckpoints(list, ...rest)),
+      // setActiveFile writes `state.ui.activeFile`, so it is gated on `ui` like setBusy.
+      setActiveFile: (path, ...rest) => write("ui", () => state.setActiveFile(path, ...rest)),
+      // setIde and setDiagnostics both write the `ide` key (the store, and the
+      // diagnostics list inside it), so both are gated on `ide`.
+      setIde: (ide, ...rest) => write("ide", () => state.setIde(ide, ...rest)),
+      setDiagnostics: (list, ...rest) => write("ide", () => state.setDiagnostics(list, ...rest))
     });
   }
 
