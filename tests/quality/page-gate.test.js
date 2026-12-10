@@ -15,6 +15,7 @@ test('page gate: files nothing can run say so, and never claim the site works', 
     assert.equal(r.state, 'none');
     assert.equal(/works|يعمل/.test(r.line), true, `${lang}: the sentence says what is not established`);
     assert.equal(/passed|نجح/i.test(r.line), false, `${lang}: nothing here is a pass`);
+    assert.equal(/\(/.test(r.line), false, `${lang}: no parenthetical about sockets or probes on the card`);
   }
 });
 
@@ -24,6 +25,7 @@ test('a website the gate has no probe for says nothing could be run, and does no
     assert.equal(r.state, 'none', `${lang}: no probe applies to a plain website`);
     assert.match(r.line, lang === 'ar' ? /لا شيء قابل للتشغيل/ : /nothing could be run/);
     assert.equal(/passed|نجح/i.test(r.line), false, `${lang}: nothing here is a pass`);
+    assert.match(r.reason || '', /socket|program/, `${lang}: the reason is still carried, in the object`);
   }
 });
 
@@ -55,6 +57,7 @@ test('page gate: the runner\'s own result decides the sentence, and the gate\'s 
 test('page gate: a runner that throws is a stated gap, not a silent pass', async () => {
   const r = await pageGate(SOCKET, { runner: () => { throw new Error('the helper died'); } });
   assert.equal(r.state, 'error');
-  assert.match(r.line, /the helper died/);
+  assert.match(r.reason || '', /the helper died/, 'the reason is carried for the log');
+  assert.equal(/\(/.test(r.line), false, 'and kept off the card');
   assert.equal(/passed/i.test(r.line), false);
 });
