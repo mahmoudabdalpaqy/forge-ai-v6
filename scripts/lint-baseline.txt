@@ -3,33 +3,33 @@ app.js(115,69): error TS2339: Property 'FORGE_STALL_MS' does not exist on type '
 app.js(121,180): error TS2339: Property 'FORGE_FIRST_MS' does not exist on type 'Window & typeof globalThis'.
 app.js(122,175): error TS2339: Property 'FORGE_STALL_MS' does not exist on type 'Window & typeof globalThis'.
 app.js(221,50): error TS2339: Property '_last' does not exist on type '() => void'.
-app.js(226,17): error TS2339: Property 'JSZip' does not exist on type 'Window & typeof globalThis'.
-app.js(303,36): error TS2339: Property 'checked' does not exist on type 'EventTarget'.
-app.js(308,40): error TS2339: Property 'value' does not exist on type 'EventTarget'.
+app.js(228,17): error TS2339: Property 'JSZip' does not exist on type 'Window & typeof globalThis'.
+app.js(305,36): error TS2339: Property 'checked' does not exist on type 'EventTarget'.
+app.js(310,40): error TS2339: Property 'value' does not exist on type 'EventTarget'.
 app.js(39,339): error TS2339: Property '_last' does not exist on type '() => void'.
 app.js(40,68): error TS2339: Property 'click' does not exist on type 'Element'.
 app10.js(25,1): error TS2630: Cannot assign to 'ctx' because it is a function.
-app11.js(14,1): error TS2630: Cannot assign to 'ask' because it is a function.
-app11.js(24,24): error TS2630: Cannot assign to 'postChecks' because it is a function.
-app12.js(20,1): error TS2630: Cannot assign to 'chainList' because it is a function.
-app12.js(26,1): error TS2630: Cannot assign to 'failIt' because it is a function.
-app12.js(29,1): error TS2630: Cannot assign to 'stream' because it is a function.
-app12.js(35,1): error TS2630: Cannot assign to 'ask' because it is a function.
-app13.js(10,1): error TS2630: Cannot assign to 'chainList' because it is a function.
-app13.js(13,1): error TS2630: Cannot assign to 'ask' because it is a function.
-app13.js(132,1): error TS2630: Cannot assign to 'runCheck' because it is a function.
+app11.js(26,1): error TS2630: Cannot assign to 'ask' because it is a function.
+app11.js(28,24): error TS2630: Cannot assign to 'postChecks' because it is a function.
+app12.js(19,1): error TS2630: Cannot assign to 'chainList' because it is a function.
+app12.js(25,1): error TS2630: Cannot assign to 'failIt' because it is a function.
+app12.js(28,1): error TS2630: Cannot assign to 'stream' because it is a function.
+app12.js(39,1): error TS2630: Cannot assign to 'ask' because it is a function.
+app13.js(138,1): error TS2630: Cannot assign to 'runCheck' because it is a function.
+app13.js(14,1): error TS2630: Cannot assign to 'chainList' because it is a function.
+app13.js(28,1): error TS2630: Cannot assign to 'ask' because it is a function.
 app13.js(7,1): error TS2630: Cannot assign to 'specStage' because it is a function.
 app14.js(32,3): error TS2630: Cannot assign to 'send' because it is a function.
-app14.js(51,3): error TS2630: Cannot assign to 'ask' because it is a function.
-app14.js(94,3): error TS2630: Cannot assign to 'showCode' because it is a function.
-app15.js(107,3): error TS2630: Cannot assign to 'send' because it is a function.
-app15.js(11,3): error TS2630: Cannot assign to 'ask' because it is a function.
-app15.js(44,3): error TS2630: Cannot assign to 'runPy' because it is a function.
-app15.js(66,31): error TS2339: Property 'JSZip' does not exist on type 'Window & typeof globalThis'.
-app15.js(77,71): error TS2339: Property 'url' does not exist on type 'Request | URL'.
-app15.js(92,5): error TS2630: Cannot assign to 'assemble' because it is a function.
-app15.js(97,3): error TS2630: Cannot assign to 'ask' because it is a function.
-app16.js(17,3): error TS2630: Cannot assign to 'ask' because it is a function.
+app14.js(63,3): error TS2630: Cannot assign to 'ask' because it is a function.
+app14.js(98,3): error TS2630: Cannot assign to 'showCode' because it is a function.
+app15.js(110,3): error TS2630: Cannot assign to 'ask' because it is a function.
+app15.js(113,3): error TS2630: Cannot assign to 'send' because it is a function.
+app15.js(21,3): error TS2630: Cannot assign to 'ask' because it is a function.
+app15.js(47,3): error TS2630: Cannot assign to 'runPy' because it is a function.
+app15.js(69,31): error TS2339: Property 'JSZip' does not exist on type 'Window & typeof globalThis'.
+app15.js(80,71): error TS2339: Property 'url' does not exist on type 'Request | URL'.
+app15.js(95,5): error TS2630: Cannot assign to 'assemble' because it is a function.
+app16.js(57,3): error TS2630: Cannot assign to 'ask' because it is a function.
 app4.js(4,16): error TS2630: Cannot assign to 'ctx' because it is a function.
 app5.js(14,1): error TS2630: Cannot assign to 'send' because it is a function.
 app5.js(8,1): error TS2630: Cannot assign to 'ask' because it is a function.
@@ -37,8 +37,8 @@ app6.js(11,1): error TS2630: Cannot assign to 'pick' because it is a function.
 app6.js(20,1): error TS2630: Cannot assign to 'save' because it is a function.
 app6.js(22,1): error TS2630: Cannot assign to 'runSave' because it is a function.
 app6.js(7,1): error TS2630: Cannot assign to 'listModels' because it is a function.
-app8.js(31,1): error TS2630: Cannot assign to 'ask' because it is a function.
-app9.js(44,1): error TS2630: Cannot assign to 'ask' because it is a function.
+app8.js(62,1): error TS2630: Cannot assign to 'ask' because it is a function.
+app9.js(85,1): error TS2630: Cannot assign to 'ask' because it is a function.
 core/forge-bus.js(30,23): error TS2339: Property 'redactSecrets' does not exist on type 'typeof globalThis'.
 core/forge-bus.js(31,21): error TS2339: Property 'redactSecrets' does not exist on type 'typeof globalThis'.
 core/forge-bus.js(49,31): error TS2339: Property 'status' does not exist on type 'ForgeError'.
