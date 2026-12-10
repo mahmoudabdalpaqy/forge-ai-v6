@@ -33,7 +33,7 @@ test('P4 slice 7: every brain in the live registry gets a port, with a stored ch
   } finally { rt.destroy(); }
 });
 
-test('P4 slice 7: a port refuses to be invoked without an envelope, and invocation is not wired to a model', () => {
+test('P4 slice 7: a port refuses to be invoked without an envelope, and goes to the model port when one is connected', async () => {
   const rt = createForgeRuntime();
   try {
     const F = rt.ctx.Forge;
@@ -41,7 +41,17 @@ test('P4 slice 7: a port refuses to be invoked without an envelope, and invocati
     F.brainsPorts.sync();
     const port = F.brainsPorts.get('core.architect');
     assert.throws(() => port.invoke({}), (err) => err.code === 'E_CONTRACT_INVALID');
-    assert.throws(() => port.invoke({ schemaVersion: '1', intent: 'review' }), /not wired to a model gateway/);
+    // With no model connected the port refuses, and the sentence says that rather than naming a phase.
+    assert.throws(() => port.invoke({ schemaVersion: '1', intent: 'review' }), /no model is connected/);
+    // With one connected, the envelope's intent is the prompt and the brain is on the call, so the answer can name who ran it.
+    const seen = [];
+    F.modelInvoke = (call) => { seen.push(call); return Promise.resolve({ state: 'served', via: { where: 'local', model: 'fake:1b' } }); };
+    const answer = await port.invoke({ schemaVersion: '1', intent: 'review the page' });
+    assert.equal(seen.length, 1, 'one envelope is one model call');
+    assert.equal(seen[0].intent, 'review the page', 'the envelope intent is the prompt');
+    assert.equal(seen[0].role, 'brain');
+    assert.equal(seen[0].brain.id, 'core.architect', 'the invoked brain is on the call');
+    assert.equal(answer.state, 'served');
   } finally { rt.destroy(); }
 });
 
