@@ -39,13 +39,10 @@ STALL_MS
 SYS
 UNSAFE_KEYS
 _ask11
-_ask12
-_ask13
 _ask5
 _ask8
 _ask9
 _cl12
-_cl13
 _ctx
 _ctx10
 _db
