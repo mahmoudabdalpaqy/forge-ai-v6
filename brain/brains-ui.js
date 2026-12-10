@@ -473,7 +473,41 @@
         wroteLine.setAttribute('data-site-write', lastSiteWrite.state);
         wroteLine.textContent = lastSiteWrite.text;
       };
-      siteRow.append(descInp, writeBtn);
+      // D2, the piece that makes the number mean something: the MODEL writes the app. The scaffold above writes the same shell
+      // for any description, so a green gate on it says nothing about a model's output. Here the description goes to the model
+      // port, the answer is read as files or refused with its reason, and what it wrote is applied through the same write path
+      // the rest of the page uses. The line names the model, so the moment a real model is in the seat the sentence says so.
+      const modelBtn = el('button', '', 'Write the site with the model');
+      modelBtn.type = 'button';
+      const paintSite = (state, text) => {
+        lastSiteWrite = { state, text };
+        const live = document.querySelector('[data-site-write]');
+        if (live) { live.setAttribute('data-site-write', state); live.textContent = text; }
+      };
+      modelBtn.onclick = async () => {
+        const said = String(descInp.value || '').trim();
+        if (!said) { paintSite('stopped', 'Nothing was written: type a description first, because a page with no description has nothing to say.'); return; }
+        if (!Forge || typeof Forge.modelInvoke !== 'function') { paintSite('stopped', 'Nothing was written: this page has no model port.'); return; }
+        if (!planning || typeof planning.parseSiteAnswer !== 'function' || typeof planning.buildSitePrompt !== 'function') {
+          paintSite('stopped', 'Nothing was written: the model-write module is not loaded.');
+          return;
+        }
+        modelBtn.disabled = true;
+        paintSite('asking', 'Asking the model for the files...');
+        try {
+          const answer = await Forge.modelInvoke({ intent: planning.buildSitePrompt(said), timeoutMs: 300000 });
+          const got = planning.parseSiteAnswer(answer, { parseFiles: root.parseFiles });
+          if (!got.ok) { paintSite('stopped', 'Nothing was written: ' + got.why + '.'); return; }
+          Forge.v6write('brain', 'replaceFiles', Object.assign({}, got.files), 'model write');
+          pathInp.value = got.files['index.html'] ? 'index.html' : pathInp.value;
+          paintSite('wrote', got.model + ' wrote ' + got.names.length + ' file' + (got.names.length === 1 ? '' : 's') + ': ' + got.names.join(', ') + '.');
+        } catch (e) {
+          paintSite('stopped', 'Nothing was written: the model call failed (' + String((e && e.message) || e) + ').');
+        } finally {
+          modelBtn.disabled = false;
+        }
+      };
+      siteRow.append(descInp, writeBtn, modelBtn);
       card.append(siteRow, wroteLine);
     }
 
