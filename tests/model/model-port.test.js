@@ -1,5 +1,6 @@
 // P7 slice 5: the page-side wiring - forge.model.enforce off means nothing changes, on means the brain port is answered
-// by the V6 gateway, and the V5 refusal message survives untouched when no hook is installed.
+// by the V6 gateway. With no hook installed the port still refuses, and the refusal says no model is connected in the
+// words the card shows: the phase reference that used to be in it was moved into the code comment, not deleted.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -7,7 +8,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 
 const ROOT = path.resolve(import.meta.dirname, '../..');
-const V5_MESSAGE = 'brains port invoke is not wired to a model gateway yet (P4 slice 7 wires identity, checksums and the registry; model runs come with the measurement harness)';
+const NO_MODEL_MESSAGE = 'no model is connected to run the accepted work';
 
 function storage(flagOn) {
   const map = flagOn ? { 'forge.model.enforce': 'on' } : {};
@@ -101,8 +102,14 @@ test('model port: the brain port keeps the exact V5 refusal when no hook is inst
     vm.runInContext(fs.readFileSync(path.join(ROOT, 'core/forge-brains.js'), 'utf8'), sandbox);
     return Forge.brainsPorts.list()[0];
   };
-  assert.throws(() => port(null).invoke({ intent: 'x' }), (err) => err.message === V5_MESSAGE);
-  const answered = port((call) => ({ state: 'served', echoed: call.intent })).invoke({ intent: 'hello' });
+  assert.throws(() => port(null).invoke({ intent: 'x' }), (err) => err.message === NO_MODEL_MESSAGE);
+  // The refusal is what a person reads on the card, so it carries no phase or slice numbers.
+  assert.throws(() => port(null).invoke({ intent: 'x' }), (err) => !/\bslice\b|\bP\d\b/i.test(err.message));
+  let seen = null;
+  const answered = port((call) => { seen = call; return { state: 'served', echoed: call.intent }; }).invoke({ intent: 'hello' });
   assert.equal(answered.state, 'served');
-  assert.equal(answered.echoed, 'hello');
+  assert.equal(answered.echoed, 'hello', 'the envelope intent is the prompt');
+  assert.equal(seen.role, 'brain', 'the model port is told which role is asking');
+  // Which brain was invoked is pinned in tests/architecture/brains-live-wiring.test.js, where a real registry entry
+  // exists; this sandbox registers an empty definition, so there is no id to check here.
 });
