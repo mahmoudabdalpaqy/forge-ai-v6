@@ -15,7 +15,7 @@ const qualityCard = new Function(src.slice(start, end) + '\nreturn qualityCard;'
 const files = { 'index.html': '<h1>a</h1>', 'app.js': 'x()' };
 
 test('nothing was run: the card says so instead of calling it a pass', () => {
-  const m = qualityCard({ ran: 'none', beh: null, files, errs: [] });
+  const m = qualityCard({ ran: 'none', beh: null, files, errs: [], checked: true });
   assert.equal(m.state, 'syntax-only');
   assert.match(m.head, /Only the syntax was checked/);
   assert.equal(m.checked[1].state, 'skipped', 'the project line is marked not run, not done');
@@ -45,8 +45,16 @@ test('gate errors fail the card and the first one is the line a person reads', (
   assert.match(m.head, /did not pass its check/);
 });
 
+test('before the first check the card says nothing has been checked, not that the syntax was', () => {
+  const m = qualityCard({ ran: 'none', beh: null, files: {}, errs: [], checked: false });
+  assert.equal(m.state, 'not-run');
+  assert.match(m.head, /Nothing has been checked yet/);
+  assert.equal(m.checked[0].state, 'skipped', 'the syntax line is not a tick before anything ran');
+  assert.equal(m.checked[1].state, 'skipped');
+});
+
 test('an empty project has nothing to hand over and the card says that', () => {
-  const m = qualityCard({ ran: 'none', beh: null, files: {}, errs: [] });
+  const m = qualityCard({ ran: 'none', beh: null, files: {}, errs: [], checked: false });
   assert.equal(m.files, 0);
   assert.match(m.deliver.note, /nothing to hand over yet/);
   assert.equal(m.deliver.label, 'Download the project (.zip)');
