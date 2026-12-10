@@ -40,10 +40,13 @@ async function gateCheck(fs,baseFiles=files,checkFn=runCheck){
  catch(x){Forge.errors.record(x,'GATE_CHECK_ERROR');r=null}
  gateRan=Array.isArray(r)?'runtime':'none';gateBeh=await gateProbe(candidateFiles);if(gateBeh&&gateBeh.ran)gateRan='runtime';return (Array.isArray(r)?r:[]).concat(gateBeh&&gateBeh.state==='fail'?[probeErrText(gateBeh)]:[])}
 let heldPatch=null;
-const _ask9=ask;
-ask=async function(msgs,d,opt){
+// D3, TD-01: this was a reassignment of the ask global; it is the named step "gate" now, registered by this file in load
+// order. The body is unchanged apart from calling the rest of the chain where it called the previous binding.
+Forge.ai.pipeline.use('ask','gate',async function(args,next){
+ const msgs=args[0],d=args[1],opt=args[2];
+ const call=(m,d2,o2)=>{const a=args.slice();a[0]=m;a[1]=d2;a[2]=o2;return next(a)};
  const main=msgs&&msgs[0]&&typeof msgs[0].content==='string'&&msgs[0].content.startsWith(SYS.slice(0,60));
- const r=await _ask9(msgs,d,opt);
+ const r=await call(msgs,d,opt);
  const skip=(!main?'this reply was not the main chat turn':(opt&&opt.list)?'the reply was a list request':(!r?'there was no reply':!r.ok?'the reply was an error':r.stopped?'the reply was stopped before it finished':$('#mode').value!=='build'?'the chat is not in Build mode':LS.getItem('forge.gate')==='off'?'the gate is switched off':null)); if(skip){try{if(r&&r.ok&&r.out&&parseFiles(r.out).length)add('sys err','🧪 Gate: not run - '+skip+'. The files below were written but nothing checked them.')}catch(e){}return r}
  let fs=parseFiles(r.out);
  if(!fs.length){const T=(typeof window!=='undefined'&&window.ForgeToolRuntime)||null;const ref=(T&&typeof T.refusalKind==='function')?T.refusalKind(r.out):{refusal:false,objection:''};if(!ref.refusal)return r;
@@ -54,7 +57,7 @@ ask=async function(msgs,d,opt){
   const mdl=(Forge.state&&Forge.state.cfg&&(Forge.state.cfg.model||((Forge.state.cfg.eps||[])[0]||{}).model))||'';
   const tried=[{model:mdl,objection:ref.objection}];let used=null,f2=[];
   const alts=((Forge.ai&&Forge.ai.models)||[]).filter(n=>n&&n!==mdl);
-  for(const alt of alts){const r3=await _ask9(msgs,d,{model:alt});const f3=(r3&&r3.ok&&!r3.stopped)?parseFiles(r3.out):[];
+  for(const alt of alts){const r3=await call(msgs,d,{model:alt});const f3=(r3&&r3.ok&&!r3.stopped)?parseFiles(r3.out):[];
    if(f3.length){f2=f3;used=r3;add('sys','\u21aa\ufe0e '+alt+' wrote the files after '+mdl+' declined the task.');break}
    const ref3=(typeof T.refusalKind==='function')?T.refusalKind(String((r3&&r3.out)||'')):{refusal:false,objection:''};
    tried.push({model:alt,objection:ref3.objection||'it wrote no file'})}
@@ -65,7 +68,7 @@ ask=async function(msgs,d,opt){
  let errs=await gateCheck(fs,files,runCheck);
  if(!errs.length){finishGate(fs,msgs,r,gateBeh,false);return r}
  add('sys err',gateHead(errs)+'\n'+errs.slice(0,4).join('\n').slice(0,400)+'\nAsking the model to fix it (up to 3 attempts) before anything is written.');
- const round=await gateFixRound(fs,msgs,r,errs,(m)=>_ask9(m,d,opt));
+ const round=await gateFixRound(fs,msgs,r,errs,(m)=>call(m,d,opt));
  if(round.action!=='hold'){finishGate(round.fs,msgs,round.res,gateBeh,round.action==='write-failed');return round.res}
  fs=round.fs;errs=round.errs;
  // Nothing was written: V5 holds the patch and offers Apply anyway (unchanged behaviour for a real failure).
@@ -77,8 +80,9 @@ ask=async function(msgs,d,opt){
  const b=document.createElement('button');b.textContent='Apply anyway';b.onclick=()=>{if(!heldPatch)return;cpMake('before held patch',files);snaps.push(JSON.parse(JSON.stringify(files)));heldPatch.forEach(f=>{if(!UNSAFE_KEYS.has(f.path))files[f.path]=f.content});files=Forge.v6write('patches','setFiles',files,'held-patch');heldPatch=null;Forge.state.heldPatch=null;save();render();if(typeof showCode==='function')showCode();Forge.events.emit('gate:held-applied',{});b.disabled=true;b.textContent='Applied'};
  hold.appendChild(document.createElement('br'));hold.appendChild(b);
  r.out=r.out.replace(/```file:([^\n`]+)\n[\s\S]*?\n```/g,(_,p)=>'[held, not written: '+p.trim()+']');
- return r};
-
+ return r;
+});
+ask=Forge.ai.bind('ask');
 // The line the gate opens the repair round with. A probe verdict is the most actionable thing the gate knows, so it is
 // said in the probe's own words; a static error keeps the V5 sentence.
 function gateHead(errs){
