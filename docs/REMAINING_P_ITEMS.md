@@ -50,6 +50,15 @@ Still open, with where each is stated:
   and at least one flush landed; it prints the loss window instead of hiding it. `scripts/mutations/p8-flush-kill.mjs` kills it three
   ways (the trigger never flushes, a truncated image, an empty image), 3/3 killed. What it does not show: per-transaction durability
   (there is none - the loss window is the coalescing window), and it is Linux Chrome here, not his laptop.
+- **The engine's own fault set, four rows.** BUILT 2026-12-10: `tests/browser/recovery-faults.playwright.mjs` with
+  `tests/browser/harness/recovery-faults.html`, each fault in a fresh profile. A wasm asset that cannot be loaded refuses the open with
+  the named `engine-not-loaded`; a wasm payload the engine cannot start on refused with a raw `CompileError` and no code when first
+  measured, which is the defect this row found - the engine's start is now wrapped, so it carries the same name; OPFS absent and OPFS
+  throwing are both supported answers, opening read-write on the IndexedDB backend with a write that survives a reload. The other two
+  rows of the matrix were already named tests before this: a quota error on the store is `storage-too-small` and a torn image refuses
+  to return half of one (both `tests/persistence/storage-quota.test.js`), and a failing step rolls back with no table and no version
+  bump (`tests/persistence/schema.test.js`). What is still missing from slice 8: the randomised kill sweep the design names (loop-writing
+  page, random offset, repeats) and the P8 phase report.
 - **Reload freshness, measured on a host I control.** tests/browser/reload-freshness.playwright.mjs loads the built page twice with the bundle changed in between: with no cache headers the reload runs the new bundle; with Cache-Control max-age=600 the reload runs the old one. So a reload delivers the current files only when the host does not cache them, and this repo sets no cache headers of its own. Until the real host is known, nothing in the product may promise that a reload is enough. (`docs/P9_SWITCH_DESIGN.md`, checks 3 and 4). No sentence tells anyone to reload until the second is run against a real host.
 - **Known limits, recorded and not fixed:** integrity once a step was saved after the move, and the acknowledgement covering step ids rather than their content (end of `P9_SWITCH_DESIGN.md`).
 - The carried-forward P1 and P3 items above are unchanged.
@@ -91,8 +100,8 @@ P10 cannot be claimed from this box - it is measured on his device, or it is lab
    reload-freshness check, which is the FIRST OPEN item here and cannot be closed from this box because it needs a real host
    (two real windows pass locally), then the retention decision, which is his. The rest of P8 is the durable store, then the
    event journal and artifact store wiring, then backup/restore with a migration preview and rollback, then the kill/restart
-   tests (the kill inside the flush window is BUILT 2026-12-10, see the P8 section; the fault matrix over the wasm fault set and the
-   P8 phase report remain). Each slice gets its own gate and independent review, as P4-P7 did.
+   tests (the kill inside the flush window and the engine's four-row fault set are BUILT 2026-12-10, see the P8 section; the randomised
+   kill sweep and the P8 phase report remain). Each slice gets its own gate and independent review, as P4-P7 did.
 2. **P9** stays last: the Windows phase is his to test at the end, and the desktop shell decision is his.
 3. **P10** after P8 and P9, with its benchmark and soak claims made only where the evidence can be produced.
 4. The register pass (panel strings to Fusha, Arabic tool labels, `project.write` staying Latin) is done: two strings in the

@@ -9,7 +9,7 @@ import { execFileSync } from 'node:child_process';
 const ALL_PROBES = [
   'kv-adapter', 'signature', 'db-close', 'idb-seal', 'saved-copy-380', 'fold-kv', 'fold-real',
   'copy-choice-380', 'fold-panel', 'launcher-real', 'launcher-reload', 'launcher-hb', 'fold-redraw', 'launcher-two-windows',
-  'flush-failed-380', 'storage-too-small-380', 'quota-cap-380', 'flush-kill',
+  'flush-failed-380', 'storage-too-small-380', 'quota-cap-380', 'flush-kill', 'recovery-faults',
 ];
 // FORGE_PROBES narrows the list for a local spot-check (space-separated); the CI run sets nothing and gets all of them.
 const PROBES = process.env.FORGE_PROBES ? process.env.FORGE_PROBES.split(/\s+/).filter(Boolean) : ALL_PROBES;

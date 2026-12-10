@@ -422,7 +422,15 @@ async function loadEngine() {
   const binary = Uint8Array.from(decode(b64), (c) => c.charCodeAt(0));
   // wasmBinary is the parameter that makes the loader skip its own fetch. The census baseline depends on this being the only
   // init call, and the slice-2 test asserts it.
-  const SQL = await initSqlJs({ wasmBinary: binary });
+  // An engine that cannot start is the same state as one that never loaded, and it has to carry a name: the rejection here is a raw
+  // CompileError out of the wasm runtime (tests/browser/recovery-faults.playwright.mjs case 2 measured exactly that), and an unnamed
+  // failure is one the app cannot tell apart from a bug or answer with a sentence.
+  let SQL;
+  try {
+    SQL = await initSqlJs({ wasmBinary: binary });
+  } catch (err) {
+    throw new PersistenceError('engine-not-loaded', 'the wasm engine did not start: ' + String((err && err.message) || err));
+  }
   return SQL;
 }
 

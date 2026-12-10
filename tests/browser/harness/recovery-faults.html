@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head><meta charset="utf-8"><base href="/"><title>recovery faults harness</title></head>
+<body>
+<!-- Test harness, not product code. It opens the real persistence entry point and reports, as data, what came back: either the
+     handle's mode and backend, or the named error the open refused with. The probe decides what each fault should produce. -->
+<pre id="out">…</pre>
+<script type="module">
+  window.__ready = null;
+  window.__error = null;
+  window.__db = null;
+  try {
+    const mod = await import('/packages/persistence/index.js');
+    const db = await mod.openDatabase({ name: 'forge-fault-probe' });
+    window.__db = db;
+    window.__ready = { mode: db.mode, backend: db.backend };
+    window.__write = async (v) => {
+      try {
+        db.exec('CREATE TABLE IF NOT EXISTS probe (id TEXT PRIMARY KEY, v TEXT NOT NULL)');
+        db.exec("INSERT OR REPLACE INTO probe (id, v) VALUES ('row-1', '" + v + "')");
+        await db.flush();
+        return null;
+      } catch (e) { return { code: (e && e.code) || null, message: String((e && e.message) || e) }; }
+    };
+    window.__read = () => { try { const r = db.exec("SELECT v FROM probe WHERE id = 'row-1'"); return r[0] ? r[0].values[0][0] : null; } catch (e) { return 'threw: ' + e.message; } };
+    document.getElementById('out').textContent = JSON.stringify(window.__ready);
+  } catch (err) {
+    window.__error = { code: (err && err.code) || null, message: String((err && err.message) || err) };
+    document.getElementById('out').textContent = JSON.stringify(window.__error);
+  }
+</script>
+</body>
+</html>
