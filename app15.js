@@ -7,15 +7,18 @@
   var on = function (n) { return LS.getItem('forge.hard.' + n) !== 'off'; };
 
   // ---- #4: unsafe paths never reach the files map or the zip ----
-  var _ask15 = ask;
-  ask = async function (msgs, d, opt) {
-    var r = await _ask15(msgs, d, opt);
+  // D3, TD-01: this was a reassignment of the ask global; it is the named step "safe-paths" now, registered by this file in load
+  // order. The body is unchanged.
+  Forge.ai.pipeline.use('ask','safe-paths',async function (args, next) {
+    var opt = args[2];
+    var r = await next(args);
     if (on('paths') && r && r.ok && typeof r.out === 'string' && !(opt && opt.list)) {
       var s = H.sanitizeReplyPaths(r.out);
       if (s.dropped.length) { r.out = s.text; try { Forge.errors.record(new Error('blocked unsafe path'), 'UNSAFE_PATH_BLOCKED', { count: s.dropped.length }); } catch (e) {} }
     }
     return r;
-  };
+  });
+  ask = Forge.ai.bind('ask');
 
   // ---- #1: model-written Python runs in an isolated frame, not in the main page ----
   // The frame has an opaque origin (sandbox without allow-same-origin): it cannot read window.Forge, keys or storage.
