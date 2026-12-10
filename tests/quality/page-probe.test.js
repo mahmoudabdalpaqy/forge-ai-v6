@@ -2,7 +2,7 @@
 // and the references it names must exist in the project before anything claims a pass.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { referencesOf, missingReferences, pageProbe } from '../../packages/quality/page-probe.js';
+import { referencesOf, missingReferences, pageProbe, gateCheckResult } from '../../packages/quality/page-probe.js';
 
 const PAGE = `<!doctype html><html><head><link rel="stylesheet" href="styles.css"></head>
 <body><h1>Bakery</h1><script src="app.js"></script></body></html>`;
@@ -42,4 +42,17 @@ test('page probe: no loader means a stated gap, and a project with no page falls
   const notASite = await pageProbe({ 'notes.txt': 'hello' }, {});
   assert.equal(notASite.state, 'none');
   assert.match(notASite.line, /nothing could be run/);
+});
+
+test('page probe: its result is a check result the loop can read, and only a pass can say pass', () => {
+  const pass = gateCheckResult({ state: 'pass', line: 'loaded clean' });
+  assert.equal(pass.state, 'pass');
+  assert.equal(pass.exitCode, 0);
+  assert.equal(pass.counts.failed, 0);
+  for (const probe of [{ state: 'fail', line: 'index.html asks for app.js' }, { state: 'unavailable', line: 'no browser' }, { state: 'none', line: 'nothing could be run' }, {}, null]) {
+    const r = gateCheckResult(probe);
+    assert.equal(r.state, 'fail', `${JSON.stringify(probe)} is not a pass`);
+    assert.equal(r.exitCode, 1);
+    assert.equal(r.reason.length > 0, true, 'and it still carries a reason');
+  }
 });
