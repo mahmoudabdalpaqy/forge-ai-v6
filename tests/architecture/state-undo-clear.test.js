@@ -77,3 +77,70 @@ test('state: clear and new project empty the project through the same write', ()
     assert.equal(log.redraw + log.render, 2, sel + ': the chat and the editor are redrawn');
   }
 });
+
+// app4's project import is the same shape: it used to assign the project map directly and call save() itself. It now writes
+// through the same setter, and the memory key keeps its raw write because forge.mem is one of the keys the facade cannot reach
+// (packages/persistence/dual-write.js) and its raw write is authoritative until those readers move.
+const APP4 = fs.readFileSync(new URL('../../app4.js', import.meta.url), 'utf8');
+const app4Line = (start) => {
+  const i = APP4.indexOf(start);
+  assert.ok(i >= 0, 'app4.js still holds ' + start + ' where this test expects it');
+  let depth = 0;
+  for (let j = i; j < APP4.length; j++) {
+    const ch = APP4[j];
+    if (ch === '{') depth++;
+    else if (ch === '}') { depth--; if (depth === 0) return APP4.slice(i, j + 1); }
+  }
+  throw new Error('unbalanced statement for ' + start);
+};
+
+function importHarness(imported) {
+  const log = { replace: null, stored: [], redraw: 0, render: 0, settings: 0, save: 0 };
+  const els = {};
+  let fileInput = null;
+  const ctx = { console };
+  ctx.globalThis = ctx;
+  ctx.$ = (s) => (els[s] || (els[s] = {}));
+  // the handler reads its own element's files, so the fake element keeps them
+  const made = { files: [{ text: async () => JSON.stringify({ files: { 'a.js': 'A' } }) }] };
+  ctx.document = { createElement: () => ({ click() {}, set onchange(f) { fileInput = f; }, get onchange() { return fileInput; }, files: made.files }) };
+  ctx.sh = (k, v, f) => f;
+  ctx.confirm = () => true;
+  ctx.alert = () => { log.alerted = true; };
+  ctx.files = { 'old.js': 'O' };
+  ctx.hist = [{ role: 'user', content: 'old' }];
+  ctx.mem = 'old memory';
+  ctx.snaps = [{ 'x.js': 'X' }];
+  ctx.sanitizeProjectImport = () => imported;
+  ctx.save = () => { log.save++; };
+  ctx.redraw = () => { log.redraw++; };
+  ctx.render = () => { log.render++; };
+  ctx.settings = () => { log.settings++; };
+  ctx.Forge = {
+    state: {
+      replaceFiles: (next, reason) => { log.replace = [next, reason]; ctx.files = next; log.save++; return next; },
+      setMem: (v) => { log.memSet = v; return v; },
+    },
+    // the shim the guard asks for: the owner is named, and the call lands on the project store's setter
+    v6write: (owner, method, value, reason) => { log.owners = (log.owners || []).concat([owner]); return ctx.Forge.state[method](value, reason); },
+    storage: { writeText: (k, v) => log.stored.push([k, v]) },
+    errors: { record: (e) => { log.err = String(e && e.message || e); } },
+  };
+  vm.createContext(ctx);
+  vm.runInContext(app4Line("$('#impp').onclick="), ctx, { filename: 'app4.js:import' });
+  return { ctx, log, els, fire: () => fileInput() };
+}
+
+test('state: the project import writes the project map through replaceFiles and keeps the memory raw write', async () => {
+  const imported = { files: { 'a.js': 'A' }, hist: [{ role: 'user', content: 'new' }], mem: 'new memory' };
+  const h = importHarness(imported);
+  h.els['#impp'].onclick();
+  await h.fire();
+  assert.equal(JSON.stringify(h.log.owners), JSON.stringify(['memory', 'editor']), 'both writes name a declared owner');
+  assert.equal(JSON.stringify(h.log.replace), JSON.stringify([{ 'a.js': 'A' }, 'import']), 'the imported map is written through the setter, with its reason');
+  assert.equal(h.log.save, 1, 'saved once, by the write');
+  assert.equal(JSON.stringify(h.ctx.hist), JSON.stringify(imported.hist), 'the imported chat is in place');
+  assert.equal(h.ctx.snaps.length, 0, 'the old snapshots are gone');
+  assert.equal(JSON.stringify(h.log.stored), JSON.stringify([['forge.mem', 'new memory']]), 'the memory keeps its raw write, which is the only thing that persists it');
+  assert.equal(h.log.redraw + h.log.render + h.log.settings, 3, 'the chat, the editor and the panel are redrawn');
+});
