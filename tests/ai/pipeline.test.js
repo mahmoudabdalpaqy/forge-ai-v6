@@ -528,3 +528,58 @@ test('pipeline: the normalise-reply step clears lastNorm on a call it does not n
   assert.equal(after.afterFirst, before.afterFirst, 'the step sets the same value on the first call');
   assert.equal(after.afterSecond, before.afterSecond, 'the step clears it the same way on the second call');
 });
+
+// The seventh ask move: app15's unsafe-path filter. The fixture is the shipped wrapper; the step under test is the real block from
+// app15.js. What is compared: the reply text, whether UNSAFE_PATH_BLOCKED was recorded, and what reaches the previous binding.
+function app15aAskStepBlock() {
+  const src = read('app15.js');
+  const start = src.indexOf("  Forge.ai.pipeline.use('ask','safe-paths'");
+  const bind = "  ask = Forge.ai.bind('ask');";
+  const end = src.indexOf(bind, start);
+  assert.ok(start >= 0 && end > start, 'app15.js still holds the safe-paths step where this test expects it');
+  return src.slice(start, end + bind.length);
+}
+
+test('pipeline: the safe-paths step agrees with the wrapper it replaced', async () => {
+  const cases = [
+    { name: 'a reply with an unsafe path', paths: 'on', reply: { ok: true, out: 'raw' }, dropped: ['../etc/passwd'] },
+    { name: 'a reply with no unsafe path', paths: 'on', reply: { ok: true, out: 'raw' }, dropped: [] },
+    { name: 'the path filter switched off', paths: 'off', reply: { ok: true, out: 'raw' }, dropped: ['../etc/passwd'] },
+    { name: 'a list request', paths: 'on', list: true, reply: { ok: true, out: 'raw' }, dropped: ['../etc/passwd'] },
+    { name: 'a reply that failed', paths: 'on', reply: { ok: false, out: 'raw' }, dropped: ['../etc/passwd'] },
+  ];
+  for (const c of cases) {
+    const stubs = (root, trace) => {
+      root.on = (n) => (n === 'paths' ? c.paths === 'on' : true);
+      root.H = { sanitizeReplyPaths: () => ({ text: 'SANITISED', dropped: c.dropped }) };
+      const F = root.Forge || (root.Forge = {});
+      F.errors = { record: (err, code, meta) => trace.errors.push([code, meta && meta.count]) };
+    };
+    // BEFORE
+    const bt = { errors: [], calls: [] };
+    const before = { console, setTimeout, clearTimeout, Promise };
+    before.window = before; before.globalThis = before;
+    stubs(before, bt);
+    before.ask = async (msgs, d, opt) => { bt.calls.push([msgs, d, opt]); return JSON.parse(JSON.stringify(c.reply)); };
+    vm.createContext(before);
+    vm.runInContext(read('tests/ai/fixtures/app15a-ask-before.js'), before, { filename: 'app15a-ask-before.js' });
+    const oldRes = await before.ask([{ role: 'user', content: 'go' }], {}, { list: !!c.list });
+
+    // AFTER
+    const at = { errors: [], calls: [] };
+    const after = { console, setTimeout, clearTimeout, Promise };
+    after.window = after; after.globalThis = after;
+    vm.createContext(after);
+    vm.runInContext(read('core/forge-ai-pipeline.js'), after, { filename: 'core/forge-ai-pipeline.js' });
+    stubs(after, at);
+    after.ask = async (msgs, d, opt) => { at.calls.push([msgs, d, opt]); return JSON.parse(JSON.stringify(c.reply)); };
+    after.Forge.ai.pipeline.core('ask', after.ask);
+    vm.runInContext(app15aAskStepBlock(), after, { filename: 'app15a-ask-step.js' });
+    const newRes = await after.ask([{ role: 'user', content: 'go' }], {}, { list: !!c.list });
+
+    const label = `case "${c.name}"`;
+    assert.equal(at.calls.length, bt.calls.length, `${label}: same number of calls to the previous binding`);
+    assert.equal(String(newRes.out), String(oldRes.out), `${label}: same reply text`);
+    assert.equal(JSON.stringify(at.errors), JSON.stringify(bt.errors), `${label}: same error records`);
+  }
+});
