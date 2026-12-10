@@ -47,16 +47,20 @@
   };
 
   // 2) the model reply: plain code boxes that name a file become files; a cut-off last file is closed
-  var _ask14 = ask, lastNorm = null;
-  ask = async function (msgs, d, opt) {
-    var r = await _ask14(msgs, d, opt);
+  // D3, TD-01: this was a reassignment of the ask global; it is the named step "normalise-reply" now, registered by this file in
+  // load order. lastNorm stays in this closure because the after-reply notice below reads it.
+  var lastNorm = null;
+  Forge.ai.pipeline.use('ask','normalise-reply',async function (args, next) {
+    var msgs = args[0], opt = args[2];
+    var r = await next(args);
     var main = msgs && msgs[0] && typeof msgs[0].content === 'string' && msgs[0].content.startsWith(SYS.slice(0, 60));
     lastNorm = null;
     if (main && !(opt && opt.list) && r && r.ok && typeof r.out === 'string') {
       var n = E.normalizeReply(r.out); lastNorm = n; r.out = n.text;
     }
     return r;
-  };
+  });
+  ask = Forge.ai.bind('ask');
 
   // 3) after the reply: tell him when code was not saved as files, and offer one-tap fixes
   function noticeButton(box, label, fn) { var b = document.createElement('button'); b.textContent = label; b.style.marginInlineEnd = '6px'; b.onclick = fn; box.appendChild(b); return b; }
