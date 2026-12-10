@@ -2270,6 +2270,23 @@ var ForgeV6Tools = (() => {
     return shellT(lang, "shell.local.down");
   }
 
+  // packages/tool-runtime/provider-defaults.js
+  var CLOUD_FIRST = ["gemini", "groq", "openrouter"];
+  var LOCAL_KIND = "ollama";
+  function defaultEndpoints(ramGB) {
+    const eps = CLOUD_FIRST.map((kind) => ({ kind, model: "" }));
+    eps.push({ kind: LOCAL_KIND, model: pickDefaultModel(ramGB), on: false });
+    return eps;
+  }
+  function localIsOptional(eps) {
+    if (!Array.isArray(eps) || !eps.length) return false;
+    const local = eps.filter((e) => e && e.kind === LOCAL_KIND);
+    if (!local.length) return true;
+    const firstLocal = eps.findIndex((e) => e && e.kind === LOCAL_KIND);
+    const lastCloud = eps.reduce((last, e, i) => e && e.kind !== LOCAL_KIND ? i : last, -1);
+    return local.every((e) => e.on !== true) && lastCloud < firstLocal;
+  }
+
   // packages/tool-runtime/review-line.js
   function reviewNoChangeLine(who) {
     const name = typeof who === "string" && who.trim() ? who.trim() : "the reviewer model";
@@ -8193,7 +8210,7 @@ ${body}
   root.ForgeToolStrings = Object.freeze({ t, readLang, keys, direction, MESSAGES, LANGS, DEFAULT_LANG, LANG_KEY });
   root.ForgeProtection = Object.freeze({ protectionState, protectionLine, mountProtectionStatus, LEVELS });
   root.ForgeQualityGate = Object.freeze({ pageGate, pageProbe, loadPageInFrame, referencesOf, gateLine, probePlan, gateCheckResult, withErrorCollector });
-  root.ForgeToolRuntime = Object.freeze({ installToolRuntime, pendingLines, mountPendingSurface, isCut, cutLine, renderPanel, panelText, FLAG, LANG_KEY, TOOL_RECORDS, TOOL_LABELS, LATIN_LABEL_IDS, toolLabel, labelIds, SHELL_STRINGS, shellT, shellKeys, applyShell, showSecondInstance, showStorageTooSmall, showFlushFailed, showImportBlocked, shellLang, describeLocalModel, localModelSentence, isLightModel, pickDefaultModel, defaultModelNote, reviewNoChangeLine, gateLine, refusalKind, refusalNudge, refusalSentence, probePlan, behaviourCheck, behaviourLine, probeError, probeOnly, LOCAL_KINDS, isLocalKind, firstTokenMs, localFirstTokenMs, stallMs, coolSecondsFor, stopAfterLocalFailure, waitNote, localFailureLine, localFailureReason, localFailureNext });
+  root.ForgeToolRuntime = Object.freeze({ installToolRuntime, pendingLines, mountPendingSurface, isCut, cutLine, renderPanel, panelText, FLAG, LANG_KEY, TOOL_RECORDS, TOOL_LABELS, LATIN_LABEL_IDS, toolLabel, labelIds, SHELL_STRINGS, shellT, shellKeys, applyShell, showSecondInstance, showStorageTooSmall, showFlushFailed, showImportBlocked, shellLang, describeLocalModel, localModelSentence, isLightModel, pickDefaultModel, defaultModelNote, defaultEndpoints, localIsOptional, CLOUD_FIRST, LOCAL_KIND, reviewNoChangeLine, gateLine, refusalKind, refusalNudge, refusalSentence, probePlan, behaviourCheck, behaviourLine, probeError, probeOnly, LOCAL_KINDS, isLocalKind, firstTokenMs, localFirstTokenMs, stallMs, coolSecondsFor, stopAfterLocalFailure, waitNote, localFailureLine, localFailureReason, localFailureNext });
   root.ForgeSnapshots = Object.freeze({
     openSnapshotDb,
     createSnapshotStore,
