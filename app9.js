@@ -29,16 +29,16 @@ function staticErrs(fs){const e=[];for(const[p,c]of Object.entries(fs)){
  return e}
 function buildGateSnapshot(fs,baseFiles=files){const tmp=sanitizeFilesMap(baseFiles);
  for(const f of (fs||[])){if(!f||typeof f.path!=='string'||UNSAFE_KEYS.has(f.path))continue;tmp[f.path]=f.content}
- return tmp}let gateRan='none',gateBeh=null,gateLastErrs=[];
+ return tmp}let gateRan='none',gateBeh=null,gateLastErrs=[],gateDidRun=false;
 async function gateCheck(fs,baseFiles=files,checkFn=runCheck){
  const candidateFiles=buildGateSnapshot(fs,baseFiles);
  const proposedMap={};for(const f of (fs||[])){if(f&&f.path&&!UNSAFE_KEYS.has(f.path))proposedMap[f.path]=candidateFiles[f.path]}
  const errs=staticErrs(proposedMap);
- if(errs.length){gateRan='none';gateBeh=null;gateLastErrs=errs.slice();return errs}
+ if(errs.length){gateRan='none';gateBeh=null;gateDidRun=true;gateLastErrs=errs.slice();return errs}
  let r=null;
  try{r=await checkFn(Object.assign({},candidateFiles))}
  catch(x){Forge.errors.record(x,'GATE_CHECK_ERROR');r=null}
- gateRan=Array.isArray(r)?'runtime':'none';gateBeh=await gateProbe(candidateFiles);if(gateBeh&&gateBeh.ran)gateRan='runtime';const allErrs=(Array.isArray(r)?r:[]).concat(gateBeh&&gateBeh.state==='fail'?[probeErrText(gateBeh)]:[]);gateLastErrs=allErrs.slice();return allErrs}
+ gateDidRun=true;gateRan=Array.isArray(r)?'runtime':'none';gateBeh=await gateProbe(candidateFiles);if(gateBeh&&gateBeh.ran)gateRan='runtime';const allErrs=(Array.isArray(r)?r:[]).concat(gateBeh&&gateBeh.state==='fail'?[probeErrText(gateBeh)]:[]);gateLastErrs=allErrs.slice();return allErrs}
 let heldPatch=null;
 // D3, TD-01: this was a reassignment of the ask global; it is the named step "gate" now, registered by this file in load
 // order. The body is unchanged apart from calling the rest of the chain where it called the previous binding.
@@ -101,6 +101,11 @@ function finalSentence(o){
  return '⛔ Not written after '+n+' attempt'+(n===1?'':'s')+': '+why+'. Next: ask again with another model in the model menu, or press Apply anyway to keep this file and fix it yourself.';
 }
 Forge.workflow.qualityCard=qualityCard;Forge.workflow.drawQualityCard=drawQualityCard;Forge.workflow.gateCheck=gateCheck;Forge.workflow.cpMake=cpMake;Forge.workflow.cpRevert=cpRevert;Forge.workflow.gateLastRan=()=>gateRan;Forge.workflow.gateLastBehaviour=()=>gateBeh;Forge.workflow.gateFixRound=gateFixRound;Forge.workflow.finalSentence=finalSentence;Forge.workflow.gateHead=gateHead;
+// The card exists before any run. A newcomer who opens Preview should see what the card means and what state the project is
+// in, not an empty frame, so it is drawn at load and again whenever Preview is opened.
+function qcardBoot(){try{drawQualityCard();if(window.Forge&&Forge.events&&typeof Forge.events.on==='function')Forge.events.on('tab:changed',e=>{if(e&&e.tab==='prev')drawQualityCard()})}catch(e){}}
+// Guarded: the gate tests eval this file in a sandbox that has no DOM.
+try{if(typeof document!=='undefined'){if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',qcardBoot);else qcardBoot()}}catch(e){}
 async function gateFixRound(fs,msgs,r,errs,askFn){
  const MAX=3;let cur=fs,lastRes=r,lastErrs=errs;
  for(let attempt=1;attempt<=MAX;attempt++){
@@ -142,12 +147,15 @@ function qualityCard(inp){
  const files=g.files||{},say=typeof g.say==='function'?g.say:((k,f)=>f);
  const n=Object.keys(files).length,probe=beh&&typeof beh==='object'?beh:null;
  const failed=errs.length>0||!!(probe&&probe.state==='fail');
- const state=failed?'failed':ran==='runtime'?'passed':'syntax-only';
- const head=state==='failed'?say('shell.q.failed','The last change did not pass its check, so what is on this page is the last thing that did.')
+ // Before the first gate there is nothing to report: a card that said "only the syntax was checked" would claim a check nobody ran.
+ const notRun=!g.checked&&ran==='none'&&!probe&&!errs.length;
+ const state=failed?'failed':notRun?'not-run':ran==='runtime'?'passed':'syntax-only';
+ const head=state==='not-run'?say('shell.q.notrun','Nothing has been checked yet. When you build something, every file is read for syntax errors and the page is loaded in a browser, and this card reports both.')
+  :state==='failed'?say('shell.q.failed','The last change did not pass its check, so what is on this page is the last thing that did.')
   :state==='passed'?say('shell.q.passed','The last change ran on a temporary copy and reported no error. That is not a check that it does what you asked.')
   :say('shell.q.syntax','Only the syntax was checked. Nothing was run, so nothing here says this works.');
- const checked=[{label:say('shell.q.check.syntax','Every file: JSON and JavaScript syntax'),state:'done'}];
- checked.push({label:ran==='runtime'?say('shell.q.check.ran','The project: ran on a temporary copy'):say('shell.q.check.notrun','The project: not run (nothing here could run)'),state:ran==='runtime'?'done':'skipped'});
+ const checked=[{label:say('shell.q.check.syntax','Every file: JSON and JavaScript syntax'),state:state==='not-run'?'skipped':'done'}];
+ checked.push({label:ran==='runtime'?say('shell.q.check.ran','The project: ran on a temporary copy'):state==='not-run'?say('shell.q.check.page','The page: loaded in a browser'):say('shell.q.check.notrun','The project: not run (nothing here could run)'),state:ran==='runtime'?'done':'skipped'});
  if(probe)checked.push({label:say('shell.q.check.page','The page: loaded in a browser'),state:probe.state==='pass'?'done':probe.state==='fail'?'failed':'skipped'});
  // The gate already bounds its own messages (80 for a syntax error, 240 for the page probe), so the card shows them whole
  // rather than cutting a second time and hiding where the cut was.
@@ -162,7 +170,7 @@ function drawQualityCard(){
  let box=document.getElementById('qcard');
  if(!box){box=document.createElement('div');box.id='qcard';box.className='prov';box.style.flex='0 0 auto';box.style.alignSelf='flex-start';box.style.height='auto';box.style.marginBottom='8px';panel.insertBefore(box,panel.firstChild)}
  const say=(k,f)=>{try{return sh(k,null,f)}catch(e){return f}};
- const m=qualityCard({ran:gateRan,beh:gateBeh,files:files,errs:gateLastErrs,say:say});
+ const m=qualityCard({ran:gateRan,beh:gateBeh,files:files,errs:gateLastErrs,checked:gateDidRun,say:say});
  const esc=t=>String(t==null?'':t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
  const lines=m.checked.map(c=>'<div class="small">'+(c.state==='done'?'\u2713 ':c.state==='failed'?'\u2717 ':'\u2013 ')+esc(c.label)+'</div>').join('');
  box.innerHTML='<div><b>'+esc(say('shell.q.title','Quality and delivery'))+'</b></div><div class="small" id="qhead">'+esc(m.head)+'</div>'+lines+(m.failure?'<div class="small" id="qfail" style="opacity:.75">'+esc(m.failure)+'</div>':'')+'<button id="qdeliver">'+esc(m.deliver.label)+'</button><div class="small">'+esc(m.deliver.note)+'</div>';
