@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -15,7 +15,19 @@ fs.writeFileSync(path.join(root, 'a.txt'), 'hello world\nsecond line');
 fs.writeFileSync(path.join(root, '.env'), 'KEY=1');
 fs.mkdirSync(path.join(root, '.ssh')); fs.writeFileSync(path.join(root, '.ssh', 'id'), 'k');
 let linkOk = true; try { fs.symlinkSync(outside, path.join(root, 'link'), 'dir'); } catch (e) { linkOk = false; }
-const mk = (extra = {}) => create({ origins: [ORIGIN], roots: [root], logFile: path.join(tmp, 'log' + Math.random() + '.jsonl'), trashDir: path.join(tmp, 'trash'), ...extra });
+// A helper that is never closed keeps its listening socket open, and node's test runner waits for the event loop to empty:
+// one failing assertion between listen() and close() hangs this file instead of reporting the failure. Every helper a test
+// opens is registered here and closed at the end of the file, whether its test reached its own close() or not.
+const live = new Set();
+const mk = (extra = {}) => { const h = create({ origins: [ORIGIN], roots: [root], logFile: path.join(tmp, 'log' + Math.random() + '.jsonl'), trashDir: path.join(tmp, 'trash'), ...extra }); live.add(h); return h; };
+after(async () => {
+  for (const h of live) {
+    const child = h.state.running && h.state.running.child;
+    if (child) { try { child.kill('SIGKILL'); } catch (e) { /* already gone */ } }
+    try { await h.close(); } catch (e) { /* already closed */ }
+  }
+  live.clear();
+});
 
 async function call(h, method, url, { body, token, origin = ORIGIN, host } = {}) {
   const headers = { 'content-type': 'application/json' };
@@ -165,6 +177,17 @@ test('terminal approval mode: the web page cannot approve', async () => {
   const r = await call(h, 'POST', '/run', { token: t, body: { program: 'node', args: ['-v'] } });
   assert.equal((await call(h, 'POST', '/approve', { token: t, body: { id: r.j.id, approve: true } })).s, 403);
   await h.close();
+});
+test('closing the helper kills a command that is still running', async () => {
+  const { h, t } = await pairedHelper({ approveMode: 'ui' });
+  const r = await call(h, 'POST', '/run', { token: t, body: { program: 'node', args: ['-e', 'setInterval(()=>{},1000)'], timeout: 60 } });
+  await call(h, 'POST', '/approve', { token: t, body: { id: r.j.id, approve: true } });
+  let pid = null; for (let i = 0; i < 50 && !pid; i++) { pid = h.state.running && h.state.running.child && h.state.running.child.pid; if (!pid) await new Promise(x => setTimeout(x, 100)); }
+  assert.ok(pid, 'the approved command started');
+  await h.close();
+  await new Promise(x => setTimeout(x, 300));
+  let alive = true; try { process.kill(pid, 0); } catch (e) { alive = false; }
+  assert.equal(alive, false, 'the command is gone once the helper is closed');
 });
 test('log records actions and never the token', async () => {
   const lf = path.join(tmp, 'checklog.jsonl');
