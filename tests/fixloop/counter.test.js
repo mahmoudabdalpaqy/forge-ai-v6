@@ -2,7 +2,7 @@
 // about changes follows the write, not the stop reason.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fixLoopLines, fixLoopText, attemptLabel, stopLabel, fixLoopProgressLine, fixLoopElapsedLine } from '../../packages/fixloop/counter.js';
+import { fixLoopLines, fixLoopText, attemptLabel, stopLabel, fixLoopProgressLine, fixLoopElapsedLine, fixLoopAttemptLines } from '../../packages/fixloop/counter.js';
 import { STOPPED, NO_PROPOSER, MAX_ATTEMPTS, runFixLoop } from '../../packages/fixloop/loop.js';
 import { TIMEOUT_REASON } from '../../packages/fixloop/propose.js';
 import { APPROVAL_REASON, REFUSED_REASON } from '../../packages/fixloop/apply.js';
@@ -231,4 +231,27 @@ test('counter: the waiting line names the attempt and points at the panel contro
   }
   assert.match(fixLoopProgressLine('ar', { attempt: 2, maxAttempts: 3, step: 'waiting' }), /السماح/, 'ar: it says what to press');
   assert.match(fixLoopProgressLine('en', { attempt: 2, maxAttempts: 3, step: 'waiting' }), /Allow/, 'en: it says what to press');
+});
+
+// Each attempt has to say both halves: what it changed, and what the check said once it had. A run that wrote a fix and still
+// fails must not read like one that wrote nothing, and the attempt that writes nothing must not claim a write either.
+test('counter: every attempt says what it wrote and what the check said, in both languages', () => {
+  const gate = 'Gate: the page failed in a browser - app.js is not defined.';
+  const r = result({
+    attempts: [
+      { attempt: 1, state: 'fail', written: ['index.html', 'app.js'], result: { state: 'fail', reason: gate } },
+      { attempt: 2, state: 'fail', written: [], result: { state: 'fail', reason: gate } },
+    ],
+  });
+  for (const lang of LANGS) {
+    const lines = fixLoopAttemptLines(r, lang);
+    assert.equal(lines.length, 2, `${lang}: one line per attempt`);
+    assert.ok(lines[0].includes('1') && lines[0].includes(String(MAX_ATTEMPTS)), `${lang}: "${lines[0]}" carries the attempt and the limit`);
+    assert.ok(lines[0].includes('index.html') && lines[0].includes('app.js'), `${lang}: what it wrote`);
+    assert.ok(lines[0].includes(gate), `${lang}: and what the gate said`);
+    assert.ok(lines[1].includes(gate), `${lang}: the attempt that wrote nothing still says what the gate said`);
+    assert.equal(lines[1].includes('index.html'), false, `${lang}: and does not claim a write it did not make`);
+    assert.equal(/undefined|null|NaN/.test(lines.join(' ')), false, `${lang}: no placeholder text in "${lines.join(' | ')}"`);
+  }
+  assert.equal(fixLoopAttemptLines(result(), 'en').length, 0, 'no attempts, no lines');
 });
