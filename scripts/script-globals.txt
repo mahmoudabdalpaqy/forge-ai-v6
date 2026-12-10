@@ -38,7 +38,6 @@ SPEC_STAGES
 STALL_MS
 SYS
 UNSAFE_KEYS
-_ask11
 _ask5
 _ask8
 _ask9
