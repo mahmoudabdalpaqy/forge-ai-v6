@@ -154,17 +154,23 @@
     run: function (a) {
       var bad = badPath(a.path); if (bad) throw new Error(bad);
       if (typeof a.content !== 'string') throw new Error('the content must be text');
-      var m = root.Forge.state.getFiles();
-      var had = Object.prototype.hasOwnProperty.call(m, a.path);
-      var before = had ? m[a.path] : undefined;
-      m[a.path] = a.content;
-      // save() writes localStorage with no try/catch (app.js), so a full or blocked store throws AFTER the map changed. Put the
-      // entry back exactly and refuse: the project must never hold a change that was not persisted.
+      // The page keeps its project in V5's own map, and Forge.state.replaceFiles is the ONE write that keeps the editor, the
+      // preview and save() in step with the mirror Forge.state.files. Mutating Forge.state.getFiles() and calling save() instead
+      // wrote into a map the V6 facade had already replaced, and the next save() repointed the mirror at that old map: a project
+      // written through the facade (the site scaffold) disappeared, and the write looked like it had destroyed every other file.
+      var write = root.Forge.v6write;
+      if (!root.Forge.state || typeof root.Forge.state.getFiles !== 'function' || typeof write !== 'function') throw new Error('the project is not loaded');
+      var before = root.Forge.state.getFiles();
+      var next = Object.assign({}, before);
+      next[a.path] = a.content;
       try {
-        if (typeof root.save !== 'function') throw new Error('no save');
-        root.save();
+        // The declared owner for the files key: 'brain' is already a writer for it, so the write is the documented one and not a
+        // second path into the store.
+        write('brain', 'replaceFiles', next, 'fix write');
       } catch (e) {
-        if (had) m[a.path] = before; else delete m[a.path];
+        // save() writes localStorage with no try/catch (app.js), so a full or blocked store throws AFTER the map changed. Put the
+        // project back exactly and refuse: it must never hold a change that was not persisted.
+        try { write('brain', 'replaceFiles', before, 'fix write rollback'); } catch (e2) { /* the project keeps what it has */ }
         throw new Error('the file was not saved (storage is full or blocked): nothing was changed');
       }
       if (typeof root.render === 'function') root.render();
