@@ -619,7 +619,7 @@ async function openWritable(name, { flushMs, writeTrigger, lock }) {
 }
 export { listBackups, restoreBackup, removeBackup, runFold, abortFold, checkRollback, mapRecord, canonicalJson, recordChecksum, storeChecksum, FoldError, FOLD_STORES, FOLD_KEYS, SNAPSHOT_PREFIX } from './snapshot-fold.js';
 export { keyStoreTarget } from './snapshot-fold-targets.js';
-export { renderBackupPanel, refusalOf, REFUSAL_REASONS, retentionWarning, RETENTION_KEPT } from './backup-ui.js';
+export { renderBackupPanel, refusalOf, REFUSAL_REASONS, retentionWarning, RETENTION_LINE_BYTES } from './backup-ui.js';
 export { sha256 as backupHash } from '../planning-ui/sha256.js';
 export { createFoldLauncher, stepFailureSentence, sentenceOf as foldSentenceOf } from './fold-launcher.js';
 export { mountFoldPanel } from './fold-panel.js';

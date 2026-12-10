@@ -2,7 +2,7 @@
 // The backup block in Settings draws what the model says and offers nothing the model did not say it can honour.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { renderBackupPanel, retentionWarning, RETENTION_KEPT } from '../../packages/persistence/backup-ui.js';
+import { renderBackupPanel, retentionWarning, RETENTION_LINE_BYTES } from '../../packages/persistence/backup-ui.js';
 import { createHash } from 'node:crypto';
 import { runFold, listBackups, restoreBackup, removeBackup } from '../../packages/persistence/snapshot-fold.js';
 import { memoryTarget, memorySource } from '../../packages/persistence/snapshot-fold-targets.js';
@@ -231,22 +231,39 @@ test('the listing draws a sentence for EVERY refused reason in the table (no thr
 const many = (n) => Array.from({ length: n }, (_, i) => ok('b' + i, { bytes: 1000 }));
 const byId = (n, id) => walk(n).find((x) => x.id === id);
 
-test('retention: past the number the app states it keeps, one warning line says how many, how big, and that nothing is automatic', () => {
+test('retention: past the SIZE line the warning says how big the copies are and what the line is, and that nothing else is deleted', () => {
+  const MB = 1024 * 1024;
   for (const lang of ['ar', 'en']) {
-    const n = draw({ fold: 'done', own: null, backups: many(5), rollback: null }, { lang });
+    const n = draw({ fold: 'done', own: null, backups: [ok('b1', { bytes: 30 * MB }), ok('b2', { bytes: 30 * MB })], rollback: null }, { lang });
     const line = byId(n, 'backup-retention');
     assert.ok(line, (lang + ': the warning is drawn'));
     assert.equal(line.attrs.dir, 'auto');
-    const digits = (n) => Number(n).toLocaleString(lang === 'ar' ? 'ar-EG' : 'en-US', { useGrouping: false });
-    assert.ok(line.textContent.includes(digits(5)), (lang + ': the count is in the line, in its own numerals'));
-    assert.ok(line.textContent.includes(digits(4)), (lang + ': and the number it keeps'));
+    const digits = (v) => Number(v).toLocaleString(lang === 'ar' ? 'ar-EG' : 'en-US', { maximumFractionDigits: 1, useGrouping: false });
+    assert.ok(line.textContent.includes(digits(60)), (lang + ': the size of the copies is in the line, in its own numerals'));
+    assert.ok(line.textContent.includes(digits(48)), (lang + ': and the line itself'));
     assert.ok(line.textContent.length > 40, (lang + ': it is a sentence'));
   }
 });
 
-test('retention: at or below that number there is no warning line at all', () => {
-  const n = draw({ fold: 'done', own: null, backups: many(4), rollback: null });
-  assert.ok(!byId(n, 'backup-retention'), 'no warning line at four');
+test('retention: under the size line there is no warning at all, however many copies there are', () => {
+  const n = draw({ fold: 'done', own: null, backups: many(40), rollback: null });
+  assert.ok(!byId(n, 'backup-retention'), 'forty small copies are under the line and are not a warning');
+});
+
+test('retention: every removal the store made is one line here, with when and how much it freed', () => {
+  for (const lang of ['ar', 'en']) {
+    const n = draw({ fold: 'done', own: null, backups: [ok('b1', { bytes: 1000 })], rollback: null,
+      removals: [{ at: 1700000000000, reason: 'retention', freed: 2 * 1024 * 1024, removed: [{ id: 'old-1', bytes: 2 * 1024 * 1024 }], leftBytes: 1000 }] }, { lang });
+    const lines = walk(n).filter((x) => x.id === 'backup-removed');
+    assert.equal(lines.length, 1, (lang + ': one line per removal'));
+    assert.ok(lines[0].textContent.length > 30, (lang + ': it is a sentence'));
+    assert.equal(lines[0].attrs.dir, 'auto');
+  }
+});
+
+test('retention: no removals means no removal line', () => {
+  const n = draw({ fold: 'done', own: null, backups: [ok('b1', { bytes: 1000 })], rollback: null });
+  assert.equal(walk(n).filter((x) => x.id === 'backup-removed').length, 0);
 });
 
 test('retention: each item has its own delete button, and the FIRST press only asks - it deletes nothing', () => {
@@ -300,26 +317,29 @@ test('retention: a removal that happened is said as a removal, not as a failure'
 
 // ---- the retention rule itself (no database, no document) --------------------------------------------------------------------
 
-test('retention rule: nothing to say at or below the number of copies the launcher states it keeps', () => {
-  const four = Array.from({ length: RETENTION_KEPT }, (_, i) => ({ id: 'b' + i, bytes: 1000 }));
-  assert.equal(retentionWarning(four), null);
+test('retention rule: nothing to say under the size line, and an empty list says nothing', () => {
+  const under = Array.from({ length: 40 }, (_, i) => ({ id: 'b' + i, bytes: 1000 }));
+  assert.equal(retentionWarning(under), null);
   assert.equal(retentionWarning([]), null);
+  assert.equal(retentionWarning(null), null);
 });
 
-test('retention rule: over that number it says how many there are, how many past the line, and how big together', () => {
-  const five = Array.from({ length: RETENTION_KEPT + 1 }, (_, i) => ({ id: 'b' + i, bytes: 1000 }));
-  const w = retentionWarning(five);
+test('retention rule: over the line it says how many copies there are, how big together, and how far over', () => {
+  const MB = 1024 * 1024;
+  const over = [{ id: 'a', bytes: 30 * MB }, { id: 'b', bytes: 30 * MB }];
+  const w = retentionWarning(over);
   assert.ok(w);
-  assert.equal(w.count, RETENTION_KEPT + 1);
-  assert.equal(w.bytes, (RETENTION_KEPT + 1) * 1000);
-  assert.equal(w.over, 1);
+  assert.equal(w.count, 2);
+  assert.equal(w.bytes, 60 * MB);
+  assert.equal(w.over, 60 * MB - RETENTION_LINE_BYTES);
 });
 
-test('retention rule: a backup with no readable size still counts, and the total ignores only that one', () => {
-  const list = Array.from({ length: RETENTION_KEPT + 1 }, (_, i) => ({ id: 'b' + i, bytes: i === 0 ? undefined : 500 }));
+test('retention rule: a copy with no readable size adds nothing to the total, and is still counted', () => {
+  const MB = 1024 * 1024;
+  const list = [{ id: 'a', bytes: undefined }, { id: 'b', bytes: 50 * MB }];
   const w = retentionWarning(list);
-  assert.equal(w.count, RETENTION_KEPT + 1);
-  assert.equal(w.bytes, RETENTION_KEPT * 500);
+  assert.equal(w.count, 2);
+  assert.equal(w.bytes, 50 * MB);
 });
 
 // ---- removeBackup: one backup at a time, by hand, and never the one the way back needs ----------------------------------------

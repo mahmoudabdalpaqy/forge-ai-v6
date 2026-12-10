@@ -6,19 +6,21 @@
 // while the page layout stays as it is (the page is left-to-right by standing decision).
 import { copyTime } from './copy-status-ui.js';
 import { BACKUP_REASONS } from './snapshot-fold.js';
-import { BACKUPS_KEPT } from './fold-launcher.js';
+import { BACKUP_LIMIT_BYTES } from './retention.js';
 
-// Retention: past the number of backups the launcher states it keeps, the panel warns and offers one delete per item. Nothing here
-// deletes anything by itself, and there is no cap: the person's own backups are not the app's to delete.
-export const RETENTION_KEPT = BACKUPS_KEPT;
+// Retention: the line is a SIZE, not a count (his decision through the reviewer, 2026-12-10). The store keeps itself under the line
+// by removing the oldest copies, never the way back, and it records every removal, which this panel draws. The warning here is the
+// case where the store is STILL over the line after that, which happens when the copies that remain are all protected: the person is
+// told, and nothing else is deleted to satisfy a number.
+export const RETENTION_LINE_BYTES = BACKUP_LIMIT_BYTES;
 /** @param {Array<{ id?: string, bytes?: number }>|null|undefined} backups the list from listBackups
  *  @returns {{ count: number, bytes: number, over: number }|null} */
 export function retentionWarning(backups) {
   const list = Array.isArray(backups) ? backups : [];
-  if (list.length <= RETENTION_KEPT) return null;
   let bytes = 0;
   for (const b of list) bytes += b && typeof b.bytes === 'number' && Number.isFinite(b.bytes) ? b.bytes : 0;
-  return { count: list.length, bytes, over: list.length - RETENTION_KEPT };
+  if (bytes <= RETENTION_LINE_BYTES) return null;
+  return { count: list.length, bytes, over: bytes - RETENTION_LINE_BYTES };
 }
 
 /** Every reason a restore can hand the panel. A new reason in the restore code fails tests/persistence/backup-ui.test.js until it is here and has a sentence. */
@@ -49,7 +51,7 @@ const KINDS = { 'pre-fold': 'shell.backup.kind.preFold', 'before-restore': 'shel
 
 /**
  * @param {{ doc: any, box: any, t: (key: string, params?: any) => string, lang: string,
- *   view: { fold: string, own?: string|null, backups: any[], rollback: any } | null, canWrite?: boolean, busy?: boolean,
+ *   view: { fold: string, own?: string|null, backups: any[], removals?: any[], rollback: any } | null, canWrite?: boolean, busy?: boolean,
  *   result?: { state: 'restored'|'refused'|'removed', reason?: string } | null,
  *   onRestore?: (id: string) => void, onRollback?: () => void, foldRefusal?: { reason: string, stores?: string[] } | null, onKeepUnknown?: () => void,
  *   removeAsk?: string | null, onRemoveAsk?: (id: string) => void, onRemoveConfirm?: (id: string) => void, onRemoveCancel?: () => void }} options
@@ -95,10 +97,18 @@ export function renderBackupPanel(options) {
   if (view.backups.length) {
     const total = view.backups.reduce((sum, b) => sum + (typeof b.bytes === 'number' ? b.bytes : 0), 0);
     node.appendChild(line('backup-total', t('shell.backup.total', { n: num(lang, view.backups.length), size: sizeText(t, lang, total) })));
-    // Retention is a warning and a manual action, never a cap: past the number the app states it keeps, it says so and offers the
-    // person one delete per item. Nothing here deletes anything by itself.
+    // The store keeps itself under the size line and records what it removed. What this line says is the case the rule cannot fix:
+    // the copies that are left are the protected ones, so the store is still over the line and the person should know.
     const warn = retentionWarning(view.backups);
-    if (warn) node.appendChild(line('backup-warning', t('shell.backup.retention.warn', { n: num(lang, warn.count), kept: num(lang, RETENTION_KEPT), size: sizeText(t, lang, warn.bytes) }), 'backup-retention'));
+    if (warn) node.appendChild(line('backup-warning', t('shell.backup.retention.warn', { n: num(lang, warn.count), size: sizeText(t, lang, warn.bytes), line: sizeText(t, lang, RETENTION_LINE_BYTES) }), 'backup-retention'));
+    // A removal is never silent: each one the store made is one line here, newest first, saying when and how much it freed.
+    const removals = Array.isArray(view.removals) ? view.removals.slice(-3).reverse() : [];
+    for (const e of removals) {
+      const when = copyTime(e.at, lang);
+      const freed = sizeText(t, lang, typeof e.freed === 'number' ? e.freed : 0);
+      const ids = Array.isArray(e.removed) ? e.removed.length : 0;
+      node.appendChild(line('backup-removed', t('shell.backup.retention.removed', { when: when || '', n: num(lang, ids), size: freed }), 'backup-removed'));
+    }
   }
   if (view.fold === 'running') node.appendChild(line('backup-note', t('shell.backup.blocked.fold-running'), 'backup-running'));
   if (!view.backups.length) node.appendChild(line('backup-line', t('shell.backup.empty'), 'backup-empty'));

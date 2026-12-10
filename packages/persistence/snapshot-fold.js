@@ -20,6 +20,7 @@
 //         meta{key,value}.
 
 import { assertBindable } from './values.js';
+import { planRetention, BACKUP_LIMIT_BYTES } from './retention.js';
 
 export const FOLD_STORES = Object.freeze(['blobs', 'snapshots', 'journal', 'meta']);
 export const SNAPSHOT_PREFIX = 'snapshot:';
@@ -46,6 +47,8 @@ const RESET_PASS = Symbol('forge.reset-pass');
 const RESET_GRANTS = new WeakMap();
 const takeGrant = (target, input) => { const t = input && input[RESET_PASS]; if (t && RESET_GRANTS.get(target) === t) { RESET_GRANTS.delete(target); return true; } return false; };
 export const LAST_BACKUP_KEY = 'lastBackup';
+/** Where the removals retention made are recorded, one entry per run, so a removal is never silent. */
+export const BACKUP_REMOVALS_KEY = 'backupRemoved';
 const MAX_VERIFY_PASSES = 5;
 
 export class FoldError extends Error {
@@ -748,6 +751,42 @@ async function unstableOut(ctx, passes) {
   return { state: 'unstable', reason: 'fold:unstable', passes };
 }
 
+/**
+ * Keep the backups under the size line and say what went. The line is bytes, not a count (his decision through the reviewer,
+ * 2026-12-10); the copy that holds the way back for the step about to be taken is never removed, even when that leaves the store over
+ * the line; a copy nobody can read may go. The delete and its record are written in ONE transaction, so the panel can always say a copy
+ * was removed, which one, when, and how much it freed - a removal that happened without a line saying so would be the silent deletion
+ * the rule exists to prevent.
+ * @param {any} target the store
+ * @param {(t: string) => string} hash
+ * @param {string[]} protectedIds copies that may not be removed
+ * @param {{ limitBytes?: number }} [options] the line, for a test that cannot make a 48 MiB backup
+ * @returns {Promise<{removed: {id: string, bytes: number}[], freed: number, over: number, at: number|null}>}
+ */
+export async function retainBackups(target, hash, protectedIds, options = {}) {
+  const limitBytes = typeof options.limitBytes === 'number' ? options.limitBytes : BACKUP_LIMIT_BYTES;
+  const rows = (await target.all('meta')).filter((r) => typeof r.key === 'string' && r.key.startsWith(BACKUP_PREFIX));
+  const facts = rows.map((r) => {
+    const v = parseBackup(r);
+    const bytes = typeof r.value === 'string' ? r.value.length : JSON.stringify(r.value === undefined ? null : r.value).length;
+    return { id: r.key.slice(BACKUP_PREFIX.length), at: v && typeof v.at === 'number' ? v.at : undefined, bytes, unreadable: !v };
+  });
+  const plan = planRetention(facts, { limitBytes, protectedIds });
+  if (!plan.remove.length) return { removed: [], freed: 0, over: plan.over, at: null };
+  const at = Date.now();
+  const prior = await readJsonSafe(target, BACKUP_REMOVALS_KEY);
+  const log = Array.isArray(prior) ? prior : [];
+  const gone = new Set(plan.remove.map((x) => x.id));
+  const leftBytes = facts.filter((f) => !gone.has(f.id)).reduce((n, f) => n + f.bytes, 0);
+  const entry = { at, reason: 'retention', limitBytes, removed: plan.remove.map((x) => ({ id: x.id, bytes: x.bytes })), freed: plan.freed, leftBytes };
+  await target.transaction(async (tx) => {
+    for (const id of gone) await tx.delete('meta', BACKUP_PREFIX + id);
+    await tx.put('meta', { key: BACKUP_REMOVALS_KEY, value: canonicalJson(log.concat([entry])) });
+  });
+  await target.flush();
+  return { removed: plan.remove, freed: plan.freed, over: plan.over, at };
+}
+
 async function takeBackup(ctx) {
   const { target, hash, now } = ctx;
   // Do NOT move this below the read. A step saved between the read and the stamp would get marker.at < backup.at while missing from the
@@ -781,7 +820,12 @@ async function takeBackup(ctx) {
     await tx.put('meta', { key: LAST_BACKUP_KEY, value: canonicalJson({ id, at: now(), kind: 'pre-fold', checksum }) });
   });
   await target.flush();
-  return { id, checksum, pin: back.pin };
+  // The store grows only here, so the size line runs here. The copy just taken and the fold's own way-back copies are protected: the
+  // rule may never remove the copy the person is relying on for the step in front of them.
+  const protect = [id];
+  for (const k of [FOLD_KEYS.complete, FOLD_KEYS.reset, FOLD_KEYS.manifest]) { const r = await readJson(target, k); if (r && typeof r.backupId === 'string') protect.push(r.backupId); }
+  const retained = await retainBackups(target, hash, protect);
+  return { id, checksum, pin: back.pin, retained };
 }
 
 /**
@@ -831,7 +875,7 @@ const readJsonSafe = async (target, key) => { try { const row = await target.get
  * Every backup row, read-only, with whether it can be trusted and whether a restore of it would be honoured RIGHT NOW. The panel
  * draws this and nothing else: a backup is `restorable` only when `restoreBackup` would accept it, so a button never fails when
  * pressed for a reason this call could have named.
- * @returns {Promise<{fold:'none'|'running'|'done', own:string|null, backups:any[], rollback:{id:string, offered:true}|null}>}
+ * @returns {Promise<{fold:'none'|'running'|'done', own:string|null, backups:any[], removals:any[], rollback:{id:string, offered:true}|null}>}
  */
 async function listBackupsRaw(input) {
   const { target, hash } = input;
@@ -870,7 +914,10 @@ async function listBackupsRaw(input) {
   backups.sort((a, b) => (b.at || 0) - (a.at || 0) || (a.id < b.id ? -1 : 1));
   const ownId = own && own.backupId;
   const offered = fold === 'done' && ownId ? backups.find((b) => b.id === ownId) : null;
-  return { fold, own: ownId || null, backups, rollback: offered && offered.restorable ? { id: offered.id, offered: true } : null };
+  // What retention removed, so the panel can say it happened without asking a question at the time.
+  const logged = await readJsonSafe(target, BACKUP_REMOVALS_KEY);
+  const removals = (Array.isArray(logged) ? logged : []).filter((e) => e && typeof e === 'object');
+  return { fold, own: ownId || null, backups, removals, rollback: offered && offered.restorable ? { id: offered.id, offered: true } : null };
 }
 
 /**
