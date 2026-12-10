@@ -28,6 +28,16 @@ for (const f of readFileSync('scripts/script-files.txt', 'utf8').split('\n').fil
   const s = readFileSync(f, 'utf8');
   for (const m of s.matchAll(/["'](\.?\/?(?:vendor|assets|lib)\/[^"']+\.(?:js|css|wasm|json))["']/g)) refs.add(m[1].replace(/^\.\//, '').replace(/^\//, ''));
 }
+// runtime-loaded local deps named INSIDE a script the page loads: the persistence bundle carries the lazy SQLite loader,
+// which fetches vendor/sqlite/*.js by path at the first save, so since 2026-12-10 no <script src> names those files and the
+// page-only collection above missed them. The scan is the same one check-dist.mjs runs on dist, so the build copies exactly
+// what the check looks for.
+for (const r of [...refs]) {
+  if (!r.endsWith('.js') || !existsSync(r)) continue;
+  for (const m of readFileSync(r, 'utf8').matchAll(/["'](\.?\/?(?:vendor|assets|lib)\/[^"']+\.(?:js|css|wasm|json))["']/g))
+    refs.add(m[1].replace(/^\.\//, '').replace(/^\//, ''));
+}
+
 // vite marks the emitted stylesheet with crossorigin; under file:// that blocks the
 // stylesheet (CORS), so strip it for the static artifact.
 const idxPath = path.join(dist, 'index.html');
