@@ -18,10 +18,16 @@ const SENTENCES = Object.freeze({
 });
 
 /**
+ * What the page gate's runner hands back: the errors it found and whether it actually ran.
+ * @typedef {{errs?: unknown[], ran?: 'runtime'|'none'}} GateRun
+ * What the gate needs from the page: something that can run the plan, and the language to answer in.
+ * @typedef {{runner?: (plan: any) => Promise<GateRun>|GateRun, lang?: string}} PageGateDeps
+ */
+/**
  * Run the gate's probe decision over the current files and say what it established.
  * @param {Record<string, string>} files the live file map
- * @param {{runner?: (plan: any) => Promise<{errs?: unknown[], ran?: 'runtime'|'none'}>|{errs?: unknown[], ran?: 'runtime'|'none'}>, lang?: string}} [deps]
- * @returns {Promise<{state: 'ran'|'none'|'unavailable'|'error', line: string, plan?: any, gate?: any}>}
+ * @param {PageGateDeps} [deps]
+ * @returns {Promise<{state: 'ran'|'none'|'unavailable'|'error', line: string, reason?: string, plan?: any, gate?: any}>}
  */
 export async function pageGate(files, deps = {}) {
   const lang = deps && deps.lang === 'ar' ? 'ar' : 'en';
