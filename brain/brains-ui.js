@@ -158,7 +158,7 @@
     }
     try {
       let filePath = String(targetFileInput || '').trim();
-      const fm = (typeof Forge.state.getFiles === 'function' ? Forge.state.getFiles() : Forge.state.files) || {};
+      const fm = Forge.state.getFiles() || {};
       if (!filePath) {
         filePath = Object.keys(fm).find(k => /\.(html|js|css)$/i.test(k)) || 'src/widget.js';
       }
@@ -429,7 +429,7 @@
     const pathInp = el('input', 'brain-path-input');
     pathInp.type = 'text';
     pathInp.placeholder = 'Target file path (e.g. src/widget.js)';
-    const fm = (typeof Forge.state.getFiles === 'function' ? Forge.state.getFiles() : Forge.state.files) || {};
+    const fm = Forge.state.getFiles() || {};
     const firstFile = Object.keys(fm).find(k => /\.(html|js|css)$/i.test(k)) || 'src/widget.js';
     pathInp.value = firstFile;
 
@@ -637,7 +637,7 @@
             const say2 = (key, params) => (S ? S.t(lang, key, params) : key);
             // The map as it is NOW: the loop writes into it, so a check that read a snapshot taken before the write would pass
             // or fail on files the person no longer has.
-            const filesNow = () => Object.assign({}, (Forge.state && Forge.state.files) || {});
+            const filesNow = () => Object.assign({}, Forge.state.getFiles() || {});
             const files = filesNow();
             const QG = root.ForgeQualityGate;
             let gated = null;
@@ -659,7 +659,7 @@
               if (!Forge || typeof Forge.modelInvoke !== 'function') missing.push('the model port');
               if (typeof root.parseFiles !== 'function') missing.push('the file-block reader');
               if (!QG || typeof QG.pageProbe !== 'function' || typeof QG.gateCheckResult !== 'function') missing.push('the page probe');
-              if (!(Forge.state && Forge.state.files && typeof Forge.state.files === 'object')) missing.push('the project map');
+              if (!Forge.state || typeof Forge.state.getFiles !== 'function') missing.push('the project map');
               if (!Forge.toolRuntime || !Forge.toolRuntime.installed) missing.push('the guarded tool runtime');
               return missing;
             }
@@ -784,7 +784,7 @@
         };
         zipBtn.onclick = () => {
           const Z = root.ForgeHandoffZip;
-          const now = Object.assign({}, (Forge.state && Forge.state.files) || {});
+          const now = Object.assign({}, Forge.state.getFiles() || {});
           const names = Object.keys(now);
           if (!Z || typeof Z.buildZipStore !== 'function') { paintHand('stopped', 'The zip could not be built: the archive module is not loaded.'); return; }
           if (!names.length) { paintHand('stopped', 'Nothing to hand over yet: the project has no files.'); return; }
