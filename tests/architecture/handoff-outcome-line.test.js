@@ -12,6 +12,10 @@ test('D2: the outcome sentence names the model that answered, and says so when n
     assert.equal(say({ ok: true, result: { model: 'llama3:8b' } }, 'en'), 'The brain ran through llama3:8b.');
     assert.equal(say({ ok: true, result: { provider: 'scripted' } }, 'en'), 'The brain ran through scripted.');
     assert.match(say({ ok: true, result: {} }, 'en'), /names no model/);
+    // The gateway answers with the route it took, so a served answer names the model from there too.
+    assert.equal(say({ ok: true, result: { state: 'served', via: { where: 'local', provider: 'ollama', model: 'scripted:1b' } } }, 'en'), 'The brain ran through scripted:1b.');
+    // A served result names the model it used in servedModelId, which is the shape the gateway actually returns.
+    assert.equal(say({ ok: true, result: { state: 'served', servedModelId: 'scripted:1b', requestedModelId: 'scripted:1b' } }, 'en'), 'The brain ran through scripted:1b.');
     assert.match(say({ ok: true, result: { model: 'm' } }, 'ar'), /عبر m/);
     assert.notEqual(say({ ok: true, result: { model: 'm' } }, 'ar'), say({ ok: true, result: { model: 'm' } }, 'en'));
   } finally { rt.destroy(); }
