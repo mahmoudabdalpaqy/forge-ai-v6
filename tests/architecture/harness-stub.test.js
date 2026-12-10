@@ -35,7 +35,7 @@ test('P4 slice 9: every registered brain gets a row, and the unwired invoke is r
     assert.equal(out.rows.length, ports.length);
     for (const row of out.rows) {
       assert.equal(row.status, 'refused', `${row.task} must record the refusal, not a fake run`);
-      assert.match(row.detail, /not wired to a model gateway/);
+      assert.match(row.detail, /no model is connected/, 'the refusal says no model is connected, in words a person reads');
     }
   } finally { rt.destroy(); }
 });
