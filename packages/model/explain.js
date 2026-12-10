@@ -47,8 +47,8 @@ export const EXPLANATIONS = Object.freeze({
   E_NO_USAGE: Object.freeze({ category: 'answer', text: 'the daemon reported no token counts, so the answer could not be checked for truncation' }),
 
   // The online path: the fallback's own refusals and failures. Never read as a local daemon problem.
-  E_ONLINE_HOST_REFUSED: Object.freeze({ category: 'refused', text: 'the online address is not in the fixed provider set, so this runtime refused it before sending anything' }),
-  E_ONLINE_UNAVAILABLE: Object.freeze({ category: 'online', text: 'the online provider did not answer usefully (unreachable, an error status, or the free quota exhausted)' }),
+  E_ONLINE_HOST_REFUSED: Object.freeze({ category: 'refused', text: 'the online address is not in the fixed provider set, so this runtime refused it before sending anything; use one of the providers the app lists' }),
+  E_ONLINE_UNAVAILABLE: Object.freeze({ category: 'online', text: 'the online provider did not answer usefully: it was unreachable, it refused the request, or its free quota is used up for now. Wait for the free limit to reset, switch to another provider, or use a local model' }),
 
   // The caller stopped it.
   E_CANCELLED: Object.freeze({ category: 'cancelled', text: 'the request was cancelled before it finished' }),
