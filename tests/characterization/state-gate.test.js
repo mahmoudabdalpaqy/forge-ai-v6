@@ -63,6 +63,10 @@ function loadApp9() {
   ctx.ask = async () => {};
   ctx.UNSAFE_KEYS = new Set(['.env', 'secret.key']);
   ctx.sanitizeFilesMap = m => ({ ...m });
+  // app9 registers its ask middleware on the pipeline, so the pipeline loads first, as it does in index.html; the base is the
+  // ask this harness already set, which is the position app9 sits at in the real chain.
+  vm.runInNewContext(fs.readFileSync('core/forge-ai-pipeline.js', 'utf8'), ctx);
+  ctx.Forge.ai.pipeline.core('ask', ctx.ask);
   vm.runInNewContext(fs.readFileSync('app9.js', 'utf8'), ctx);
   return ctx;
 }
