@@ -46,7 +46,10 @@ test('the three exports are built by guarded(): the source has no other way to e
 });
 
 test('the reverse: every shell.fold.reason.* key belongs to a code in FOLD_REASONS', () => {
-  const src = fs.readFileSync(new URL('../../packages/tool-runtime/shell.js', import.meta.url), 'utf8');
+  // The table lives in shell-strings.js since the split and in shell.js before it; reading both means this scan
+  // holds either way and does not have to change with the file layout.
+  const src = [fs.readFileSync(new URL('../../packages/tool-runtime/shell.js', import.meta.url), 'utf8'),
+    fs.readFileSync(new URL('../../packages/tool-runtime/shell-strings.js', import.meta.url), 'utf8')].join('\n');
   const keys = [...new Set([...src.matchAll(/'shell\.fold\.reason\.([^']+)'/g)].map((m) => m[1]))];
   assert.equal(keys.length, Object.keys(FOLD_REASONS).length, 'every code has a key and every key a code');
   assert.ok(keys.length >= 15, `found ${keys.length}`);
