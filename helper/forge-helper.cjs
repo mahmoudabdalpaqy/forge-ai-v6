@@ -492,7 +492,15 @@ function create(opts) {
   return {
     server, state, roots, log,
     listen: (port) => new Promise(r => server.listen(port || 0, '127.0.0.1', () => { state.port = server.address().port; r(state.port); })),
-    close: () => new Promise(r => { if (sweeper) clearInterval(sweeper); server.close(r); if (server.closeAllConnections) server.closeAllConnections(); }),
+    // Closing the helper ends it. A command still running is killed here: an approved command that outlives the helper keeps
+    // running with nobody watching its output, and the window that was showing it is gone.
+    close: () => new Promise(r => {
+      const running = state.running && state.running.child;
+      if (running) { try { running.kill('SIGKILL'); } catch (e) { /* already gone */ } }
+      if (sweeper) clearInterval(sweeper);
+      server.close(r);
+      if (server.closeAllConnections) server.closeAllConnections();
+    }),
     pairCode: () => state.code,
   };
 }
@@ -514,7 +522,7 @@ function main(argv) {
     console.log('Forge helper is running on 127.0.0.1:' + p + ' (this computer only).');
     console.log('Allowed folders: ' + h.roots.join(', '));
     console.log('\nPairing code (type it once in Forge): ' + h.pairCode());
-    console.log('Approval mode: ' + a.approve + (a.approve === 'ui' ? ' (WEAKER: any script in the Forge page can approve commands)' : ' (safer default: you approve commands here, in this window)') + '. Log: ~/.forge-helper/log.jsonl. Stop: close this window.\n');
+    console.log('Approval mode: ' + a.approve + (a.approve === 'ui' ? ' (WEAKER: any script in the Forge page can approve commands)' : ' (safer default: you approve commands here, in this window)') + '. Log: ~/.forge-helper/log.jsonl. Stop: close this window (a command still running is stopped too).\n');
   });
 }
 if (require.main === module) main(process.argv.slice(2));
