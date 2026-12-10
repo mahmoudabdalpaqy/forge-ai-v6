@@ -74,7 +74,8 @@
           // accepted work could never run even with a model connected.
           var hook = Forge.modelInvoke;
           if (typeof hook !== 'function') throw new Error('no model is connected to run the accepted work');
-          var env = call && call.envelope ? call.envelope : {};
+          // The adapter hands over { brain, envelope }; a runtime with a simpler adapter hands the envelope itself.
+          var env = call && call.envelope ? call.envelope : (call && typeof call === 'object' ? call : {});
           var who = call && call.brain ? call.brain : {};
           // The brain that was invoked stays on the call, so a caller can still tell which port answered.
           return hook({ intent: String(env.intent || ''), role: 'brain', brain: who, brainId: who.id, brainVersion: who.version });
