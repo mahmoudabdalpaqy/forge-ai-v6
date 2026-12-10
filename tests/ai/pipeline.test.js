@@ -347,9 +347,12 @@ test('pipeline: the spec-mode step agrees with the wrapper it replaced', async (
   }
 });
 
-test('app11 and app12: exactly one of them registers the ask base, and it is the one that binds first', () => {
+test('only the first file that binds ask registers the base, and the later ones do not', () => {
   const a11 = read('app11.js');
   const a12 = read('app12.js');
-  assert.ok(a11.includes("Forge.ai.pipeline.core('ask',ask);"), 'app11 registers the ask base, because it is the first file in load order that binds ask');
-  assert.ok(!a12.includes("core('ask'"), 'app12 must not register the ask base as well: the second registration would take the pipeline binding as its base');
+  const a13 = read('app13.js');
+  assert.ok(a11.includes("Forge.ai.pipeline.core('ask',ask);"), 'app11 registers the ask base, because it is the first file in load order that binds ask (app9 loads after app15)');
+  for (const [name, src] of [['app12', a12], ['app13', a13]]) {
+    assert.ok(!src.includes("core('ask'"), `${name} must not register the ask base as well: a second registration would take the pipeline binding as its base`);
+  }
 });
