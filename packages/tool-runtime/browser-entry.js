@@ -13,6 +13,9 @@ import { t, readLang, keys, direction, MESSAGES, LANGS, DEFAULT_LANG, LANG_KEY }
 import { TOOL_RECORDS } from './records.generated.js';
 import { TOOL_LABELS, LATIN_LABEL_IDS, toolLabel, labelIds } from './labels.js';
 import { gateLine } from '../quality/gate-line.js';
+// The caller the gate never had: pageGate runs the probe decision over the live files and says what the gate established.
+// Without this export nothing in the page can call the gate at all, which is why it has never had a result to show.
+import { pageGate } from '../quality/page-gate.js';
 import { refusalKind, refusalNudge, refusalSentence } from '../quality/refusal.js';
 import { probePlan } from '../quality/probe.js';
 import { behaviourCheck, behaviourLine, probeError, probeOnly } from '../quality/behaviour.js';
@@ -42,6 +45,9 @@ root.ForgeToolStrings = Object.freeze({ t, readLang, keys, direction, MESSAGES, 
 // The protection line gets its own global: it is not a shell string and it is not part of the tool runtime's surface, and the
 // architecture test that keeps shell.js exports reachable would otherwise read these names as shell exports that do not exist.
 root.ForgeProtection = Object.freeze({ protectionState, protectionLine, mountProtectionStatus, LEVELS: PROTECTION_LEVELS });
+// The gate gets its own global for the same reason the protection line does: it is not part of the tool runtime's surface, and
+// putting it there would make the shell-export architecture test read it as a shell string that does not exist.
+root.ForgeQualityGate = Object.freeze({ pageGate, gateLine, probePlan });
 root.ForgeToolRuntime = Object.freeze({ installToolRuntime, pendingLines, mountPendingSurface, isCut, cutLine, renderPanel, panelText, FLAG, LANG_KEY, TOOL_RECORDS, TOOL_LABELS, LATIN_LABEL_IDS, toolLabel, labelIds, SHELL_STRINGS, shellT, shellKeys, applyShell, showSecondInstance, showStorageTooSmall, showFlushFailed, showImportBlocked, shellLang, describeLocalModel, localModelSentence, isLightModel, pickDefaultModel, defaultModelNote, reviewNoChangeLine, gateLine, refusalKind, refusalNudge, refusalSentence, probePlan, behaviourCheck, behaviourLine, probeError, probeOnly, LOCAL_KINDS, isLocalKind, firstTokenMs, localFirstTokenMs, stallMs, coolSecondsFor, stopAfterLocalFailure, waitNote, localFailureLine, localFailureReason, localFailureNext });
 // The snapshots: the same store slice 1 proved, the IndexedDB adapter under it, and the page's step boundary and restores.
 root.ForgeSnapshots = Object.freeze({
@@ -56,4 +62,4 @@ root.ForgeFixLoop = Object.freeze({
   GUARDED_APPLY, NO_PROPOSER, NO_MODEL_CODES, MAX_CHARS, MAX_FILE_CHARS,
 });
 
-export { createPresetEngine, createSettingsSurface, decide, readPreset, describeVerdict, PRESETS, DEFAULT_PRESET, PRESET_KEY, PAID_HOSTS, REASONS, installToolRuntime, renderPanel, panelText, t, readLang, keys, direction, MESSAGES, LANGS, DEFAULT_LANG, LANG_KEY, FLAG, TOOL_RECORDS, fixLoopLines, fixLoopText, attemptLabel, stopLabel, createPageFixLoop, createProposer, checkResultFromV5, runFixLoop, createFixApplier, openSnapshotDb, createSnapshotStore, createPageSnapshots, snapshotLines, ensureIds, messageId, reasonKey, reviewNoChangeLine };
+export { createPresetEngine, createSettingsSurface, decide, readPreset, describeVerdict, PRESETS, DEFAULT_PRESET, PRESET_KEY, PAID_HOSTS, REASONS, installToolRuntime, renderPanel, panelText, t, readLang, keys, direction, MESSAGES, LANGS, DEFAULT_LANG, LANG_KEY, FLAG, TOOL_RECORDS, fixLoopLines, fixLoopText, attemptLabel, stopLabel, createPageFixLoop, createProposer, checkResultFromV5, runFixLoop, createFixApplier, openSnapshotDb, createSnapshotStore, createPageSnapshots, snapshotLines, ensureIds, messageId, reasonKey, reviewNoChangeLine, pageGate };
