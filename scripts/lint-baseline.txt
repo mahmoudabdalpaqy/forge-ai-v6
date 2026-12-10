@@ -2,10 +2,10 @@ app.js(115,27): error TS2339: Property 'FORGE_FIRST_MS' does not exist on type '
 app.js(115,69): error TS2339: Property 'FORGE_STALL_MS' does not exist on type 'Window & typeof globalThis'.
 app.js(121,180): error TS2339: Property 'FORGE_FIRST_MS' does not exist on type 'Window & typeof globalThis'.
 app.js(122,175): error TS2339: Property 'FORGE_STALL_MS' does not exist on type 'Window & typeof globalThis'.
-app.js(221,50): error TS2339: Property '_last' does not exist on type '() => void'.
-app.js(228,17): error TS2339: Property 'JSZip' does not exist on type 'Window & typeof globalThis'.
-app.js(305,36): error TS2339: Property 'checked' does not exist on type 'EventTarget'.
-app.js(310,40): error TS2339: Property 'value' does not exist on type 'EventTarget'.
+app.js(239,50): error TS2339: Property '_last' does not exist on type '() => void'.
+app.js(246,17): error TS2339: Property 'JSZip' does not exist on type 'Window & typeof globalThis'.
+app.js(323,36): error TS2339: Property 'checked' does not exist on type 'EventTarget'.
+app.js(328,40): error TS2339: Property 'value' does not exist on type 'EventTarget'.
 app.js(39,339): error TS2339: Property '_last' does not exist on type '() => void'.
 app.js(40,68): error TS2339: Property 'click' does not exist on type 'Element'.
 app10.js(25,1): error TS2630: Cannot assign to 'ctx' because it is a function.
