@@ -19,6 +19,15 @@ jobs:
       # Two bench-checker tests build sales.xlsx with openpyxl. Without it they skip, which is honest but weak, so the
       # runner installs it and the checkers really run here.
       - run: python3 -m pip install --quiet --disable-pip-version-check openpyxl
+      # The dist artifact is what a person actually opens, and a source edit can stop the build from copying a runtime
+      # asset without failing any test: the lazy SQLite loader fetches vendor/sqlite/*.js by path from inside the
+      # persistence bundle, so no page tag names them and the page-only collection missed them on 2026-12-10. The rebuild
+      # workflow already refuses to push on check:dist; this job is what tells the truth about the tree in the same run
+      # as the tests. It builds dist first, so the check reads a fresh artifact rather than whatever was committed.
+      - name: build and check dist
+        run: |
+          npm run build
+          npm run check:dist
       # The test output is written to a file first and only its tail is printed. GitHub's log capture cuts a
       # long step log, and it was cutting this one before the failing test and the "# fail" summary, which left
       # a red gate with no visible cause for hours. The summary lines are printed first so they survive any cut,
