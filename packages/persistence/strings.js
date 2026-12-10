@@ -10,10 +10,10 @@ export const STRINGS = {
   secondInstanceEn: 'the app is open in another window',
   secondInstanceHintAr: 'ستصبح هذه النافذة جاهزة للكتابة عندما تُغلق النافذة الأخرى.',
   secondInstanceHintEn: 'this window becomes writable when the other window closes.',
-  notSavedAr: 'تعذّر حفظ العمل على الجهاز',
-  notSavedEn: 'the work could not be saved to this device',
-  tooSmallAr: 'التخزين ممتلئ أو غير كافٍ لهذا المشروع',
-  tooSmallEn: 'storage is full or too small for this project',
+  notSavedAr: 'تعذّر حفظ العمل على الجهاز. العمل ما زال في هذه الصفحة، وتُعاد المحاولة كل بضع ثوانٍ؛ صدّر المشروع في ملف لتحتفظ به.',
+  notSavedEn: 'the work could not be saved to this device. It is still on this page and it is tried again every few seconds; export the project to a file to keep it.',
+  tooSmallAr: 'التخزين ممتلئ أو غير كافٍ لهذا المشروع. أفرغ مساحة على هذا الجهاز، أو صدّر المشروع في ملف حتى لا يضيع شيء.',
+  tooSmallEn: 'storage is full or too small for this project. Free space on this device, or export the project to a file so nothing is lost.',
 };
 
 /** The named second-instance state, as the surface needs it. */
