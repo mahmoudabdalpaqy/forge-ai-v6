@@ -6,9 +6,12 @@ const GOLDFISH_SYS=`You are a GOLDFISH reviewer. You have NOT seen the conversat
 const _ss13=specStage;
 specStage=function(t){if(/^\s*\/review\b/i.test(t||''))return'review';return _ss13(t)};
 let avoidKey='';
-const _cl13=chainList;
-chainList=async function(){const L=await _cl13();if(!avoidKey||L.length<2)return L;
- const k=x=>cfg.eps.indexOf(x.e)+'|'+x.m;return L.filter(x=>k(x)!==avoidKey).concat(L.filter(x=>k(x)===avoidKey))};
+// D3, TD-01: this used to reassign the chainList global, so what ran depended on script order and no single file showed the chain.
+// It is a named step now: the base is chainList itself, and the ask wrapper below still sets avoidKey for it.
+Forge.ai.pipeline.core('chainList',chainList);
+Forge.ai.pipeline.use('chainList','avoid-key',async function(args,next){const L=await next(args);if(!avoidKey||L.length<2)return L;
+ const k=x=>cfg.eps.indexOf(x.e)+'|'+x.m;return L.filter(x=>k(x)!==avoidKey).concat(L.filter(x=>k(x)===avoidKey))});
+chainList=Forge.ai.bind('chainList');
 const _ask13=ask;
 ask=async function(msgs,d,opt){
  const main=msgs&&msgs[0]&&typeof msgs[0].content==='string'&&msgs[0].content.startsWith(SYS.slice(0,60));
