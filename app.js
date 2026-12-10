@@ -226,7 +226,7 @@ function setupCard(){
  const h=document.createElement('b');h.textContent=sh('shell.setup.title',null,'Forge needs a model');box.appendChild(h);
  const p=document.createElement('div');p.className='small';p.textContent=sh('shell.setup.body',null,'Nothing is set up yet, so a message has nowhere to go. Add one free provider in Settings: Gemini, Groq, OpenRouter, Cerebras or Mistral. For no cap at all, run Ollama on your own PC.');box.appendChild(p);
  const go=document.createElement('button');go.id='setupgo';go.textContent=sh('shell.setup.open',null,'Open Settings');
- go.onclick=()=>{const n=document.querySelector('nav button[data-t="set"]');if(n)n.click()};
+ go.onclick=()=>{const n=document.querySelector('nav button[data-t="set"]');if(n instanceof HTMLElement)n.click()};
  box.appendChild(go);
  return box;
 }
