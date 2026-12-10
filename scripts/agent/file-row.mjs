@@ -114,8 +114,20 @@ const cause = lineOf('CHECK_CAUSE');
 const filePath = path.join(out, 'lib', 'parse-csv.mjs');
 const bytes = fs.existsSync(filePath) ? fs.statSync(filePath).size : 0;
 
+// What this row actually measured, recorded next to the verdict rather than only in a report: with no local model on
+// the machine, the loop takes over on the cloud model and the coding in the verdict is the cloud model's. The local
+// model's coding is then unmeasured, and the record has to say so in the same object as the pass.
+const measured = {
+  cloud_coding: report.escalated ? (cloud || 'cloud model') : null,
+  local_model: model,
+  local_steps: report.escalated ? report.escalatedFrom.steps : null,
+  local_stopped: report.escalated ? report.escalatedFrom.stopped : null,
+  note: report.escalated
+    ? 'the coding in this verdict is the cloud model\'s: the local model stopped after ' + report.escalatedFrom.steps + ' step(s) (' + report.escalatedFrom.stopped + ') and wrote nothing the verdict rests on. The local model\'s own coding is unmeasured on this machine.'
+    : 'the coding in this verdict is the local model\'s.',
+};
 const rec = {
-  model, cloud, cloud_usage: cloudUsage, seed, passed: checkPassed, check_passed: checkPassed,
+  model, cloud, measured, cloud_usage: cloudUsage, seed, passed: checkPassed, check_passed: checkPassed,
   cases, cause, file_bytes: bytes, check_runs: report.checkRuns, check_causes: checkCauses,
   stopped: report.stopped, detail: report.detail, steps: report.steps, wall_ms: Date.now() - t0,
 };
@@ -124,6 +136,7 @@ console.log('FILEROW_MODEL ' + model + ' seed=' + seed + ' task=file lang=en');
 console.log('FILEROW_CLOUD_MODEL ' + (cloud || 'off'));
 if (cloudUsage) console.log('FILEROW_CLOUD_USAGE calls=' + cloudUsage.calls + ' prompt_tokens=' + cloudUsage.prompt_tokens + ' output_tokens=' + cloudUsage.output_tokens + ' total_tokens=' + cloudUsage.total_tokens);
 console.log('FILEROW_TOOLS ' + (report.steps.map((s) => s.tool + (s.ok ? '' : '(failed)')).join(' > ') || '(none)'));
+console.log('FILEROW_MEASURED ' + (measured.cloud_coding ? 'cloud-coding=' + measured.cloud_coding + ' local-model=' + measured.local_model + ' local-steps=' + measured.local_steps + ' local-stopped=' + measured.local_stopped : 'local-coding=' + measured.local_model) + ' :: ' + measured.note);
 console.log('FILEROW_STOPPED ' + report.stopped + ' :: ' + report.detail);
 for (const s of report.steps) console.log('FILEROW_STEP ' + s.n + ' ' + s.tool + (s.ok ? '' : '(failed)') + ' ' + s.ms + 'ms :: ' + String(s.observation || '').split('\n')[0].slice(0, 120));
 for (const c of checkCauses) console.log('FILEROW_CHECK_CAUSE ' + c);
