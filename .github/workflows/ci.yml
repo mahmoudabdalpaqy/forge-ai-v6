@@ -26,7 +26,9 @@ jobs:
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y wget gnupg
-          wget -q -O - https://dl.google.com/linux/linux_signing_key.pub | sudo gpg --dearmor -o /usr/share/keyrings/google-chrome.gpg
+          # --batch --yes: on a runner there is no tty, and gpg without them exits 2 ("cannot open /dev/tty"), which is
+          # how the first version of this step failed and took the control gate down with it.
+          wget -q -O - https://dl.google.com/linux/linux_signing_key.pub | sudo gpg --batch --yes --dearmor -o /usr/share/keyrings/google-chrome.gpg
           echo "deb [arch=amd64 signed-by=/usr/share/keyrings/google-chrome.gpg] http://dl.google.com/linux/chrome/deb/ stable main" | sudo tee /etc/apt/sources.list.d/google-chrome.list > /dev/null
           sudo apt-get update
           sudo apt-get install -y google-chrome-stable
@@ -73,6 +75,10 @@ jobs:
         if: always()
         run: |
           set -euo pipefail
+          if [ ! -f test-output.log ]; then
+            echo "GAME_CONTROL_PRESENT SKIP: the suite never produced a log in this run (an earlier step failed), so there is nothing to judge here; the job is already red for that reason"
+            exit 0
+          fi
           if ! grep -q 'the check passes a real vendored snake game' test-output.log; then
             echo "GAME_CONTROL_PRESENT FAIL: the browser control is not in the suite run"
             exit 1
