@@ -55,7 +55,9 @@ kept, how to update, how to remove it, and what to do if a managed PC blocks a l
 3.5 MB. `tests/portable/portable-folder.test.js` pins the launcher byte for byte and refuses a line that could elevate,
 schedule anything, reach the network or name a script host, because "no installer, no admin" is only true while nobody adds
 one. The `file://` probe was then run against the built folder itself, not only against `dist/`: same result - it boots,
-draws its nav, and the only failed request is the Monaco loader that is absent by design.
+draws its nav, and the only failed request is the Monaco loader that is absent by design. It was also run from a path holding
+both a space and an Arabic folder name (`مساحة عمل/Forge portable`), which is what a user on an Arabic Windows install is
+likely to have: it boots the same way, so the folder can live under any name.
 
 ## Offline
 

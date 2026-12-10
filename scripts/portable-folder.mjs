@@ -23,6 +23,7 @@ export const README = [
   '',
   'HOW TO RUN',
   '  1. Copy this whole folder anywhere you can write: your Documents, a USB stick, a network drive.',
+  '     Any folder name works, including Arabic names and names with spaces.',
   '  2. Double-click index.html (or Forge.cmd, which opens the same file).',
   '  3. The app opens in your browser. Add one free provider key in Settings and start.',
   '',
