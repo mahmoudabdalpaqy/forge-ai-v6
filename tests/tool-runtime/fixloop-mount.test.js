@@ -161,8 +161,8 @@ test('the page mount offers the fix only after a failed check, and a pass offers
   assert.deepEqual(failedAnswer, ['ERROR app.js failed'], 'the answer is not changed by watching it');
   await new Promise((r) => setTimeout(r, 5));
   const lang = fail.sandbox.ForgeToolStrings.readLang(fail.sandbox.localStorage);
-  assert.equal(fail.Forge.fixLoop.offer(), fail.sandbox.ForgeToolStrings.t(lang, 'fixloop.offer'));
-  assert.ok(fail.env.text().includes(fail.sandbox.ForgeToolStrings.t(lang, 'fixloop.offer')), 'the question is drawn in the panel');
+  assert.equal(fail.Forge.fixLoop.offer(), fail.sandbox.ForgeToolStrings.t(lang, 'fixloop.offer', { max: 3 }));
+  assert.ok(fail.env.text().includes(fail.sandbox.ForgeToolStrings.t(lang, 'fixloop.offer', { max: 3 })), 'the question is drawn in the panel');
   assert.equal(fail.state.modelCalls, 0, 'the offer itself started nothing');
   assert.equal(fail.state.writes.length, 0);
 });
