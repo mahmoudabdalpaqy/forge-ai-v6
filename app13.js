@@ -12,17 +12,20 @@ Forge.ai.pipeline.core('chainList',chainList);
 Forge.ai.pipeline.use('chainList','avoid-key',async function(args,next){const L=await next(args);if(!avoidKey||L.length<2)return L;
  const k=x=>cfg.eps.indexOf(x.e)+'|'+x.m;return L.filter(x=>k(x)!==avoidKey).concat(L.filter(x=>k(x)===avoidKey))});
 chainList=Forge.ai.bind('chainList');
-const _ask13=ask;
-ask=async function(msgs,d,opt){
+// D3, TD-01: the goldfish review was a reassignment of the ask global; it is a named step now, outermost because it is registered
+// last, which is the position it held before. It hands the reviewer only the documents, never the chat. The base for ask was
+// registered by app12, which loads first, so this file adds a step and rebinds rather than registering a base of its own.
+Forge.ai.pipeline.use('ask','goldfish-review',async function(args,next){const msgs=args[0],d=args[1],opt=args[2];
  const main=msgs&&msgs[0]&&typeof msgs[0].content==='string'&&msgs[0].content.startsWith(SYS.slice(0,60));
  const last=main?msgs[msgs.length-1].content.replace(/^\[MODE[^\]]*\]\s*/,''):'';
- if(!main||(opt&&opt.list)||$('#mode').value!=='spec'||!/^\s*\/review\b/i.test(last))return _ask13(msgs,d,opt);
+ if(!main||(opt&&opt.list)||$('#mode').value!=='spec'||!/^\s*\/review\b/i.test(last))return next(args);
  const docs=['RULES.md','spec.md','plan.md','tasks.md'].filter(f=>files[f]).map(f=>`--- ${f} ---\n${files[f]}`).join('\n\n');
  if(!files['spec.md']){d.textContent='No spec.md yet. Write the spec first in Spec mode, then use /review.';return{out:'No spec.md yet. Write the spec first, then use /review.',ok:true,stopped:false}}
  add('sys','🐟 Goldfish review: a reviewer who has not seen this chat reads only the documents'+(typeof lastWho!=='undefined'&&lastWho?' (avoiding '+lastWho.label+' if another model is available)':'')+'.');
  const m=[{role:'system',content:GOLDFISH_SYS},{role:'user',content:docs.slice(0,60000)}];
  avoidKey=(typeof lastWho!=='undefined'&&lastWho&&lastWho.key)||'';
- try{return await _ask13(m,d,opt)}finally{avoidKey=''}};
+ try{return await next([m,d,opt])}finally{avoidKey=''}});
+ask=Forge.ai.bind('ask');
 
 // ---- Safe Interaction Testing (replaces blind clickScript)
 const SAFE_CLICK_LIMITS={maxElements:25,maxDurationMs:3500,stepDelayMs:60,initDelayMs:400};
