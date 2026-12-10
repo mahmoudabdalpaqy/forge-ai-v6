@@ -18,7 +18,7 @@ import { gateLine } from '../quality/gate-line.js';
 import { pageGate } from '../quality/page-gate.js';
 // The page probe: the check a website needs. The gate's only behavioural probe was the SOCKS5 one, so a plain site had
 // nothing to run and the card said so; this loads the written page in a browser and reports what it did.
-import { pageProbe, loadPageInFrame, referencesOf } from '../quality/page-probe.js';
+import { pageProbe, loadPageInFrame, referencesOf, gateCheckResult, withErrorCollector } from '../quality/page-probe.js';
 import { refusalKind, refusalNudge, refusalSentence } from '../quality/refusal.js';
 import { probePlan } from '../quality/probe.js';
 import { behaviourCheck, behaviourLine, probeError, probeOnly } from '../quality/behaviour.js';
@@ -26,7 +26,7 @@ import { SHELL_STRINGS, shellT, shellKeys, applyShell, showSecondInstance, showS
 // A model on the user's own PC needs minutes for its first token; a hosted API needs seconds, and is the only kind that
 // is fair to bench for a while. The page reads both rules from here so they can be tested (provider-timing.js).
 import { LOCAL_KINDS, isLocalKind, firstTokenMs, localFirstTokenMs, stallMs, coolSecondsFor, stopAfterLocalFailure, waitNote } from './provider-timing.js';
-import { fixLoopLines, fixLoopText, attemptLabel, stopLabel, fixLoopProgressLine, fixLoopElapsedLine } from '../fixloop/counter.js';
+import { fixLoopLines, fixLoopText, attemptLabel, stopLabel, fixLoopProgressLine, fixLoopElapsedLine, fixLoopAttemptLines } from '../fixloop/counter.js';
 import { createPageFixLoop, FIX_ATTEMPT_MS, FIX_TOTAL_MS } from '../fixloop/page.js';
 import { createProposer, MAX_CHARS, MAX_FILE_CHARS, NO_MODEL_CODES } from '../fixloop/propose.js';
 import { checkResultFromV5 } from '../fixloop/check-result.js';
@@ -50,7 +50,7 @@ root.ForgeToolStrings = Object.freeze({ t, readLang, keys, direction, MESSAGES, 
 root.ForgeProtection = Object.freeze({ protectionState, protectionLine, mountProtectionStatus, LEVELS: PROTECTION_LEVELS });
 // The gate gets its own global for the same reason the protection line does: it is not part of the tool runtime's surface, and
 // putting it there would make the shell-export architecture test read it as a shell string that does not exist.
-root.ForgeQualityGate = Object.freeze({ pageGate, pageProbe, loadPageInFrame, referencesOf, gateLine, probePlan });
+root.ForgeQualityGate = Object.freeze({ pageGate, pageProbe, loadPageInFrame, referencesOf, gateLine, probePlan, gateCheckResult, withErrorCollector });
 root.ForgeToolRuntime = Object.freeze({ installToolRuntime, pendingLines, mountPendingSurface, isCut, cutLine, renderPanel, panelText, FLAG, LANG_KEY, TOOL_RECORDS, TOOL_LABELS, LATIN_LABEL_IDS, toolLabel, labelIds, SHELL_STRINGS, shellT, shellKeys, applyShell, showSecondInstance, showStorageTooSmall, showFlushFailed, showImportBlocked, shellLang, describeLocalModel, localModelSentence, isLightModel, pickDefaultModel, defaultModelNote, reviewNoChangeLine, gateLine, refusalKind, refusalNudge, refusalSentence, probePlan, behaviourCheck, behaviourLine, probeError, probeOnly, LOCAL_KINDS, isLocalKind, firstTokenMs, localFirstTokenMs, stallMs, coolSecondsFor, stopAfterLocalFailure, waitNote, localFailureLine, localFailureReason, localFailureNext });
 // The snapshots: the same store slice 1 proved, the IndexedDB adapter under it, and the page's step boundary and restores.
 root.ForgeSnapshots = Object.freeze({
@@ -60,9 +60,9 @@ root.ForgeSnapshots = Object.freeze({
 });
 root.ForgeApprovals = Object.freeze({ createPresetEngine, createSettingsSurface, decide, readPreset, describeVerdict, PRESETS, DEFAULT_PRESET, PRESET_KEY, PAID_HOSTS, REASONS });
 root.ForgeFixLoop = Object.freeze({
-  fixLoopLines, fixLoopText, attemptLabel, stopLabel, fixLoopProgressLine, fixLoopElapsedLine, FIX_ATTEMPT_MS, FIX_TOTAL_MS,
+  fixLoopLines, fixLoopText, attemptLabel, stopLabel, fixLoopProgressLine, fixLoopElapsedLine, fixLoopAttemptLines, FIX_ATTEMPT_MS, FIX_TOTAL_MS,
   createPageFixLoop, createProposer, checkResultFromV5, runFixLoop, createFixApplier,
   GUARDED_APPLY, NO_PROPOSER, NO_MODEL_CODES, MAX_CHARS, MAX_FILE_CHARS,
 });
 
-export { createPresetEngine, createSettingsSurface, decide, readPreset, describeVerdict, PRESETS, DEFAULT_PRESET, PRESET_KEY, PAID_HOSTS, REASONS, installToolRuntime, renderPanel, panelText, t, readLang, keys, direction, MESSAGES, LANGS, DEFAULT_LANG, LANG_KEY, FLAG, TOOL_RECORDS, fixLoopLines, fixLoopText, attemptLabel, stopLabel, createPageFixLoop, createProposer, checkResultFromV5, runFixLoop, createFixApplier, openSnapshotDb, createSnapshotStore, createPageSnapshots, snapshotLines, ensureIds, messageId, reasonKey, reviewNoChangeLine, pageGate, pageProbe, loadPageInFrame, referencesOf };
+export { createPresetEngine, createSettingsSurface, decide, readPreset, describeVerdict, PRESETS, DEFAULT_PRESET, PRESET_KEY, PAID_HOSTS, REASONS, installToolRuntime, renderPanel, panelText, t, readLang, keys, direction, MESSAGES, LANGS, DEFAULT_LANG, LANG_KEY, FLAG, TOOL_RECORDS, fixLoopLines, fixLoopText, attemptLabel, stopLabel, createPageFixLoop, createProposer, checkResultFromV5, runFixLoop, createFixApplier, openSnapshotDb, createSnapshotStore, createPageSnapshots, snapshotLines, ensureIds, messageId, reasonKey, reviewNoChangeLine, pageGate, pageProbe, loadPageInFrame, referencesOf, gateCheckResult, fixLoopAttemptLines };
