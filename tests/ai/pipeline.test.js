@@ -583,3 +583,58 @@ test('pipeline: the safe-paths step agrees with the wrapper it replaced', async 
     assert.equal(JSON.stringify(at.errors), JSON.stringify(bt.errors), `${label}: same error records`);
   }
 });
+
+// The eighth ask move: app15's reply cap. The fixture is the shipped wrapper; the step under test is the real block from app15.js.
+// What is compared: the reply text, the dropped list kept for the after-reply note, and what reaches the previous binding.
+function app15bAskStepBlock() {
+  const src = read('app15.js');
+  const start = src.indexOf("  Forge.ai.pipeline.use('ask','cap-reply'");
+  const bind = "  ask = Forge.ai.bind('ask');";
+  const end = src.indexOf(bind, start);
+  assert.ok(start >= 0 && end > start, 'app15.js still holds the cap-reply step where this test expects it');
+  return src.slice(start, end + bind.length);
+}
+
+test('pipeline: the cap-reply step agrees with the wrapper it replaced', async () => {
+  const cases = [
+    { name: 'a reply over the limit', limits: 'on', reply: { ok: true, out: 'raw' }, dropped: ['big.js'] },
+    { name: 'a reply inside the limit', limits: 'on', reply: { ok: true, out: 'raw' }, dropped: [] },
+    { name: 'the cap switched off', limits: 'off', reply: { ok: true, out: 'raw' }, dropped: ['big.js'] },
+    { name: 'a list request', limits: 'on', list: true, reply: { ok: true, out: 'raw' }, dropped: ['big.js'] },
+    { name: 'a reply that failed', limits: 'on', reply: { ok: false, out: 'raw' }, dropped: ['big.js'] },
+  ];
+  for (const c of cases) {
+    const stubs = (root) => {
+      root.on = (n) => (n === 'limits' ? c.limits === 'on' : true);
+      root.files = {};
+      root.H = { capReply: () => ({ text: 'CAPPED', dropped: c.dropped }) };
+      root.capNote = null; // the app declares this in the same closure; the harness starts it where the app does
+    };
+    // BEFORE
+    const bt = { calls: [] };
+    const before = { console, setTimeout, clearTimeout, Promise };
+    before.window = before; before.globalThis = before;
+    stubs(before);
+    before.ask = async (msgs, d, opt) => { bt.calls.push([msgs, d, opt]); return JSON.parse(JSON.stringify(c.reply)); };
+    vm.createContext(before);
+    vm.runInContext(read('tests/ai/fixtures/app15b-ask-before.js'), before, { filename: 'app15b-ask-before.js' });
+    const oldRes = await before.ask([{ role: 'user', content: 'go' }], {}, { list: !!c.list });
+
+    // AFTER
+    const at = { calls: [] };
+    const after = { console, setTimeout, clearTimeout, Promise };
+    after.window = after; after.globalThis = after;
+    vm.createContext(after);
+    vm.runInContext(read('core/forge-ai-pipeline.js'), after, { filename: 'core/forge-ai-pipeline.js' });
+    stubs(after);
+    after.ask = async (msgs, d, opt) => { at.calls.push([msgs, d, opt]); return JSON.parse(JSON.stringify(c.reply)); };
+    after.Forge.ai.pipeline.core('ask', after.ask);
+    vm.runInContext(app15bAskStepBlock(), after, { filename: 'app15b-ask-step.js' });
+    const newRes = await after.ask([{ role: 'user', content: 'go' }], {}, { list: !!c.list });
+
+    const label = `case "${c.name}"`;
+    assert.equal(at.calls.length, bt.calls.length, `${label}: same number of calls to the previous binding`);
+    assert.equal(String(newRes.out), String(oldRes.out), `${label}: same reply text`);
+    assert.equal(JSON.stringify(after.capNote), JSON.stringify(before.capNote), `${label}: same capNote`);
+  }
+});
