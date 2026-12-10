@@ -15,6 +15,30 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
+      # The game acceptance check has a positive control in the suite
+      # (tests/browser/game-check-control.test.js): a vendored MIT snake it must pass, and
+      # pages that only look like games it must reject. That control needs a browser, and a
+      # control that skips because the browser is missing is the same false green as a check
+      # that cannot fail. So this job installs Chrome, and the next step refuses the job if
+      # the browser is not there afterwards, rather than letting the control skip quietly.
+      - name: install Chrome for the browser control
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y wget gnupg
+          wget -q -O - https://dl.google.com/linux/linux_signing_key.pub | sudo gpg --dearmor -o /usr/share/keyrings/google-chrome.gpg
+          echo "deb [arch=amd64 signed-by=/usr/share/keyrings/google-chrome.gpg] http://dl.google.com/linux/chrome/deb/ stable main" | sudo tee /etc/apt/sources.list.d/google-chrome.list > /dev/null
+          sudo apt-get update
+          sudo apt-get install -y google-chrome-stable
+      - name: Chrome must be there, or the control cannot run
+        run: |
+          set -euo pipefail
+          bin="$(command -v google-chrome-stable || command -v google-chrome || true)"
+          if [ -z "$bin" ]; then
+            echo "GAME_CONTROL_CHROME FAIL: no Chrome after the install step, so the browser control would skip and a row verdict would rest on a check nobody showed working"
+            exit 1
+          fi
+          "$bin" --version
       - run: node scripts/check-syntax.mjs
       # Two bench-checker tests build sales.xlsx with openpyxl. Without it they skip, which is honest but weak, so the
       # runner installs it and the checkers really run here.
@@ -42,3 +66,20 @@ jobs:
           echo "---- last 150 KB of the test log ----"
           tail -c 150000 test-output.log
           exit $code
+      # The suite stays green when the browser control skips (that skip is honest on a
+      # machine with no Chrome), so this is the step that refuses it here: the control has to
+      # be in the run, and it has to have run.
+      - name: the browser control ran, it did not skip
+        if: always()
+        run: |
+          set -euo pipefail
+          if ! grep -q 'the check passes a real vendored snake game' test-output.log; then
+            echo "GAME_CONTROL_PRESENT FAIL: the browser control is not in the suite run"
+            exit 1
+          fi
+          if grep -E '# SKIP' test-output.log | grep -qE 'vendored snake game|draws once and never runs|restart half|hook judgement rejects'; then
+            echo "GAME_CONTROL_SKIP FAIL: the browser control skipped in CI, so its verdict means nothing here:"
+            grep -E '# SKIP' test-output.log | grep -E 'vendored snake game|draws once and never runs|restart half|hook judgement rejects'
+            exit 1
+          fi
+          echo "GAME_CONTROL PASS: the control ran here and did not skip"
