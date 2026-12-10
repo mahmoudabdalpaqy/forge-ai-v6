@@ -446,3 +446,85 @@ test('pipeline: the architect step agrees with the wrapper it replaced', async (
     }
   }
 });
+
+// The sixth ask move: app14's reply normaliser. The fixture is the shipped wrapper; the step under test is the real block from
+// app14.js. What is compared: the reply text, whether lastNorm was set, and what reaches the previous binding.
+function app14AskStepBlock() {
+  const src = read('app14.js');
+  const start = src.indexOf("  var lastNorm = null;\n  Forge.ai.pipeline.use('ask','normalise-reply'");
+  const end = src.indexOf("  ask = Forge.ai.bind('ask');", start);
+  assert.ok(start >= 0 && end > start, 'app14.js still holds the normalise-reply step where this test expects it');
+  return src.slice(start, end + "  ask = Forge.ai.bind('ask');".length);
+}
+
+test('pipeline: the normalise-reply step agrees with the wrapper it replaced', async () => {
+  const cases = [
+    { name: 'the main chat turn', sys: SYS_TEXT13, reply: { ok: true, out: 'raw reply' } },
+    { name: 'a reply that failed', sys: SYS_TEXT13, reply: { ok: false, out: 'raw reply' } },
+    { name: 'a list request', sys: SYS_TEXT13, list: true, reply: { ok: true, out: 'raw reply' } },
+    { name: 'not the main chat turn', sys: 'plain', reply: { ok: true, out: 'raw reply' } },
+    { name: 'a reply with no text', sys: SYS_TEXT13, reply: { ok: true } },
+  ];
+  for (const c of cases) {
+    // BEFORE
+    const bt = { calls: [], norm: null };
+    const before = { console, setTimeout, clearTimeout, Promise };
+    before.window = before; before.globalThis = before;
+    before.SYS = SYS_TEXT13;
+    before.E = { normalizeReply: (out) => ({ text: 'NORM:' + out, plain: [], truncated: false }) };
+    before.ask = async (msgs, d, opt) => { bt.calls.push([msgs, d, opt]); return JSON.parse(JSON.stringify(c.reply)); };
+    vm.createContext(before);
+    vm.runInContext(read('tests/ai/fixtures/app14-ask-before.js'), before, { filename: 'app14-ask-before.js' });
+    const bMsgs = [{ role: 'system', content: c.sys }, { role: 'user', content: 'go' }];
+    const oldRes = await before.ask(bMsgs, {}, { list: !!c.list });
+
+    // AFTER
+    const at = { calls: [], norm: null };
+    const after = { console, setTimeout, clearTimeout, Promise };
+    after.window = after; after.globalThis = after;
+    vm.createContext(after);
+    vm.runInContext(read('core/forge-ai-pipeline.js'), after, { filename: 'core/forge-ai-pipeline.js' });
+    after.SYS = SYS_TEXT13;
+    after.E = { normalizeReply: (out) => ({ text: 'NORM:' + out, plain: [], truncated: false }) };
+    after.ask = async (msgs, d, opt) => { at.calls.push([msgs, d, opt]); return JSON.parse(JSON.stringify(c.reply)); };
+    after.Forge.ai.pipeline.core('ask', after.ask);
+    vm.runInContext(app14AskStepBlock(), after, { filename: 'app14-ask-step.js' });
+    const aMsgs = [{ role: 'system', content: c.sys }, { role: 'user', content: 'go' }];
+    const newRes = await after.ask(aMsgs, {}, { list: !!c.list });
+
+    const label = `case "${c.name}"`;
+    assert.equal(at.calls.length, bt.calls.length, `${label}: same number of calls to the previous binding`);
+    assert.equal(String(newRes.out), String(oldRes.out), `${label}: same reply text`);
+    assert.equal(newRes.ok, oldRes.ok, `${label}: same ok flag`);
+    assert.equal(Boolean(vm.runInContext('lastNorm', after)), Boolean(vm.runInContext('lastNorm', before)), `${label}: lastNorm set the same way`);
+  }
+});
+
+test('pipeline: the normalise-reply step clears lastNorm on a call it does not normalise', async () => {
+  const run = async (root, useStep) => {
+    root.SYS = SYS_TEXT13;
+    root.E = { normalizeReply: (out) => ({ text: 'NORM:' + out, plain: [], truncated: false }) };
+    let i = 0;
+    const replies = [{ ok: true, out: 'first' }, { ok: true, out: 'second' }];
+    root.ask = async () => JSON.parse(JSON.stringify(replies[i++]));
+    vm.createContext(root);
+    if (useStep) {
+      vm.runInContext(read('core/forge-ai-pipeline.js'), root, { filename: 'core/forge-ai-pipeline.js' });
+      root.Forge.ai.pipeline.core('ask', root.ask);
+      vm.runInContext(app14AskStepBlock(), root, { filename: 'app14-ask-step.js' });
+    } else {
+      vm.runInContext(read('tests/ai/fixtures/app14-ask-before.js'), root, { filename: 'app14-ask-before.js' });
+    }
+    const main = [{ role: 'system', content: SYS_TEXT13 }, { role: 'user', content: 'go' }];
+    await root.ask(main, {}, {});
+    const afterFirst = root.lastNorm && root.lastNorm.text;
+    await root.ask(main, {}, { list: true });
+    return { afterFirst, afterSecond: root.lastNorm };
+  };
+  const before = await run({ console, setTimeout, clearTimeout, Promise }, false);
+  const after = await run({ console, setTimeout, clearTimeout, Promise }, true);
+  assert.equal(before.afterFirst, 'NORM:first', 'the first call normalises');
+  assert.equal(before.afterSecond, null, 'the list call clears it');
+  assert.equal(after.afterFirst, before.afterFirst, 'the step sets the same value on the first call');
+  assert.equal(after.afterSecond, before.afterSecond, 'the step clears it the same way on the second call');
+});
