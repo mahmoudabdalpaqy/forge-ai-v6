@@ -32,9 +32,14 @@ export function isCut(kind, chunk) {
   return isCutFinishReason(finishReasonOf(kind, chunk));
 }
 
-/** The line the page logs, and the reason the repair prompt says the file was incomplete. @param {any} providerLabel @param {any} numCtx */
+/**
+ * The line the page logs, and the reason the repair prompt says the file was incomplete. It names what happened, then the two
+ * things the person can do about it: a cut reply keeps the text that arrived, so the rest can be asked for, and a smaller file
+ * is what stops it happening again on the same model.
+ * @param {any} providerLabel @param {any} numCtx
+ */
 export function cutLine(providerLabel, numCtx) {
   const n = Number(numCtx);
   const window = Number.isFinite(n) && n > 0 ? ' inside the ' + n + '-token window this model was given' : '';
-  return '⚠️ The answer was cut off: ' + String(providerLabel || 'the provider') + ' stopped at its output limit' + window + ', so the last file in it is incomplete.';
+  return '⚠️ The answer was cut off: ' + String(providerLabel || 'the provider') + ' stopped at its output limit' + window + ', so the last file in it is incomplete. The text before that point is kept: ask for the rest of that file, or ask for a smaller one.';
 }
