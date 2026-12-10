@@ -5,10 +5,15 @@ const GEM_FREE=[/^gemini-3\.8-flash$/,/^gemini-3\.6-flash$/,/^gemini-3\.5-flash-
 const GEM_DEFAULT=['gemini-3.8-flash','gemini-3.6-flash','gemini-3.5-flash-lite','gemini-3.1-flash-lite'];
 const _lm6=listModels;
 listModels=async function(e){const l=await _lm6(e);if(e.kind!=='gemini')return l;
- const out=[];for(const r of GEM_FREE){const m=l.find(n=>r.test(n));if(m)out.push(m)}
- return out.length?out:GEM_DEFAULT};
+ const live=Array.isArray(l)?l.filter(n=>typeof n==='string'&&n):[];
+ if(!live.length)return GEM_DEFAULT;
+ // The provider's own list is the truth about what this key can use: the preferred free names come first in the order
+ // we like them, then every other name the key lists, so a rename or a new model is a data change rather than a code
+ // change. GEM_DEFAULT is only for the case where the list cannot be read at all.
+ const preferred=GEM_FREE.map(r=>live.find(n=>r.test(n))).filter(Boolean);
+ return preferred.concat(live.filter(n=>!preferred.includes(n)))};
 const _pk6=pick;
-pick=function(k,l){if(k==='gemini'){const f=GEM_FREE.map(r=>l.find(n=>r.test(n))).find(Boolean);return f||GEM_DEFAULT[0]}return _pk6(k,l)};
+pick=function(k,l){if(k==='gemini'){const list=Array.isArray(l)?l:[];const f=GEM_FREE.map(r=>list.find(n=>r.test(n))).find(Boolean);return f||list[0]||GEM_DEFAULT[0]}return _pk6(k,l)};
 cfg.eps.forEach(e=>{if(e.kind==='gemini'){const bad=n=>n&&!GEM_FREE.some(r=>r.test(n));if(e.pool2&&e.pool2.some(bad)){e.pool2=null;e.pool2At=0}
  if(bad(e.model)){e.model=hasApiKey(e)?GEM_DEFAULT[0]:'';e.pinned=false}}});
 // ---- IndexedDB

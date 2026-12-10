@@ -394,3 +394,21 @@ test('gemini adapter: a retired model name is reported as dead, with the provide
     await stub.close();
   }
 });
+
+// The provider's 503 in the middle of a row (2026-12-10, "This model is currently experiencing high demand") is not a
+// wrong request: the notice has to say it is temporary and that trying again shortly is the fix.
+test('gemini adapter: a 503 says the provider is busy and to try again, not that the request was wrong', async () => {
+  const stub = await geminiStub(() => ({ status: 503, body: JSON.stringify({
+    error: { code: 503, message: 'This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.' },
+  }) }));
+  try {
+    const adapter = createGeminiAdapter({ transport: stubTransport(stub.base), apiKey: 'k' });
+    const r = await adapter.invoke({ messages: [{ role: 'user', content: 'hi' }] });
+    assert.equal(r.state, 'unavailable');
+    assert.match(String(r.reason), /temporary problem/);
+    assert.match(String(r.reason), /trying again in a minute is the fix/);
+    assert.match(String(r.reason), /high demand/, 'the provider sentence is carried');
+  } finally {
+    await stub.close();
+  }
+});

@@ -1399,6 +1399,9 @@ var ForgeV6Model = (() => {
           if (status === 404 || /no longer available to new users/i.test(providerSaid)) {
             return unavailable("E_ONLINE_UNAVAILABLE", `this model name is dead for this key (HTTP ${status || "no status"}${providerSaid ? ": " + providerSaid : ""}) - pick another model in Settings`, { provider: "gemini", status, model });
           }
+          if (status >= 500) {
+            return unavailable("E_ONLINE_UNAVAILABLE", `the provider is having a temporary problem (HTTP ${status}${providerSaid ? ": " + providerSaid : ""}); nothing was retried and nothing was upgraded - this is on their side, so trying again in a minute is the fix`, { provider: "gemini", status, model });
+          }
           if (status === 429) {
             return unavailable("E_ONLINE_UNAVAILABLE", "the online provider's free quota is exhausted; nothing was retried and nothing was upgraded. Wait for the free limit to reset, switch to another provider, or use a local model", { provider: "gemini", status });
           }
