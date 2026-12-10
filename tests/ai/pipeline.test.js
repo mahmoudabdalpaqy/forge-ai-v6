@@ -273,3 +273,83 @@ test('pipeline: a base cannot be a pipeline binding, which is how a rebinding lo
   // The refusal is specific: a plain function is still accepted as a base.
   assert.equal(P.core('h', () => 'plain')(), 'plain');
 });
+
+// The third ask move: app11's spec mode. Same shape - the shipped wrapper is a fixture taken from git history, and the step under
+// test is the real block sliced out of app11.js.
+function app11AskStepBlock() {
+  const src = read('app11.js');
+  const start = src.indexOf("Forge.ai.pipeline.use('ask','spec-mode'");
+  const bind = "ask=Forge.ai.bind('ask');";
+  const end = src.indexOf(bind, start);
+  assert.ok(start >= 0 && end > start, 'app11.js still holds the spec-mode step where this test expects it');
+  return src.slice(start, end + bind.length);
+}
+
+test('pipeline: the spec-mode step agrees with the wrapper it replaced', async () => {
+  const STAGES = {
+    rules: { file: 'RULES.md', ins: 'write the rules' },
+    plan: { file: 'plan.md', ins: 'write the plan' },
+  };
+  const cases = [
+    { name: 'not the main chat turn', sys: 'plain system text', mode: 'spec', last: '/plan do it' },
+    { name: 'a list request', sys: SYS_TEXT13, mode: 'spec', last: '/plan do it', list: true },
+    { name: 'build mode', sys: SYS_TEXT13, mode: 'build', last: '/plan do it' },
+    { name: 'spec mode with /plan', sys: SYS_TEXT13, mode: 'spec', last: '/plan do it' },
+    { name: 'spec mode with a mode tag', sys: SYS_TEXT13, mode: 'spec', last: '[MODE spec] /rules keep it short' },
+    { name: 'spec mode, plain message', sys: SYS_TEXT13, mode: 'spec', last: 'carry on' },
+  ];
+  for (const c of cases) {
+    const stubs = (trace) => {
+      const root = { console, setTimeout, clearTimeout, Promise };
+      root.window = root; root.globalThis = root;
+      root.SYS = SYS_TEXT13;
+      root.ctx = () => ' CTX';
+      root.specStage = (raw) => (/^\s*\/rules\b/i.test(raw) ? 'rules' : 'plan');
+      root.SPEC_STAGES = STAGES;
+      root.add = (kind, text) => trace.added.push([kind, text]);
+      root.$ = () => ({ value: trace.mode });
+      return root;
+    };
+    // BEFORE
+    const bt = { added: [], mode: c.mode, calls: [] };
+    const before = stubs(bt);
+    // The fixture opens with `const base=ask;`, so the stub has to be the global ask it captures.
+    before.ask = async (msgs, d, opt) => { bt.calls.push([msgs, d, opt]); return { ok: true, out: 'base' }; };
+    vm.createContext(before);
+    vm.runInContext(read('tests/ai/fixtures/app11-ask-before.js'), before, { filename: 'app11-ask-before.js' });
+    const bMsgs = [{ role: 'system', content: c.sys }, { role: 'user', content: c.last }];
+    const oldRes = await before.ask(bMsgs, { textContent: '' }, { list: !!c.list });
+
+    // AFTER
+    const at = { added: [], mode: c.mode, calls: [] };
+    const after = withPipeline('');
+    Object.assign(after, stubs(at));
+    after.base = async (msgs, d, opt) => { at.calls.push([msgs, d, opt]); return { ok: true, out: 'base' }; };
+    after.Forge.ai.pipeline.core('ask', after.base);
+    vm.runInContext(app11AskStepBlock(), after, { filename: 'app11-ask-step.js' });
+    const aMsgs = [{ role: 'system', content: c.sys }, { role: 'user', content: c.last }];
+    const newRes = await after.ask(aMsgs, { textContent: '' }, { list: !!c.list });
+
+    const label = `case "${c.name}"`;
+    assert.equal(at.calls.length, bt.calls.length, `${label}: same number of calls to the base`);
+    assert.equal(newRes.ok, oldRes.ok, `${label}: same result flag`);
+    assert.equal(at.added.length, bt.added.length, `${label}: same number of chat lines`);
+    if (bt.calls.length) {
+      const passThrough = bt.calls[0][0] === bMsgs;
+      assert.equal(at.calls[0][0] === aMsgs, passThrough, `${label}: passes the caller's messages through the same way`);
+      if (!passThrough) {
+        assert.equal(at.calls[0][0][0].content, bt.calls[0][0][0].content, `${label}: same rewritten system prompt`);
+        assert.equal(at.calls[0][0][at.calls[0][0].length - 1].content, bt.calls[0][0][bt.calls[0][0].length - 1].content, `${label}: same rewritten user turn`);
+        assert.equal(at.calls[0][0].length, bt.calls[0][0].length, `${label}: same message count`);
+      }
+    }
+    if (bt.added.length) assert.equal(at.added[0][1], bt.added[0][1], `${label}: same chat line`);
+  }
+});
+
+test('app11 and app12: exactly one of them registers the ask base, and it is the one that binds first', () => {
+  const a11 = read('app11.js');
+  const a12 = read('app12.js');
+  assert.ok(a11.includes("Forge.ai.pipeline.core('ask',ask);"), 'app11 registers the ask base, because it is the first file in load order that binds ask');
+  assert.ok(!a12.includes("core('ask'"), 'app12 must not register the ask base as well: the second registration would take the pipeline binding as its base');
+});
