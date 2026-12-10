@@ -138,6 +138,13 @@ test('D2: starting an accepted envelope invokes the target brain once, through t
     const stopped = await F.handoff.start(made.envelope);
     assert.equal(stopped.ok, false);
     assert.equal(stopped.code, 'E_HANDOFF_INVOKE_FAILED');
-    assert.match(stopped.reason, /model gateway|not wired/i);
+    assert.match(stopped.reason, /no model is connected/i);
+    // A model call that came back refused is not a run: the gateway says state 'refused', and reporting that as started
+    // would be a green over work that never happened.
+    F.modelInvoke = () => Promise.resolve({ state: 'refused', code: 'E_NO_LOCAL_MODEL', reason: 'no local model answered' });
+    const refused = await F.handoff.start(made.envelope);
+    assert.equal(refused.ok, false, 'a refused model call is a stop');
+    assert.equal(refused.code, 'E_HANDOFF_INVOKE_FAILED');
+    assert.match(refused.reason, /no local model answered/);
   } finally { rt.destroy(); }
 });
