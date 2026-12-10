@@ -24,6 +24,31 @@ export function toGemini(messages) {
 export const CLOUD_MODELS = Object.freeze(['gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite']);
 export const CLOUD_MODELS_CHECKED_ON = '2026-12-10';
 
+// What the key can actually use, asked of the provider rather than assumed: GET /v1beta/models, keep the names that
+// support generateContent, and order the preferred free names first with every other live name after them. A rename or
+// a new model is then a data change, and the fixed list above is only the fallback for when the list cannot be read.
+export const CLOUD_MODELS_URL = 'https://generativelanguage.googleapis.com/v1beta/models';
+
+export function orderCloudModels(names) {
+  const live = (Array.isArray(names) ? names : []).filter((n) => typeof n === 'string' && n);
+  const preferred = CLOUD_MODELS.filter((n) => live.includes(n));
+  return preferred.concat(live.filter((n) => !preferred.includes(n)));
+}
+
+export async function listCloudModels(opts = {}) {
+  const { apiKey, fetchImpl = fetch, pageSize = 200 } = opts;
+  if (!apiKey) throw new Error('listing models needs a key: set GEMINI_API_KEY on the job that runs it');
+  const r = await fetchImpl(CLOUD_MODELS_URL + '?pageSize=' + pageSize, { headers: { 'x-goog-api-key': apiKey } });
+  if (!r || !r.ok) throw new Error('the model list answered HTTP ' + (r ? r.status : 'nothing'));
+  const j = await r.json();
+  const names = (j && Array.isArray(j.models) ? j.models : [])
+    .filter((m) => m && Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
+    .map((m) => String((m && m.name) || '').replace(/^models\//, ''));
+  const ordered = orderCloudModels(names);
+  if (!ordered.length) throw new Error('the model list had no model that supports generateContent');
+  return ordered;
+}
+
 /**
  * @param {{ apiKey?: string, model?: string, models?: string[], fetchImpl?: any, maxOutputTokens?: number, temperature?: number }} [opts]
  */
@@ -31,8 +56,19 @@ export function makeGeminiModel(opts = {}) {
   const { apiKey, model, fetchImpl = fetch, maxOutputTokens = 2048, temperature = 0 } = opts;
 
   if (!apiKey) throw new Error('the cloud model needs a key: set GEMINI_API_KEY on the job that runs it');
-  const candidates = Array.isArray(opts.models) && opts.models.length ? opts.models.slice()
-    : (model ? [String(model)] : CLOUD_MODELS.slice());
+  // Resolved once, on the first call: an explicit --cloud-model wins, then the provider's own list, then the fixed
+  // candidates. A list that cannot be read is not fatal - the run still has names to try.
+  let candidates = null;
+  const resolveCandidates = async () => {
+    if (candidates) return candidates;
+    if (Array.isArray(opts.models) && opts.models.length) candidates = opts.models.slice();
+    else if (model) candidates = [String(model)];
+    else {
+      try { candidates = await listCloudModels({ apiKey, fetchImpl }); }
+      catch { candidates = CLOUD_MODELS.slice(); }
+    }
+    return candidates;
+  };
   const usage = { calls: 0, prompt_tokens: 0, output_tokens: 0, total_tokens: 0 };
   /** @type {string|null} */
   let chosen = null;
@@ -48,7 +84,7 @@ export function makeGeminiModel(opts = {}) {
   };
   const fn = async (messages) => {
     const body = { ...toGemini(messages), generationConfig: { maxOutputTokens, temperature } };
-    const order = chosen ? [chosen] : candidates;
+    const order = chosen ? [chosen] : await resolveCandidates();
     for (const name of order) {
       const r = await fetchImpl(GEMINI_URL + encodeURIComponent(name) + ':generateContent', {
         method: 'POST',

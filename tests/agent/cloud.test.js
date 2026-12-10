@@ -1,7 +1,7 @@
 // The cloud half: the key travels in a header, never in a URL or a body, and the reply is turned back into text.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { toGemini, makeGeminiModel, GEMINI_URL } from '../../scripts/agent/cloud.mjs';
+import { toGemini, makeGeminiModel, listCloudModels, orderCloudModels, GEMINI_URL, CLOUD_MODELS, CLOUD_MODELS_URL } from '../../scripts/agent/cloud.mjs';
 
 test('cloud: the system prompt is systemInstruction and the turns keep their roles', () => {
   const g = toGemini([{ role: 'system', content: 'be terse' }, { role: 'user', content: 'hi' }, { role: 'assistant', content: 'hello' }]);
@@ -39,7 +39,7 @@ test('cloud: what the run cost comes from the API usage metadata, not an estimat
       usageMetadata: { promptTokenCount: 100 * n, candidatesTokenCount: 20 * n, totalTokenCount: 120 * n },
     }) };
   };
-  const model = makeGeminiModel({ apiKey: 'k', fetchImpl: fake });
+  const model = makeGeminiModel({ apiKey: 'k', fetchImpl: fake, model: 'gemini-3.5-flash' });
   assert.deepEqual(model.usage(), { calls: 0, prompt_tokens: 0, output_tokens: 0, total_tokens: 0 });
   await model([{ role: 'user', content: 'u' }]);
   await model([{ role: 'user', content: 'u' }]);
@@ -73,4 +73,52 @@ test('cloud: when every name is dead the error names each one and the live ones'
     /this model name is dead/.test(e.message)
     && /gemini-2\.0-flash/.test(e.message) && /gemini-2\.5-flash/.test(e.message)
     && /gemini-3\.5-flash/.test(e.message), 'the error names the dead names and the ones that answered');
+});
+
+// The rows ask the provider what the key can use, the same way the app's Settings picker does, so a rename is a data
+// change. The fixed list is only the fallback for a list that cannot be read.
+test('cloud: the provider list is filtered to generateContent and ordered preferred-first', async () => {
+  const fake = async (url) => {
+    assert.ok(url.startsWith(CLOUD_MODELS_URL) && url.includes('pageSize='), 'the documented models endpoint');
+    return { ok: true, status: 200, json: async () => ({ models: [
+      { name: 'models/gemini-9-flash', supportedGenerationMethods: ['generateContent'] },
+      { name: 'models/text-embedding-004', supportedGenerationMethods: ['embedContent'] },
+      { name: 'models/gemini-3.5-flash-lite', supportedGenerationMethods: ['generateContent'] },
+      { name: 'models/gemma-4-31b-it', supportedGenerationMethods: ['generateContent'] },
+    ] }) };
+  };
+  const names = await listCloudModels({ apiKey: 'k', fetchImpl: fake });
+  assert.deepEqual(names, ['gemini-3.5-flash-lite', 'gemini-9-flash', 'gemma-4-31b-it'],
+    'the preferred free name leads, the embedding model is dropped, and an unknown live name is kept');
+  assert.deepEqual(orderCloudModels(['b', 'gemini-3.5-flash-lite']), ['gemini-3.5-flash-lite', 'b']);
+});
+
+test('cloud: with no model named, the run asks the provider and uses a name the key really has', async () => {
+  const seen = [];
+  const fake = async (url) => {
+    seen.push(url);
+    if (url.includes('pageSize=')) {
+      return { ok: true, status: 200, json: async () => ({ models: [{ name: 'models/gemini-9-flash', supportedGenerationMethods: ['generateContent'] }] }) };
+    }
+    return { ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: 'live' }] } }] }) };
+  };
+  const model = makeGeminiModel({ apiKey: 'k', fetchImpl: fake });
+  assert.equal(await model([{ role: 'user', content: 'u' }]), 'live');
+  assert.equal(model.model(), 'gemini-9-flash', 'the name that answered came from the provider list');
+  assert.ok(seen[1].includes('gemini-9-flash'), 'and it is the name the completion was sent to');
+  await model([{ role: 'user', content: 'u' }]);
+  assert.equal(seen.filter((u) => u.includes('pageSize=')).length, 1, 'the list is fetched once per run, not per call');
+});
+
+test('cloud: a list that cannot be read falls back to the ordered candidates', async () => {
+  const seen = [];
+  const fake = async (url) => {
+    seen.push(url);
+    if (url.includes('pageSize=')) return { ok: false, status: 500, text: async () => '{}' };
+    return { ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: 'fell back' }] } }] }) };
+  };
+  const model = makeGeminiModel({ apiKey: 'k', fetchImpl: fake });
+  assert.equal(await model([{ role: 'user', content: 'u' }]), 'fell back');
+  assert.equal(model.model(), CLOUD_MODELS[0], 'the first fixed candidate is what answers when the list is unreadable');
+  assert.ok(seen[seen.length - 1].includes(CLOUD_MODELS[0]));
 });

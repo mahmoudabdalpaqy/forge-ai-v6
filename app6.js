@@ -15,7 +15,10 @@ listModels=async function(e){const l=await _lm6(e);if(e.kind!=='gemini')return l
 const _pk6=pick;
 pick=function(k,l){if(k==='gemini'){const list=Array.isArray(l)?l:[];const f=GEM_FREE.map(r=>list.find(n=>r.test(n))).find(Boolean);return f||list[0]||GEM_DEFAULT[0]}return _pk6(k,l)};
 cfg.eps.forEach(e=>{if(e.kind==='gemini'){const bad=n=>n&&!GEM_FREE.some(r=>r.test(n));if(e.pool2&&e.pool2.some(bad)){e.pool2=null;e.pool2At=0}
- if(bad(e.model)){e.model=hasApiKey(e)?GEM_DEFAULT[0]:'';e.pinned=false}}});
+ // A stored model name is left alone: the live list corrects a dead one when it arrives, and overwriting a name the
+ // person chose (or one we have never heard of) at load time is how the picker would fight him. Only an empty slot is
+ // filled here.
+ if(!e.model&&hasApiKey(e)){e.model=GEM_DEFAULT[0]}}});
 // ---- IndexedDB
 const IDBN='forge-db';let _db=null;
 function idb(){return _db||(_db=new Promise((ok,no)=>{try{const q=indexedDB.open(IDBN,1);q.onupgradeneeded=()=>q.result.createObjectStore('kv');q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)}catch(x){no(x)}}))}
