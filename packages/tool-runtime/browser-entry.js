@@ -32,6 +32,7 @@ import { createProposer, MAX_CHARS, MAX_FILE_CHARS, NO_MODEL_CODES } from '../fi
 import { checkResultFromV5 } from '../fixloop/check-result.js';
 import { runFixLoop, GUARDED_APPLY, NO_PROPOSER } from '../fixloop/loop.js';
 import { createFixApplier } from '../fixloop/apply.js';
+import { buildZipStore, crc32 } from '../handoff/zip-store.js';
 import { openSnapshotDb, STORE_NAMES, DB_NAME, DB_VERSION } from '../snapshots/idb.js';
 import { idbFoldSource } from '../snapshots/idb-fold-source.js';
 import { keyStoreStepAdapter } from '../snapshots/kv-adapter.js';
@@ -59,10 +60,11 @@ root.ForgeSnapshots = Object.freeze({
   LIMITS: SNAP_LIMITS, REFUSED: SNAP_REFUSED, STORE_NAMES, DB_NAME, DB_VERSION,
 });
 root.ForgeApprovals = Object.freeze({ createPresetEngine, createSettingsSurface, decide, readPreset, describeVerdict, PRESETS, DEFAULT_PRESET, PRESET_KEY, PAID_HOSTS, REASONS });
+root.ForgeHandoffZip = Object.freeze({ buildZipStore, crc32 });
 root.ForgeFixLoop = Object.freeze({
   fixLoopLines, fixLoopText, attemptLabel, stopLabel, fixLoopProgressLine, fixLoopElapsedLine, fixLoopAttemptLines, FIX_ATTEMPT_MS, FIX_TOTAL_MS,
   createPageFixLoop, createProposer, checkResultFromV5, runFixLoop, createFixApplier,
   GUARDED_APPLY, NO_PROPOSER, NO_MODEL_CODES, MAX_CHARS, MAX_FILE_CHARS,
 });
 
-export { createPresetEngine, createSettingsSurface, decide, readPreset, describeVerdict, PRESETS, DEFAULT_PRESET, PRESET_KEY, PAID_HOSTS, REASONS, installToolRuntime, renderPanel, panelText, t, readLang, keys, direction, MESSAGES, LANGS, DEFAULT_LANG, LANG_KEY, FLAG, TOOL_RECORDS, fixLoopLines, fixLoopText, attemptLabel, stopLabel, createPageFixLoop, createProposer, checkResultFromV5, runFixLoop, createFixApplier, openSnapshotDb, createSnapshotStore, createPageSnapshots, snapshotLines, ensureIds, messageId, reasonKey, reviewNoChangeLine, pageGate, pageProbe, loadPageInFrame, referencesOf, gateCheckResult, fixLoopAttemptLines };
+export { createPresetEngine, createSettingsSurface, decide, readPreset, describeVerdict, PRESETS, DEFAULT_PRESET, PRESET_KEY, PAID_HOSTS, REASONS, installToolRuntime, renderPanel, panelText, t, readLang, keys, direction, MESSAGES, LANGS, DEFAULT_LANG, LANG_KEY, FLAG, TOOL_RECORDS, fixLoopLines, fixLoopText, attemptLabel, stopLabel, createPageFixLoop, createProposer, checkResultFromV5, runFixLoop, createFixApplier, openSnapshotDb, createSnapshotStore, createPageSnapshots, snapshotLines, ensureIds, messageId, reasonKey, reviewNoChangeLine, pageGate, pageProbe, loadPageInFrame, referencesOf, gateCheckResult, fixLoopAttemptLines, buildZipStore, crc32 };
