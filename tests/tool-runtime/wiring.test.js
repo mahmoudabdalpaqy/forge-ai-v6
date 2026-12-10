@@ -218,3 +218,15 @@ test('wiring: the page-facing runtime reports the answer to a held call, so a wa
   assert.ok(after, 'the answer is readable through the page runtime');
   assert.equal(after.granted, true, 'a waiting caller can see the grant');
 });
+
+// The page and the V5 script list have to agree. brain/factory-scan.js was registered and tested for a day while the page
+// never loaded it, and nothing failed: the manifest gate only reads script-files.txt, so a missing <script> tag was invisible.
+// This is the other direction - every script the V5 list names must actually be on the page.
+test('wiring: every script in scripts/script-files.txt is loaded by index.html', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  const tags = new Set([...html.matchAll(/<script src="([^"]+)"/g)].map((m) => m[1]));
+  const listed = fs.readFileSync(path.join(ROOT, 'scripts/script-files.txt'), 'utf8').split('\n').map((l) => l.trim()).filter(Boolean);
+  assert.ok(listed.length > 40, `the list still holds the V5 scripts (read ${listed.length})`);
+  const missing = listed.filter((f) => !tags.has(f));
+  assert.deepEqual(missing, [], 'these scripts are in the V5 list but no <script> tag loads them: ' + missing.join(', '));
+});

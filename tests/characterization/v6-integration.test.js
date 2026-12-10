@@ -25,7 +25,9 @@ test('the shipped app installs forge.v6 at startup', () => {
     // persistence bundle, and the boot script that opens the database at startup. 53 V5 + 14 V6 + 4 = 71.
     // D3 adds one: core/forge-ai-pipeline.js, the explicit AI pipeline, loaded before the app scripts that register into it.
     // 53 V5 + 14 V6 + 4 + 1 = 72.
-    assert.equal(rt.scripts.length, 72, "53 V5 scripts + 14 V6 scripts + P8 slice 2's four (two engine scripts, the persistence bundle, the boot script) + D3's pipeline core");
+    // The factory scan adds one: brain/factory-scan.js, the two pure scans the brain factory runs over untrusted input,
+    // which until now was registered and tested but never loaded by the page. 54 V5 + 14 V6 + 4 + 1 = 73.
+    assert.equal(rt.scripts.length, 73, "54 V5 scripts + 14 V6 scripts + P8 slice 2's four (two engine scripts, the persistence bundle, the boot script) + D3's pipeline core");
     for (const f of ['core/forge-ai-pipeline.js', 'vendor/sqlite/sql-wasm.js', 'vendor/sqlite/sql-wasm-b64.js', 'core/forge-v6-persistence.bundle.js', 'core/forge-persistence-boot.js', 'core/forge-v6-core.bundle.js', 'core/forge-v6-loader.js', 'core/forge-v6-planning.bundle.js', 'core/forge-v6-planning-ui.js', 'core/forge-v6-brains.bundle.js', 'core/forge-brains.js', 'core/forge-v6-collab.bundle.js', 'core/forge-handoff.js', 'core/forge-harness.js', 'core/forge-v6-model.bundle.js', 'core/forge-model-port.js', 'core/forge-v6-tools.bundle.js', 'core/forge-tools-ui.js']) {
       assert.ok(rt.scripts.includes(f), `shipped app must load ${f}`);
     }

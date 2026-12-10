@@ -306,6 +306,12 @@
       }
     },
     {
+      "script": "brain/factory-scan.js",
+      "owner": "brain/factory-scan.js",
+      "file": "tests/brain/factory-scan.test.js",
+      "test": "the module is registered and reachable where the factory expects it"
+    },
+    {
       "script": "brain/brain-factory.js",
       "unmapped": {
         "owner": "brain/brain-factory.js",

@@ -39,6 +39,7 @@ brain/brain-manager.js
 brain/reference-brains.js
 brain/brain-workflow.js
 brain/brains-ui.js
+brain/factory-scan.js
 brain/brain-factory.js
 brain/factory-ui.js
 brain/skill-registry.js
