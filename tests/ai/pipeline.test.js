@@ -178,3 +178,98 @@ test('pipeline: the route-hint step agrees with the wrapper it replaced', async 
     assert.equal(a.seen.noted.join(','), b.seen.noted.join(','), `${label}: same noteOk calls`);
   }
 });
+
+// The second ask move: app13's goldfish review. The reference is a fixture file holding the wrapper byte for byte as it shipped
+// (git 4b436f8:app13.js), and the step under test is the real block sliced out of app13.js, so both sides are shipped code.
+function app13AskStepBlock() {
+  const src = read('app13.js');
+  const start = src.indexOf("Forge.ai.pipeline.use('ask','goldfish-review'");
+  const end = src.indexOf("ask=Forge.ai.bind('ask');", start);
+  assert.ok(start >= 0 && end > start, 'app13.js still holds the ask step where this test expects it');
+  return src.slice(start, end + "ask=Forge.ai.bind('ask');".length);
+}
+
+const SYS_TEXT13 = 'You are Forge, the engineer. '.repeat(4);
+
+function goldfishStubs(root, trace) {
+  root.SYS = { slice: () => SYS_TEXT13.slice(0, 60) };
+  root.GOLDFISH_SYS = 'You are a GOLDFISH reviewer.';
+  root.lastWho = { key: '0|m', label: 'model-one' };
+  root.avoidKey = '';
+  root.add = (kind, text) => trace.added.push([kind, text]);
+  root.$ = () => ({ value: trace.mode });
+}
+
+test('pipeline: the goldfish review step agrees with the wrapper it replaced', async () => {
+  const DOCS = { 'RULES.md': 'rules', 'spec.md': 'the spec', 'plan.md': 'the plan', 'tasks.md': '- [ ] T1: do it' };
+  const cases = [
+    { name: 'not the main chat turn', sys: 'plain system text', mode: 'spec', last: '/review', files: DOCS },
+    { name: 'a list request', sys: SYS_TEXT13, mode: 'spec', last: '/review', files: DOCS, list: true },
+    { name: 'build mode', sys: SYS_TEXT13, mode: 'build', last: '/review', files: DOCS },
+    { name: 'no /review', sys: SYS_TEXT13, mode: 'spec', last: 'write the plan', files: DOCS },
+    { name: 'review with no spec.md yet', sys: SYS_TEXT13, mode: 'spec', last: '/review', files: { 'RULES.md': 'rules' } },
+    { name: 'review with the documents', sys: SYS_TEXT13, mode: 'spec', last: '/review', files: DOCS },
+    { name: 'review, mode tag on the user turn', sys: SYS_TEXT13, mode: 'spec', last: '[MODE build] /review', files: DOCS },
+  ];
+  for (const c of cases) {
+    // BEFORE: the shipped wrapper, from the fixture.
+    const bt = { added: [], mode: c.mode, calls: [], hintDuring: null };
+    const before = { console, setTimeout, clearTimeout, Promise };
+    before.window = before; before.globalThis = before;
+    goldfishStubs(before, bt);
+    before.files = c.files;
+    before.ask = async (msgs, d, opt) => { bt.calls.push([msgs, d, opt, before.avoidKey]); return { ok: true, out: 'base' }; };
+    vm.createContext(before);
+    vm.runInContext(read('tests/ai/fixtures/app13-ask-before.js'), before, { filename: 'app13-ask-before.js' });
+    const bMsgs = [{ role: 'system', content: c.sys }, { role: 'user', content: c.last }];
+    const bD = { textContent: '' }; const bOpt = { list: !!c.list };
+    const oldRes = await before.ask(bMsgs, bD, bOpt);
+    const oldHintAfter = before.avoidKey;
+
+    // AFTER: the real step from app13.js over the same base.
+    const at = { added: [], mode: c.mode, calls: [], hintDuring: null };
+    const after = withPipeline('');
+    goldfishStubs(after, at);
+    after.files = c.files;
+    after.ask = async (msgs, d, opt) => { at.calls.push([msgs, d, opt, after.avoidKey]); return { ok: true, out: 'base' }; };
+    after.Forge.ai.pipeline.core('ask', after.ask);
+    vm.runInContext(app13AskStepBlock(), after, { filename: 'app13-ask-step.js' });
+    const aMsgs = [{ role: 'system', content: c.sys }, { role: 'user', content: c.last }];
+    const aD = { textContent: '' }; const aOpt = { list: !!c.list };
+    const newRes = await after.ask(aMsgs, aD, aOpt);
+    const newHintAfter = after.avoidKey;
+
+    const label = `case "${c.name}"`;
+    assert.equal(at.calls.length, bt.calls.length, `${label}: same number of calls to the base`);
+    assert.equal(newRes.ok, oldRes.ok, `${label}: same result flag`);
+    assert.equal(newRes.out, oldRes.out, `${label}: same result text`);
+    assert.equal(newRes.stopped, oldRes.stopped, `${label}: same stopped flag`);
+    assert.equal(aD.textContent, bD.textContent, `${label}: same card text`);
+    assert.equal(newHintAfter, oldHintAfter, `${label}: avoidKey left the same way`);
+    assert.equal(at.added.length, bt.added.length, `${label}: same number of chat lines added`);
+    if (bt.calls.length) {
+      // Whether the call passes the caller's own messages through or builds a reviewer message set is part of the contract.
+      const passThrough = bt.calls[0][0] === bMsgs;
+      assert.equal(at.calls[0][0] === aMsgs, passThrough, `${label}: passes the caller's messages through the same way`);
+      if (passThrough) assert.equal(at.calls[0][0], aMsgs, `${label}: the caller's own messages object reaches the base`);
+      assert.equal(at.calls[0][3], bt.calls[0][3], `${label}: avoidKey during the call matches`);
+      // When the review runs, the base must get the documents and not the chat.
+      if (!passThrough) {
+        assert.equal(at.calls[0][0][0].content, bt.calls[0][0][0].content, `${label}: same reviewer system prompt`);
+        assert.equal(at.calls[0][0][1].content, bt.calls[0][0][1].content, `${label}: same documents`);
+      }
+    }
+    if (bt.added.length) assert.equal(at.added[0][0], bt.added[0][0], `${label}: same line kind`);
+  }
+});
+
+test('pipeline: a base cannot be a pipeline binding, which is how a rebinding loop starts', () => {
+  const root = withPipeline(`
+    Forge.ai.pipeline.core('h', () => 'h');
+    Forge.ai.bind('h');
+  `);
+  const P = root.Forge.ai.pipeline;
+  assert.throws(() => P.core('h', root.Forge.ai.h), /cannot be the pipeline binding for h/);
+  // The refusal is specific: a plain function is still accepted as a base.
+  assert.equal(P.core('h', () => 'plain')(), 'plain');
+});
