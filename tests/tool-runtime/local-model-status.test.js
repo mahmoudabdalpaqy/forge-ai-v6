@@ -126,7 +126,11 @@ test('the note explains the default on this machine, in both directions', () => 
 test('the app asks the runtime which local model to start on, and says so on the line', () => {
   const src = fs.readFileSync(new URL('../../app.js', import.meta.url), 'utf8');
   assert.match(src, /gb>=8\?'qwen2\.5-coder:7b':'qwen2\.5-coder:3b'/);
-  assert.match(src, /model:_defaultLocalModel\(_ramGB\)/);
+  // The default endpoint list is built from the runtime, and its local row takes the model name from _defaultLocalModel, so the
+  // app never hardcodes which local model a machine should use.
+  assert.match(src, /typeof T\.defaultEndpoints==='function'/);
+  assert.match(src, /model:_defaultLocalModel\(gb\)/);
+  assert.match(src, /_defaultEps\(_ramGB\)/);
   assert.match(src, /noteFn\(lang,_ramGB\)/);
   assert.match(src, /typeof T\.pickDefaultModel==='function'/);
 });

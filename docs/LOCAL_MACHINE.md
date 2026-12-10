@@ -1,6 +1,11 @@
 # The machine the local model has to run on
 
-The numbers below come from a photograph of the machine's own Windows system screen, relayed by the user's assistant on
+**Decision, 2026-12-10 20:00:** this machine is not the target for a local model. The free cloud model is the primary path, a
+local model is optional and off by default, and nothing is built that needs software installed on this PC
+(`docs/DECISIONS/ADR-P7-10-cloud-primary-local-optional.md`). The numbers below stay as the record of why, and as what would
+have to change if the local path is ever wanted here.
+
+The numbers come from a photograph of the machine's own Windows system screen, relayed by the user's assistant on
 2026-12-10. They replace the 8 GB assumption the local default was sized against.
 
 ## The machine
@@ -38,6 +43,11 @@ leaving the model cache on `C:` is the wrong default here. The cache is placed d
 
 Source: <https://docs.ollama.com/windows>.
 
+## The install question, now settled by the decision
+
+The user decided on 2026-12-10 that nothing is installed on this PC, so the admin-rights question below is recorded rather
+than acted on. It stays because it is what the answer would be if the local path is ever wanted on a machine like this one.
+
 ## Can this be done without administrator rights
 
 The vendor's own page says the install does not require Administrator and installs in the home directory by default,
@@ -69,9 +79,9 @@ Not measured anywhere:
   never been measured on a machine without a graphics card.
 - first-token latency, resident size of the 3B model, and behaviour under 12 GB with a browser open.
 
-When the machine is available and the user allows an install, the measurement is: pull the 7B model, ask the same nine
-questions, record tokens per second and peak resident size, and only then decide whether 7B stays the default there or
-the 3B becomes it. Until that run exists, the default stays as it is and this page says so.
+There will be no such run on this machine: the user decided on 2026-12-10 that it is not the target for a local model. If a
+machine with a GPU ever becomes the target, the measurement is the one above: pull the 7B model, ask the same nine questions,
+record tokens per second and peak resident size, and only then decide the default for that machine.
 
 ## What the note on screen says
 

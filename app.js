@@ -18,7 +18,7 @@ let _hadPersistedKeys=false;
 // fallback for a page that loaded before the runtime.
 const _ramGB=(()=>{try{const m=Number(/** @type {{deviceMemory?: number}} */ (navigator).deviceMemory);return Number.isFinite(m)&&m>0?m:8}catch(e){return 8}})();
 const _defaultLocalModel=(gb)=>{try{const T=window.ForgeToolRuntime;if(T&&typeof T.pickDefaultModel==='function')return T.pickDefaultModel(gb)}catch(e){}return gb>=8?'qwen2.5-coder:7b':'qwen2.5-coder:3b'};
-if(!cfg||!Array.isArray(cfg.eps)){cfg={eps:[{kind:'gemini',model:''},{kind:'groq',model:''},{kind:'openrouter',model:''},{kind:'ollama',model:_defaultLocalModel(_ramGB),on:false}]}}
+const _defaultEps=(gb)=>{try{const T=window.ForgeToolRuntime;if(T&&typeof T.defaultEndpoints==='function')return T.defaultEndpoints(gb)}catch(e){}return[{kind:'gemini',model:''},{kind:'groq',model:''},{kind:'openrouter',model:''},{kind:'ollama',model:_defaultLocalModel(gb),on:false}]};if(!cfg||!Array.isArray(cfg.eps)){cfg={eps:_defaultEps(_ramGB)}}
 else{cfg.eps.forEach(e=>{if(e&&typeof e==='object'&&e.key){_hadPersistedKeys=true;delete e.key}});cfg=sanitizeCfgForStorage(cfg);S('forge.cfg',cfg)}
 let files=sanitizeFilesMap(J('forge.files',{})), hist=sanitizeHistList(J('forge.hist',[])), snaps=J('forge.snaps',[]);
 if(!Array.isArray(snaps))snaps=[];
