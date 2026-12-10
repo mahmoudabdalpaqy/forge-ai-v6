@@ -98,6 +98,30 @@ export async function pageProbe(files, deps = {}) {
   return { state: 'pass', line: SENTENCES[`${lang}:pass`](), refs, missing, errors: [] };
 }
 
+// The frame is sandboxed without same-origin, so its errors never reach the parent window: a listener on the page cannot see
+// them, and a page whose script throws was reported as loading clean. The collector runs INSIDE the frame and posts what it
+// sees to the parent, which is the only channel a sandboxed frame has.
+const COLLECTOR = '<script>(function(){var send=function(m){try{parent.postMessage({__forgePageProbe:String(m)},"*")}catch(e){}};'
+  + 'window.addEventListener("error",function(e){var t=e&&e.target;if(t&&t!==window&&t.tagName){send(String(t.tagName).toLowerCase()+" "+String(t.getAttribute("src")||t.getAttribute("href")||"")+" did not load")}else{send(String((e&&e.message)||"a script error"))}},true);'
+  + 'window.addEventListener("unhandledrejection",function(e){var r=e&&e.reason;send("unhandled rejection: "+String((r&&r.message)||r||""))});'
+  + '})();</script>';
+
+/**
+ * The page, with the collector in front of the first thing that can run. It goes inside <head> when there is one: a script
+ * before the doctype would put the document into quirks mode and change what the page does.
+ * @param {string} html @returns {string}
+ */
+export function withErrorCollector(html) {
+  const text = String(html || '');
+  const head = /<head[^>]*>/i.exec(text);
+  if (head) return text.slice(0, head.index + head[0].length) + COLLECTOR + text.slice(head.index + head[0].length);
+  const htmlTag = /<html[^>]*>/i.exec(text);
+  if (htmlTag) return text.slice(0, htmlTag.index + htmlTag[0].length) + COLLECTOR + text.slice(htmlTag.index + htmlTag[0].length);
+  const doctype = /^\s*<!doctype[^>]*>/i.exec(text);
+  if (doctype) return text.slice(0, doctype[0].length) + COLLECTOR + text.slice(doctype[0].length);
+  return COLLECTOR + text;
+}
+
 /**
  * The browser step for the page probe: an iframe with the page and its files as blob URLs, its errors collected, then removed.
  * Same-origin and scripted, so the errors it raises are readable; nothing is written anywhere.
@@ -131,28 +155,34 @@ export async function loadPageInFrame(files, opts = {}) {
     }
     const errors = [];
     const frame = root.document.createElement('iframe');
-    frame.setAttribute('sandbox', 'allow-scripts');
+    // allow-same-origin is REQUIRED for this measurement: the project's files are served to the frame as blob URLs bound to this
+    // origin, and a frame with an opaque origin cannot load them at all. Without it the frame silently loaded neither the
+    // stylesheet nor the script and the probe reported "no errors" about a page that had not run - a pass for nothing. The
+    // frame is the user's own project, the same thing the app's preview frame already runs.
+    frame.setAttribute('sandbox', 'allow-scripts allow-same-origin');
     frame.style.cssText = 'position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;left:-10px;top:-10px';
-    const onError = (event) => {
-      const target = event && event.target;
-      if (target && target !== root && target.tagName) errors.push(`${String(target.tagName).toLowerCase()} ${String(target.getAttribute('src') || target.getAttribute('href') || '')} did not load`);
-      else errors.push(String((event && event.message) || 'a script error'));
+    // What the frame reports about itself. Only this frame's messages count: another frame or a stray message is not evidence.
+    const onMessage = (event) => {
+      const data = event && event.data;
+      if (!data || typeof data !== 'object' || typeof data.__forgePageProbe !== 'string') return;
+      if (frame.contentWindow && event.source && event.source !== frame.contentWindow) return;
+      errors.push(data.__forgePageProbe);
     };
-    root.addEventListener('error', onError, true);
+    root.addEventListener('message', onMessage);
     root.document.body.appendChild(frame);
     await new Promise((resolve) => {
       const done = () => resolve(null);
       frame.addEventListener('load', done, { once: true });
       root.setTimeout(done, Math.max(500, Number(opts.timeoutMs) || 4000));
     });
-    frame.setAttribute('srcdoc', doc);
+    frame.setAttribute('srcdoc', withErrorCollector(doc));
     await new Promise((resolve) => {
       const done = () => resolve(null);
       frame.addEventListener('load', done, { once: true });
       root.setTimeout(done, Math.max(500, Number(opts.timeoutMs) || 4000));
     });
     await new Promise((resolve) => root.setTimeout(resolve, 120));
-    root.removeEventListener('error', onError, true);
+    root.removeEventListener('message', onMessage);
     if (frame.parentNode) frame.parentNode.removeChild(frame);
     return errors;
   } finally {
@@ -168,14 +198,35 @@ export async function loadPageInFrame(files, opts = {}) {
  * @returns {{id: string, kind: string, state: string, reason: string, counts: {unit: string, total: number, passed: number, failed: number, skipped: number}, exitCode: number, at: number}}
  */
 export function gateCheckResult(probe, opts = {}) {
-  const state = probe && probe.state === 'pass' ? 'pass' : 'fail';
-  const reason = String((probe && probe.line) || 'the page probe gave no reason');
+  const p = probe && typeof probe === 'object' ? probe : {};
+  // Only a probe that RAN and failed is a failure to fix. A probe that could not run - no browser, no page to load - measured
+  // nothing, and looping on it would spend the user's model calls fixing a measurement instead of their website.
+  const state = p.state === 'pass' ? 'pass' : p.state === 'fail' ? 'fail' : p.state === 'none' ? 'not-run' : 'inconclusive';
+  const reason = String(p.line || 'the page probe gave no reason');
+  // The failures themselves travel with the result: the loop names them ("still failing: ...") and the proposer sends them to
+  // the model. Without them the model is asked to fix a page it is never told is broken where.
+  const failures = [];
+  for (const name of Array.isArray(p.missing) ? p.missing : []) {
+    failures.push({ id: `p6:missing:${String(name)}`, line: `${ENTRY} asks for ${String(name)}, which is not in the project` });
+  }
+  const errors = Array.isArray(p.errors) ? p.errors : [];
+  for (let k = 0; k < errors.length; k += 1) {
+    failures.push({ id: `p6:page-error:${k + 1}`, line: String(errors[k]).slice(0, 300) });
+  }
+  const measured = state === 'pass' || state === 'fail';
   return {
     id: String(opts.id || 'p6:page-probe'),
     kind: 'e2e',
     state,
     reason,
-    counts: { unit: 'page load', total: 1, passed: state === 'pass' ? 1 : 0, failed: state === 'pass' ? 0 : 1, skipped: 0 },
+    failures,
+    counts: {
+      unit: 'page load',
+      total: 1,
+      passed: state === 'pass' ? 1 : 0,
+      failed: state === 'fail' ? 1 : 0,
+      skipped: measured ? 0 : 1,
+    },
     exitCode: state === 'pass' ? 0 : 1,
     at: Number(opts.at) || 0,
   };
