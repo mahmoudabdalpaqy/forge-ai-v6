@@ -723,7 +723,7 @@
     listFiles(brainId) {
       const auth = Forge.brain.permissions.authorize(brainId, 'project.read', { action: 'list-files' });
       if (!auth.ok) return { ok: false, error: auth.reason, files: [] };
-      const fm = (typeof Forge.state.getFiles === 'function' ? Forge.state.getFiles() : Forge.state.files) || {};
+      const fm = Forge.state.getFiles() || {};
       return { ok: true, files: Object.keys(fm).sort() };
     },
     readFile(brainId, filePath) {
@@ -732,7 +732,7 @@
       const ws = Forge.ide && Forge.ide.workspace;
       const pChk = Forge.brain.permissions.validateScopedPath(brainId, filePath);
       if (!pChk.ok) return { ok: false, error: pChk.reason };
-      const fm = (typeof Forge.state.getFiles === 'function' ? Forge.state.getFiles() : Forge.state.files) || {};
+      const fm = Forge.state.getFiles() || {};
       if (!(pChk.path in fm) && !(ws && ws.raw && ws.raw.drafts && ws.raw.drafts.has(pChk.path))) {
         return { ok: false, error: 'File not found: ' + pChk.path };
       }
@@ -746,7 +746,7 @@
         Forge.events.emit('brain:permission-denied', { brainId, target: filePath, permission: 'file.write', reason: pChk.reason });
         return { ok: false, error: pChk.reason };
       }
-      const fm = (typeof Forge.state.getFiles === 'function' ? Forge.state.getFiles() : Forge.state.files) || {};
+      const fm = Forge.state.getFiles() || {};
       const exists = pChk.path in fm;
       const reqPerm = exists ? 'file.write' : 'file.create';
       const auth = Forge.brain.permissions.authorize(brainId, reqPerm, { action: 'write-file', path: pChk.path });
@@ -785,7 +785,7 @@
       }
       const pChk = Forge.brain.permissions.validateScopedPath(brainId, filePath);
       if (!pChk.ok) return { ok: false, error: pChk.reason };
-      const fm = Object.assign({}, Forge.state.files || {});
+      const fm = Object.assign({}, Forge.state.getFiles() || {});
       delete fm[pChk.path];
       Forge.v6write('brain', 'setFiles', fm, 'brain-delete');
       return { ok: true, removed: [pChk.path] };
