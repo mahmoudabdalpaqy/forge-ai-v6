@@ -15,6 +15,10 @@ const http = require('http');
  */
 function createScripted(input) {
   const replies = (input && input.replies) || [];
+  // An optional picker, so a stand-in can answer two DIFFERENT kinds of request in one run - the site write and then a fix -
+  // and the run says which answer went to which request instead of leaving it to the order replies happen to arrive in.
+  const pick = input && typeof input.pick === 'function' ? input.pick : null;
+  const given = [];
   const model = (input && input.model) || 'scripted:1b';
   const seen = [];
   const paths = [];
@@ -51,8 +55,9 @@ function createScripted(input) {
         let parsed = {};
         try { parsed = JSON.parse(body || '{}'); } catch (e) { parsed = {}; }
         seen.push(parsed);
-        const reply = replies.length ? replies[Math.min(served, replies.length - 1)] : '';
+        const reply = pick ? String(pick(parsed) || '') : (replies.length ? replies[Math.min(served, replies.length - 1)] : '');
         served += 1;
+        given.push({ url, reply: reply.slice(0, 80) });
         // The port compares the daemon's reported prompt tokens with its own estimate and calls a 96% shortfall a
         // truncated prompt, which is right for a real daemon and wrong for a stand-in that reports a fixed 1. The counts
         // here are the same chars/4 estimate the port uses, so the stand-in reports work it actually did.
@@ -87,8 +92,9 @@ function createScripted(input) {
         let parsed = {};
         try { parsed = JSON.parse(body || '{}'); } catch (e) { parsed = {}; }
         seen.push(parsed);
-        const reply = replies.length ? replies[Math.min(served, replies.length - 1)] : '';
+        const reply = pick ? String(pick(parsed) || '') : (replies.length ? replies[Math.min(served, replies.length - 1)] : '');
         served += 1;
+        given.push({ url, reply: reply.slice(0, 80) });
         res.writeHead(200, { 'content-type': 'application/x-ndjson' });
         res.write(JSON.stringify({ model, created_at: new Date().toISOString(), message: { role: 'assistant', content: reply }, done: false }) + '\n');
         res.write(JSON.stringify({ model, created_at: new Date().toISOString(), message: { role: 'assistant', content: '' }, done: true, done_reason: 'stop' }) + '\n');
@@ -101,6 +107,7 @@ function createScripted(input) {
   return {
     server,
     seen,
+    given,
     paths,
     get served() { return served; },
     listen(port, host) {
