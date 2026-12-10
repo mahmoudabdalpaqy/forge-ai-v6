@@ -31,6 +31,8 @@ function loadApp9(reply) {
   ctx.log = [];
   ctx.add = (kind, text) => { ctx.log.push({ kind, text }); return { appendChild() {} }; };
   ctx.ask = async () => reply;
+  vm.runInNewContext(fs.readFileSync('core/forge-ai-pipeline.js', 'utf8'), ctx);
+  ctx.Forge.ai.pipeline.core('ask', ctx.ask);
   vm.runInNewContext(fs.readFileSync('app9.js', 'utf8'), ctx);
   return ctx;
 }
