@@ -10,9 +10,10 @@ import { probePlan } from './probe.js';
 import { gateLine } from './gate-line.js';
 
 const SENTENCES = Object.freeze({
-  'en:none': (reason) => `Gate: nothing could be run for these files${reason ? ` (${reason})` : ''}, so nothing here says the site works.`,
+  // Short on the card: the reason belongs in the returned object (plan.reason), not in the sentence a person reads.
+  'en:none': () => 'Gate: nothing could be run for these files, so nothing here says the site works.',
   'en:unavailable': () => 'Gate: these files could be run, but no runner is connected in this page, so nothing here says the site works.',
-  'ar:none': (reason) => `الفحص: لا شيء قابل للتشغيل في هذه الملفات${reason ? ` (${reason})` : ''}، فلا شيء هنا يقول إن الموقع يعمل.`,
+  'ar:none': () => 'الفحص: لا شيء قابل للتشغيل في هذه الملفات، فلا شيء هنا يقول إن الموقع يعمل.',
   'ar:unavailable': () => 'الفحص: هذه الملفات قابلة للتشغيل، لكن لا يوجد مشغّل موصول في هذه الصفحة، فلا شيء هنا يقول إن الموقع يعمل.',
 });
 
@@ -29,10 +30,10 @@ export async function pageGate(files, deps = {}) {
   try {
     plan = probePlan(map);
   } catch (e) {
-    return { state: 'error', line: SENTENCES[`${lang}:none`](String((e && e.message) || e)) };
+    return { state: 'error', line: SENTENCES[`${lang}:none`](), reason: String((e && e.message) || e) };
   }
   if (!plan || plan.applies !== true) {
-    return { state: 'none', line: SENTENCES[`${lang}:none`](plan && plan.reason), plan };
+    return { state: 'none', line: SENTENCES[`${lang}:none`](), plan, reason: (plan && plan.reason) || '' };
   }
   if (typeof deps.runner !== 'function') {
     return { state: 'unavailable', line: SENTENCES[`${lang}:unavailable`](), plan };
@@ -41,7 +42,7 @@ export async function pageGate(files, deps = {}) {
   try {
     outcome = await deps.runner(plan);
   } catch (e) {
-    return { state: 'error', line: SENTENCES[`${lang}:none`](String((e && e.message) || e)), plan };
+    return { state: 'error', line: SENTENCES[`${lang}:none`](), plan, reason: String((e && e.message) || e) };
   }
   // gateLine is the gate's own sentence, used exactly as it is: it has three true forms and no fourth.
   const line = gateLine({ errs: Array.isArray(outcome && outcome.errs) ? outcome.errs : [], ran: outcome && outcome.ran });
