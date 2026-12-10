@@ -6297,7 +6297,12 @@ ${canonical({ seq: rec.seq, type: rec.type, data: rec.data })}`);
     );
     if (typeof decode !== "function") throw new PersistenceError("engine-not-loaded", "atob is not available to decode the asset");
     const binary = Uint8Array.from(decode(b64), (c) => c.charCodeAt(0));
-    const SQL = await initSqlJs({ wasmBinary: binary });
+    let SQL;
+    try {
+      SQL = await initSqlJs({ wasmBinary: binary });
+    } catch (err2) {
+      throw new PersistenceError("engine-not-loaded", "the wasm engine did not start: " + String(err2 && err2.message || err2));
+    }
     return SQL;
   }
   async function openDatabase(options = {}) {
