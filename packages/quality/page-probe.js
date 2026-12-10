@@ -106,7 +106,7 @@ export async function pageProbe(files, deps = {}) {
  * @returns {Promise<string[]>} the errors the page raised, empty when it loaded clean
  */
 export async function loadPageInFrame(files, opts = {}) {
-  const root = opts.root || (typeof window !== 'undefined' ? window : null);
+  const root = opts.root || (typeof globalThis !== 'undefined' && globalThis.window ? globalThis.window : null);
   if (!root || !root.document) return ['no browser document to load the page in'];
   const map = files && typeof files === 'object' ? files : {};
   const html = map[ENTRY];
@@ -156,7 +156,7 @@ export async function loadPageInFrame(files, opts = {}) {
     if (frame.parentNode) frame.parentNode.removeChild(frame);
     return errors;
   } finally {
-    for (const url of made) { try { root.URL.revokeObjectURL(url); } catch (e) { /* a blob that is already gone */ } }
+    for (const url of made) { try { root.URL.revokeObjectURL(url); } catch { /* a blob that is already gone */ } }
   }
 }
 
