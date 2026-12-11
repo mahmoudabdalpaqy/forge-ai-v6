@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { runAgent, LIMITS } from './loop.mjs';
 import { makeTools, research, ollamaModel } from './tools.mjs';
 import { makeGeminiModel } from './cloud.mjs';
-import { modelOrder, codingRecord } from './row-models.mjs';
+import { modelOrder, codingRecord, wireLocalTakeover, localDaemonUp } from './row-models.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const CHECK = path.join(REPO_ROOT, 'scripts', 'checks', 'parse-check.mjs');
@@ -91,18 +91,23 @@ const order = modelOrder({ cloud: cloudSwitch === 'on', hasKey: !!cloudKey });
 if (order.warn === 'cloud-on-without-key') console.log('FILEROW_CLOUD off :: the switch is on but GEMINI_API_KEY is not set on this job');
 const localModelFn = ollamaModel({ model, seed });
 if (cloudSwitch === 'on' && cloudKey) cloudFn = makeGeminiModel({ apiKey: cloudKey, models: cloudModelName ? [cloudModelName] : undefined });
-if (order.primary === 'cloud') cloud = (typeof cloudFn.model === 'function' && cloudFn.model()) || cloudModelName || '(none)';
+// The name is read after the run (see below): before the first call the adapter has not answered anything yet.
 
+// A take-over into a daemon that is not installed costs a step and puts a local model into the record that never ran.
+const localUp = order.escalate === 'local' ? await localDaemonUp() : false;
 const report = await runAgent({
   system: buildSystem(Object.keys(tools)),
   task: TASK,
   model: order.primary === 'cloud' ? cloudFn : localModelFn,
   tools,
   research,
-  escalate: order.escalate === 'local' ? { model: localModelFn } : undefined,
+  escalate: wireLocalTakeover({ order, localUp }) ? { model: localModelFn } : undefined,
 }, { ...LIMITS, maxSteps: Number(get('--max-steps', 16)) });
 if (cloudFn) {
   cloudUsage = cloudFn.usage();
+  // Read the answering name AFTER the run: before the first call the adapter has nothing to report, which is how a passing run
+  // came to be recorded with the model name "(none)" on 2026-12-11 03:06.
+  cloud = (typeof cloudFn.model === 'function' && cloudFn.model()) || cloudModelName || '(none)';
   if (order.primary === 'cloud' && !report.escalated) console.log('FILEROW_CLOUD primary :: ' + cloud + ' ran the row from the start');
 }
 if (report.escalated) console.log('FILEROW_TAKE_OVER :: ' + (order.escalate === 'local' ? 'the local model ' + model : 'the cloud model ' + cloud) + ' after ' + report.escalatedFrom.stopped);
@@ -126,8 +131,12 @@ const measured = codingRecord({
   escalated: !!report.escalated,
   cloudName: cloud,
   localModel: model,
-  localStopped: report.escalated ? report.escalatedFrom.stopped : null,
-  localSteps: report.escalated ? report.escalatedFrom.steps : null,
+  // The loop returns the SECOND run when it escalates, so the primary's stop is on escalatedFrom and the take-over's own step
+  // count is on the report itself.
+  primaryStopped: report.escalated ? report.escalatedFrom.stopped : report.stopped,
+  primarySteps: report.escalated ? report.escalatedFrom.steps : report.steps.length,
+  takeoverSteps: report.escalated ? report.steps.length : 0,
+  takeoverStopped: report.escalated ? report.stopped : null,
 });
 const rec = {
   model, cloud, measured, cloud_usage: cloudUsage, seed, passed: checkPassed, check_passed: checkPassed,

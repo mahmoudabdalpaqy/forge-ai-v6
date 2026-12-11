@@ -27,13 +27,17 @@ export function modelOrder(options = {}) {
 }
 
 /**
- * What a row's record should say about which model did the coding, given the order it ran and what the loop reported.
+ * What a row's record should say about which model did the coding. The loop reports the SECOND run (the take-over) when it
+ * escalates, so `primaryStopped`/`primarySteps` come from `escalatedFrom` and `takeoverSteps` from the report itself. Getting
+ * that the wrong way round once produced a record that called a cloud-only verdict "a mixture" because a local take-over had
+ * failed immediately without writing anything; this shape is what stops that.
  * @param {{order: {primary: 'cloud'|'local'}, escalated: boolean, cloudName?: string|null, localModel: string,
- *   localStopped?: string|null, localSteps?: number|null}} run
+ *   primaryStopped?: string|null, primarySteps?: number|null, takeoverSteps?: number|null, takeoverStopped?: string|null}} run
  * @returns {{cloud_coding: string|null, local_model: string, local_steps: number|null, local_stopped: string|null, note: string}}
  */
 export function codingRecord(run) {
   const cloud = run.cloudName || 'cloud model';
+  const takeoverWrote = (run.takeoverSteps ?? 0) > 0;
   if (run.order.primary === 'cloud' && !run.escalated) {
     return {
       cloud_coding: cloud,
@@ -43,22 +47,31 @@ export function codingRecord(run) {
       note: 'the coding in this verdict is the cloud model\'s: it was the model the row started on, and no local model ran.',
     };
   }
+  if (run.order.primary === 'cloud' && run.escalated && !takeoverWrote) {
+    return {
+      cloud_coding: cloud,
+      local_model: run.localModel,
+      local_steps: 0,
+      local_stopped: run.takeoverStopped ?? null,
+      note: 'the coding in this verdict is the cloud model\'s: it stopped after ' + (run.primarySteps ?? 0) + ' step(s) (' + (run.primaryStopped || 'unknown') + ') and the local take-over wrote nothing (' + (run.takeoverStopped || 'no step') + '), so nothing local is in it.',
+    };
+  }
   if (run.order.primary === 'cloud' && run.escalated) {
     return {
       cloud_coding: cloud,
       local_model: run.localModel,
-      local_steps: run.localSteps ?? null,
-      local_stopped: run.localStopped ?? null,
-      note: 'the cloud model started the row and the local model took over after it stopped (' + (run.localStopped || 'unknown') + '); the coding in this verdict is a mixture and the record does not claim otherwise.',
+      local_steps: run.takeoverSteps ?? null,
+      local_stopped: run.takeoverStopped ?? null,
+      note: 'the cloud model started the row and the local model took over after it stopped (' + (run.primaryStopped || 'unknown') + '); the coding in this verdict is a mixture and the record does not claim otherwise.',
     };
   }
   if (run.escalated) {
     return {
       cloud_coding: cloud,
       local_model: run.localModel,
-      local_steps: run.localSteps ?? null,
-      local_stopped: run.localStopped ?? null,
-      note: 'the coding in this verdict is the cloud model\'s: the local model stopped after ' + (run.localSteps ?? 0) + ' step(s) (' + (run.localStopped || 'unknown') + ') and wrote nothing the verdict rests on. The local model\'s own coding is unmeasured on this machine.',
+      local_steps: run.primarySteps ?? null,
+      local_stopped: run.primaryStopped ?? null,
+      note: 'the coding in this verdict is the cloud model\'s: the local model stopped after ' + (run.primarySteps ?? 0) + ' step(s) (' + (run.primaryStopped || 'unknown') + ') and wrote nothing the verdict rests on. The local model\'s own coding is unmeasured on this machine.',
     };
   }
   return {
@@ -68,4 +81,42 @@ export function codingRecord(run) {
     local_stopped: null,
     note: 'the coding in this verdict is the local model\'s.',
   };
+}
+
+/**
+ * Whether a row should hand over to the local model at all. A take-over into a daemon that is not there costs a step and, worse,
+ * writes a record that mentions a local model that never ran. So the local take-over is wired only when a local daemon answers.
+ * @param {{order: {escalate: 'cloud'|'local'|null}, localUp: boolean}} options
+ * @returns {boolean}
+ */
+export function wireLocalTakeover(options = {}) {
+  return options.order && options.order.escalate === 'local' && options.localUp === true;
+}
+
+/**
+ * Is a local model daemon answering? One short request to the loopback endpoint, never more than `timeoutMs`. Any answer at all
+ * counts as up; a refused connection or a timeout is down.
+ * @param {{url?: string, fetchImpl?: typeof fetch, timeoutMs?: number}} [options]
+ * @returns {Promise<boolean>}
+ */
+export async function localDaemonUp(options = {}) {
+  const url = options.url || 'http://127.0.0.1:11434/api/tags';
+  const fetchImpl = options.fetchImpl || fetch;
+  const timeoutMs = options.timeoutMs || 1200;
+  const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+  let timer = null;
+  try {
+    // Race the request against the clock: a fetch implementation that ignores the abort signal must still not be able to hang
+    // the row, so the deadline decides on its own rather than trusting the abort.
+    const answered = Promise.resolve()
+      .then(() => fetchImpl(url, ctrl ? { signal: ctrl.signal } : {}))
+      .then((r) => !!(r && r.ok))
+      .catch(() => false);
+    const deadline = new Promise((resolve) => { timer = setTimeout(() => { if (ctrl) ctrl.abort(); resolve(false); }, timeoutMs); });
+    return await Promise.race([answered, deadline]);
+  } catch {
+    return false;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
