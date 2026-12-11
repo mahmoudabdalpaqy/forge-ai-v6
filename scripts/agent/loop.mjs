@@ -3,7 +3,7 @@
 // the tools, the search) is injected, so each rule here is provable with a fake.
 import { detectStuck, searchPlan, errorLine, selfInflicted } from './stuck.mjs';
 
-export const LIMITS = { maxSteps: 14, maxStuckHandlings: 4, maxDoneRejections: 2, maxMs: 40 * 60 * 1000, obsChars: 1800 };
+export const LIMITS = { maxSteps: 14, maxStuckHandlings: 4, maxDoneRejections: 2, maxMs: 40 * 60 * 1000, obsChars: 1800, maxResamples: 1 };
 
 // The model's reply to one action. It may wrap the JSON in prose or a code fence; the first balanced object wins.
 export function parseAction(text) {
@@ -50,6 +50,16 @@ export function shouldEscalate(stop, steps) {
   return false;
 }
 
+const ACTION_REMINDER = 'Reply with exactly one JSON object: {"tool": "<name>", "args": {...}} or {"done": true, "summary": "..."}.';
+
+// What a reply that held no action looked like, in the record rather than only in the moment. Measured 2026-12-11: three
+// calls in one passing row came back as "not one JSON action" with nothing kept about what the model actually said, so the
+// cause could only be guessed at afterwards. The excerpt and the provider's own finish reason settle that next time.
+export function notActionNote(reply, finish) {
+  const s = String(reply == null ? '' : reply);
+  return 'the reply was not one JSON action: ' + JSON.stringify(s.slice(0, 160)) + (s.length > 160 ? ' (+' + (s.length - 160) + ' chars)' : '') + (finish ? ' [finishReason ' + finish + ']' : '');
+}
+
 const clip = (s, n) => { s = String(s == null ? '' : s); return s.length > n ? s.slice(0, n) + '\n...(' + (s.length - n) + ' more characters)' : s; };
 
 // deps: { model: async (messages) => string, tools: { name: { describe, run: async (args) => { ok, output } } },
@@ -62,18 +72,37 @@ export async function runAgent(deps, limits = LIMITS) {
   const searched = [];
   let stuckHandled = 0;
   let doneRejected = 0;
+  let resamples = 0;
   let stop = null;
+  // A limit passed in without the field (older callers) must not turn the resample bound into "no bound".
+  const maxResamples = Number.isFinite(limits.maxResamples) ? limits.maxResamples : LIMITS.maxResamples;
+  // Which finish reason the provider gave, when the model adapter knows it: the row that failed on 2026-12-11 could not
+  // say whether the reply was cut off or refused, because nothing kept the reason.
+  const finishOf = () => (typeof model.lastFinish === 'function' ? String(model.lastFinish() || '') : '');
   while (!stop) {
     if (steps.length >= limits.maxSteps) { stop = { why: 'step limit', detail: limits.maxSteps + ' steps used' }; break; }
     if (now() - t0 > limits.maxMs) { stop = { why: 'time limit', detail: Math.round((now() - t0) / 1000) + ' s used' }; break; }
     const s0 = now();
-    let reply;
-    try { reply = await model(messages); } catch (e) { stop = { why: 'model error', detail: String((e && e.message) || e).slice(0, 200) }; break; }
-    const action = parseAction(reply);
-    messages.push({ role: 'assistant', content: clip(reply, 1200) });
+    // A reply that holds no action is asked for again once before it costs a step. Measured 2026-12-11: 3 of the 7 calls in
+    // a passing row came back unparseable, and each one burned 13-20 s and a call on a free tier where a row is about the
+    // day's allowance. Asking again in the same conversation recovers most of them; the bound keeps a model that never
+    // answers in one JSON object from turning every step into a pile of calls.
+    let reply = '';
+    let action = null;
+    let asked = 0;
+    for (;;) {
+      try { reply = await model(messages); } catch (e) { stop = { why: 'model error', detail: String((e && e.message) || e).slice(0, 200) }; break; }
+      messages.push({ role: 'assistant', content: clip(reply, 1200) });
+      action = parseAction(reply);
+      if (action || asked >= maxResamples) break;
+      asked++;
+      messages.push({ role: 'user', content: ACTION_REMINDER });
+    }
+    if (stop) break;
+    resamples += asked;
     if (!action) {
-      steps.push({ n: steps.length + 1, tool: null, args: null, ok: false, toolError: true, observation: 'the reply was not one JSON action', ms: now() - s0 });
-      messages.push({ role: 'user', content: 'Reply with exactly one JSON object: {"tool": "<name>", "args": {...}} or {"done": true, "summary": "..."}.' });
+      steps.push({ n: steps.length + 1, tool: null, args: null, ok: false, toolError: true, observation: notActionNote(reply, finishOf()), ms: now() - s0 });
+      messages.push({ role: 'user', content: ACTION_REMINDER });
     } else if (action.done) {
       const v = acceptDone(steps);
       if (!v.ok && doneRejected < limits.maxDoneRejections) {
@@ -126,6 +155,7 @@ export async function runAgent(deps, limits = LIMITS) {
     steps: steps.map((s) => ({ n: s.n, tool: s.tool, ok: s.ok, ms: s.ms, observation: clip(s.observation, 240), stuckReason: s.stuckReason })),
     searched,
     stuckHandled,
+    resamples,
     checkRuns: ranCheck.length,
     lastCheckOk: ranCheck.length ? ranCheck[ranCheck.length - 1].ok : null,
     wallMs: now() - t0,

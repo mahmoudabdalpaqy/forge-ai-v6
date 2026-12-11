@@ -22,6 +22,21 @@ test('cloud: the key goes in the header, never in the URL or the body', async ()
   assert.equal(seen.init.headers['x-goog-api-key'], 'k-SECRET-123', 'the key travels in one header');
 });
 
+test('cloud: the finish reason of each answer is counted, and the last one is reported', async () => {
+  const fake = async () => ({ ok: true, status: 200, json: async () => ({ candidates: [{ finishReason: 'MALFORMED_FUNCTION_CALL', content: { parts: [{ text: '{"tool":"run_check","args":{}}' }] } }], usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5, totalTokenCount: 15 } }) });
+  const model = makeGeminiModel({ apiKey: 'k', models: ['m'], fetchImpl: fake });
+  await model([{ role: 'user', content: 'u' }]);
+  await model([{ role: 'user', content: 'u' }]);
+  assert.equal(model.lastFinish(), 'MALFORMED_FUNCTION_CALL');
+  assert.deepEqual(model.usage().finish_reasons, { MALFORMED_FUNCTION_CALL: 2 });
+});
+
+test('cloud: an answer with no text names the finish reason in the error', async () => {
+  const fake = async () => ({ ok: true, status: 200, json: async () => ({ candidates: [{ finishReason: 'MAX_TOKENS', content: { parts: [] } }] }) });
+  const model = makeGeminiModel({ apiKey: 'k', models: ['m'], fetchImpl: fake });
+  await assert.rejects(() => model([{ role: 'user', content: 'u' }]), /finishReason MAX_TOKENS/);
+});
+
 test('cloud: a failed call and an empty answer are errors, not silent passes', async () => {
   const bad = makeGeminiModel({ apiKey: 'k', fetchImpl: async () => ({ ok: false, status: 429, json: async () => ({}) }) });
   await assert.rejects(() => bad([{ role: 'user', content: 'u' }]), /HTTP 429/);
@@ -40,10 +55,11 @@ test('cloud: what the run cost comes from the API usage metadata, not an estimat
     }) };
   };
   const model = makeGeminiModel({ apiKey: 'k', fetchImpl: fake, model: 'gemini-3.5-flash' });
-  assert.deepEqual(model.usage(), { calls: 0, prompt_tokens: 0, output_tokens: 0, total_tokens: 0 });
+  assert.deepEqual(model.usage(), { calls: 0, prompt_tokens: 0, output_tokens: 0, total_tokens: 0, finish_reasons: {} });
   await model([{ role: 'user', content: 'u' }]);
   await model([{ role: 'user', content: 'u' }]);
-  assert.deepEqual(model.usage(), { calls: 2, prompt_tokens: 300, output_tokens: 60, total_tokens: 360 });
+  // A fake that names no finish reason is recorded as UNKNOWN rather than dropped: a missing field is not a clean answer.
+  assert.deepEqual(model.usage(), { calls: 2, prompt_tokens: 300, output_tokens: 60, total_tokens: 360, finish_reasons: { UNKNOWN: 2 } });
 });
 
 // A retired model name is the failure that made this list exist: on 2026-12-10 gemini-2.0-flash answered HTTP 404 "no

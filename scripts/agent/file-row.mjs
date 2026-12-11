@@ -147,6 +147,7 @@ fs.writeFileSync(path.join(out, 'filerow.json'), JSON.stringify(rec, null, 2));
 console.log('FILEROW_MODEL ' + model + ' seed=' + seed + ' task=file lang=en');
 console.log('FILEROW_CLOUD_MODEL ' + (cloud || 'off'));
 if (cloudUsage) console.log('FILEROW_CLOUD_USAGE calls=' + cloudUsage.calls + ' prompt_tokens=' + cloudUsage.prompt_tokens + ' output_tokens=' + cloudUsage.output_tokens + ' total_tokens=' + cloudUsage.total_tokens);
+if (cloudUsage && cloudUsage.finish_reasons) console.log('FILEROW_CLOUD_FINISH ' + Object.entries(cloudUsage.finish_reasons).map(([k, v]) => k + '=' + v).join(' '));
 console.log('FILEROW_TOOLS ' + (report.steps.map((s) => s.tool + (s.ok ? '' : '(failed)')).join(' > ') || '(none)'));
 console.log('FILEROW_MEASURED ' + (measured.cloud_coding ? 'cloud-coding=' + measured.cloud_coding + ' local-model=' + measured.local_model + ' local-steps=' + measured.local_steps + ' local-stopped=' + measured.local_stopped : 'local-coding=' + measured.local_model) + ' :: ' + measured.note);
 console.log('FILEROW_STOPPED ' + report.stopped + ' :: ' + report.detail);

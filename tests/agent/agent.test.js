@@ -20,10 +20,47 @@ test('agent: it acts, sees the real output, and acts again until done', async ()
   assert.equal(seen.length, 1);
 });
 
-test('agent: a reply that is not an action is a stuck step, not a crash', async () => {
-  const r = await runAgent({ ...base, model: script(['I will think', JSON.stringify({ done: true })]), tools: {} });
+test('agent: a reply that is not an action is asked for again, then recorded as a step, not a crash', async () => {
+  let calls = 0;
+  const model = async () => { calls++; return calls === 1 ? 'I will think' : 'I will think again'; };
+  const r = await runAgent({ ...base, model, tools: {} }, { ...LIMITS, maxSteps: 1 });
+  assert.equal(calls, 2, 'the step cost one resample, not a bare failure');
   assert.equal(r.steps[0].ok, false);
+  assert.match(r.steps[0].observation, /not one JSON action/);
+  assert.match(r.steps[0].observation, /I will think again/, 'what the model said is kept, so the cause can be read later');
+  assert.equal(r.stopped, 'step limit');
+});
+
+test('agent: an unparseable reply that the resample turns into an action costs no step', async () => {
+  const replies = ['thinking about it', act('write_file', { path: 'a' }), act('run_check'), JSON.stringify({ done: true, summary: 'ok' })];
+  let calls = 0;
+  const model = async () => replies[Math.min(calls++, replies.length - 1)];
+  const r = await runAgent({ ...base, model, tools: { write_file: { run: async () => ({ ok: true, output: 'wrote a' }) }, run_check: { run: async () => ({ ok: true, output: 'CHECK_RESULT PASS' }) } } });
+  assert.deepEqual(r.steps.map((s) => s.tool), ['write_file', 'run_check', 'done']);
+  assert.equal(r.steps.every((s) => s.ok), true);
+  assert.equal(r.resamples, 1);
+  assert.equal(calls, 4);
   assert.equal(r.stopped, 'done');
+});
+
+test('agent: the resample is bounded to one per step even when the limit object leaves the field out', async () => {
+  let calls = 0;
+  const model = async () => { calls++; return 'still prose, no object at all'; };
+  model.lastFinish = () => 'MALFORMED_FUNCTION_CALL';
+  // The limit object here has no maxResamples, which is how older callers build it: the bound must still hold.
+  const r = await runAgent({ ...base, model, tools: {} }, { maxSteps: 1, maxStuckHandlings: 0, maxMs: 60000, obsChars: 200 });
+  assert.equal(calls, 2, 'a missing field still means one resample, not an unbounded retry');
+  assert.equal(r.resamples, 1);
+  assert.match(r.steps[0].observation, /MALFORMED_FUNCTION_CALL/, 'the provider finish reason is in the record');
+});
+
+test('agent: a resample bound of zero asks once and records the failure', async () => {
+  let calls = 0;
+  const model = async () => { calls++; return 'prose with no object'; };
+  const r = await runAgent({ ...base, model, tools: {} }, { maxSteps: 1, maxResamples: 0, maxStuckHandlings: 0, maxMs: 60000, obsChars: 200 });
+  assert.equal(calls, 1);
+  assert.equal(r.resamples, 0);
+  assert.equal(r.steps[0].ok, false);
 });
 
 test('agent: parseAction takes the first JSON action out of prose and fences', () => {

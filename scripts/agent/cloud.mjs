@@ -70,6 +70,11 @@ export function makeGeminiModel(opts = {}) {
     return candidates;
   };
   const usage = { calls: 0, prompt_tokens: 0, output_tokens: 0, total_tokens: 0 };
+  // The provider's own verdict on each answer. A row on 2026-12-11 spent 3 of its 7 calls on replies that held no action and
+  // could not say why; the finish reason is what separates "cut off at the token cap" from "the model never answered in text".
+  const finishes = {};
+  /** @type {string|null} */
+  let lastFinish = null;
   /** @type {string|null} */
   let chosen = null;
   /** @type {{ name: string, status: number, message: string }[]} */
@@ -106,9 +111,12 @@ export function makeGeminiModel(opts = {}) {
       usage.prompt_tokens += Number(u.promptTokenCount || 0);
       usage.output_tokens += Number(u.candidatesTokenCount || 0);
       usage.total_tokens += Number(u.totalTokenCount || 0);
-      const parts = (j && j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || [];
+      const cand = (j && j.candidates && j.candidates[0]) || {};
+      const parts = (cand.content && cand.content.parts) || [];
       const text = parts.map((p) => p.text || '').join('');
-      if (!text) throw new Error('the cloud model returned no text from ' + name);
+      lastFinish = String(cand.finishReason || 'UNKNOWN');
+      finishes[lastFinish] = (finishes[lastFinish] || 0) + 1;
+      if (!text) throw new Error('the cloud model returned no text from ' + name + ' (finishReason ' + lastFinish + ')');
       chosen = name;
       return text;
     }
@@ -118,7 +126,9 @@ export function makeGeminiModel(opts = {}) {
       + 'The names that answered on ' + CLOUD_MODELS_CHECKED_ON + ': ' + CLOUD_MODELS.join(', '));
   };
   // What the run cost, counted from the API's own usage metadata rather than estimated from characters.
-  fn.usage = () => ({ ...usage });
+  fn.usage = () => ({ ...usage, finish_reasons: { ...finishes } });
+  // The finish reason of the answer just returned, for a caller that has to explain a reply it could not use.
+  fn.lastFinish = () => lastFinish;
   // Which name actually answered, so a row reports the model it ran on rather than the one it asked for.
   fn.model = () => chosen;
   fn.dead = () => dead.slice();
