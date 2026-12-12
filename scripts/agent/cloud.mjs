@@ -73,7 +73,7 @@ export function makeGeminiModel(opts = {}) {
   // 8192, not 2048: on 2026-12-12 a row died because the answer that had to write a whole file hit the old cap and came back
   // with finishReason MAX_TOKENS and no text at all. The cap costs nothing until it is used - output is billed per token
   // produced - so the only thing a small cap buys is a truncated answer.
-  const { apiKey, model, fetchImpl = fetch, maxOutputTokens = 8192, temperature = 0 } = opts;
+  const { apiKey, model, fetchImpl = fetch, maxOutputTokens = 8192, temperature = 0, timeoutMs = 120000 } = opts;
 
   if (!apiKey) throw new Error('the cloud model needs a key: set GEMINI_API_KEY on the job that runs it');
   // Resolved once, on the first call: an explicit --cloud-model wins, then the provider's own list, then the fixed
@@ -114,11 +114,22 @@ export function makeGeminiModel(opts = {}) {
       const think = thinkingFor(name, opts.thinkingLevel);
       if (think) generationConfig.thinkingConfig = think;
       const body = { ...toGemini(messages), generationConfig };
-      const r = await fetchImpl(GEMINI_URL + encodeURIComponent(name) + ':generateContent', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
-        body: JSON.stringify(body),
-      });
+      // A connection that dies mid-request is not a refusal, and reporting it as one sends the reader looking for a quota
+      // problem that is not there. Measured 2026-12-12: four VPN row attempts stopped at the first call with nothing but
+      // "fetch failed", while the provider was in fact throttling and answering HTTP 429 to the probes.
+      let r;
+      try {
+        r = await fetchImpl(GEMINI_URL + encodeURIComponent(name) + ':generateContent', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
+          body: JSON.stringify(body),
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+      } catch (e) {
+        const cause = e && e.cause && (e.cause.code || e.cause.message);
+        throw new Error('the request to ' + name + ' did not complete: ' + String((e && e.message) || e)
+          + (cause ? ' [' + cause + ']' : '') + ' - a transport failure, so this says nothing about the quota or the model name');
+      }
       if (!r || !r.ok) {
         const status = Number(r && r.status) || 0;
         const message = await providerMessage(r || {});

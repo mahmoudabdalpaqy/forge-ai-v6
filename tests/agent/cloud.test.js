@@ -47,6 +47,18 @@ test('cloud: the output cap leaves room for a whole file, because a small cap on
   assert.ok(body.generationConfig.maxOutputTokens >= 8192, 'a file write does not fit in 2048 tokens: measured MAX_TOKENS on 2026-12-12');
 });
 
+test('cloud: a connection that dies is reported as a transport failure, not as a refusal', async () => {
+  const dropped = async () => { const e = new TypeError('fetch failed'); e.cause = { code: 'UND_ERR_SOCKET' }; throw e; };
+  const model = makeGeminiModel({ apiKey: 'k', models: ['gemini-3.5-flash'], fetchImpl: dropped });
+  await assert.rejects(() => model([{ role: 'user', content: 'u' }]), (e) => {
+    assert.match(e.message, /did not complete/, 'it says the request did not complete');
+    assert.match(e.message, /UND_ERR_SOCKET/, 'it keeps the underlying cause');
+    assert.match(e.message, /transport failure/, 'it names the class of failure');
+    assert.doesNotMatch(e.message, /HTTP 429/, 'it does not invent a status the provider never sent');
+    return true;
+  });
+});
+
 test('cloud: a refused call is an error, and an answer with no candidate is an empty reply that keeps its reason', async () => {
   const bad = makeGeminiModel({ apiKey: 'k', fetchImpl: async () => ({ ok: false, status: 429, json: async () => ({}) }) });
   await assert.rejects(() => bad([{ role: 'user', content: 'u' }]), /HTTP 429/);
