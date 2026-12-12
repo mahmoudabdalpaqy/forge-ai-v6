@@ -96,6 +96,17 @@ export function makeTools({ root, repoRoot, manifestPath, check }) {
       return { ok: true, output: 'copied ' + from + ' (' + fs.statSync(dst).size + ' bytes) to ' + to };
     } },
     write_file: { run: async ({ path: p, content }) => { const f = inProject(root, p); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, String(content)); return { ok: true, output: 'wrote ' + p + ' (' + String(content).length + ' chars)' }; } },
+    // A whole file in one action is what hit the output cap on 2026-12-12: the answer was cut off while the model was still
+    // writing it and came back with no text. append_file lets a long file arrive in parts, each part small enough to finish,
+    // and it creates the file when it is not there so the first part does not have to be a separate write_file.
+    append_file: { run: async ({ path: p, content }) => {
+      const f = inProject(root, p);
+      fs.mkdirSync(path.dirname(f), { recursive: true });
+      const text = String(content == null ? '' : content);
+      const existed = fs.existsSync(f);
+      fs.appendFileSync(f, text);
+      return { ok: true, output: (existed ? 'appended ' : 'created ') + p + ' (' + text.length + ' chars, now ' + fs.statSync(f).size + ' bytes)' };
+    } },
     // A read that silently stops mid-file is worse than no read: the model then edits a file it cannot see the end of and
     // anchors on text that is not there. A long file comes back in chunks and says which offset continues it.
     read_file: { run: async ({ path: p, offset, limit }) => {

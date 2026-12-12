@@ -17,6 +17,17 @@ test('tools: a path outside the project is refused, and so is the acceptance che
   }
 });
 
+test('tools: append_file creates the file on the first part and adds to it after, and cannot escape the project', async () => {
+  const root = tmp();
+  const tools = makeTools({ root, repoRoot: root, manifestPath: path.join(root, 'toolbelt.json') });
+  const first = await tools.append_file.run({ path: 'lib/parse-csv.mjs', content: 'line one\n' });
+  assert.match(first.output, /^created lib\/parse-csv.mjs/);
+  const second = await tools.append_file.run({ path: 'lib/parse-csv.mjs', content: 'line two\n' });
+  assert.match(second.output, /^appended lib\/parse-csv.mjs/);
+  assert.equal(fs.readFileSync(path.join(root, 'lib/parse-csv.mjs'), 'utf8'), 'line one\nline two\n');
+  await assert.rejects(() => tools.append_file.run({ path: '../escape.mjs', content: 'x' }), /outside the project/);
+});
+
 test('tools: commands that touch the check or name a paid service are refused', () => {
   assert.equal(commandAllowed('python3 vpn/socks5.py'), true);
   for (const bad of ['sed -i s/a/b/ scripts/vpn-benchmark.mjs', 'aws s3 ls', 'curl https://api.openai.com/v1/x', 'sudo rm -rf /', 'git push origin main', 'cat .github/workflows/a.yml']) assert.equal(commandAllowed(bad), false, bad);

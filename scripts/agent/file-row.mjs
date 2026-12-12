@@ -30,6 +30,7 @@ const TOOL_DOCS = {
   run: 'run {"cmd": "node -e \\"import(\'./lib/parse-csv.mjs\').then(m=>console.log(m.parseCsv(\'a,b\')))\\""} - run a shell command in the project',
   run_check: 'run_check {} - run the acceptance check on the project; its output says CHECK_RESULT PASS or FAIL, CHECK_CASES passed/total, and on FAIL CHECK_CAUSE names the first case that broke',
   toolbelt_list: 'toolbelt_list {} - the tools already found and wired for this project',
+  append_file: 'append_file {"path": "lib/parse-csv.mjs", "content": "..."} - add text to the end of a file, creating it if it is not there yet',
 };
 const RULES = [
   'Rules: you cannot write under scripts/, tests/ or .github/, and you cannot change the acceptance check. Nothing costs money.',
@@ -38,14 +39,18 @@ const RULES = [
   'Change a file you already wrote with edit_file, one targeted replacement at a time, rather than rewriting it.',
   'When you finish, your summary may claim only what the check actually exercised.',
 ];
+// Only when the row is run in chunked mode: a long file is written in parts so no single answer has to hold all of it.
+const CHUNK_RULE = 'A file longer than about 120 lines goes in parts: append_file for the first part and for each part after it, each part small enough to finish in one answer. Do not send a whole long file in one action.';
 
 export function buildSystem(names) {
+  const chunked = (names || []).includes('append_file');
   return [
     'You are Forge, working on a real project directory through tools. You act, read the real output, then act again.',
     'Reply with exactly one JSON object and nothing else: {"tool":"<name>","args":{...}} or {"done":true,"summary":"..."}.',
     'Tools:',
     ...names.filter((n) => TOOL_DOCS[n]).map((n) => '  ' + TOOL_DOCS[n]),
     ...RULES,
+    ...(chunked ? [CHUNK_RULE] : []),
   ].join('\n');
 }
 
@@ -76,6 +81,11 @@ tools.run_check = { run: async (a) => {
   return r;
 } };
 
+// single is the default and stays the default until the chunked path beats it on the same row: a lower wall time and a lower
+// token count with the same 15/15. The flag exists so the two can be compared on the real task rather than argued about.
+const writeMode = String(get('--write-mode', process.env.FORGE_WRITE_MODE || 'single')).toLowerCase() === 'chunked' ? 'chunked' : 'single';
+const toolNames = Object.keys(tools).filter((n) => writeMode === 'chunked' || n !== 'append_file');
+
 const t0 = Date.now();
 const cloudSwitch = String(get('--cloud', process.env.FORGE_CLOUD || 'off')).toLowerCase();
 // Empty means the ordered candidate list in cloud.mjs, which is what survives a name Google retires; the model
@@ -96,7 +106,7 @@ if (cloudSwitch === 'on' && cloudKey) cloudFn = makeGeminiModel({ apiKey: cloudK
 // A take-over into a daemon that is not installed costs a step and puts a local model into the record that never ran.
 const localUp = order.escalate === 'local' ? await localDaemonUp() : false;
 const report = await runAgent({
-  system: buildSystem(Object.keys(tools)),
+  system: buildSystem(toolNames),
   task: TASK,
   model: order.primary === 'cloud' ? cloudFn : localModelFn,
   tools,
@@ -139,12 +149,12 @@ const measured = codingRecord({
   takeoverStopped: report.escalated ? report.stopped : null,
 });
 const rec = {
-  model, cloud, measured, cloud_usage: cloudUsage, seed, passed: checkPassed, check_passed: checkPassed,
+  model, cloud, measured, cloud_usage: cloudUsage, write_mode: writeMode, seed, passed: checkPassed, check_passed: checkPassed,
   cases, cause, file_bytes: bytes, check_runs: report.checkRuns, check_causes: checkCauses,
   stopped: report.stopped, detail: report.detail, steps: report.steps, resamples: report.resamples, wall_ms: Date.now() - t0,
 };
 fs.writeFileSync(path.join(out, 'filerow.json'), JSON.stringify(rec, null, 2));
-console.log('FILEROW_MODEL ' + model + ' seed=' + seed + ' task=file lang=en');
+console.log('FILEROW_MODEL ' + model + ' seed=' + seed + ' task=file lang=en write_mode=' + writeMode);
 console.log('FILEROW_CLOUD_MODEL ' + (cloud || 'off'));
 if (cloudUsage) console.log('FILEROW_CLOUD_USAGE calls=' + cloudUsage.calls + ' prompt_tokens=' + cloudUsage.prompt_tokens + ' output_tokens=' + cloudUsage.output_tokens + ' thinking_tokens=' + (cloudUsage.thinking_tokens || 0) + ' total_tokens=' + cloudUsage.total_tokens);
 if (cloudUsage && cloudUsage.finish_reasons) console.log('FILEROW_CLOUD_FINISH ' + Object.entries(cloudUsage.finish_reasons).map(([k, v]) => k + '=' + v).join(' '));
