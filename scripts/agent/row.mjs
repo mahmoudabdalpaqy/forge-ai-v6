@@ -129,6 +129,10 @@ fs.writeFileSync(path.join(out, 'toolrow.json'), JSON.stringify(rec, null, 2));
 console.log('TOOLROW_MODEL ' + model + ' seed=' + seed + ' tools=' + toolMode);
 console.log('TOOLROW_AVAILABLE ' + Object.keys(tools).join(','));
 console.log('TOOLROW_TOOLS ' + (rec.tools_in_order.join(' > ') || '(none)'));
+// When the row escalates, report.stopped is the SECOND run's stop, so a takeover that dies on its own transport error hides
+// why the primary stopped. On 2026-12-12 four VPN rows printed "model error :: fetch failed" - the local model failing to
+// reach a daemon that is not installed - while the cloud call had been refused with HTTP 429 by the provider.
+if (report.escalated) console.log('TOOLROW_PRIMARY_STOPPED ' + report.escalatedFrom.stopped + ' :: ' + report.escalatedFrom.detail);
 console.log('TOOLROW_STOPPED ' + report.stopped + ' :: ' + report.detail);
 console.log('TOOLROW_STUCK_HANDLED ' + report.stuckHandled + ' searches=' + report.searched.length);
 for (const q of report.searched) console.log('TOOLROW_SEARCH ' + q.source + ' :: ' + q.query + ' -> ' + (q.results.join(' | ') || '(nothing)'));
