@@ -1,7 +1,7 @@
 // The cloud half: the key travels in a header, never in a URL or a body, and the reply is turned back into text.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { toGemini, makeGeminiModel, listCloudModels, orderCloudModels, GEMINI_URL, CLOUD_MODELS, CLOUD_MODELS_URL } from '../../scripts/agent/cloud.mjs';
+import { toGemini, makeGeminiModel, listCloudModels, orderCloudModels, thinkingFor, GEMINI_URL, CLOUD_MODELS, CLOUD_MODELS_URL } from '../../scripts/agent/cloud.mjs';
 
 test('cloud: the system prompt is systemInstruction and the turns keep their roles', () => {
   const g = toGemini([{ role: 'system', content: 'be terse' }, { role: 'user', content: 'hi' }, { role: 'assistant', content: 'hello' }]);
@@ -66,11 +66,11 @@ test('cloud: what the run cost comes from the API usage metadata, not an estimat
     }) };
   };
   const model = makeGeminiModel({ apiKey: 'k', fetchImpl: fake, model: 'gemini-3.5-flash' });
-  assert.deepEqual(model.usage(), { calls: 0, prompt_tokens: 0, output_tokens: 0, total_tokens: 0, finish_reasons: {} });
+  assert.deepEqual(model.usage(), { calls: 0, prompt_tokens: 0, output_tokens: 0, thinking_tokens: 0, total_tokens: 0, finish_reasons: {} });
   await model([{ role: 'user', content: 'u' }]);
   await model([{ role: 'user', content: 'u' }]);
   // A fake that names no finish reason is recorded as UNKNOWN rather than dropped: a missing field is not a clean answer.
-  assert.deepEqual(model.usage(), { calls: 2, prompt_tokens: 300, output_tokens: 60, total_tokens: 360, finish_reasons: { UNKNOWN: 2 } });
+  assert.deepEqual(model.usage(), { calls: 2, prompt_tokens: 300, output_tokens: 60, thinking_tokens: 0, total_tokens: 360, finish_reasons: { UNKNOWN: 2 } });
 });
 
 // A retired model name is the failure that made this list exist: on 2026-12-10 gemini-2.0-flash answered HTTP 404 "no
@@ -148,4 +148,30 @@ test('cloud: a list that cannot be read falls back to the ordered candidates', a
   assert.equal(await model([{ role: 'user', content: 'u' }]), 'fell back');
   assert.equal(model.model(), CLOUD_MODELS[0], 'the first fixed candidate is what answers when the list is unreadable');
   assert.ok(seen[seen.length - 1].includes(CLOUD_MODELS[0]));
+});
+
+test('cloud: no thinking level is sent unless a caller asks for one', () => {
+  assert.equal(thinkingFor('gemini-3.5-flash'), null, 'LOW was measured on 2026-12-12 and broke the action JSON three times out of three');
+  assert.equal(thinkingFor('gemini-3.5-flash', ''), null);
+  assert.deepEqual(thinkingFor('gemini-3.5-flash', 'LOW'), { thinkingLevel: 'LOW' });
+  assert.deepEqual(thinkingFor('gemini-4-neon', 'HIGH'), { thinkingLevel: 'HIGH' });
+  assert.equal(thinkingFor('gemini-2.5-flash', 'LOW'), null, 'the parameter is an error on 2.5 and earlier');
+  assert.equal(thinkingFor('', 'LOW'), null);
+  assert.deepEqual(thinkingFor('gemini-3.5-flash', 'SILLY'), { thinkingLevel: 'MEDIUM' }, 'an unknown level falls back rather than being sent');
+});
+
+test('cloud: a request carries the thinking level only when one was asked for', async () => {
+  const bodies = [];
+  const fake = async (u, init) => { bodies.push(JSON.parse(init.body)); return { ok: true, status: 200, json: async () => ({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: '{}' }] } }] }) }; };
+  await makeGeminiModel({ apiKey: 'k', models: ['gemini-3.5-flash'], fetchImpl: fake })([{ role: 'user', content: 'u' }]);
+  assert.equal(bodies[0].generationConfig.thinkingConfig, undefined);
+  await makeGeminiModel({ apiKey: 'k', models: ['gemini-3.5-flash'], thinkingLevel: 'LOW', fetchImpl: fake })([{ role: 'user', content: 'u' }]);
+  assert.deepEqual(bodies[1].generationConfig.thinkingConfig, { thinkingLevel: 'LOW' });
+});
+
+test('cloud: thinking tokens are counted next to the answer they paid for', async () => {
+  const fake = async () => ({ ok: true, status: 200, json: async () => ({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: '{}' }] } }], usageMetadata: { promptTokenCount: 100, candidatesTokenCount: 40, thoughtsTokenCount: 900, totalTokenCount: 1040 } }) });
+  const model = makeGeminiModel({ apiKey: 'k', models: ['gemini-3.5-flash'], fetchImpl: fake });
+  await model([{ role: 'user', content: 'u' }]);
+  assert.deepEqual(model.usage(), { calls: 1, prompt_tokens: 100, output_tokens: 40, thinking_tokens: 900, total_tokens: 1040, finish_reasons: { STOP: 1 } });
 });

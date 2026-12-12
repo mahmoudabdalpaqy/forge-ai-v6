@@ -29,6 +29,23 @@ export const CLOUD_MODELS_CHECKED_ON = '2026-12-10';
 // a new model is then a data change, and the fixed list above is only the fallback for when the list cannot be read.
 export const CLOUD_MODELS_URL = 'https://generativelanguage.googleapis.com/v1beta/models';
 
+// Gemini 3 reasons before it answers and those thinking tokens come out of maxOutputTokens: the 2026-12-12 row spent 12,320
+// thinking tokens against 934 of real output, and one answer hit the cap while thinking and came back with no text at all.
+// Google's own guidance is to lower thinking_level rather than the cap, so it was measured rather than assumed: with LOW,
+// three direct calls came back in 16-24 s with zero thinking tokens and a 16-18k-character write_file answer whose JSON was
+// invalid every time (parseAction returned null on all three). At the model's default level the same shape of answer parses.
+// So no thinking level is sent unless a caller asks for one: the knob exists to retest the trade, not to save tokens today.
+export const THINKING_LEVELS = Object.freeze(['MINIMAL', 'LOW', 'MEDIUM', 'HIGH']);
+
+// thinking_level is a Gemini 3-and-later parameter: Google's doc says a request that carries it on 2.5 or earlier fails, and
+// the model list this adapter reads can hand back an older name, so the field is only added for a name that is 3 or above.
+export function thinkingFor(name, level) {
+  if (!level) return null;
+  const m = /^gemini-(\d+)/.exec(String(name || ''));
+  if (!m || Number(m[1]) < 3) return null;
+  return { thinkingLevel: THINKING_LEVELS.includes(level) ? level : 'MEDIUM' };
+}
+
 export function orderCloudModels(names) {
   const live = (Array.isArray(names) ? names : []).filter((n) => typeof n === 'string' && n);
   const preferred = CLOUD_MODELS.filter((n) => live.includes(n));
@@ -50,7 +67,7 @@ export async function listCloudModels(opts = {}) {
 }
 
 /**
- * @param {{ apiKey?: string, model?: string, models?: string[], fetchImpl?: any, maxOutputTokens?: number, temperature?: number }} [opts]
+ * @param {{ apiKey?: string, model?: string, models?: string[], fetchImpl?: any, maxOutputTokens?: number, temperature?: number, thinkingLevel?: string }} [opts]
  */
 export function makeGeminiModel(opts = {}) {
   // 8192, not 2048: on 2026-12-12 a row died because the answer that had to write a whole file hit the old cap and came back
@@ -72,7 +89,7 @@ export function makeGeminiModel(opts = {}) {
     }
     return candidates;
   };
-  const usage = { calls: 0, prompt_tokens: 0, output_tokens: 0, total_tokens: 0 };
+  const usage = { calls: 0, prompt_tokens: 0, output_tokens: 0, thinking_tokens: 0, total_tokens: 0 };
   // The provider's own verdict on each answer. A row on 2026-12-11 spent 3 of its 7 calls on replies that held no action and
   // could not say why; the finish reason is what separates "cut off at the token cap" from "the model never answered in text".
   const finishes = {};
@@ -91,9 +108,12 @@ export function makeGeminiModel(opts = {}) {
     } catch { return ''; }
   };
   const fn = async (messages) => {
-    const body = { ...toGemini(messages), generationConfig: { maxOutputTokens, temperature } };
     const order = chosen ? [chosen] : await resolveCandidates();
     for (const name of order) {
+      const generationConfig = { maxOutputTokens, temperature };
+      const think = thinkingFor(name, opts.thinkingLevel);
+      if (think) generationConfig.thinkingConfig = think;
+      const body = { ...toGemini(messages), generationConfig };
       const r = await fetchImpl(GEMINI_URL + encodeURIComponent(name) + ':generateContent', {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
@@ -113,6 +133,8 @@ export function makeGeminiModel(opts = {}) {
       usage.calls += 1;
       usage.prompt_tokens += Number(u.promptTokenCount || 0);
       usage.output_tokens += Number(u.candidatesTokenCount || 0);
+      // Thinking is billed and counted against the cap, so it belongs in the record next to the answer it paid for.
+      usage.thinking_tokens += Number(u.thoughtsTokenCount || 0);
       usage.total_tokens += Number(u.totalTokenCount || 0);
       const cand = (j && j.candidates && j.candidates[0]) || {};
       const parts = (cand.content && cand.content.parts) || [];
