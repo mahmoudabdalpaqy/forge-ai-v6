@@ -53,7 +53,10 @@ export async function listCloudModels(opts = {}) {
  * @param {{ apiKey?: string, model?: string, models?: string[], fetchImpl?: any, maxOutputTokens?: number, temperature?: number }} [opts]
  */
 export function makeGeminiModel(opts = {}) {
-  const { apiKey, model, fetchImpl = fetch, maxOutputTokens = 2048, temperature = 0 } = opts;
+  // 8192, not 2048: on 2026-12-12 a row died because the answer that had to write a whole file hit the old cap and came back
+  // with finishReason MAX_TOKENS and no text at all. The cap costs nothing until it is used - output is billed per token
+  // produced - so the only thing a small cap buys is a truncated answer.
+  const { apiKey, model, fetchImpl = fetch, maxOutputTokens = 8192, temperature = 0 } = opts;
 
   if (!apiKey) throw new Error('the cloud model needs a key: set GEMINI_API_KEY on the job that runs it');
   // Resolved once, on the first call: an explicit --cloud-model wins, then the provider's own list, then the fixed
@@ -116,7 +119,8 @@ export function makeGeminiModel(opts = {}) {
       const text = parts.map((p) => p.text || '').join('');
       lastFinish = String(cand.finishReason || 'UNKNOWN');
       finishes[lastFinish] = (finishes[lastFinish] || 0) + 1;
-      if (!text) throw new Error('the cloud model returned no text from ' + name + ' (finishReason ' + lastFinish + ')');
+      // An answer with no text is a bad sample, not the end of the row: the loop asks once more and, if it stays empty, records
+      // the finish reason on the step. Ending the row here is what turned one truncated answer into a failed row on 2026-12-12.
       chosen = name;
       return text;
     }

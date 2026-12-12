@@ -31,17 +31,28 @@ test('cloud: the finish reason of each answer is counted, and the last one is re
   assert.deepEqual(model.usage().finish_reasons, { MALFORMED_FUNCTION_CALL: 2 });
 });
 
-test('cloud: an answer with no text names the finish reason in the error', async () => {
+test('cloud: an answer with no text is an empty reply that keeps its finish reason, not a row-ending error', async () => {
   const fake = async () => ({ ok: true, status: 200, json: async () => ({ candidates: [{ finishReason: 'MAX_TOKENS', content: { parts: [] } }] }) });
   const model = makeGeminiModel({ apiKey: 'k', models: ['m'], fetchImpl: fake });
-  await assert.rejects(() => model([{ role: 'user', content: 'u' }]), /finishReason MAX_TOKENS/);
+  assert.equal(await model([{ role: 'user', content: 'u' }]), '', 'the loop can ask again instead of the row dying');
+  assert.equal(model.lastFinish(), 'MAX_TOKENS');
+  assert.deepEqual(model.usage().finish_reasons, { MAX_TOKENS: 1 });
 });
 
-test('cloud: a failed call and an empty answer are errors, not silent passes', async () => {
+test('cloud: the output cap leaves room for a whole file, because a small cap only buys a truncated answer', async () => {
+  let body = null;
+  const fake = async (u, init) => { body = JSON.parse(init.body); return { ok: true, status: 200, json: async () => ({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: '{}' }] } }] }) }; };
+  const model = makeGeminiModel({ apiKey: 'k', models: ['m'], fetchImpl: fake });
+  await model([{ role: 'user', content: 'u' }]);
+  assert.ok(body.generationConfig.maxOutputTokens >= 8192, 'a file write does not fit in 2048 tokens: measured MAX_TOKENS on 2026-12-12');
+});
+
+test('cloud: a refused call is an error, and an answer with no candidate is an empty reply that keeps its reason', async () => {
   const bad = makeGeminiModel({ apiKey: 'k', fetchImpl: async () => ({ ok: false, status: 429, json: async () => ({}) }) });
   await assert.rejects(() => bad([{ role: 'user', content: 'u' }]), /HTTP 429/);
-  const empty = makeGeminiModel({ apiKey: 'k', fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ candidates: [] }) }) });
-  await assert.rejects(() => empty([{ role: 'user', content: 'u' }]), /no text/);
+  const empty = makeGeminiModel({ apiKey: 'k', models: ['m'], fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ candidates: [] }) }) });
+  assert.equal(await empty([{ role: 'user', content: 'u' }]), '', 'the loop asks again rather than the row dying here');
+  assert.equal(empty.lastFinish(), 'UNKNOWN', 'a provider that names no reason is recorded as unknown, not as clean');
   assert.throws(() => makeGeminiModel({}), /needs a key/);
 });
 

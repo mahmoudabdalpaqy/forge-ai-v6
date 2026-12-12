@@ -141,7 +141,7 @@ const measured = codingRecord({
 const rec = {
   model, cloud, measured, cloud_usage: cloudUsage, seed, passed: checkPassed, check_passed: checkPassed,
   cases, cause, file_bytes: bytes, check_runs: report.checkRuns, check_causes: checkCauses,
-  stopped: report.stopped, detail: report.detail, steps: report.steps, wall_ms: Date.now() - t0,
+  stopped: report.stopped, detail: report.detail, steps: report.steps, resamples: report.resamples, wall_ms: Date.now() - t0,
 };
 fs.writeFileSync(path.join(out, 'filerow.json'), JSON.stringify(rec, null, 2));
 console.log('FILEROW_MODEL ' + model + ' seed=' + seed + ' task=file lang=en');
