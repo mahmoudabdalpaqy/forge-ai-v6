@@ -168,7 +168,10 @@ export async function runAgent(deps, limits = LIMITS) {
       + 'The check ran ' + report.checkRuns + ' time(s). There is ' + (acceptDone(steps).ok ? 'work on disk' : 'no accepted work on disk') + '.\n'
       + 'Continue from here and finish the job. Do not repeat steps that already worked.';
     const second = await runAgent({ ...deps, model: deps.escalate.model, task: deps.task + '\n\n' + hand, escalate: { used: true } }, limits);
-    return { ...second, escalated: true, escalatedFrom: { stopped: stop.why, detail: clip(stop.detail, 300), steps: report.steps.length, checkRuns: report.checkRuns, wallMs: report.wallMs } };
+    // `steps` is the count the other rows read. `trace` is the primary's own step list: without it the record of a row that
+    // escalated cannot say what the first half did. Measured 2026-12-13: a primary vendored a program and copied it into
+    // place, the take-over failed at its first call, and the row's record showed steps: [] as if nothing had happened.
+    return { ...second, escalated: true, escalatedFrom: { stopped: stop.why, detail: clip(stop.detail, 300), steps: report.steps.length, checkRuns: report.checkRuns, wallMs: report.wallMs, trace: report.steps } };
   }
   return report;
 }

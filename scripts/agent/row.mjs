@@ -119,20 +119,36 @@ function programSource() {
   } catch { return 'model'; }
 }
 const source = bytes ? programSource() : 'none (no program written)';
+// A row that escalates returns only the take-over's report, so the primary half of the row lives on escalatedFrom. Its steps
+// go in the record too, or the attribution table cannot say which half wrote which file.
+const primary = report.escalated ? report.escalatedFrom : null;
+const primaryTrace = (primary && primary.trace) || [];
+const toolList = (list) => list.map((s) => s.tool + (s.ok ? '' : '(failed)')).join(' > ') || '(none)';
 const rec = {
   model, seed, passed, verdict, cause, program_bytes: bytes, program_source: source, stopped: report.stopped, detail: report.detail,
   wall_ms: Date.now() - t0, agent_ms: report.wallMs, stuck_handled: report.stuckHandled, check_runs: report.checkRuns,
   tools_in_order: report.steps.map((s) => s.tool + (s.ok ? '' : '(failed)')),
   steps: report.steps, searched: report.searched,
+  ...(primary ? {
+    primary_stopped: primary.stopped,
+    primary_detail: primary.detail,
+    primary_check_runs: primary.checkRuns,
+    primary_tools_in_order: primaryTrace.map((s) => s.tool + (s.ok ? '' : '(failed)')),
+    primary_steps: primaryTrace,
+  } : {}),
 };
 fs.writeFileSync(path.join(out, 'toolrow.json'), JSON.stringify(rec, null, 2));
 console.log('TOOLROW_MODEL ' + model + ' seed=' + seed + ' tools=' + toolMode);
 console.log('TOOLROW_AVAILABLE ' + Object.keys(tools).join(','));
-console.log('TOOLROW_TOOLS ' + (rec.tools_in_order.join(' > ') || '(none)'));
+console.log('TOOLROW_TOOLS ' + (primary
+  ? 'primary: ' + toolList(primaryTrace) + ' || takeover: ' + toolList(report.steps)
+  : toolList(report.steps)));
 // When the row escalates, report.stopped is the SECOND run's stop, so a takeover that dies on its own transport error hides
 // why the primary stopped. On 2026-12-12 four VPN rows printed "model error :: fetch failed" - the local model failing to
 // reach a daemon that is not installed - while the cloud call had been refused with HTTP 429 by the provider.
 if (report.escalated) console.log('TOOLROW_PRIMARY_STOPPED ' + report.escalatedFrom.stopped + ' :: ' + report.escalatedFrom.detail);
+// The primary's own trace, printed separately from the take-over's, so a reader can attribute every file to a step.
+if (report.escalated) console.log('TOOLROW_PRIMARY_TRACE steps=' + primaryTrace.length + ' checks=' + report.escalatedFrom.checkRuns + ' tools=' + toolList(primaryTrace));
 console.log('TOOLROW_STOPPED ' + report.stopped + ' :: ' + report.detail);
 console.log('TOOLROW_STUCK_HANDLED ' + report.stuckHandled + ' searches=' + report.searched.length);
 for (const q of report.searched) console.log('TOOLROW_SEARCH ' + q.source + ' :: ' + q.query + ' -> ' + (q.results.join(' | ') || '(nothing)'));

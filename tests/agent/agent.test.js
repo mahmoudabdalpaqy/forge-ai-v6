@@ -289,6 +289,9 @@ test('agent: a stalled run hands over to the second model once, and the hand-off
   assert.match(taskTurn, /smaller local model worked on this/);
   assert.match(taskTurn, /probe\(failed\)/, 'the hand-off names the steps that were tried');
   assert.equal(report.escalatedFrom.stopped, 'stuck, out of attempts');
+  assert.ok(Array.isArray(report.escalatedFrom.trace), 'the primary half keeps its own step trace, not only a count');
+  assert.equal(report.escalatedFrom.trace.length, report.escalatedFrom.steps, 'the trace and the count describe the same steps');
+  assert.ok(report.escalatedFrom.trace.some((s) => s.tool === 'probe'), 'the trace is what the primary actually ran, not the take-over\'s steps');
 });
 
 test('agent: a run that finishes is not handed over, so the second model costs nothing', async () => {
