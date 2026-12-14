@@ -61,6 +61,14 @@ export function notActionNote(reply, finish) {
 }
 
 const clip = (s, n) => { s = String(s == null ? '' : s); return s.length > n ? s.slice(0, n) + '\n...(' + (s.length - n) + ' more characters)' : s; };
+// The record keeps the argument names and a short look at each value, so a row can say what the model actually asked for
+// ("path", or the wrong key) without carrying a whole file into toolrow.json.
+const clipArgs = (a) => {
+  if (!a || typeof a !== 'object' || Array.isArray(a)) return undefined;
+  const out = {};
+  for (const [k, v] of Object.entries(a)) out[k] = typeof v === 'string' ? clip(v, 120) : v;
+  return out;
+};
 
 // deps: { model: async (messages) => string, tools: { name: { describe, run: async (args) => { ok, output } } },
 //         research: async ({source, query}) => [{ title, url, snippet }], now: () => ms, system: string, task: string }
@@ -119,7 +127,10 @@ export async function runAgent(deps, limits = LIMITS) {
       messages.push({ role: 'user', content: 'No such tool. Tools: ' + Object.keys(tools).join(', ') + '.' });
     } else {
       let r;
-      try { r = await tools[action.tool].run(action.args || {}); } catch (e) { r = { ok: false, toolError: true, output: String((e && e.message) || e) }; }
+      try { r = await tools[action.tool].run(action.args || {}); } catch (e) {
+        // Name the tool and the argument keys it was given, or the model cannot tell a wrong argument name from a real fault.
+        r = { ok: false, toolError: true, output: 'refused: ' + action.tool + ' was called with arguments [' + Object.keys(action.args || {}).join(', ') + '] and failed: ' + String((e && e.message) || e) };
+      }
       const obs = clip(r.output, limits.obsChars);
       steps.push({ n: steps.length + 1, tool: action.tool, args: action.args || {}, ok: r.ok !== false, toolError: !!r.toolError, observation: obs, ms: now() - s0 });
       messages.push({ role: 'user', content: 'Result of ' + action.tool + ' (' + (r.ok === false ? 'failed' : 'ok') + '):\n' + obs });
@@ -152,7 +163,7 @@ export async function runAgent(deps, limits = LIMITS) {
   const report = {
     stopped: stop.why,
     detail: stop.detail,
-    steps: steps.map((s) => ({ n: s.n, tool: s.tool, ok: s.ok, ms: s.ms, observation: clip(s.observation, 240), stuckReason: s.stuckReason })),
+    steps: steps.map((s) => ({ n: s.n, tool: s.tool, ok: s.ok, ms: s.ms, args: clipArgs(s.args), observation: clip(s.observation, 240), stuckReason: s.stuckReason })),
     searched,
     stuckHandled,
     resamples,

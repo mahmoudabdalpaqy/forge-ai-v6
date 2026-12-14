@@ -22,6 +22,12 @@ const PROTECTED = [/^scripts\//, /^tests\//, /^\.github\//, /^packages\//, /(^|\
 const DENY_CMD = [/vpn-benchmark|vpn-cause|\.github|forge-toolbelt/, /\b(aws|gcloud|az|doctl|stripe|heroku|flyctl)\b/i, /api\.openai|api\.anthropic|openai_api|anthropic_api|billing|--paid|checkout/i, /rm\s+-rf\s+(\/|~)/, /\bsudo\b/, /git\s+push/];
 
 export function inProject(root, rel) {
+  // A model that uses the wrong argument name sends undefined here, and Node's own message for that is "the paths[1]
+  // argument must be of type string", which tells it nothing. Measured 2026-12-14: write_file was called with "file"
+  // instead of "path", the row got the Node message, spent its next step searching for it, and found an unrelated repo.
+  if (typeof rel !== 'string' || !rel.trim()) {
+    throw new Error('a path is required as a string, got ' + (rel === undefined ? 'nothing (the argument name is probably wrong)' : JSON.stringify(rel)));
+  }
   const p = path.resolve(root, rel);
   const r = path.relative(path.resolve(root), p);
   if (r.startsWith('..') || path.isAbsolute(r)) throw new Error('outside the project: ' + rel);

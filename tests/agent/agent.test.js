@@ -262,6 +262,19 @@ test('escalation: a stall with nothing on disk hands the row to the cloud model,
   assert.ok(r.steps.some((s) => s.tool === 'run_check'), 'and ran the check');
 });
 
+test('agent: a tool that throws hands the model a named refusal, and the record keeps the argument names it used', async () => {
+  const { runAgent } = await import('../../scripts/agent/loop.mjs');
+  const tools = { write_file: { run: async () => { throw new Error('a path is required as a string, got nothing'); } } };
+  const seq = ['{"tool":"write_file","args":{"file":"vpn/socks5.py","content":"x"}}', '{"done":true,"summary":"stop"}'];
+  let i = 0;
+  const model = async () => seq[Math.min(i++, seq.length - 1)];
+  const r = await runAgent({ system: 's', task: 't', tools, research: async () => [], model }, { maxSteps: 4, maxStuckHandlings: 1, maxDoneRejections: 0, maxMs: 60000, obsChars: 800 });
+  const step = r.steps[0];
+  assert.match(step.observation, /refused: write_file was called with arguments \[file, content\]/, 'the refusal names the tool and the keys it was given');
+  assert.match(step.observation, /a path is required as a string/, 'and keeps the reason');
+  assert.deepEqual(Object.keys(step.args), ['file', 'content'], 'the record keeps the argument names the model used');
+});
+
 test('escalation: a row that did the work and passed is never escalated', async () => {
   const { runAgent } = await import('../../scripts/agent/loop.mjs');
   const tools = { write_file: { run: async () => ({ ok: true, output: 'wrote' }) }, run_check: { run: async () => ({ ok: true, output: 'PASS' }) } };

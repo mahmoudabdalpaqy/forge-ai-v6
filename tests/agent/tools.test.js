@@ -17,6 +17,13 @@ test('tools: a path outside the project is refused, and so is the acceptance che
   }
 });
 
+test('tools: a path argument that is missing says so, instead of leaking a Node message the model cannot act on', () => {
+  const root = tmp();
+  assert.throws(() => inProject(root, undefined), /a path is required as a string, got nothing \(the argument name is probably wrong\)/);
+  assert.throws(() => inProject(root, ''), /a path is required as a string/);
+  assert.throws(() => inProject(root, 42), /a path is required as a string, got 42/);
+});
+
 test('tools: append_file creates the file on the first part and adds to it after, and cannot escape the project', async () => {
   const root = tmp();
   const tools = makeTools({ root, repoRoot: root, manifestPath: path.join(root, 'toolbelt.json') });
