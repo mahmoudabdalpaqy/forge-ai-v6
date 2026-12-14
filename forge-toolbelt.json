@@ -1,6 +1,6 @@
 {
   "about": "Written by scripts/agent/scout.mjs. A tool is wired only after it was run in isolation against its capability's probe and passed. Failed candidates stay listed with the reason, unwired.",
-  "updated_at": "2026-12-09T13:07:14.945Z",
+  "updated_at": "2026-12-14T20:06:36.861Z",
   "infrastructure": [
     {
       "name": "ollama",
@@ -169,7 +169,19 @@
         "note": "VPN_RESULT PASS 3/3 requests came back through the tunnel",
         "ms": 901
       },
-      "wired": true
+      "wired": true,
+      "holder": {
+        "name": "SOCKS5-Proxy-Server",
+        "repo_url": "https://github.com/benita1024/SOCKS5-Proxy-Server",
+        "file": "socks5proxy.py",
+        "commit": "a8c3643094bd94ac79fad58b02f4a78ab38a37a7",
+        "sha256": "aab234e246c23ac35a50c4ccdaabfefa5e7f398e62677298a3cda16fe1690910",
+        "ms": 906,
+        "runs": 3,
+        "measured_at": "2026-12-14T20:06:38.899Z",
+        "check": "vpn-check",
+        "passed": true
+      }
     }
   ]
 }
