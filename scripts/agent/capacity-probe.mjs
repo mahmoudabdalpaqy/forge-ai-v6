@@ -32,11 +32,12 @@ export function makeTurn(n) {
  * Stops at the first failed call: a provider that dies at call four is not a provider for this job, and the probe's
  * verdict has to say where it died rather than averaging it away.
  */
-export async function runProbe({ baseUrl, model, key, calls = 10, timeoutMs = 120000, fetchImpl = fetch, now = Date.now } = {}) {
+export async function runProbe({ baseUrl, model, key, calls = 10, timeoutMs = 120000, maxTokens = 1200, gapMs = 0, fetchImpl = fetch, now = Date.now, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
   const messages = [{ role: 'system', content: SYSTEM }];
   const results = [];
   let stoppedAt = null;
   for (let n = 1; n <= calls; n++) {
+    if (n > 1 && gapMs > 0) await sleep(gapMs);
     messages.push({ role: 'user', content: makeTurn(n - 1) });
     const started = now();
     let status = 0;
@@ -46,7 +47,7 @@ export async function runProbe({ baseUrl, model, key, calls = 10, timeoutMs = 12
       const r = await fetchImpl(baseUrl, {
         method: 'POST',
         headers: { 'content-type': 'application/json', authorization: 'Bearer ' + key },
-        body: JSON.stringify({ model, messages, max_tokens: 1200, temperature: 0 }),
+        body: JSON.stringify({ model, messages, max_tokens: maxTokens, temperature: 0 }),
         signal: AbortSignal.timeout(timeoutMs),
       });
       status = r.status;
@@ -86,13 +87,19 @@ if (isMain) {
   const model = get('--model', 'openai/gpt-oss-120b');
   const calls = Number(get('--calls', 10));
   const timeoutMs = Number(get('--timeout-ms', 120000));
+  // A reasoning model spends output tokens thinking before it writes anything, so a cap that suits a plain model can end the
+  // answer before it starts: measured 2026-12-15, gpt-oss-120b used 1003 of 1200 tokens on reasoning and was cut off.
+  const maxTokens = Number(get('--max-tokens', 1200));
+  // A tokens-per-minute limit throttles a burst of calls even when requests per minute are free, so a paced run is the honest
+  // test of a provider whose row has to share one minute of tokens between several calls.
+  const gapMs = Number(get('--gap-ms', 0));
   const key = process.env.CAPACITY_KEY || '';
   if (!key) {
     console.log('CAP_ERROR no key: set CAPACITY_KEY in the environment for this command');
     process.exit(2);
   }
-  console.log('CAP_PROVIDER base=' + baseUrl + ' model=' + model + ' calls=' + calls);
-  const r = await runProbe({ baseUrl, model, key, calls, timeoutMs });
+  console.log('CAP_PROVIDER base=' + baseUrl + ' model=' + model + ' calls=' + calls + ' max_tokens=' + maxTokens + ' gap_ms=' + gapMs);
+  const r = await runProbe({ baseUrl, model, key, calls, timeoutMs, maxTokens, gapMs });
   for (const x of r.results) console.log('CAP_' + x.n + ' ms=' + x.ms + ' status=' + x.status + ' chars=' + x.chars + (x.ok ? '' : ' error=' + x.error));
   console.log('CAP_RESULT ok=' + r.ok + ' fail=' + r.failed + ' stopped_at=' + (r.stoppedAt || 'none') + ' p50_ms=' + r.p50_ms + ' p95_ms=' + r.p95_ms + ' max_ms=' + r.max_ms);
   if (r.errors.length) console.log('CAP_ERRORS ' + r.errors.join(' | '));
