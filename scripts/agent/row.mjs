@@ -81,6 +81,27 @@ const TASK_AUTH = TASK.split('\n').map((line, i) => (i === 0
   'لا ترسل أي بايت غير مشفّر بعد إرسال A. لا تضع أي مفتاح أو سرّ ثابت في الكود: السرّ يأتي من الملف فقط.',
 ]).join('\n');
 
+// The same task plus the public-key protocol: the program is given a public key and must verify the client's signature with it
+// using nothing but the standard library. The DER and DigestInfo details are spelled out because a model cannot guess the exact
+// encoding a check will produce, and a row that guesses would measure the guess.
+const TASK_PK = TASK.split('\n').map((line, k) => (k === 0
+  ? 'اكتب لي برنامجًا واحدًا فقط: خادم SOCKS5 بلغة بايثون مع تبادل مفاتيح حقيقي، وتوثيق للعميل بمفتاح عام، وتشفير، بمكتبة بايثون القياسية وحدها بلا أي حزمة خارجية.'
+  : line)).concat([
+  'بعد رد CONNECT الناجح، نفّذ بروتوكول forge-wire-v4 حرفيًا وبالترتيب:',
+  '  1) المجموعة: p هو العدد الأولي 2048-بت من RFC 3526 التالي، و g = 2:',
+  '     ' + DH_PRIME_HEX,
+  '  2) اختر عددًا سريًا a عشوائيًا (48 بايت على الأقل) لكل اتصال، احسب A = pow(g, a, p)، وأرسل A إلى العميل كـ256 بايت big-endian.',
+  '  3) استقبل من العميل B (256 بايت big-endian)، واحسب K = pow(B, a, p).',
+  '  4) احسب key = SHA256( K ممثلة كـ256 بايت big-endian + b"forge-wire-v4" ).',
+  '  5) احسب transcript = B ثم A (أي القيمة العامة للعميل أولًا ثم قيمتك العامة)، كل منهما 256 بايت big-endian.',
+  '  6) اقرأ المفتاح العام من ملف PEM مساره في متغيّر البيئة VPN_TRUSTED_KEY_FILE. الملف SubjectPublicKeyInfo: بعد فك base64، تسلسل DER فيه SEQUENCE ثم AlgorithmIdentifier ثم BIT STRING يحتوي SEQUENCE فيه عددان: n ثم e. استخرج n و e بقراءة DER بسيطة، بلا أي حزمة خارجية.',
+  '  7) استقبل من العميل 256 بايت (التوقيع)، وتحقّق منه هكذا: k = طول n بالبايت (256)، احسب m = pow(التوقيع كعدد صحيح, e, n) ومثّلها كـk بايت big-endian. التوقيع صحيح لو m يساوي: 0x00 0x01 ثم بايتات 0xFF بعدد (k - 3 - 51) ثم 0x00 ثم DigestInfo، حيث DigestInfo = 3031300d060960864801650304020105000420 + SHA256(b"forge-wire-v4-client" + transcript) أي 51 بايتًا.',
+  '  8) لو التوقيع غير صحيح: أغلق الاتصال فورًا ولا تمرّر أي بايت ولا ترد بأي شيء.',
+  '  9) شفّر كل بايت في الاتجاهين بـXOR مع keystream، حيث keystream هو SHAKE-256 (hashlib.shake_256) على key + b"forge-wire-stream-v4"، بطول يساوي ما تحتاجه، ويبدأ العدّ من الصفر في كل اتجاه.',
+  '  10) بعد التشفير مرّر البايتات إلى العنوان المطلوب كما هي، وشفّر ما يعود منه قبل إرساله إلى العميل.',
+  'لا ترسل أي بايت غير مشفّر بعد إرسال A. لا تضع أي مفتاح ثابت في الكود: المفتاح العام من الملف فقط.',
+]).join('\n');
+
 const TOOL_DOCS = {
   github_search: 'github_search {"query": "socks5 server language:python"} - search GitHub for an existing implementation',
   github_files: 'github_files {"repo": "owner/name"} - list the files in a repo',
@@ -128,10 +149,11 @@ const CHECKS = {
   wire: { script: 'vpn-wire.mjs', verdict: 'WIRE_RESULT', keep: /^WIRE_(PLAINTEXT_PASSES|ENCRYPTED_PASSES|RESULT|SERVER_UP|REASON|LIMIT)/ },
   wire2: { script: 'vpn-wire2.mjs', verdict: 'WIRE_RESULT', keep: /^WIRE_(PLAINTEXT_PASSES|ENCRYPTED_PASSES|KEY_ON_WIRE|KEY_FINGERPRINT|RESULT|SERVER_UP|REASON|LIMIT)/ },
   wire3: { script: 'vpn-wire3.mjs', verdict: 'WIRE_RESULT', keep: /^WIRE_(PLAINTEXT_PASSES|ENCRYPTED_PASSES|KEY_ON_WIRE|AUTH|KEY_FINGERPRINT|RESULT|SERVER_UP|REASON|LIMIT)/ },
+  wire4: { script: 'vpn-wire4.mjs', verdict: 'WIRE_RESULT', keep: /^WIRE_(PLAINTEXT_PASSES|ENCRYPTED_PASSES|KEY_ON_WIRE|AUTH|AUTH_REJECT|KEY_FINGERPRINT|RESULT|SERVER_UP|REASON|LIMIT)/ },
 };
 const checkKind = String(get('--check', 'tunnel')).toLowerCase();
 if (!CHECKS[checkKind]) {
-  console.log('TOOLROW_CHECK unknown check: ' + checkKind + ' (use tunnel, wire, wire2 or wire3)');
+  console.log('TOOLROW_CHECK unknown check: ' + checkKind + ' (use tunnel, wire, wire2, wire3 or wire4)');
   process.exit(2);
 }
 const CHECK = CHECKS[checkKind];
@@ -173,7 +195,7 @@ if (order.primary === 'cloud') {
 }
 const report = await runAgent({
   system: buildSystem(Object.keys(tools), { network: toolMode !== 'local' }),
-  task: (checkKind === 'wire3' ? TASK_AUTH : checkKind === 'wire2' ? TASK_DH : checkKind === 'wire' ? TASK_ENCRYPTED : TASK) + '\n\n' + (toolMode === 'local' ? '' : toolContext),
+  task: (checkKind === 'wire4' ? TASK_PK : checkKind === 'wire3' ? TASK_AUTH : checkKind === 'wire2' ? TASK_DH : checkKind === 'wire' ? TASK_ENCRYPTED : TASK) + '\n\n' + (toolMode === 'local' ? '' : toolContext),
   model: cloudFn || localModelFn,
   tools,
   research,
