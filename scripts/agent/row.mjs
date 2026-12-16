@@ -44,6 +44,22 @@ const TASK_ENCRYPTED = TASK.split('\n').map((line, i) => (i === 0
 // The same task plus a real key exchange written out in full: Diffie-Hellman over the RFC 3526 2048-bit group, then a
 // HMAC-SHA256 keystream. The prime is here because a model cannot guess a group the check will use; nothing else is a secret,
 // and the check derives its own side of the exchange per run.
+const DH_PRIME_HEX = 'FFFFFFFFFFFFFFFFC90FDAA22168C234C4C6628B80DC1CD129024E088A67CC74020BBEA63B139B22514A08798E3404DDEF9519B3CD3A431B302B0A6DF25F14374FE1356D6D51C245E485B576625E7EC6F44C42E9A637ED6B0BFF5CB6F406B7EDEE386BFB5A899FA5AE9F24117C4B1FE649286651ECE45B3DC2007CB8A163BF0598DA48361C55D39A69163FA8FD24CF5F83655D23DCA3AD961C62F356208552BB9ED529077096966D670C354E4ABC9804F1746C08CA18217C32905E462E36CE3BE39E772C180E86039B2783A2EC07A28FB5C55DF06F4C52C9DE2BCBF6955817183995497CEA956AE515D2261898FA051015728E5A8AACAA68FFFFFFFFFFFFFFFF';
+
+const TASK_DH = TASK.split('\n').map((line, i) => (i === 0
+  ? 'اكتب لي برنامجًا واحدًا فقط: خادم SOCKS5 بلغة بايثون مع تبادل مفاتيح حقيقي وتشفير، بمكتبة بايثون القياسية وحدها بلا أي حزمة خارجية.'
+  : line)).concat([
+  'بعد رد CONNECT الناجح، نفّذ بروتوكول forge-wire-v2 حرفيًا وبالترتيب:',
+  '  1) المجموعة: p هو العدد الأولي 2048-بت من RFC 3526 التالي، و g = 2:',
+  '     ' + DH_PRIME_HEX,
+  '  2) اختر عددًا سريًا a عشوائيًا (48 بايت على الأقل) لكل اتصال، احسب A = pow(g, a, p)، وأرسل A إلى العميل كـ256 بايت big-endian.',
+  '  3) استقبل من العميل B (256 بايت big-endian)، واحسب K = pow(B, a, p).',
+  '  4) احسب key = SHA256( K ممثلة كـ256 بايت big-endian + b"forge-wire-v2" ).',
+  '  5) شفّر كل بايت في الاتجاهين بـXOR مع keystream، حيث keystream هو تكرار HMAC-SHA256(key, b"forge-wire-stream" + رقم الكتلة كـbig-endian 32-bit)، بدءًا من الكتلة 0.',
+  '  6) بعد التشفير مرّر البايتات إلى العنوان المطلوب كما هي، وشفّر ما يعود منه قبل إرساله إلى العميل.',
+  'لا ترسل أي بايت غير مشفّر بعد إرسال A. لا تضع أي مفتاح ثابت في الكود.',
+]).join('\n');
+
 // The same task plus the authenticated protocol: Diffie-Hellman, then both ends prove they hold a secret the run supplies, then a
 // SHAKE-256 keystream. The prime and the tags are public; the secret is not in this file at all, the row hands the program the
 // path of a file the check wrote, and the check asserts afterwards that the secret itself never crossed the wire.
@@ -63,22 +79,6 @@ const TASK_AUTH = TASK.split('\n').map((line, i) => (i === 0
   '  8) شفّر كل بايت في الاتجاهين بـXOR مع keystream، حيث keystream هو SHAKE-256 (hashlib.shake_256) على key + b"forge-wire-stream-v3"، بطول يساوي ما تحتاجه، ويبدأ العدّ من الصفر في كل اتجاه.',
   '  9) بعد التشفير مرّر البايتات إلى العنوان المطلوب كما هي، وشفّر ما يعود منه قبل إرساله إلى العميل.',
   'لا ترسل أي بايت غير مشفّر بعد إرسال A. لا تضع أي مفتاح أو سرّ ثابت في الكود: السرّ يأتي من الملف فقط.',
-]).join('\n');
-
-const DH_PRIME_HEX = 'FFFFFFFFFFFFFFFFC90FDAA22168C234C4C6628B80DC1CD129024E088A67CC74020BBEA63B139B22514A08798E3404DDEF9519B3CD3A431B302B0A6DF25F14374FE1356D6D51C245E485B576625E7EC6F44C42E9A637ED6B0BFF5CB6F406B7EDEE386BFB5A899FA5AE9F24117C4B1FE649286651ECE45B3DC2007CB8A163BF0598DA48361C55D39A69163FA8FD24CF5F83655D23DCA3AD961C62F356208552BB9ED529077096966D670C354E4ABC9804F1746C08CA18217C32905E462E36CE3BE39E772C180E86039B2783A2EC07A28FB5C55DF06F4C52C9DE2BCBF6955817183995497CEA956AE515D2261898FA051015728E5A8AACAA68FFFFFFFFFFFFFFFF';
-
-const TASK_DH = TASK.split('\n').map((line, i) => (i === 0
-  ? 'اكتب لي برنامجًا واحدًا فقط: خادم SOCKS5 بلغة بايثون مع تبادل مفاتيح حقيقي وتشفير، بمكتبة بايثون القياسية وحدها بلا أي حزمة خارجية.'
-  : line)).concat([
-  'بعد رد CONNECT الناجح، نفّذ بروتوكول forge-wire-v2 حرفيًا وبالترتيب:',
-  '  1) المجموعة: p هو العدد الأولي 2048-بت من RFC 3526 التالي، و g = 2:',
-  '     ' + DH_PRIME_HEX,
-  '  2) اختر عددًا سريًا a عشوائيًا (48 بايت على الأقل) لكل اتصال، احسب A = pow(g, a, p)، وأرسل A إلى العميل كـ256 بايت big-endian.',
-  '  3) استقبل من العميل B (256 بايت big-endian)، واحسب K = pow(B, a, p).',
-  '  4) احسب key = SHA256( K ممثلة كـ256 بايت big-endian + b"forge-wire-v2" ).',
-  '  5) شفّر كل بايت في الاتجاهين بـXOR مع keystream، حيث keystream هو تكرار HMAC-SHA256(key, b"forge-wire-stream" + رقم الكتلة كـbig-endian 32-bit)، بدءًا من الكتلة 0.',
-  '  6) بعد التشفير مرّر البايتات إلى العنوان المطلوب كما هي، وشفّر ما يعود منه قبل إرساله إلى العميل.',
-  'لا ترسل أي بايت غير مشفّر بعد إرسال A. لا تضع أي مفتاح ثابت في الكود.',
 ]).join('\n');
 
 const TOOL_DOCS = {
