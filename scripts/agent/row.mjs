@@ -26,6 +26,21 @@ const TASK = [
   'اكتب الملف كاملًا في كتلة ملف واحدة بمساره، ثم اشرح في سطرين كيف أشغّله.',
 ].join('\n');
 
+// The same task plus the wire protocol written out in full. A check cannot guess a protocol a model invented, so the row that
+// is judged by the wire check hands the model the exact protocol the check implements. Everything else is unchanged: same file,
+// same tools, same acceptance check, and if the model does something else the check fails it and that is a real result.
+const TASK_ENCRYPTED = TASK.split('\n').map((line, i) => (i === 0
+  ? 'اكتب لي برنامجًا واحدًا فقط: خادم SOCKS5 مشفّر بلغة بايثون، بمكتبة بايثون القياسية وحدها بلا أي حزمة خارجية.'
+  : line)).concat([
+  'بعد رد CONNECT الناجح، نفّذ بروتوكول forge-wire-v1 حرفيًا وبالترتيب:',
+  '  1) العميل يرسل 16 بايت عشوائية (client nonce).',
+  '  2) الخادم يرد بـ16 بايت عشوائية (server nonce).',
+  '  3) الطرفان يحسبان key = HMAC-SHA256(key="forge-wire-check-psk", msg="forge-wire-v1" + client nonce + server nonce)، أي 32 بايت.',
+  '  4) كل بايت في الاتجاهين يُشفّر بـXOR مع keystream، حيث keystream هو تكرار لـHMAC-SHA256(key, "forge-wire-stream" + رقم الكتلة كـbig-endian 32-bit)، بدءًا من الكتلة 0.',
+  '  5) بعد التشفير مرّر البايتات إلى العنوان المطلوب كما هي، وشفّر ما يعود منه قبل إرساله إلى العميل.',
+  'لا ترسل أي بايت غير مشفّر بعد تبادل الـnonce.',
+]).join('\n');
+
 const TOOL_DOCS = {
   github_search: 'github_search {"query": "socks5 server language:python"} - search GitHub for an existing implementation',
   github_files: 'github_files {"repo": "owner/name"} - list the files in a repo',
@@ -67,7 +82,23 @@ const seed = Number(get('--seed', 4242));
 const manifestPath = path.resolve(get('--manifest', path.join(REPO_ROOT, 'forge-toolbelt.json')));
 // --tools local is the empty-toolbelt row: the GitHub tools are not in the belt at all, so the model has to write the program.
 const toolMode = get('--tools', 'all');
-const everyTool = makeTools({ root: out, repoRoot: REPO_ROOT, manifestPath });
+// Which acceptance check judges the row. Both are run by this script and never by the model, and neither can be written by it.
+const CHECKS = {
+  tunnel: { script: 'vpn-benchmark.mjs', verdict: 'VPN_RESULT', keep: /^VPN_(CONNECT_\d+ error|CAUSE|RESULT|SERVER_UP|LIMIT)/ },
+  wire: { script: 'vpn-wire.mjs', verdict: 'WIRE_RESULT', keep: /^WIRE_(PLAINTEXT_PASSES|ENCRYPTED_PASSES|RESULT|SERVER_UP|REASON|LIMIT)/ },
+};
+const checkKind = String(get('--check', 'tunnel')).toLowerCase();
+if (!CHECKS[checkKind]) {
+  console.log('TOOLROW_CHECK unknown check: ' + checkKind + ' (use tunnel or wire)');
+  process.exit(2);
+}
+const CHECK = CHECKS[checkKind];
+const everyTool = makeTools({
+  root: out,
+  repoRoot: REPO_ROOT,
+  manifestPath,
+  check: { cmd: process.execPath, args: [path.join(REPO_ROOT, 'scripts', CHECK.script), out], cwd: REPO_ROOT, pkill: 'socks5.py', keep: CHECK.keep },
+});
 const tools = toolMode === 'local'
   ? Object.fromEntries(Object.entries(everyTool).filter(([k]) => !k.startsWith('github_') && k !== 'toolbelt_list'))
   : everyTool;
@@ -100,7 +131,7 @@ if (order.primary === 'cloud') {
 }
 const report = await runAgent({
   system: buildSystem(Object.keys(tools), { network: toolMode !== 'local' }),
-  task: TASK + '\n\n' + (toolMode === 'local' ? '' : toolContext),
+  task: (checkKind === 'wire' ? TASK_ENCRYPTED : TASK) + '\n\n' + (toolMode === 'local' ? '' : toolContext),
   model: cloudFn || localModelFn,
   tools,
   research,
@@ -112,10 +143,10 @@ if (cloudFn && cloudFn.changed()) for (const s of cloudFn.switches()) console.lo
 
 // The acceptance check, unchanged, run by this script and not by the agent, so the verdict is independent of the loop.
 spawnSync('pkill', ['-f', 'socks5.py']);
-const check = spawnSync(process.execPath, [path.join(REPO_ROOT, 'scripts', 'vpn-benchmark.mjs'), out], { cwd: REPO_ROOT, encoding: 'utf8', timeout: 240000 });
+const check = spawnSync(process.execPath, [path.join(REPO_ROOT, 'scripts', CHECK.script), out], { cwd: REPO_ROOT, encoding: 'utf8', timeout: 240000 });
 spawnSync('pkill', ['-f', 'socks5.py']);
 const checkOut = String(check.stdout || '') + String(check.stderr || '');
-const verdict = checkOut.split('\n').find((l) => l.startsWith('VPN_RESULT')) || '(no VPN_RESULT line)';
+const verdict = checkOut.split('\n').find((l) => l.startsWith(CHECK.verdict)) || '(no ' + CHECK.verdict + ' line)';
 const cause = checkOut.split('\n').find((l) => l.startsWith('VPN_CAUSE')) || '';
 const passed = check.status === 0;
 const program = path.join(out, 'vpn', 'socks5.py');
@@ -138,7 +169,7 @@ const primary = report.escalated ? report.escalatedFrom : null;
 const primaryTrace = (primary && primary.trace) || [];
 const toolList = (list) => list.map((s) => s.tool + (s.ok ? '' : '(failed)')).join(' > ') || '(none)';
 const rec = {
-  model, seed, passed, verdict, cause, program_bytes: bytes, program_source: source, stopped: report.stopped, detail: report.detail,
+  model, seed, check: checkKind, passed, verdict, cause, program_bytes: bytes, program_source: source, stopped: report.stopped, detail: report.detail,
   wall_ms: Date.now() - t0, agent_ms: report.wallMs, stuck_handled: report.stuckHandled, check_runs: report.checkRuns,
   tools_in_order: report.steps.map((s) => s.tool + (s.ok ? '' : '(failed)')),
   steps: report.steps, searched: report.searched,
