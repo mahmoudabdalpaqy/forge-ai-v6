@@ -17,8 +17,12 @@ on:
     - cron: '0 4 * * 1'
   workflow_dispatch:
 
+# actions: write is here for one reason: a push made with GITHUB_TOKEN does not start a push-triggered workflow (the same
+# note ci.yml carries at its top), so the scout's own commit would land on main with no gate behind it. After pushing, this
+# job dispatches the tests workflow on the new commit and waits for it, so main never moves without a green gate.
 permissions:
   contents: write
+  actions: write
 
 jobs:
   scout:
@@ -45,15 +49,39 @@ jobs:
           { echo '### tool scout'; echo ''; echo '```'; grep -E '^SCOUT' scout.log | head -80; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Commit the manifest when the run changed it
+        id: commit
         run: |
           set -u
-          if git diff --quiet -- forge-toolbelt.json; then echo "SCOUT_COMMIT none"; exit 0; fi
+          if git diff --quiet -- forge-toolbelt.json; then echo "SCOUT_COMMIT none"; echo "pushed=false" >> "$GITHUB_OUTPUT"; exit 0; fi
           git config user.name "forge-scout"
           git config user.email "forge-scout@users.noreply.github.com"
           git add forge-toolbelt.json
           git commit -m "chore(toolbelt): the scout records what it tried and what it wired"
           git push
           echo "SCOUT_COMMIT pushed"
+          echo "pushed=true" >> "$GITHUB_OUTPUT"
+
+      # The gate behind the push. A GITHUB_TOKEN push starts no push-triggered workflow, so without this step the scout's
+      # commit would sit on main unchecked. This dispatches the same tests workflow a human push gets, on the commit that
+      # was just pushed, and fails this job if that run is not green.
+      - name: The tests workflow on the commit that was just pushed
+        if: steps.commit.outputs.pushed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          sha="$(git rev-parse HEAD)"
+          gh workflow run ci.yml --ref main
+          run_id=""
+          for i in $(seq 1 30); do
+            sleep 10
+            run_id="$(gh api "repos/${{ github.repository }}/actions/runs?head_sha=${sha}&per_page=20" --jq '[.workflow_runs[] | select(.name == "tests")][0].id // empty')"
+            if [ -n "$run_id" ]; then break; fi
+          done
+          if [ -z "$run_id" ]; then echo "SCOUT_GATE no tests run appeared for ${sha}"; exit 1; fi
+          echo "SCOUT_GATE run ${run_id} for ${sha}"
+          gh run watch "$run_id" --exit-status --interval 15
+          echo "SCOUT_GATE green"
 
       - uses: actions/upload-artifact@v4
         if: always()
