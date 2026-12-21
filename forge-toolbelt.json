@@ -1,6 +1,6 @@
 {
   "about": "Written by scripts/agent/scout.mjs. A tool is wired only after it was run in isolation against its capability's probe and passed. Failed candidates stay listed with the reason, unwired.",
-  "updated_at": "2026-12-14T20:27:14.925Z",
+  "updated_at": "2026-12-21T11:17:23.410Z",
   "infrastructure": [
     {
       "name": "ollama",
@@ -176,11 +176,45 @@
         "file": "socks5proxy.py",
         "commit": "a8c3643094bd94ac79fad58b02f4a78ab38a37a7",
         "sha256": "aab234e246c23ac35a50c4ccdaabfefa5e7f398e62677298a3cda16fe1690910",
-        "ms": 885,
+        "ms": 883,
         "runs": 3,
-        "measured_at": "2026-12-14T20:27:17.020Z",
+        "measured_at": "2026-12-21T11:17:25.418Z",
         "check": "vpn-check",
         "passed": true
+      }
+    },
+    {
+      "name": "reverse-socks-pivot",
+      "repo_url": "https://github.com/Alh1nai/reverse-socks-pivot",
+      "licence": "MIT",
+      "capability": "socks5-tunnel: a SOCKS5 server in Python using only the standard library, listening on 127.0.0.1:1080 with no authentication",
+      "capability_id": "socks5-tunnel",
+      "file": "pivot.py",
+      "commit": "420a3442e167522f8c8c90f08500b0ab1cd6d530",
+      "sha256": "2556cfd25d740290d1cc29ef17956984cf87b0e9624d5cba60df53bc8edd2804",
+      "stars": 0,
+      "pushed_at": "2026-12-19T15:00:19Z",
+      "size_kb": 25,
+      "tried_at": "2026-12-21T11:17:23.410Z",
+      "check": "vpn-check",
+      "probe": {
+        "ran": true,
+        "passed": false,
+        "note": "VPN_CAUSE the program exited with code 2 before it listened",
+        "ms": 20726,
+        "runs": 3,
+        "all_ms": [
+          20726,
+          20726,
+          20734
+        ]
+      },
+      "wired": false,
+      "reason": "did not pass the check",
+      "vs_current": {
+        "holder": "SOCKS5-Proxy-Server",
+        "holder_ms": 883,
+        "candidate_ms": 20726
       }
     }
   ]
