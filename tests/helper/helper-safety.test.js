@@ -201,8 +201,21 @@ test('ui mode: simultaneous approve requests run exactly one command', async t =
   const oks = [ra, rb].filter(r => r.s === 200).length, conflicts = [ra, rb].filter(r => r.s === 409).length;
   assert.equal(oks, 1, 'exactly one approval starts');
   assert.equal(conflicts, 1, 'the other gets a conflict');
-  await new Promise(r => setTimeout(r, 1500));
-  const again = await call('/approve', { id: rb.s === 409 ? b.j.id : a.j.id, approve: true });
+  // Wait for the condition, not the clock. This used to be a fixed 1500 ms sleep on the theory that a command told to take
+  // 900 ms is always finished by then. It is not: with the machine loaded, starting a node process and letting it exit took
+  // 3.5 s here, so the retry hit a 409 and the test failed while the helper was behaving exactly as it should (refusing a
+  // second command while one runs). Measured 2026-12-24 by running this same sequence under 64 CPU burners: at the fixed
+  // 1500 ms the first command was still running, and it finished 100 ms later. The bound below is what keeps the test able
+  // to fail: a lock that is never released still fails it, just with a clear message instead of a race.
+  const started = Date.now();
+  let again;
+  for (;;) {
+    again = await call('/approve', { id: rb.s === 409 ? b.j.id : a.j.id, approve: true });
+    if (again.s === 200) break;
+    assert.equal(again.s, 409, 'a retry either starts the command or is still refused as running: ' + JSON.stringify(again.j));
+    assert.ok(Date.now() - started < 20000, 'the first command never finished, so the lock is not being released');
+    await new Promise(r => setTimeout(r, 100));
+  }
   assert.equal(again.s, 200, 'after the first finishes, the waiting one can be approved');
 });
 
