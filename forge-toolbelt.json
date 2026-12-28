@@ -1,6 +1,6 @@
 {
   "about": "Written by scripts/agent/scout.mjs. A tool is wired only after it was run in isolation against its capability's probe and passed. Failed candidates stay listed with the reason, unwired.",
-  "updated_at": "2026-12-21T11:33:00.121Z",
+  "updated_at": "2026-12-28T12:35:59.564Z",
   "infrastructure": [
     {
       "name": "ollama",
@@ -176,9 +176,9 @@
         "file": "socks5proxy.py",
         "commit": "a8c3643094bd94ac79fad58b02f4a78ab38a37a7",
         "sha256": "aab234e246c23ac35a50c4ccdaabfefa5e7f398e62677298a3cda16fe1690910",
-        "ms": 909,
+        "ms": 890,
         "runs": 3,
-        "measured_at": "2026-12-21T11:33:02.058Z",
+        "measured_at": "2026-12-28T12:36:01.390Z",
         "check": "vpn-check",
         "passed": true
       }
